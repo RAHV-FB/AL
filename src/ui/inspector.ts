@@ -538,7 +538,8 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
         if (a.trek) {
           const left = days(Math.max(0, a.trek.until - s2.state.tick), dl);
           const target = a.trek.kind === 'raid' && a.trek.tribe !== undefined ? s2.getTribe(a.trek.tribe) : undefined;
-          if (a.trek.kind === 'raid') parts.push(`On a raid against ${target ? theTribe(target) : 'an enemy camp'}; it gives up in ${left} at the latest.`);
+          if (a.trek.kind === 'raid' && a.trek.tribe === a.tribeId) parts.push(`Walking home from a raid; it stops in ${left} at the latest.`);
+          else if (a.trek.kind === 'raid') parts.push(`On a raid against ${target ? theTribe(target) : 'an enemy camp'}; it gives up in ${left} at the latest.`);
           else parts.push(`Migrating to greener land; the trek ends in ${left} at the latest.`);
         }
         const moving = a.vx !== 0 || a.vy !== 0;
@@ -588,7 +589,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
 
         // relationships (rebuilt only when the people or their groups change)
         const rels = [...a.relationships];
-        const friends = rels.filter((r) => r.affinity >= SOCIAL_TUNING.friend).sort((x, y) => y.affinity - x.affinity);
+        const friends = rels.filter((r) => r.affinity >= SOCIAL_TUNING.friend && !r.kin).sort((x, y) => y.affinity - x.affinity);
         const enemies = rels.filter((r) => r.affinity <= SOCIAL_TUNING.grudge).sort((x, y) => x.affinity - y.affinity);
         const others = rels
           .filter((r) => r.affinity < SOCIAL_TUNING.friend && r.affinity > SOCIAL_TUNING.grudge)

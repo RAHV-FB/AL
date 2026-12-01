@@ -54,7 +54,7 @@ export const ACTION_TEXT: Record<ActionKind, string> = {
 export function actionText(a: Agent): string {
   const t = a.trek;
   if (t && (a.action === 'wander' || a.action === 'explore' || a.action === 'forage' || a.action === 'gohome' || a.action === 'idle')) {
-    return t.kind === 'raid' ? 'On a raid' : 'Migrating';
+    return t.kind === 'raid' ? (t.tribe === a.tribeId ? 'Back from a raid' : 'On a raid') : 'Migrating';
   }
   return ACTION_TEXT[a.action] ?? a.action;
 }

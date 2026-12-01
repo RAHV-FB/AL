@@ -4,6 +4,7 @@ import type { Simulation } from '../sim/simulation';
 import { expressTraits } from '../sim/genetics';
 import { GENES, type GeneName, type GenomeTemplate, type SpawnSpec } from '../sim/types';
 import { chips, fmtInt, fold, h, slider, type SliderCtl } from './dom';
+import { tribeColor } from '../render/colors';
 
 export const GENE_LABEL: Record<GeneName, string> = {
   speed: 'Speed',
@@ -53,7 +54,7 @@ const PRESETS: Preset[] = [
 ];
 
 /** Body color used for the designer swatch (same formula as tribe colours on the map). */
-const hueCss = (g: number): string => `hsl(${Math.round(g * 360)}, 45%, 58%)`;
+const hueCss = (g: number): string => tribeColor(g * 360);
 
 export class PopulationDesigner {
   readonly el: HTMLElement;

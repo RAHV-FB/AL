@@ -1,3 +1,4 @@
+import { earthyHue } from '../render/colors';
 /**
  * Overview panel (OWNER: UI panels). From top to bottom: a few plain sentences about what is happening now
  * (describeNow), key numbers with small trend lines, one population chart, the tribes list, and the detailed
@@ -133,8 +134,7 @@ export const GENE_DESCRIPTIONS: Record<GeneName, string> = {
 
 /** Tribe colour used everywhere (map bodies, territory, charts, swatches). */
 export function tribeColor(hue: number): string {
-  const h = Number.isFinite(hue) ? Math.round(((hue % 360) + 360) % 360) : 0;
-  return `hsl(${h}, 45%, 58%)`;
+  return `hsl(${Math.round(earthyHue(hue))}, 45%, 58%)`;
 }
 
 // ------------------------------------------------------------------ calendar

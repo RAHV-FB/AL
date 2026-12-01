@@ -4,7 +4,7 @@ import type { Simulation } from '../sim/simulation';
 import type { Camera } from './camera';
 import type { TerrainLayer } from './terrainLayer';
 import { DISASTER_COLOR, type DisasterFx } from './effects';
-import { hueColor } from './colors';
+import { tribeColor } from './colors';
 
 const C_PANEL = '#1c1b18';
 const C_BORDER = '#3e3b34';
@@ -94,7 +94,7 @@ export class Minimap {
       else if (key === -1) ctx.fillStyle = C_LONER;
       else {
         const tr = sim.getTribe(key);
-        ctx.fillStyle = tr ? hueColor(tr.hue, 0.45, 0.58) : C_LONER;
+        ctx.fillStyle = tr ? tribeColor(tr.hue) : C_LONER;
       }
       ctx.beginPath();
       for (let k = 0; k < g.length; k++) {
@@ -110,7 +110,7 @@ export class Minimap {
       if (t.extinctTick !== -1) continue;
       const x = Math.round(t.homeX * sx - cs / 2);
       const y = Math.round(t.homeY * sy - cs / 2);
-      ctx.fillStyle = hueColor(t.hue, 0.45, 0.58);
+      ctx.fillStyle = tribeColor(t.hue);
       ctx.fillRect(x, y, cs, cs);
       ctx.strokeStyle = C_CAMP_EDGE;
       ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);

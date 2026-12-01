@@ -12,6 +12,7 @@
 import type { Simulation } from '../sim/simulation';
 import type { Agent, EnvState, Tribe } from '../sim/types';
 import { SOCIAL_TUNING } from '../sim/social';
+import { isAdult } from '../sim/lifecycle';
 import { Camera } from './camera';
 import { TerrainLayer, type GroundView } from './terrainLayer';
 import { LEGEND_WIDTH, OverlayLayer } from './overlays';
@@ -72,7 +73,7 @@ const MAX_LINES = 600;
 const FRIEND = SOCIAL_TUNING.friend;
 const ENEMY = SOCIAL_TUNING.grudge;
 /** Stronger thresholds for the network of lines between other agents, which keep it readable in a crowd. */
-const STRONG_FRIEND = 0.5;
+const STRONG_FRIEND = FRIEND;
 const STRONG_ENEMY = -0.5;
 /** Lines between other agents longer than this (world units) are left out. */
 const MAX_LINE = 160;
@@ -552,7 +553,8 @@ export class Renderer {
       const L2 = MAX_LINE * MAX_LINE;
       for (let k = 0; k < n && count < MAX_LINES; k++) {
         const a = agents[vis[k]];
-        const mid = a.parents ? a.parents[0] : -1;
+        // family lines link a mother to her children that are not yet grown (adult kin show for the selected agent)
+        const mid = a.parents && !isAdult(a) ? a.parents[0] : -1;
         if (mid >= 0) {
           const m = sim.getAgent(mid);
           if (m && m.x >= b.x0 && m.x <= b.x1 && m.y >= b.y0 && m.y <= b.y1 && (m.x - a.x) ** 2 + (m.y - a.y) ** 2 <= L2) {

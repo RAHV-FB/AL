@@ -11,7 +11,7 @@
  */
 import type { Simulation } from '../sim/simulation';
 import { TERRAIN, type Tribe } from '../sim/types';
-import { hslToRgb, hueColor, makeRamp, type Ramp } from './colors';
+import { hslToRgb, hueColor, makeRamp, type Ramp, earthyHue } from './colors';
 import type { OverlayKind } from './renderer';
 
 /** Width of the overlay legend panel (CSS px). */
@@ -305,7 +305,7 @@ export class OverlayLayer {
         lastId = id;
         const tr = sim.getTribe(id);
         // the tribe colour used everywhere: hsl(hue, 45%, 58%)
-        hslToRgb(tr ? tr.hue : (id * 137.5) % 360, 0.45, 0.58, this.rgb);
+        hslToRgb(earthyHue(tr ? tr.hue : (id * 137.5) % 360), 0.45, 0.58, this.rgb);
         lr = this.rgb[0];
         lg = this.rgb[1];
         lb = this.rgb[2];

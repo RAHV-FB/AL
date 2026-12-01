@@ -8,7 +8,7 @@ import { deserializeState, serializeSim } from '../sim/persistence';
 import type { DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
-import { createAnalyticsPanel, plainText, type AnalyticsPanel } from './analytics';
+import { createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { createInspector, describeAction, type Inspector, type InspectorHandlers } from './inspector';
 import { createEventLog, type EventLogPanel } from './eventlog';
 import { fill, fmtInt, h, icon, installTooltips, plural, store, Toaster, type ToastOpts } from './dom';
@@ -1614,7 +1614,7 @@ export class App {
       build = () =>
         fill(
           card,
-          h('div', { class: 'hc-name' }, h('span', { class: 'hc-dot', style: `background:hsl(${tribe ? tribe.hue : a.traits.hue}, 45%, 58%)` }), a.name),
+          h('div', { class: 'hc-name' }, h('span', { class: 'hc-dot', style: `background:${tribeColor(tribe ? tribe.hue : a.traits.hue)}` }), a.name),
           h('div', { class: 'hc-sub' }, `${tribe ? tribe.name : 'No tribe'}, ${age}, generation ${a.generation}`),
           h('div', { class: 'hc-doing' }, doing),
           thought ? h('div', { class: 'hc-thought' }, thought) : null,

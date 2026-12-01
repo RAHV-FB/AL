@@ -76,14 +76,25 @@ export function hueColor(h: number, s: number, l: number, a = 1): string {
   return v;
 }
 
-/** Tribe colour, the same everywhere (map bodies, territory, charts, swatches): hsl(hue, 45%, 58%). */
+/**
+ * Tribe hues are spread over the whole colour wheel by the simulation. On screen they are folded into
+ * earthy bands (reds to yellows, yellow-greens to greens, a muted blue) so no tribe shows as purple,
+ * magenta, cyan or teal. Order is kept, so tribes with distinct hues stay distinct.
+ */
+export function earthyHue(hue: number): number {
+  const h = Number.isFinite(hue) ? (((hue % 360) + 360) % 360) : 0;
+  const t = (h / 360) * 170; // 55 + 85 + 30 degrees of allowed bands
+  return t < 55 ? t : t < 140 ? 65 + (t - 55) : 195 + (t - 140);
+}
+
+/** Tribe colour, the same everywhere (map bodies, territory, charts, swatches): hsl(earthyHue, 45%, 58%). */
 export function tribeColor(hue: number, a = 1): string {
-  return hueColor(hue, 0.45, 0.58, a);
+  return hueColor(earthyHue(hue), 0.45, 0.58, a);
 }
 
 /** Darker shade of a tribe colour, for outlines on the map. */
 export function tribeShade(hue: number, a = 1): string {
-  return hueColor(hue, 0.4, 0.26, a);
+  return hueColor(earthyHue(hue), 0.4, 0.26, a);
 }
 
 /** 256-entry RGBA lookup table (Uint8ClampedArray, 1024 bytes) built from colour stops. */

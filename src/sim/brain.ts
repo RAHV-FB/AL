@@ -313,7 +313,7 @@ export function raidLeg(a: Agent): 'out' | 'home' | null {
 
 /** "the Varn-kin", but scenario names such as "The Wolf Pack" are used as they are. */
 function theName(t: Tribe): string {
-  return /^the\s/i.test(t.name) ? t.name : `the ${t.name}`;
+  return /^the\s/i.test(t.name) ? `the ${t.name.slice(4)}` : `the ${t.name}`;
 }
 
 function hungerOf(b: Agent): number {
