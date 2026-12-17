@@ -755,6 +755,9 @@ const WALK_FIELD_MAX = RAID_RANGE * 1.1;
 const walkFields = new WeakMap<Simulation, Map<number, WalkField>>();
 // search scratch, shared by every field (a field is computed in one synchronous call)
 let wfCost = new Float32Array(0);
+/** The world and terrain version wfCost was last filled for (the step costs depend on the terrain only). */
+let wfCostOf: object | null = null;
+let wfCostVer = -1;
 let wfDist = new Float64Array(0);
 let wfHeapNode = new Int32Array(0);
 let wfHeapKey = new Float64Array(0);
@@ -771,13 +774,18 @@ function computeWalkField(sim: Simulation, src: number, out: Float32Array): void
   if (wfCost.length !== N) {
     wfCost = new Float32Array(N);
     wfDist = new Float64Array(N);
+    wfCostOf = null;
   }
   const cost = wfCost;
   const dist = wfDist;
-  const terr = w.terrain;
-  for (let i = 0; i < N; i++) {
-    const info = TERRAIN_INFO[terr[i] as TerrainType];
-    cost[i] = info !== undefined && info.passable && info.moveCost > 0 ? 1 / info.moveCost : 0;
+  if (wfCostOf !== w || wfCostVer !== w.terrainVersion) {
+    const terr = w.terrain;
+    for (let i = 0; i < N; i++) {
+      const info = TERRAIN_INFO[terr[i] as TerrainType];
+      cost[i] = info !== undefined && info.passable && info.moveCost > 0 ? 1 / info.moveCost : 0;
+    }
+    wfCostOf = w;
+    wfCostVer = w.terrainVersion;
   }
   dist.fill(Infinity);
   out.fill(Infinity);
