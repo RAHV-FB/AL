@@ -21,7 +21,7 @@ import type { Simulation } from './simulation';
 import { LIMITS, TERRAIN_INFO } from './constants';
 import { tileCapacity } from './ecology';
 import { infect } from './disease';
-import { DISASTER_KINDS, TERRAIN, type Agent, type Disaster, type DisasterKind, type TerrainType } from './types';
+import { DISASTER_KINDS, TERRAIN, type Agent, type DeathCause, type Disaster, type DisasterKind, type TerrainType } from './types';
 
 /** Human-readable explanations (shown in the UI). */
 export const DISASTER_INFO: Record<DisasterKind, { label: string; icon: string; help: string }> = {
@@ -466,6 +466,7 @@ function applyImmediate(sim: Simulation, d: Disaster): void {
       break;
     case 'plague': {
       const n = plagueOutbreak(sim, d);
+      d.infected = n;
       const v = Math.min(1, d.intensity * configVirulence(sim));
       if (n > 0) {
         sim.log('disease', n >= 20 || d.radius <= 0 ? 'major' : 'bad', `Plague outbreak${where}: ${n} infected (virulence ${v.toFixed(2)}).`, at);
@@ -476,6 +477,8 @@ function applyImmediate(sim: Simulation, d: Disaster): void {
     }
     case 'meteor': {
       const [killed, injured] = meteorImpact(sim, d);
+      d.killed = killed;
+      d.injured = injured;
       sim.log('disaster', 'major', `Meteor strike: ${killed} killed, ${injured} injured.`, at);
       break;
     }
@@ -683,4 +686,32 @@ export function activeDisasterAt(sim: Simulation, x: number, y: number): Disaste
 /** Fraction 0..1 of the disaster's lifetime elapsed (≥ 1 once finished) — handy for rendering. */
 export function disasterProgress(sim: Simulation, d: Disaster): number {
   return d.duration > 0 ? Math.max(0, (sim.state.tick - d.startTick) / d.duration) : 1;
+}
+
+/** Cause of death each disaster kind brings (deaths counted on the disaster for the map). */
+const DEATH_CAUSE_OF: Record<DisasterKind, DeathCause | null> = {
+  drought: 'starvation',
+  blight: 'starvation',
+  coldsnap: 'starvation',
+  plague: 'disease',
+  meteor: 'disaster',
+  bloom: null,
+};
+
+/**
+ * Count a death on every active disaster whose area holds the agent and whose kind brings that cause
+ * (called by Simulation.killAgent). Bookkeeping only: no effect on the simulation, no RNG.
+ */
+export function noteDisasterDeath(sim: Simulation, a: Agent, cause: DeathCause): void {
+  const list = sim.state.disasters;
+  if (!Array.isArray(list) || list.length === 0) return;
+  for (const d of list) {
+    if (!d.active || DEATH_CAUSE_OF[d.kind] !== cause) continue;
+    if (d.radius > 0) {
+      const dx = a.x - d.x;
+      const dy = a.y - d.y;
+      if (dx * dx + dy * dy > d.radius * d.radius) continue;
+    }
+    d.deaths = (Number.isFinite(d.deaths) ? (d.deaths as number) : 0) + 1;
+  }
 }

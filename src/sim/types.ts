@@ -348,6 +348,14 @@ export interface Disaster {
   duration: number; // ticks
   intensity: number; // 0..1
   active: boolean;
+  /** Meteor: agents killed and injured by the impact (for the map; not part of the hash). */
+  killed?: number;
+  injured?: number;
+  /** Plague: agents infected by the outbreak. */
+  infected?: number;
+  /** Deaths inside the area (the whole map when global) while it was active, from the cause it brings:
+   * starvation for drought, blight and cold snap, disease for plague, the impact for a meteor. */
+  deaths?: number;
 }
 
 // ---------------------------------------------------------------- config

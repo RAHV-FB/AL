@@ -43,7 +43,7 @@ import {
 } from './types';
 import { generateWorld } from './world';
 import { initEnvironment, updateEnvironment, updateResources } from './ecology';
-import { updateDisasters } from './disasters';
+import { noteDisasterDeath, updateDisasters } from './disasters';
 import { updateDisease } from './disease';
 import { think, act } from './brain';
 import { updateVitals } from './lifecycle';
@@ -388,6 +388,7 @@ export class Simulation {
     c.deaths++;
     c.deathsByCause[cause] = (c.deathsByCause[cause] ?? 0) + 1;
     this.state.stats.totals.deaths++;
+    noteDisasterDeath(this, agent, cause);
     const rec = this.lineageById.get(agent.id);
     if (rec) {
       rec.deathTick = this.state.tick;

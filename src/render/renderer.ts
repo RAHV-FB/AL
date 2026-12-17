@@ -131,9 +131,7 @@ export class Renderer {
   private readonly toSX = (x: number) => (x - this.camX) * this.camZ + this.camera.viewW / 2;
   private readonly toSY = (y: number) => (y - this.camY) * this.camZ + this.camera.viewH / 2;
   /** Keeps agent labels clear of a label box (CSS px) written by another layer. */
-  private readonly reserveLabel = (x0: number, y0: number, x1: number, y1: number) => {
-    this.painter.reserve(x0, y0, x1, y1);
-  };
+  private readonly reserveLabel = (x0: number, y0: number, x1: number, y1: number): boolean => this.painter.reserve(x0, y0, x1, y1);
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
