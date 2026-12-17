@@ -8,6 +8,10 @@ import type { Simulation } from '../sim/simulation';
 import type { EventCategory, SimEvent } from '../sim/types';
 import { clockOfTick, plainText } from './analytics';
 import { icon } from './dom';
+import { Announcer, liveRegion } from './a11y';
+
+/** Screen readers hear at most one summary of new events per this many ms (the list itself is not live). */
+const ANNOUNCE_GAP_MS = 10_000;
 
 export interface EventLogPanel {
   update(sim: Simulation): void;
@@ -96,9 +100,14 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
   filterNote.hidden = true;
   container.append(filterNote);
 
+  // not a live region: at high speed dozens of rows arrive each second, so a screen reader would never
+  // stop talking. A separate polite region summarises what came in, at most once every ANNOUNCE_GAP_MS.
   const list = h('ol', 'ev-list');
-  list.setAttribute('aria-live', 'polite');
+  list.setAttribute('aria-label', 'Events, newest first');
   container.append(list);
+  const live = liveRegion(container);
+  const announcer = new Announcer((text) => (live.textContent = text), ANNOUNCE_GAP_MS);
+  let lastUpdate = -Infinity;
   const empty = h('p', 'ev-empty', 'No events yet. They appear here as they happen, newest first.');
   container.append(empty);
 
@@ -126,6 +135,7 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
     lastId = 0;
     firstId = 0;
     counts.clear();
+    announcer.clear();
     for (const c of EVENT_CATEGORIES) chipEls.get(c.id)!.btn.dataset.tip = chipTip(c);
   }
 
@@ -146,6 +156,7 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
     if (hasPos || ev.agentId !== undefined) {
       li.classList.add('ev-jump');
       li.tabIndex = 0;
+      li.setAttribute('role', 'button');
       li.dataset.tip = hasPos ? 'Show this place on the map' : 'Show this agent on the map, if it is still alive';
       const go = () => {
         if (hasPos) onJump(ev.x as number, ev.y as number);
@@ -157,7 +168,9 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
       li.addEventListener('click', go);
       li.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
+          // the row's own action only: the global Space shortcut (pause) must not run as well
           e.preventDefault();
+          e.stopPropagation();
           go();
         }
       });
@@ -167,11 +180,17 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
 
   function update(s: Simulation): void {
     const events = s.state.events;
+    const now = performance.now();
+    // a backlog (first fill, or the tab was hidden for a while) is shown but not announced
+    let quiet = now - lastUpdate > 2000 || lastId === 0;
+    lastUpdate = now;
     // new simulation, restart or load: rebuild
     if (s !== sim || (events.length && events[0].id < firstId && lastId > 0) || (events.length && events[events.length - 1].id < lastId)) {
       sim = s;
       reset();
+      quiet = true;
     }
+    announcer.flush(now);
     if (!events.length) {
       empty.hidden = list.childElementCount > 0;
       return;
@@ -187,7 +206,9 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
     for (let k = i; k < events.length; k++) {
       const cat = events[k].category;
       counts.set(cat, (counts.get(cat) ?? 0) + 1);
+      if (!quiet && !hidden.has(cat)) announcer.push(plainText(events[k].message));
     }
+    if (!quiet) announcer.flush(now);
     list.insertBefore(frag, list.firstChild);
     while (list.childElementCount > MAX_ROWS) list.lastElementChild!.remove();
     lastId = newest;

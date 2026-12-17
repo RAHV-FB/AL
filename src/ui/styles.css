@@ -802,3 +802,20 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
 @media (pointer: coarse) and (min-width: 43.8125em) {
   :root { --top-h: max(56px, 3.5rem); }
 }
+/* ---------------------------------------------------------------- accessibility: focus and motion */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+/* the map and text boxes show the same keyboard focus ring as buttons */
+canvas.world:focus-visible { outline: 2px solid var(--ochre); outline-offset: -2px; }
+.text:focus-visible, .select:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
+.pill:focus-visible, .toast-x:focus-visible, .toast-body[role='button']:focus-visible, .map-btn:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
+.pane:focus { outline: none; }
+.pane:focus-visible { outline: 2px solid var(--ochre); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -13,6 +13,8 @@
  * Heatmap (x = time, y = value bins, colour = density) and Sparkline.
  */
 
+import { chartSummary, describeTrend } from './a11y';
+
 export interface ChartTheme {
   panel: string;
   text: string;
@@ -247,6 +249,17 @@ abstract class CanvasChart<D, O extends BaseOptions> {
     this.data = data;
     this.dirty = true;
     this.paint();
+    this.describe();
+  }
+
+  /** Text alternative (role img): the chart's name, then its time span and latest values with their trend. */
+  private describe(): void {
+    const base = this.opts.ariaLabel;
+    if (!base || this.data === null) return;
+    const o = this.opts as BaseOptions & { yFormat?: (v: number) => string; valueFormat?: (v: number) => string; xFormat?: (v: number) => string; xHoverFormat?: (v: number) => string };
+    const text = chartSummary(this.data, o.yFormat ?? o.valueFormat ?? formatNum, o.xHoverFormat ?? o.xFormat);
+    const label = text ? `${base}. ${text}` : base;
+    if (this.el.getAttribute('aria-label') !== label) this.el.setAttribute('aria-label', label);
   }
 
   /** Merge option changes (applied on the next data change or invalidate()). */
@@ -1103,6 +1116,7 @@ export class Sparkline {
     this.color = opts.color ?? PALETTE[0];
     const el = document.createElement('canvas');
     el.className = 'an-spark';
+    el.setAttribute('role', 'img');
     el.style.height = `${opts.height ?? 26}px`;
     parent.appendChild(el);
     this.el = el;
@@ -1124,6 +1138,8 @@ export class Sparkline {
     this.values = values;
     if (color) this.color = color;
     this.draw();
+    const label = `Trend: ${describeTrend(values, formatNum)}`;
+    if (this.el.getAttribute('aria-label') !== label) this.el.setAttribute('aria-label', label);
   }
 
   destroy(): void {

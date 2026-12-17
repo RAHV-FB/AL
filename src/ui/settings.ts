@@ -5,6 +5,7 @@ import type { SimConfig } from '../sim/types';
 import type { App } from './app';
 import { CONFIG_TOGGLES } from './controls';
 import { exportActions } from './export';
+import { DialogFocus } from './a11y';
 import { fmtInt, fold, h, icon, slider, toggle, type SliderCtl, type ToggleCtl } from './dom';
 import { parseSeed, SEED_RULE } from './start';
 
@@ -188,10 +189,20 @@ export function buildSettings(app: App): SettingsDrawer {
   );
 
   let open = false;
+  // not modal (the map stays usable), but focus moves in on open and back to the opener on close
+  const focus = new DialogFocus();
   const set = (v: boolean) => {
+    if (v === open) {
+      if (v) sync();
+      return;
+    }
+    if (!v) focus.closed(el);
     open = v;
     el.classList.toggle('show', v);
-    if (v) sync();
+    if (v) {
+      sync();
+      focus.opened(close);
+    }
   };
 
   let lastLogLen = -1;

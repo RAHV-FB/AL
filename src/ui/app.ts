@@ -22,6 +22,7 @@ import { OVERLAYS, VIEW_TOGGLES, applyConnections, buildLayersMenu, buildToolPan
 import { buildSettings, type SettingsDrawer } from './settings';
 import { buildStartScreen, defaultDisasterRateOf, defaultSeedOf, parseSeed, SEED_RULE, type StartScreen } from './start';
 import { askConfirm, confirmOpen } from './confirm';
+import { DialogFocus, liveRegion, ownsActivationKeys, ownsArrowKeys, reducedMotion, rovingIndex, tabbables, trapTab } from './a11y';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
@@ -108,6 +109,15 @@ export class App {
   /** Pop-up notices about simulation events (Settings). */
   notices = store.get('notices') !== '0';
   helpOpen = false;
+  /** Focus bookkeeping for the Help dialog and the start screen (focus in on open, back on close). */
+  private readonly helpFocus = new DialogFocus();
+  private readonly startFocus = new DialogFocus();
+  /** Visually hidden live region for keyboard selection messages. */
+  private readonly sr: HTMLElement;
+  /** Keyboard agent selection (N, Shift+N): agents visited outward from an anchor point, and where we are. */
+  private cycle: { ax: number; ay: number; seen: number[]; pos: number } | null = null;
+  /** prefers-reduced-motion: camera moves jump instead of gliding (kept current by a media query listener). */
+  private reduceMotion = reducedMotion();
   readonly el: Record<string, HTMLElement> = {};
 
   private readonly root: HTMLElement;
@@ -177,9 +187,11 @@ export class App {
     mount.replaceChildren(this.root);
 
     // ---------------------------------------------------------- stage (canvas + map controls)
-    this.canvas = h('canvas', { class: 'world', tabindex: '0', 'aria-label': 'World map' });
-    this.stage = h('main', { class: 'stage' }, this.canvas);
+    this.canvas = h('canvas', { class: 'world', tabindex: '0', 'aria-label': 'World map', 'aria-describedby': 'map-keys' });
+    this.stage = h('main', { class: 'stage' }, this.canvas, h('p', { id: 'map-keys', class: 'sr-only' }, 'Press N to select the agent nearest the centre of the map, N again for the next one out and Shift+N to go back. Enter opens the selected agent. Arrow keys move the map.'));
+    this.sr = liveRegion(this.stage);
     this.renderer = new Renderer(this.canvas);
+    this.renderer.camera.smoothZoom = !this.reduceMotion;
     this.toaster = new Toaster(this.stage);
 
     const storedView = (() => {
@@ -269,13 +281,21 @@ export class App {
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
+    try {
+      window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => {
+        this.reduceMotion = e.matches;
+        this.camera.smoothZoom = !e.matches;
+      });
+    } catch {
+      /* no matchMedia: keep the value read at start */
+    }
     new ResizeObserver(() => this.onResize()).observe(this.stage);
     document.addEventListener('mousedown', (e) => {
       // keep keyboard shortcuts working after clicking buttons: buttons never take focus, and a
       // text box that had it gives it up (typing a seed then clicking Restart must not leave
       // every shortcut typing into the seed box)
       const t = e.target as Element | null;
-      if (t && t.closest && t.closest('button, .chip, summary')) {
+      if (t && t.closest && t.closest('button, .chip, summary, [role=button], [role=tab], [role=option]')) {
         e.preventDefault();
         const a = document.activeElement;
         if (a instanceof HTMLElement && a.matches('input:not([type=range]):not([type=checkbox]), select, textarea')) a.blur();
@@ -412,13 +432,23 @@ export class App {
       { id: 'inspector', label: 'Agent', icon: 'person' },
       { id: 'events', label: 'Events', icon: 'list' },
     ];
-    const bar = h('div', { class: 'tabs', role: 'tablist' });
+    const bar = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Side panel' });
     const panesEl = h('div', { class: 'panes' });
+    // arrow keys, Home and End move between the tabs (roving focus); the focused tab opens at once
+    bar.addEventListener('keydown', (e) => {
+      const i = tabs.findIndex((t) => t.id === this.tab);
+      const j = rovingIndex(e.key, i, tabs.length, 'horizontal');
+      if (j < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.setTab(tabs[j].id);
+      this.tabBtns.get(tabs[j].id)?.focus();
+    });
     for (const t of tabs) {
-      const b = h('button', { type: 'button', class: 'tab', role: 'tab', onclick: () => this.setTab(t.id) }, icon(t.icon, 16), h('span', null, t.label));
+      const b = h('button', { type: 'button', class: 'tab', role: 'tab', id: `tab-${t.id}`, 'aria-controls': `pane-${t.id}`, onclick: () => this.setTab(t.id) }, icon(t.icon, 16), h('span', null, t.label));
       this.tabBtns.set(t.id, b);
       bar.append(b);
-      const pane = h('div', { class: `pane pane-${t.id}`, role: 'tabpanel', 'aria-label': t.label });
+      const pane = h('div', { class: `pane pane-${t.id}`, role: 'tabpanel', id: `pane-${t.id}`, 'aria-labelledby': `tab-${t.id}`, tabindex: '-1' });
       this.panes.set(t.id, pane);
       panesEl.append(pane);
     }
@@ -499,6 +529,8 @@ export class App {
           row(['+', 'and', '-'], 'Zoom in and out'),
           row(['0'], 'Show the whole map'),
           row(['W', 'A', 'S', 'D'], 'Move the map (or the arrow keys)'),
+          row(['N'], 'Select the agent nearest the centre, then the next one out (Shift+N goes back)'),
+          row(['Enter'], 'Open the selected agent in the side panel'),
           row(['F'], 'Follow the selected agent'),
           row(['O'], 'Next data layer (Shift+O for the previous one)'),
           row(['Esc'], 'Close, deselect, back to Inspect'),
@@ -559,8 +591,21 @@ export class App {
     this.root.classList.add('start-open');
     const seed = this.sim.config.seed;
     this.start.show(this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun, this.hasRun ? this.sim.config.disasterRate : undefined);
+    this.canvas.tabIndex = -1; // the map behind the start screen is not part of the dialog
     this.relayout();
     this.fitStart(this.shownSim);
+    this.startFocus.opened(this.startFocusTarget());
+  }
+
+  /** The control that takes focus when the start screen opens: the selected experiment. */
+  private startFocusTarget(): HTMLElement | null {
+    return this.start.el.querySelector<HTMLElement>('.st-item.on') ?? this.start.el.querySelector<HTMLElement>('.st-item');
+  }
+
+  /** Focus after the start screen closes: back where it was opened from, else the map. */
+  private afterStartClosed(): void {
+    this.canvas.tabIndex = 0;
+    this.startFocus.closed(this.start.el, this.canvas);
   }
 
   /** Close the start screen without changes ("Back to current run"); before the first run it starts the selection. */
@@ -570,6 +615,7 @@ export class App {
       this.begin();
       return;
     }
+    this.afterStartClosed();
     this.startOpen = false;
     this.preview = null;
     this.root.classList.remove('start-open');
@@ -612,6 +658,7 @@ export class App {
         return;
       }
     }
+    if (this.startOpen) this.afterStartClosed();
     this.startOpen = false;
     this.preview = null;
     this.resumeState = null;
@@ -675,6 +722,7 @@ export class App {
     }
     const fromStart = this.startOpen;
     if (fromStart) {
+      this.afterStartClosed();
       this.startOpen = false;
       this.preview = null;
       this.resumeState = null;
@@ -847,6 +895,7 @@ export class App {
     const sc: ScenarioDef = known ?? { ...SCENARIOS[0], id, name: id ? `Loaded: ${id}` : 'Loaded world', tagline: 'Loaded from a save file', description: 'A world restored from a save file.', lookFor: [] };
     const fromStart = this.startOpen;
     if (fromStart) {
+      this.afterStartClosed();
       this.startOpen = false;
       this.preview = null;
       this.resumeState = null;
@@ -1074,6 +1123,7 @@ export class App {
 
   private updateTransport(): void {
     this.el.play.replaceChildren(icon(this.running ? 'pause' : 'play', 17));
+    this.el.play.setAttribute('aria-label', this.running ? 'Pause' : 'Play');
     this.el.play.classList.toggle('is-paused', !this.running);
     this.el.paused.style.display = this.running || this.startOpen ? 'none' : '';
   }
@@ -1162,7 +1212,7 @@ export class App {
   /** Smoothly move the camera centre to a world point. */
   flyTo(x: number, y: number, zoomIn = true): void {
     this.stopFollow();
-    this.flight = { fx: this.camera.x, fy: this.camera.y, tx: x, ty: y, t0: performance.now() };
+    this.flight = { fx: this.camera.x, fy: this.camera.y, tx: x, ty: y, t0: this.reduceMotion ? -Infinity : performance.now() };
     if (zoomIn && this.camera.zoom < 1.2) this.camera.setZoom(1.6);
   }
 
@@ -1227,8 +1277,12 @@ export class App {
   }
 
   showHelp(show: boolean): void {
+    if (show === this.helpOpen) return;
+    const modal = this.el.help.firstElementChild as HTMLElement;
+    if (!show) this.helpFocus.closed(modal, this.startOpen ? this.startFocusTarget() : null);
     this.helpOpen = show;
     this.el.help.classList.toggle('show', show);
+    if (show) this.helpFocus.opened(modal.querySelector<HTMLElement>('.modal-head button'));
   }
 
   setTab(t: Tab): void {
@@ -1242,6 +1296,7 @@ export class App {
     for (const [id, b] of this.tabBtns) {
       b.classList.toggle('on', id === this.tab);
       b.setAttribute('aria-selected', String(id === this.tab));
+      b.tabIndex = id === this.tab ? 0 : -1;
     }
     for (const [id, p] of this.panes) p.classList.toggle('on', id === this.tab);
   }
@@ -1526,7 +1581,16 @@ export class App {
   }
 
   private onKeyDown(e: KeyboardEvent): void {
+    // a control that handled the key itself (event rows, radio chips, tabs, the experiment list) wins
+    if (e.defaultPrevented) return;
     const t = e.target as HTMLElement | null;
+    // Tab stays inside a modal dialog: Help over everything, else the start screen
+    const modal = this.helpOpen ? (this.el.help.firstElementChild as HTMLElement) : this.startOpen ? this.start.el : null;
+    if (modal && trapTab(e, modal)) return;
+    // Space and Enter on a control with keyboard focus activate that control, not a global shortcut
+    if ((e.key === ' ' || e.key === 'Enter') && !e.ctrlKey && !e.metaKey && ownsActivationKeys(t)) return;
+    // arrow keys in a widget that uses them (radio chips, lists, tabs, sliders) must not move the map
+    if ((e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') && ownsArrowKeys(t)) return;
     const tag = t?.tagName ?? '';
     const type = tag === 'INPUT' ? (t as HTMLInputElement).type : '';
     const typing = tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && type !== 'range' && type !== 'checkbox') || Boolean(t?.isContentEditable);
@@ -1557,7 +1621,7 @@ export class App {
       // only a few keys work on the start screen
       if (k === 'Escape') {
         if (this.hasRun) this.closeStart();
-      } else if (k === 'Enter' && !(tag === 'BUTTON')) this.begin();
+      } else if (k === 'Enter' && !(tag === 'BUTTON') && !ownsActivationKeys(t)) this.begin();
       else if (k === 'h' || k === 'H' || k === '?') this.showHelp(true);
       else if (k === '+' || k === '=') this.zoomBy(ZOOM_STEP);
       else if (k === '-' || k === '_') this.zoomBy(1 / ZOOM_STEP);
@@ -1583,6 +1647,15 @@ export class App {
       case 'f':
       case 'F':
         this.toggleFollow();
+        break;
+      case 'n':
+      case 'N':
+        this.cycleAgent(e.shiftKey ? -1 : 1);
+        break;
+      case 'Enter':
+        // only from the map (or nothing focused): Enter on any other element is that element's business
+        if (!t || t === this.canvas || t === document.body) this.openSelectedAgent();
+        else handled = false;
         break;
       case 'Escape':
         // close the topmost thing; otherwise deselect and go back to Inspect
@@ -1628,10 +1701,79 @@ export class App {
         else if (PAN_CODES.has(e.code) && !e.altKey) this.keys.add(e.code);
         else handled = false;
     }
-    if (handled) {
-      e.preventDefault();
-      if (t && t !== document.body && (tag === 'BUTTON' || tag === 'INPUT')) t.blur();
+    // (a control keeps keyboard focus after a shortcut: blurring it would throw a keyboard user back to the start)
+    if (handled) e.preventDefault();
+  }
+
+  /**
+   * Keyboard selection (N, Shift+N): select the living agent nearest the centre of the view, then the next
+   * nearest one out from that same point, and so on; Shift+N walks back through the ones already visited.
+   * The walk starts again from the current centre when the selection was changed some other way.
+   */
+  cycleAgent(dir: 1 | -1): void {
+    if (this.startOpen) return;
+    const sim = this.sim;
+    let c = this.cycle;
+    if (!c || c.pos < 0 || c.seen[c.pos] !== this.view.selectedId) c = this.cycle = { ax: this.camera.x, ay: this.camera.y, seen: [], pos: -1 };
+    let p = c.pos + dir;
+    while (p >= 0 && p < c.seen.length && !sim.getAgent(c.seen[p])) p += dir;
+    if (dir < 0 && p < 0) {
+      this.confirm('That was the first agent. Press N for the next one out.', { timeout: 2600 });
+      return;
     }
+    if (p >= c.seen.length) {
+      const seen = new Set(c.seen);
+      const pick = (skip: Set<number>) => {
+        let best = -1;
+        let bestD = Infinity;
+        for (const a of sim.state.agents) {
+          if (!a.alive || skip.has(a.id)) continue;
+          const d = (a.x - c!.ax) ** 2 + (a.y - c!.ay) ** 2;
+          if (d < bestD) {
+            bestD = d;
+            best = a.id;
+          }
+        }
+        return best;
+      };
+      let id = pick(seen);
+      if (id === -1 && seen.size) {
+        // every agent visited: start the round again from the nearest
+        c.seen = [];
+        id = pick(new Set());
+      }
+      if (id === -1) {
+        this.confirm('No agents are alive.', { timeout: 2600 });
+        return;
+      }
+      c.seen.push(id);
+      p = c.seen.length - 1;
+    }
+    c.pos = p;
+    const id = c.seen[p];
+    this.select(id, true);
+    const a = sim.getAgent(id);
+    if (!a) return;
+    // bring it into view when it is off screen or under a panel
+    const cam = this.camera;
+    const s = cam.worldToScreen(a.x, a.y);
+    const ins = this.view.insets ?? { top: 0, right: 0, bottom: 0, left: 0 };
+    const m = 48;
+    if (s.x < ins.left + m || s.y < ins.top + m || s.x > cam.viewW - ins.right - m || s.y > cam.viewH - ins.bottom - m) this.flyTo(a.x, a.y, false);
+    this.sr.textContent = `${a.name} selected. ${describeAction(sim, a)} Press Enter to open it, F to follow, N for the next agent.`;
+  }
+
+  /** Enter on the map: show the selected agent in the side panel and move focus there (selects one first if none). */
+  private openSelectedAgent(): void {
+    if (this.view.selectedId === -1 || !this.sim.getAgent(this.view.selectedId)) {
+      this.cycleAgent(1);
+      return;
+    }
+    if (this.root.classList.contains('no-side')) this.showSide(true);
+    this.setTab('inspector');
+    this.updatePanel('inspector', true);
+    const pane = this.panes.get('inspector')!;
+    (tabbables(pane)[0] ?? pane).focus({ preventScroll: true });
   }
 
   private applyKeyPan(dt: number): void {
@@ -1759,8 +1901,8 @@ export class App {
     if (this.followId !== -1 && !this.startOpen) {
       const a = this.sim.getAgent(this.followId);
       if (a) {
-        // 16% of the gap per 60 Hz frame, at any frame rate (exponential smoothing over dt)
-        const k = 1 - Math.pow(0.84, dt / (1000 / 60));
+        // 16% of the gap per 60 Hz frame, at any frame rate (exponential smoothing over dt); instant with reduced motion
+        const k = this.reduceMotion ? 1 : 1 - Math.pow(0.84, dt / (1000 / 60));
         cam.x += (a.x - cam.x) * k;
         cam.y += (a.y - cam.y) * k;
       } else {

@@ -45,12 +45,16 @@ Hover over a control to see what it does, or press `H` for the list of controls.
 | `W` `A` `S` `D` or arrow keys | Move the map |
 | `+` `-` | Zoom in or out |
 | `0` | Show the whole map |
+| `N`, `Shift`+`N` | Select the agent nearest the centre of the map, then the next one out from there; `Shift`+`N` goes back |
+| `Enter` | Open the selected agent in the Agent tab and move keyboard focus there (selects the nearest agent if none is selected) |
 | `F` | Follow the selected agent (press again to stop) |
 | `[` `]` | Shrink or grow the brush |
 | `O`, `Shift`+`O` | Next or previous data layer |
 | `Esc` | Close the open menu or Settings; otherwise deselect the agent, stop following and go back to Inspect |
 | `H` or `?` | Open the list of controls |
 | `Ctrl`+`S`, `Ctrl`+`O` (`⌘` on macOS) | Save the world, or load a saved one |
+
+Everything works from the keyboard. `Tab` moves between controls, and `Space` or `Enter` presses the one with keyboard focus; on the map, or after a mouse click, `Space` pauses as usual. The other shortcuts work everywhere except in text boxes. The arrow keys move between the side panel tabs, the options of a choice and the experiments on the start screen, where `Enter` starts the highlighted experiment. The start screen and the list of controls keep focus inside them until closed, and focus goes back to where it was. Screen readers hear a short summary of new events at most every 10 seconds, the charts describe their latest values and trend, and with the system's reduce-motion setting the camera jumps instead of gliding and animations stop.
 
 ### Mouse
 
@@ -312,7 +316,7 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | `tests/core-*.test.ts` | core audit regressions: population accounting at the cap, exact replay (also through a save file), hostile interventions and save files, full-state hash, world generation per preset |
 | `tests/behavior-*.test.ts` | behavior audit regressions: emergent conflict motives, raids, timid avoidance, reachability, deposit loops, grudges, diplomacy saturation, tribe sizes |
 | `tests/eco-*.test.ts` | ecology audit regressions: spatial cold snaps, regrowth from grazed land, the breeding range gate, seasonal stability, stats records |
-| `tests/ui-*.test.ts` | UI logic: brush previews match applied radii, day labels match the clock, contrast tokens, and the Overview tab's sentences match the simulation state |
+| `tests/ui-*.test.ts` | UI logic: brush previews match applied radii, day labels match the clock, contrast tokens, the Overview tab's sentences match the simulation state, and the accessibility helpers (roving focus keys, throttled event announcements, chart text alternatives) |
 | `tests/lead-*.test.ts` | save/load continuity: mid-replay saves, pending interventions, diplomacy and epidemic event logs |
 | `tests/sim-robustness.test.ts` | edge cases: a scheduled event's repeat must be a whole number of ticks (as in save files), at most 64 living tribes, territory for tribe ids past 32,767 (and older saves with 16-bit territory still load), random disasters never centred on an agent that died this tick |
 | `tests/agent-shape.test.ts` | performance guard: live, routed, migrating and loaded agents all share createAgent's fast V8 hidden class (needs `--allow-natives-syntax`, set in `vitest.config.ts`) |
