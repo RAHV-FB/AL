@@ -200,7 +200,7 @@ try {
   await page.waitForTimeout(400);
   const sel = await ev(() => ({ id: window.app.view.selectedId, tab: document.querySelector('.tab.on')?.textContent, name: document.querySelector('.pane-inspector .insp-name')?.textContent, zoom: window.app.camera.zoom }));
   if (sel.id !== target.id) problems.push(`clicking ${target.name} selected agent ${sel.id}`);
-  if (sel.tab !== 'Agent' || sel.name !== target.name) problems.push(`the Agent tab shows "${sel.name}" on tab "${sel.tab}"`);
+  if (sel.tab !== 'Creature' || sel.name !== target.name) problems.push(`the Creature tab shows "${sel.name}" on tab "${sel.tab}"`);
   log(`  selected ${sel.name} at zoom ${sel.zoom.toFixed(2)}, tab ${sel.tab}`);
 
   // a clean frame: no hint, no notice, the pointer off the map

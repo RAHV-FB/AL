@@ -146,7 +146,7 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
     if (hasPos || ev.agentId !== undefined) {
       li.classList.add('ev-jump');
       li.tabIndex = 0;
-      li.dataset.tip = hasPos ? 'Show this place on the map' : 'Show this agent on the map, if it is still alive';
+      li.dataset.tip = hasPos ? 'Show this place on the map' : 'Show this creature on the map, if it is still alive';
       const go = () => {
         if (hasPos) onJump(ev.x as number, ev.y as number);
         else if (sim && ev.agentId !== undefined) {

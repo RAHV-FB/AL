@@ -415,7 +415,7 @@ export class AgentPainter {
       const sx = (a.x - camX) * zoom + hx;
       const sy = (a.y - camY) * zoom + hy;
       if (sx < -40 || sx > vw + 40 || sy < -20 || sy > vh + 20) continue;
-      const name = a.name || `Agent ${a.id}`;
+      const name = a.name || `Creature ${a.id}`;
       let w = this.widths.get(name);
       if (w === undefined) {
         w = ctx.measureText(name).width;
@@ -473,7 +473,7 @@ export class AgentPainter {
   }
 
   private drawSelectedLabel(ctx: CanvasRenderingContext2D, a: Agent, sx: number, ty: number, withAction: boolean): void {
-    const name = a.name || `Agent ${a.id}`;
+    const name = a.name || `Creature ${a.id}`;
     const act = withAction ? actionText(a) : null;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';

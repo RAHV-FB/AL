@@ -2,8 +2,8 @@ import { TERRAIN, type TerrainInfo, type TerrainType } from './types';
 
 /** Terrain rules (shared by ecology, brain movement, rendering, UI help). */
 export const TERRAIN_INFO: Record<TerrainType, TerrainInfo> = {
-  [TERRAIN.DeepWater]: { name: 'Deep water', passable: false, moveCost: 0, maxFood: 0, regen: 0, color: [18, 42, 74], description: 'Water too deep to wade through. Agents cannot cross it, so it keeps populations apart.' },
-  [TERRAIN.Water]: { name: 'Shallows', passable: true, moveCost: 0.45, maxFood: 1.5, regen: 0.6, color: [36, 86, 124], description: 'Shallow water that agents can wade through, very slowly. Holds a little food.' },
+  [TERRAIN.DeepWater]: { name: 'Deep water', passable: false, moveCost: 0, maxFood: 0, regen: 0, color: [18, 42, 74], description: 'Water too deep to wade through. Creatures cannot cross it, so it keeps populations apart.' },
+  [TERRAIN.Water]: { name: 'Shallows', passable: true, moveCost: 0.45, maxFood: 1.5, regen: 0.6, color: [36, 86, 124], description: 'Shallow water that creatures can wade through, very slowly. Holds a little food.' },
   [TERRAIN.Sand]: { name: 'Sand', passable: true, moveCost: 0.85, maxFood: 2, regen: 0.5, color: [176, 160, 112], description: 'Beaches and dunes with little food.' },
   [TERRAIN.Grass]: { name: 'Grassland', passable: true, moveCost: 1, maxFood: 10, regen: 1, color: [70, 122, 60], description: 'Fertile plains that are easy to cross. Food is plentiful and regrows fast.' },
   [TERRAIN.Forest]: { name: 'Forest', passable: true, moveCost: 0.7, maxFood: 16, regen: 0.7, color: [34, 84, 46], description: 'Lots of food, but slow to cross and slower to regrow than grassland.' },

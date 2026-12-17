@@ -12,19 +12,19 @@ export const OVERLAYS: { value: OverlayKind; label: string; tip: string }[] = [
   { value: 'none', label: 'None', tip: 'The plain map.' },
   { value: 'food', label: 'Food', tip: 'Food standing on each tile. Brighter means more. Watch grazed land and regrowth.' },
   { value: 'fertility', label: 'Fertility', tip: 'How much food each tile can hold and how fast it regrows. Overgrazing wears it down.' },
-  { value: 'density', label: 'Density', tip: 'Where agents crowd together.' },
+  { value: 'density', label: 'Density', tip: 'Where creatures crowd together.' },
   { value: 'territory', label: 'Territory', tip: 'Land claimed by each tribe, in tribe colors.' },
-  { value: 'disease', label: 'Disease', tip: 'Infected agents and where the disease spreads.' },
+  { value: 'disease', label: 'Disease', tip: 'Infected creatures and where the disease spreads.' },
   { value: 'climate', label: 'Climate', tip: 'Where droughts, blights, abundance and cold snaps change plant growth.' },
 ];
 
 /** Map toggles in the Layers menu (view flags, remembered per viewer). */
 export const VIEW_TOGGLES: { key: string; label: string; tip: string }[] = [
   { key: 'showCamps', label: 'Tribe camps', tip: 'Camp markers with the tribe name and its stored food.' },
-  { key: 'showLabels', label: 'Names', tip: 'Agent names and what they are doing, when you zoom in close.' },
-  { key: 'showConnections', label: 'Connections', tip: "Lines between agents with strong ties when you zoom in: family, friends and enemies. The selected agent's ties always show." },
-  { key: 'showTrails', label: 'Trails and routes', tip: 'The path behind the selected agent, and the route it plans around rivers, lakes and walls.' },
-  { key: 'showVision', label: 'Vision radius', tip: 'How far the selected agent can see.' },
+  { key: 'showLabels', label: 'Names', tip: 'Creature names and what they are doing, when you zoom in close.' },
+  { key: 'showConnections', label: 'Connections', tip: "Lines between creatures with strong ties when you zoom in: family, friends and enemies. The selected creature's ties always show." },
+  { key: 'showTrails', label: 'Trails and routes', tip: 'The path behind the selected creature, and the route it plans around rivers, lakes and walls.' },
+  { key: 'showVision', label: 'Vision radius', tip: 'How far the selected creature can see.' },
   { key: 'showMinimap', label: 'Minimap', tip: 'The whole world in a corner of the map. Click or drag on it to move the view.' },
 ];
 
@@ -32,8 +32,8 @@ export const VIEW_TOGGLES: { key: string; label: string; tip: string }[] = [
 export const CONFIG_TOGGLES: { key: 'overgrazing' | 'seasons' | 'dayNight' | 'tribesEnabled'; label: string; tip: string }[] = [
   { key: 'overgrazing', label: 'Overgrazing', tip: 'Land grazed bare loses fertility and slowly turns barren. When off, land always recovers.' },
   { key: 'seasons', label: 'Seasons', tip: 'Plant growth and temperature change through spring, summer, autumn and winter. When off, it is always a mild spring.' },
-  { key: 'dayNight', label: 'Day / night', tip: 'At night agents see less and tend to rest.' },
-  { key: 'tribesEnabled', label: 'Tribes', tip: 'Agents can found, join and split tribes with camps, shared food stores, territory and wars.' },
+  { key: 'dayNight', label: 'Day / night', tip: 'At night creatures see less and tend to rest.' },
+  { key: 'tribesEnabled', label: 'Tribes', tip: 'Creatures can found, join and split tribes with camps, shared food stores, territory and wars.' },
 ];
 
 /** View flags persisted per viewer (overlay excluded). */
@@ -62,6 +62,12 @@ export interface ToolPanel {
 
 const fmtDays = (v: number): string => `${v} ${v === 1 ? 'day' : 'days'}`;
 
+/** Brush radius (world units) as the circle's width in map tiles: "10 tiles wide". */
+export function brushText(radius: number, tileSize: number): string {
+  const n = Math.max(1, Math.round((2 * radius) / Math.max(1, tileSize || 8)));
+  return `${n} ${n === 1 ? 'tile' : 'tiles'} wide`;
+}
+
 export function buildToolPanel(app: App): ToolPanel {
   const title = h('div', { class: 'tp-title' });
   const how = h('p', { class: 'tp-how' });
@@ -76,8 +82,8 @@ export function buildToolPanel(app: App): ToolPanel {
     max: 320,
     step: 1,
     value: app.settings.radius,
-    help: `Radius of the circle in world units (a tile is ${app.sim.state.world.tileSize} units). Keys [ and ], or Alt and the mouse wheel.`,
-    fmt: (v) => `${Math.round(v)} units`,
+    help: `How wide the circle is, in tiles (the small squares of the map). Exactly: its radius in world units, a tile being ${app.sim.state.world.tileSize} units. Keys [ and ], or Alt and the mouse wheel.`,
+    fmt: (v) => brushText(v, app.sim.state.world.tileSize),
     onInput: (v) => app.setRadius(v),
   });
 
@@ -166,7 +172,8 @@ export function buildToolPanel(app: App): ToolPanel {
     radius.set(app.settings.radius);
     const eff = Math.round(effectiveRadius(app.tool.id, app.settings));
     const capped = eff < Math.round(app.settings.radius);
-    radius.el.querySelector('.ctl-val')!.textContent = capped ? `${eff} units (meteor limit)` : `${Math.round(app.settings.radius)} units`;
+    const tile = app.sim.state.world.tileSize;
+    radius.el.querySelector('.ctl-val')!.textContent = capped ? `${brushText(eff, tile)} (meteor limit)` : brushText(app.settings.radius, tile);
   };
 
   return { el, onToolChanged, sync };

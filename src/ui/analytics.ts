@@ -118,7 +118,7 @@ export const GENE_LABELS: Record<GeneName, string> = {
   hue: 'Hue',
 };
 export const GENE_DESCRIPTIONS: Record<GeneName, string> = {
-  speed: 'Movement speed. A fast agent reaches food first but burns more energy.',
+  speed: 'Movement speed. A fast creature reaches food first but burns more energy.',
   size: 'Body size. More strength and health, but more food to stay alive.',
   perception: 'How far it sees food and danger.',
   metabolism: 'Metabolic rate. It heals faster but gets hungry sooner.',
@@ -309,7 +309,7 @@ export function tribeSummaries(sim: Simulation): TribeSummary[] {
       .sort(bySize);
     const parts: string[] = [];
     if (atWar.length) parts.push(`at war with ${listNames(atWar.map(nameOf))}`);
-    if (hostile.length) parts.push(`hostile toward ${listNames(hostile.map(nameOf))}`);
+    if (hostile.length) parts.push(`on bad terms with ${listNames(hostile.map(nameOf))}`);
     if (allied.length) parts.push(`allied with ${listNames(allied.map(nameOf))}`);
     let relations = parts.join('; ');
     if (!relations) relations = living.length > 1 ? 'at peace' : 'the only tribe';
@@ -367,10 +367,10 @@ export function describeNow(sim: Simulation): string[] {
   const tribes = members.size;
 
   // 1. who is alive
-  if (pop === 0) add(0, 0, 'No agents are alive.');
-  else if (tribes === 0) add(0, 0, `${plural(pop, 'agent')} ${pop === 1 ? 'is' : 'are'} alive${s.config.tribesEnabled ? ', none of them in a tribe' : ''}.`);
-  else if (loners === 0) add(0, 0, `${plural(pop, 'agent')} ${pop === 1 ? 'lives' : 'live'} in ${plural(tribes, 'tribe')}.`);
-  else add(0, 0, `${plural(pop, 'agent')}: ${fmtInt(pop - loners)} in ${plural(tribes, 'tribe')} and ${fmtInt(loners)} on ${loners === 1 ? 'its' : 'their'} own.`);
+  if (pop === 0) add(0, 0, 'No creatures are alive.');
+  else if (tribes === 0) add(0, 0, `${plural(pop, 'creature')} ${pop === 1 ? 'is' : 'are'} alive${s.config.tribesEnabled ? ', none of them in a tribe' : ''}.`);
+  else if (loners === 0) add(0, 0, `${plural(pop, 'creature')} ${pop === 1 ? 'lives' : 'live'} in ${plural(tribes, 'tribe')}.`);
+  else add(0, 0, `${plural(pop, 'creature')}: ${fmtInt(pop - loners)} in ${plural(tribes, 'tribe')} and ${fmtInt(loners)} on ${loners === 1 ? 'its' : 'their'} own.`);
 
   // 2. change over the last day (or since the first sample when the run is younger than a day)
   const samples = s.stats.samples;
@@ -419,8 +419,8 @@ export function describeNow(sim: Simulation): string[] {
       /* informational only */
     }
     if (Number.isFinite(feed)) {
-      if (feed < 1) text += '; its regrowth could not feed a single agent right now';
-      else text += `; its regrowth could feed at most about ${fmtInt(roundAbout(feed))} agents${pop > feed ? ', fewer than are alive now' : ''}`;
+      if (feed < 1) text += '; its regrowth could not feed a single creature right now';
+      else text += `; its regrowth could feed at most about ${fmtInt(roundAbout(feed))} creatures${pop > feed ? ', fewer than are alive now' : ''}`;
     }
     add(2, 5, `${text}.`);
   }
@@ -449,7 +449,7 @@ export function describeNow(sim: Simulation): string[] {
     if (ep && ep.active) {
       const dead = ep.deaths > 0 ? `, ${fmtInt(ep.deaths)} dead so far` : '';
       add(4, 3, `${ep.pandemic ? 'A pandemic' : 'An epidemic'} is spreading: ${fmtInt(infected)} infected now${dead}.`);
-    } else add(4, 3, `${plural(infected, 'agent')} ${infected === 1 ? 'is' : 'are'} sick.`);
+    } else add(4, 3, `${plural(infected, 'creature')} ${infected === 1 ? 'is' : 'are'} sick.`);
   }
 
   // 6. disasters (and abundance) under way; meteor strikes are instant, the event log reports them
@@ -596,12 +596,12 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const spark = new Sparkline(root, { color, height: 16, zero: true });
     return { root, value, spark };
   };
-  const kPop = keyRow('Population', 'Agents alive now, and the recent trend.');
+  const kPop = keyRow('Population', 'Creatures alive now, and the recent trend.');
   const kBirths = keyRow('Births per day', 'Births over the last day.');
   const kDeaths = keyRow('Deaths per day', 'Deaths over the last day.');
   const kTribes = keyRow('Tribes', 'Tribes with at least one living member.');
-  const kGen = keyRow('Highest generation', 'The highest generation among living agents. Founders are generation 0.');
-  const kInf = keyRow('Infected', 'Agents carrying a disease now.');
+  const kGen = keyRow('Highest generation', 'The highest generation among living creatures. Founders are generation 0.');
+  const kInf = keyRow('Infected', 'Creatures carrying a disease now.');
   const kFood = keyRow('Food', 'Plant food on the map, as a share of what the land can hold.');
 
   // --- population chart
@@ -698,7 +698,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   ]);
 
   // vitals
-  const secVit = section('Health, energy and hunger', 'Averages over the living agents, from 0 to 100%. Hunger rises before starvation deaths do.');
+  const secVit = section('Health, energy and hunger', 'Averages over the living creatures, from 0 to 100%. Hunger rises before starvation deaths do.');
   const vitLegend = h('div', 'an-legend');
   secVit.append(vitLegend);
   renderLegend(vitLegend, [
@@ -787,8 +787,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   });
 
   // behaviour
-  const secBeh = section('Behavior', 'What the agents are doing right now, and how many hold each role over time.');
-  const actChart = new BarChart(sub(secBeh, 'Doing now'), { height: 190, orientation: 'horizontal', color: COLORS.sage, showShare: true, ariaLabel: 'What agents are doing now' });
+  const secBeh = section('Behavior', 'What the creatures are doing right now, and how many hold each role over time.');
+  const actChart = new BarChart(sub(secBeh, 'Doing now'), { height: 190, orientation: 'horizontal', color: COLORS.sage, showShare: true, ariaLabel: 'What creatures are doing now' });
   const roleWrap = sub(secBeh, 'Roles over time');
   const roleChart = new StackedAreaChart(roleWrap, { height: 130, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Roles over time' });
   const roleLegend = h('div', 'an-legend');
@@ -834,7 +834,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   function updateKeys(s: Simulation): void {
     const sum = currentSummary(s);
     setText(kPop.value, fmtInt(sum.population));
-    kPop.root.dataset.tip = `Agents alive now, and the recent trend. The highest so far was ${fmtInt(sum.peakPopulation)}, on day ${dayOfTick(s, sum.peakTick)}.`;
+    kPop.root.dataset.tip = `Creatures alive now, and the recent trend. The highest so far was ${fmtInt(sum.peakPopulation)}, on day ${dayOfTick(s, sum.peakTick)}.`;
     // in the first hours a rate per day would be extrapolated from a few ticks: show the counts so far
     const young = s.state.tick < Math.max(1, s.config.dayLength || 600) / 4;
     setText(kBirths.value, young ? `${fmtInt(sum.totalBirths)} so far` : rateFmt(sum.birthsPerDay));
@@ -843,7 +843,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     kDeaths.root.dataset.tip = young ? 'Deaths since the start. The rate per day shows once the run is a few hours old.' : `Deaths over the last day. ${fmtInt(sum.totalDeaths)} since the start.`;
     setText(kTribes.value, fmtInt(sum.tribes));
     setText(kGen.value, fmtInt(sum.maxGeneration));
-    kGen.root.dataset.tip = `The highest generation among living agents (average ${sum.meanGeneration.toFixed(1)}). Founders are generation 0.`;
+    kGen.root.dataset.tip = `The highest generation among living creatures (average ${sum.meanGeneration.toFixed(1)}). Founders are generation 0.`;
     setText(kInf.value, sum.population && sum.infected ? `${fmtInt(sum.infected)} (${formatPct(sum.infected / sum.population)})` : fmtInt(sum.infected));
     kInf.root.classList.toggle('an-alert', sum.infected > 0 && sum.infected >= sum.population * 0.1);
     setText(kFood.value, landShare);
@@ -922,7 +922,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
         overlay: mean,
         overlayLabel: 'Average',
         rowLabel: (r) => `Value ${(r / HIST_BINS).toFixed(1)} to ${((r + 1) / HIST_BINS).toFixed(1)}`,
-        valueLabel: (v) => `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}% of agents`,
+        valueLabel: (v) => `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}% of creatures`,
       },
       gkey,
     );

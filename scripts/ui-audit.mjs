@@ -483,7 +483,7 @@ async function pickSpeed(i) {
 
 const SPEED_LABELS = ['1/4x', '1/2x', '1x', '2x', '4x', '8x', '16x', '32x', '64x', 'Max'];
 const TOOL_IDS = ['inspect', 'spawn', 'remove', 'addFood', 'removeFood', 'fertilize', 'terrain', 'disaster', 'bless'];
-const TOOL_NAMES = ['Inspect', 'Add agents', 'Remove agents', 'Add food', 'Remove food', 'Fertilize', 'Paint terrain', 'Disaster', 'Bless or smite'];
+const TOOL_NAMES = ['Inspect', 'Add creatures', 'Remove creatures', 'Add food', 'Remove food', 'Fertilize', 'Paint terrain', 'Disaster', 'Heal or kill'];
 const TOOL_SLIDERS = {
   inspect: null,
   spawn: ['Group size', 'Brush size'],
@@ -834,7 +834,7 @@ try {
       const st = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.speed-menu')), subs: [...document.querySelectorAll('.speed-menu .menu-sub')].map((s) => s.textContent) }));
       await page.keyboard.press('Escape');
       assert(labels.join(' ') === SPEED_LABELS.join(' '), `labels ${labels.join(' ')}`);
-      assert(st.shown && st.subs[2] === '30 ticks per second' && st.subs[9] === 'as fast as possible', JSON.stringify(st));
+      assert(st.shown && st.subs[2] === 'a day every 20 s' && st.subs[9] === 'as fast as possible', JSON.stringify(st));
       assert(!(await page.locator('.speed-menu').isVisible()), 'Esc did not close the speed menu');
       return labels.join(' ');
     });
@@ -882,8 +882,8 @@ try {
     await check('help button opens the controls list; the close button closes it', async () => {
       await page.locator('.topbar').getByRole('button', { name: 'Help' }).click();
       await page.locator('.modal-back.show').waitFor({ state: 'visible', timeout: 2000 });
-      const st = await ev(() => ({ rows: document.querySelectorAll('.modal .key-row').length, heads: [...document.querySelectorAll('.modal h3')].map((x) => x.textContent), title: document.querySelector('.modal h2').textContent }));
-      assert(st.rows >= 25 && st.title === 'Controls' && st.heads.join(',') === 'Mouse,Tools,Keyboard', JSON.stringify(st));
+      const st = await ev(() => ({ rows: document.querySelectorAll('.modal .key-row').length, heads: [...document.querySelectorAll('.modal .key-grid h3')].map((x) => x.textContent), guide: [...document.querySelectorAll('.modal .help-h')].map((x) => x.textContent), title: document.querySelector('.modal h2').textContent }));
+      assert(st.rows >= 25 && st.title === 'Help' && st.heads.join(',') === 'Mouse,Tools,Keyboard' && st.guide.join(',') === 'What am I looking at?,Map key,Things to try,A few words,Controls', JSON.stringify(st));
       await page.locator('.modal').getByRole('button', { name: 'Close' }).click();
       assert(!(await page.locator('.modal-back').isVisible()), 'overlay still visible after close');
       return `${st.rows} rows: ${st.heads.join(', ')}`;
@@ -940,7 +940,7 @@ try {
       assert(/^Day [\d,]+(, (spring|summer|autumn|winter))?, year \d+$/.test(r.clock), `clock "${r.clock}"`);
       assert(r.clock.startsWith(`Day ${r.day.toLocaleString('en-US')},`) && r.clock.endsWith(`year ${r.year}`), `clock "${r.clock}" vs day ${r.day}, year ${r.year}`);
       assert(r.icon, 'no sun or moon icon');
-      assert(r.pop === `${r.n.toLocaleString('en-US')} ${r.n === 1 ? 'agent' : 'agents'}`, `"${r.pop}" vs ${r.n}`);
+      assert(r.pop === `${r.n.toLocaleString('en-US')} ${r.n === 1 ? 'creature' : 'creatures'}`, `"${r.pop}" vs ${r.n}`);
       assert(/Tick [\d,]+/.test(r.tip), `clock tooltip "${r.tip}"`);
       assert(!/\b(TPS|FPS)\b/.test(r.top), 'TPS or FPS still in the top bar');
       return `${r.clock}, ${r.pop}`;
@@ -1032,7 +1032,7 @@ try {
       assert(st.tool === 'inspect' && !st.shown, JSON.stringify(st));
     });
 
-    await check('inspect: a click selects the agent under the cursor and opens the Agent tab', async () => {
+    await check('inspect: a click selects the agent under the cursor and opens the Creature tab', async () => {
       await page.keyboard.press('1');
       await setTab('Overview');
       const a = await ev(() => {
@@ -1044,8 +1044,8 @@ try {
       await frames(2);
       const st = await ev(() => ({ sel: window.app.view.selectedId, tab: document.querySelector('.tab.on')?.textContent, name: document.querySelector('.pane-inspector .insp-name')?.textContent ?? '' }));
       assert(st.sel === a.id, `selected ${st.sel}, wanted ${a.id}`);
-      assert(st.tab === 'Agent', `tab ${st.tab}`);
-      assert(st.name === a.name, `Agent tab shows "${st.name}"`);
+      assert(st.tab === 'Creature', `tab ${st.tab}`);
+      assert(st.name === a.name, `Creature tab shows "${st.name}"`);
       return a.name;
     });
     await check('inspect: clicking an agent opens a hidden side panel', async () => {
@@ -1058,7 +1058,7 @@ try {
       await clickWorld(a.x, a.y, { zoom: 3 });
       await frames(3);
       const st = await ev(() => ({ side: getComputedStyle(document.querySelector('.side')).display !== 'none', sel: window.app.view.selectedId, tab: document.querySelector('.tab.on')?.textContent }));
-      assert(st.side && st.sel === a.id && st.tab === 'Agent', JSON.stringify(st));
+      assert(st.side && st.sel === a.id && st.tab === 'Creature', JSON.stringify(st));
     });
     await check('inspect: a click on empty ground deselects', async () => {
       const g = await ev(() => window.__ui.findTerrain(window.__ui.TERRAIN.Grass, 2, undefined, undefined, 30));
@@ -1482,7 +1482,7 @@ try {
       await setRange(slider('.tool-panel', 'Brush size'), 60);
       assert(iv.kind === 'disaster' && iv.disaster === 'meteor', JSON.stringify(iv));
       assert(preview === iv.radius, `brush preview radius ${preview} but the meteor hits radius ${iv.radius}`);
-      assert(st0.size === `${iv.radius} units (meteor limit)`, `brush size shows "${st0.size}" for an impact radius of ${iv.radius}`);
+      assert(st0.size === `${Math.max(1, Math.round((2 * iv.radius) / 8))} tiles wide (meteor limit)`, `brush size shows "${st0.size}" for an impact radius of ${iv.radius}`);
       assert(!st0.dur && !st0.whole && st0.note === 'A meteor always strikes one spot.', `meteor options ${JSON.stringify(st0)}`);
       assert(after.preview === 250 && after.dur && after.whole, `after switching to Drought: ${JSON.stringify(after)}`);
       return `preview ${preview} = impact ${iv.radius}`;
@@ -1543,7 +1543,7 @@ try {
       const iv = await ev(() => window.app.sim.state.interventionLog.at(-1).intervention);
       assert(iv.kind === 'removeFood' && iv.radius === 33, JSON.stringify(iv));
       const shown = await sliderVal('.tool-panel', 'Brush size').textContent();
-      assert(shown === '33 units', `brush size shows "${shown}"`);
+      assert(shown === '8 tiles wide', `brush size shows "${shown}"`);
     });
     await check('[ and ] keys resize the brush', async () => {
       await page.locator('canvas.world').focus();
@@ -1947,7 +1947,7 @@ try {
       await page.mouse.dblclick(p.x, p.y);
       await settle();
       const st = await ev(() => ({ f: window.app.followId, s: window.app.view.selectedId, z: window.app.camera.zoom, pill: window.__ui.visible(document.querySelectorAll('.pills .pill')[1]), pillText: document.querySelectorAll('.pills .pill')[1].textContent, tab: document.querySelector('.tab.on')?.textContent }));
-      assert(st.f === a.id && st.s === a.id && st.tab === 'Agent', JSON.stringify(st));
+      assert(st.f === a.id && st.s === a.id && st.tab === 'Creature', JSON.stringify(st));
       approx(st.z, 5, 0.01, 'zoom');
       assert(st.pill && st.pillText.startsWith('Following '), `follow pill "${st.pillText}"`);
       await page.locator('.pills .pill').nth(1).click();
@@ -2253,7 +2253,7 @@ try {
     await fresh('eden', 12345, 1500);
     await check('with nothing selected it asks to click an agent', async () => {
       await ev(() => window.app.select(-1));
-      await setTab('Agent');
+      await setTab('Creature');
       const t = await ev(() => {
         const e = document.querySelector('.pane-inspector .insp-empty');
         return e && window.__ui.visible(e) ? e.textContent : '';
@@ -2295,7 +2295,7 @@ try {
       assert(st.utils >= 2 && st.genes === 12, `${st.utils} options, ${st.genes} genes`);
       assert(['Now', 'Why', 'Relationships', 'Family'].every((n) => st.heads.includes(n)), `sections ${st.heads}`);
       assert(st.folds.join(',') === 'Genes,Skills and lifetime,Life story', `folds ${st.folds}`);
-      assert(st.btns.join(',') === 'Follow,Show on map,Bless,Smite', `buttons ${st.btns}`);
+      assert(st.btns.join(',') === 'Follow,Show on map,Heal,Kill', `buttons ${st.btns}`);
       return `${st.name}, ${st.tribe}: ${st.doing}`;
     });
     await check('clicking a relative selects it and shows it on the map', async () => {
@@ -2313,7 +2313,7 @@ try {
         return { sel: window.app.view.selectedId, name: document.querySelector('.pane-inspector .insp-name')?.textContent, d: a ? Math.hypot(a.x - window.app.camera.x, a.y - window.app.camera.y) : -1, z: window.app.camera.targetZoom };
       });
       assert(st.sel !== fam.id && st.sel !== -1, `selection ${st.sel}`);
-      assert(st.name === target, `Agent tab shows ${st.name}, clicked ${target}`);
+      assert(st.name === target, `Creature tab shows ${st.name}, clicked ${target}`);
       assert(st.d >= 0 && st.d < 6 && st.z >= 3 - 1e-9, `camera ${st.d.toFixed(1)} units away at zoom ${st.z}`);
       return `${target}`;
     });
@@ -2333,14 +2333,14 @@ try {
       });
       assert(st.d < 6 && st.z >= 3 - 1e-9 && st.f === -1, JSON.stringify(st));
     });
-    await check('Bless heals and feeds it', async () => {
+    await check('Heal (bless) heals and feeds it', async () => {
       const before = await ev(() => {
         const a = window.app.sim.getAgent(window.app.view.selectedId);
         a.food = a.traits.maxFood * 0.3; // make the effect observable
         a.health = a.traits.maxHealth * 0.5;
         return { food: a.food, hp: a.health, t: window.app.sim.tick };
       });
-      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Bless') }).click();
+      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Heal') }).click();
       await waitTick(before.t + 1);
       const r = await ev(() => {
         const a = window.app.sim.getAgent(window.app.view.selectedId);
@@ -2351,10 +2351,10 @@ try {
       const meter = await page.locator('.pane-inspector .insp-m-health .insp-meter-val').textContent();
       assert(meter === `${Math.round(r.hp)} of ${Math.round(r.maxHp)}`, `health meter "${meter}"`);
     });
-    await check('Smite kills it; the tab shows the death and disables the buttons', async () => {
+    await check('Kill (smite) kills it; the tab shows the death and disables the buttons', async () => {
       const t0 = await tick();
       const id = await ev(() => window.app.view.selectedId);
-      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Smite') }).click();
+      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Kill') }).click();
       await waitTick(t0 + 1);
       await sleep(400);
       const st = await ev(
@@ -3082,9 +3082,9 @@ try {
       const a = window.app.sim.state.agents.find((x) => x.relationships.length > 2 && x.history.length > 1) || window.app.sim.state.agents[0];
       window.app.select(a.id);
     });
-    await setTab('Agent');
+    await setTab('Creature');
     for (const s of await page.locator('.pane-inspector summary.insp-sec-title').all()) await s.click();
-    await take('Agent');
+    await take('Creature');
     await setTab('Events');
     await take('Events');
     await openMore();
@@ -3343,7 +3343,7 @@ try {
           await page.keyboard.press('Escape');
           await ev(() => window.app.select(window.app.sim.state.agents[0].id));
           await sleep(300);
-          for (const tab of ['Agent', 'Overview', 'Events']) {
+          for (const tab of ['Creature', 'Overview', 'Events']) {
             await setTab(tab);
             await sleep(250);
             fails.push(...(await ev(contrastAudit)));
