@@ -168,7 +168,9 @@ describe('scenario presets', () => {
       const sim = Simulation.create({ scenario: copy, seed: 1 });
       sim.run(4 + copy.scheduled.length);
       const messages = sim.state.events.map((e) => e.message);
-      for (const e of copy.scheduled) expect(messages, `${sc.id}: "${e.note}"`).toContain(e.note);
+      // a note is logged on its own, or (scheduled disasters) opens the disaster's single start entry
+      const logged = (note: string) => messages.some((m) => m === note || m.startsWith(`${note.replace(/[.!?]$/, '')} (`) || m.startsWith(`${note} `));
+      for (const e of copy.scheduled) expect(logged(e.note!), `${sc.id}: "${e.note}"`).toBe(true);
       for (const e of copy.scheduled.filter((x) => x.repeat)) {
         expect(sim.state.scheduled.some((x) => x.note === e.note && x.tick > sim.tick), `${sc.id}: repeating "${e.note}"`).toBe(true);
       }

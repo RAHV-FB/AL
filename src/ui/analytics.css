@@ -968,6 +968,7 @@ span.insp-person {
 .ev-hide-evolution .ev-c-evolution,
 .ev-hide-environment .ev-c-environment,
 .ev-hide-intervention .ev-c-intervention,
+.ev-hide-scenario .ev-c-scenario,
 .ev-hide-record .ev-c-record {
   display: none;
 }

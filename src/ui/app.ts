@@ -244,9 +244,10 @@ export class App {
     this.startView = { ...this.view, overlay: 'none', selectedId: -1, hoverId: -1, brush: null, showMinimap: false, showLegend: false, insets: { top: 0, right: 0, bottom: 0, left: 0 } };
     this.supportsMinimap = detectMinimap(this.renderer);
 
-    this.painter = new Painter((x, y) => {
+    this.painter = new Painter((x, y, stroke) => {
       const iv = brushIntervention(this.tool.id, this.settings, x, y, this.sim.config.dayLength);
-      if (iv) this.enqueue(iv);
+      // the stroke id groups one drag's stamps into one event-log entry (kinds without strokes drop it)
+      if (iv) this.enqueue({ ...iv, stroke } as Intervention);
     });
 
     // ---------------------------------------------------------- simulation (always exists)

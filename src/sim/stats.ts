@@ -14,6 +14,7 @@
  */
 import type { Simulation } from './simulation';
 import { LIMITS, TERRAIN_INFO } from './constants';
+import { updateChronicle } from './chronicle';
 import {
   DEATH_CAUSES,
   GENE_COUNT,
@@ -102,6 +103,7 @@ export function updateStats(sim: Simulation): void {
   const sample = takeSample(sim);
   resetCounters(st);
   detectEvents(sim, st.samples, sample);
+  updateChronicle(sim, sample);
   st.samples.push(sample);
   if (st.samples.length > LIMITS.statSamples) compactSamples(st.samples, LIMITS.statSamples);
 }

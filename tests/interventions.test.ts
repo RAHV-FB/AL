@@ -286,7 +286,8 @@ describe('disaster', () => {
     expect(d.radius).toBeLessThanOrEqual(Math.max(sim.worldW, sim.worldH));
     expect(d.intensity).toBeLessThanOrEqual(1);
     expect(d.duration).toBeGreaterThanOrEqual(1);
-    expect(sim.state.events.some((e) => e.category === 'intervention' && e.message.includes('Drought'))).toBe(true);
+    // one start entry, filed with the disasters and saying who started it (no separate "triggered" entry)
+    expect(sim.state.events.some((e) => e.category === 'disaster' && e.message.startsWith('You started a severe drought'))).toBe(true);
     applyIntervention(sim, { kind: 'disaster', disaster: 'volcano' as never, x: p.x, y: p.y, radius: 10, intensity: 1, duration: 10 });
     expect(sim.state.disasters.length).toBe(n0 + 1);
   });

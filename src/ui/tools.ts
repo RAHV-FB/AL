@@ -170,25 +170,40 @@ export function brushIntervention(tool: ToolId, s: ToolSettings, x: number, y: n
  * Throttled drag painter: stamps along the pointer path at most every ~40 ms,
  * spaced radius/2 apart (interpolated so fast strokes leave no gaps), and
  * repeats while held still for accumulating ("airbrush") tools.
+ * Every stamp of one drag (begin … end) carries the same stroke id, so the
+ * simulation logs the whole drag as one event-log entry.
  */
 export class Painter {
   private active = false;
   private lx = 0;
   private ly = 0;
   private lt = 0;
+  /** Id of the current (or last) stroke; starts from a time-based value so ids stay distinct across page loads. */
+  private strokeId: number;
 
-  constructor(private emit: (x: number, y: number) => void) {}
+  constructor(
+    private emit: (x: number, y: number, stroke: number) => void,
+    firstStroke = (Math.floor(Date.now() / 1000) % 1_000_000_000) + 1,
+  ) {
+    this.strokeId = firstStroke - 1;
+  }
 
   get painting(): boolean {
     return this.active;
   }
 
+  /** The current stroke's id (1 or more). */
+  get stroke(): number {
+    return this.strokeId;
+  }
+
   begin(x: number, y: number, now: number): void {
     this.active = true;
+    this.strokeId = this.strokeId >= 2 ** 31 - 1 ? 1 : this.strokeId + 1;
     this.lx = x;
     this.ly = y;
     this.lt = now;
-    this.emit(x, y);
+    this.emit(x, y, this.strokeId);
   }
 
   move(x: number, y: number, radius: number, now: number, airbrush: boolean, force = false): void {
@@ -200,7 +215,7 @@ export class Painter {
     const spacing = Math.max(1.5, radius / 2);
     if (d < spacing) {
       if (airbrush && now - this.lt > 280) {
-        this.emit(x, y);
+        this.emit(x, y, this.strokeId);
         this.lt = now;
       }
       return;
@@ -208,7 +223,7 @@ export class Painter {
     const n = Math.min(24, Math.max(1, Math.floor(d / spacing)));
     for (let i = 1; i <= n; i++) {
       const t = i / n;
-      this.emit(this.lx + dx * t, this.ly + dy * t);
+      this.emit(this.lx + dx * t, this.ly + dy * t, this.strokeId);
     }
     this.lx = x;
     this.ly = y;

@@ -102,7 +102,7 @@ const AGENT_CAPS = {
 };
 
 const ROLES: Role[] = ['none', 'forager', 'warrior', 'caretaker', 'explorer'];
-const EVENT_CATEGORIES: EventCategory[] = ['population', 'tribe', 'conflict', 'disaster', 'disease', 'evolution', 'environment', 'intervention', 'record'];
+const EVENT_CATEGORIES: EventCategory[] = ['population', 'tribe', 'conflict', 'disaster', 'disease', 'evolution', 'environment', 'intervention', 'scenario', 'record'];
 const SEVERITIES = ['info', 'good', 'bad', 'major'] as const;
 const ACTION_SET = new Set<string>(ACTIONS);
 const ROLE_SET = new Set<string>(ROLES);

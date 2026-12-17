@@ -23,6 +23,7 @@ import {
   type DisasterKind,
   type GenomeTemplate,
   type Intervention,
+  type SimEvent,
   type SimConfig,
   type SpawnSpec,
   type TerrainType,
@@ -50,6 +51,8 @@ const num = (v: unknown, fallback: number): number => (typeof v === 'number' && 
 const isPoint = (x: unknown, y: unknown): boolean => typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y);
 const fmt = (v: number): string => String(Math.round(v * 100) / 100);
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+/** Food amounts for the event log: whole numbers from 10 up, one decimal below. */
+const fmtFood = (v: number): string => (v >= 10 ? String(Math.round(v)) : fmt(Math.round(v * 10) / 10));
 
 /** Largest float32 <= v, so values stored in Float32Arrays never exceed their clamp. */
 function f32AtMost(v: number): number {
@@ -87,6 +90,7 @@ const MAX_SPAWN = 5000;
 const MAX_FOOD_AMOUNT = 1e4;
 const MAX_FERTILIZE = 1.2;
 const MAX_TRIBE_NAME = 40;
+const MAX_STROKE = 2 ** 31 - 1;
 const DISASTER_DEFAULTS = { radius: 80, intensity: 0.7, duration: 600, maxDuration: 100000 };
 
 type Raw = Record<string, unknown>;
@@ -144,6 +148,8 @@ export function normalizeIntervention(iv: unknown, bounds: InterventionBounds): 
   const { x, y } = iv;
   const point = isPoint(x, y);
   const radius = brushRadius(bounds, iv.radius);
+  // the brush stroke a stamp belongs to (only groups event-log entries; it changes nothing in the world)
+  const stroke = isInt(iv.stroke) && iv.stroke >= 1 && iv.stroke <= MAX_STROKE ? { stroke: iv.stroke } : {};
   switch (iv.kind) {
     case 'spawn': {
       const count = clamp(Math.floor(num(iv.count, 0)), 0, MAX_SPAWN);
@@ -159,20 +165,20 @@ export function normalizeIntervention(iv: unknown, bounds: InterventionBounds): 
       return out;
     }
     case 'remove':
-      return point ? { kind: 'remove', x: x as number, y: y as number, radius } : null;
+      return point ? { kind: 'remove', x: x as number, y: y as number, radius, ...stroke } : null;
     case 'removeFood':
-      return point ? { kind: 'removeFood', x: x as number, y: y as number, radius } : null;
+      return point ? { kind: 'removeFood', x: x as number, y: y as number, radius, ...stroke } : null;
     case 'addFood': {
       const amount = clamp(num(iv.amount, 0), 0, MAX_FOOD_AMOUNT);
-      return point && amount > 0 ? { kind: 'addFood', x: x as number, y: y as number, radius, amount } : null;
+      return point && amount > 0 ? { kind: 'addFood', x: x as number, y: y as number, radius, amount, ...stroke } : null;
     }
     case 'fertilize': {
       const amount = clamp(num(iv.amount, 0), -MAX_FERTILIZE, MAX_FERTILIZE);
-      return point && amount !== 0 ? { kind: 'fertilize', x: x as number, y: y as number, radius, amount } : null;
+      return point && amount !== 0 ? { kind: 'fertilize', x: x as number, y: y as number, radius, amount, ...stroke } : null;
     }
     case 'paintTerrain': {
       const t = iv.terrain;
-      return point && isInt(t) && t >= 0 && t < TERRAIN_COUNT ? { kind: 'paintTerrain', x: x as number, y: y as number, radius, terrain: t as TerrainType } : null;
+      return point && isInt(t) && t >= 0 && t < TERRAIN_COUNT ? { kind: 'paintTerrain', x: x as number, y: y as number, radius, terrain: t as TerrainType, ...stroke } : null;
     }
     case 'disaster': {
       const kind = iv.disaster;
@@ -259,7 +265,7 @@ export function applyIntervention(sim: Simulation, raw: Intervention): void {
       spawn(sim, iv);
       break;
     case 'remove':
-      remove(sim, iv.x, iv.y, iv.radius);
+      remove(sim, iv.x, iv.y, iv.radius, iv.stroke);
       break;
     case 'killAgent': {
       const a = sim.getAgent(iv.id);
@@ -280,16 +286,16 @@ export function applyIntervention(sim: Simulation, raw: Intervention): void {
       break;
     }
     case 'addFood':
-      addFood(sim, iv.x, iv.y, iv.radius, iv.amount);
+      addFood(sim, iv.x, iv.y, iv.radius, iv.amount, iv.stroke);
       break;
     case 'removeFood':
-      removeFood(sim, iv.x, iv.y, iv.radius);
+      removeFood(sim, iv.x, iv.y, iv.radius, iv.stroke);
       break;
     case 'fertilize':
-      fertilize(sim, iv.x, iv.y, iv.radius, iv.amount);
+      fertilize(sim, iv.x, iv.y, iv.radius, iv.amount, iv.stroke);
       break;
     case 'paintTerrain':
-      paintTerrain(sim, iv.x, iv.y, iv.radius, iv.terrain);
+      paintTerrain(sim, iv.x, iv.y, iv.radius, iv.terrain, iv.stroke);
       break;
     case 'disaster':
       disaster(sim, iv.disaster, iv.x, iv.y, iv.radius, iv.intensity, iv.duration);
@@ -417,46 +423,53 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
 
 // ------------------------------------------------------------------ agents
 
-function remove(sim: Simulation, x: number, y: number, r: number): void {
+function remove(sim: Simulation, x: number, y: number, r: number, stroke?: number): void {
   if (!isPoint(x, y)) return;
   const victims = agentsInRadius(sim, x, y, brushRadius(sim, r));
   for (const a of victims) sim.killAgent(a, 'removed');
-  if (victims.length) sim.log('intervention', 'bad', `Removed ${plural(victims.length, 'creature')}.`, { x, y });
+  logBrush(sim, 'remove', stroke, { x, y }, [victims.length], null, ([n]) => (n > 0 ? ['bad', `Removed ${plural(n, 'creature')}.`] : null));
 }
 
 // ------------------------------------------------------------------ food & soil
 
-function addFood(sim: Simulation, x: number, y: number, r: number, amount: number): void {
+function addFood(sim: Simulation, x: number, y: number, r: number, amount: number, stroke?: number): void {
   const amt = clamp(num(amount, 0), 0, 1e4);
   if (!isPoint(x, y) || amt <= 0) return;
   const food = sim.state.world.food;
   let total = 0;
+  const tiles: number[] = [];
   forTilesInRadius(sim, x, y, brushRadius(sim, r), (i) => {
     const cur = food[i] >= 0 ? food[i] : 0;
     const limit = f32AtMost(Math.max(0, capacity(sim, i) * 1.5));
     const next = Math.max(cur, Math.min(cur + amt, limit));
     food[i] = next;
     total += next - cur;
+    if (next > cur) tiles.push(i);
   });
-  if (total > 0) sim.log('intervention', 'good', `Added ${fmt(total)} food.`, { x, y });
+  logBrush(sim, 'addFood', stroke, { x, y }, [total], tiles, ([t], n) => (t >= 0.05 ? ['good', `Added ${fmtFood(t)} food over ${plural(n, 'tile')}.`] : null));
 }
 
-function removeFood(sim: Simulation, x: number, y: number, r: number): void {
+function removeFood(sim: Simulation, x: number, y: number, r: number, stroke?: number): void {
   if (!isPoint(x, y)) return;
   const food = sim.state.world.food;
   let total = 0;
+  const tiles: number[] = [];
   forTilesInRadius(sim, x, y, brushRadius(sim, r), (i) => {
-    if (food[i] > 0) total += food[i];
+    if (food[i] > 0) {
+      total += food[i];
+      tiles.push(i);
+    }
     food[i] = 0;
   });
-  sim.log('intervention', 'bad', `Destroyed ${fmt(total)} food.`, { x, y });
+  // bare ground: nothing destroyed, nothing logged
+  logBrush(sim, 'removeFood', stroke, { x, y }, [total], tiles, ([t], n) => (t >= 0.05 ? ['bad', `Destroyed ${fmtFood(t)} food over ${plural(n, 'tile')}.`] : null));
 }
 
-function fertilize(sim: Simulation, x: number, y: number, r: number, amount: number): void {
+function fertilize(sim: Simulation, x: number, y: number, r: number, amount: number, stroke?: number): void {
   const amt = clamp(num(amount, 0), -1.2, 1.2);
   if (!isPoint(x, y) || amt === 0) return;
   const w = sim.state.world;
-  let tiles = 0;
+  const tiles: number[] = [];
   forTilesInRadius(sim, x, y, brushRadius(sim, r), (i) => {
     if (TERRAIN_INFO[w.terrain[i] as TerrainType].maxFood <= 0) return; // barren by nature
     w.fertility[i] = clampFertility(num(w.fertility[i], 0) + amt);
@@ -465,14 +478,16 @@ function fertilize(sim: Simulation, x: number, y: number, r: number, amount: num
       const cap = Math.max(0, capacity(sim, i));
       if (!(w.food[i] <= cap)) w.food[i] = cap;
     }
-    tiles++;
+    tiles.push(i);
   });
-  if (tiles > 0) sim.log('intervention', amt > 0 ? 'good' : 'bad', `${amt > 0 ? 'Fertilized' : 'Depleted'} ${plural(tiles, 'tile')} (${amt > 0 ? '+' : ''}${fmt(amt)}).`, { x, y });
+  logBrush(sim, 'fertilize', stroke, { x, y }, [tiles.length], tiles, (_, n) =>
+    n > 0 ? [amt > 0 ? 'good' : 'bad', `${amt > 0 ? 'Fertilized' : 'Depleted'} ${plural(n, 'tile')} (${amt > 0 ? '+' : ''}${fmt(amt)}).`] : null,
+  );
 }
 
 // ------------------------------------------------------------------ terrain
 
-function paintTerrain(sim: Simulation, x: number, y: number, r: number, terrain: TerrainType): void {
+function paintTerrain(sim: Simulation, x: number, y: number, r: number, terrain: TerrainType, stroke?: number): void {
   if (!isPoint(x, y) || typeof terrain !== 'number' || !Number.isInteger(terrain) || terrain < 0 || terrain >= TERRAIN_COUNT) return;
   const w = sim.state.world;
   const info = TERRAIN_INFO[terrain];
@@ -522,10 +537,61 @@ function paintTerrain(sim: Simulation, x: number, y: number, r: number, terrain:
     }
   }
 
-  let msg = `Painted ${plural(changed, 'tile')} of ${info.name.toLowerCase()}`;
-  if (moved) msg += `, ${plural(moved, 'creature')} displaced`;
-  if (doomed.length) msg += `, ${moved ? doomed.length : plural(doomed.length, 'creature')} trapped and killed`;
-  sim.log('intervention', doomed.length ? 'bad' : 'info', `${msg}.`, { x, y });
+  logBrush(sim, 'paintTerrain', stroke, { x, y }, [changed, moved, doomed.length], null, ([tiles, mv, dead]) => {
+    let msg = `Painted ${plural(tiles, 'tile')} of ${info.name.toLowerCase()}`;
+    if (mv) msg += `, ${plural(mv, 'creature')} displaced`;
+    if (dead) msg += `, ${mv ? dead : plural(dead, 'creature')} trapped and killed`;
+    return [dead ? 'bad' : 'info', `${msg}.`];
+  });
+}
+
+// ------------------------------------------------------------------ event log: one entry per brush stroke
+
+/** The latest brush stroke's log entry and its running totals (per simulation; not saved). */
+interface StrokeEntry {
+  stroke: number;
+  kind: Intervention['kind'];
+  ev: SimEvent;
+  sums: number[];
+  tiles: Set<number>;
+}
+const openStrokes = new WeakMap<Simulation, StrokeEntry>();
+
+/**
+ * Log one brush stamp. `sums` are this stamp's numbers and `tiles` the tiles it changed; `render` turns
+ * totals into an entry, or null when they show no effect, so a stamp without effect logs nothing. The
+ * stamps of one drag (same `stroke` id and kind, applied one after another) share one entry, updated in
+ * place with the stroke's totals (tiles counted once), so a drag adds one entry and not one per stamp.
+ * Deterministic: stroke ids are part of the recorded interventions, so a replay groups them the same way.
+ */
+function logBrush(
+  sim: Simulation,
+  kind: Intervention['kind'],
+  stroke: number | undefined,
+  at: { x: number; y: number },
+  sums: number[],
+  tiles: number[] | null,
+  render: (sums: number[], tiles: number) => [SimEvent['severity'], string] | null,
+): void {
+  const open = openStrokes.get(sim);
+  const evs = sim.state.events;
+  if (stroke !== undefined && open && open.stroke === stroke && open.kind === kind && evs.length > 0 && evs[0].id <= open.ev.id) {
+    for (let k = 0; k < sums.length; k++) open.sums[k] = (open.sums[k] ?? 0) + sums[k];
+    if (tiles) for (const i of tiles) open.tiles.add(i);
+    const out = render(open.sums, open.tiles.size);
+    if (out && (out[0] !== open.ev.severity || out[1] !== open.ev.message)) {
+      open.ev.severity = out[0];
+      open.ev.message = out[1];
+      sim.eventEdits++;
+    }
+    return;
+  }
+  const set = new Set(tiles ?? []);
+  const out = render(sums, set.size);
+  if (!out) return; // no effect, no entry (the stroke's first effective stamp opens it)
+  sim.log('intervention', out[0], out[1], at);
+  if (stroke === undefined) openStrokes.delete(sim);
+  else openStrokes.set(sim, { stroke, kind, ev: evs[evs.length - 1], sums: [...sums], tiles: set });
 }
 
 // ------------------------------------------------------------------ disasters
@@ -537,11 +603,9 @@ function disaster(sim: Simulation, kind: DisasterKind, x: number, y: number, r: 
   const radius = brushRadius(sim, num(r, 80));
   const inten = clamp(num(intensity, 0.7), 0.05, 1);
   const dur = Math.round(clamp(num(duration, 600), 1, 100000));
-  const label = DISASTER_INFO[kind]?.label ?? kind;
-  // log the cause before startDisaster logs its immediate effects (a meteor is never world-wide:
-  // startDisaster gives a radius-0 meteor its default impact radius)
-  sim.log('intervention', kind === 'bloom' ? 'good' : 'bad', `${label} triggered${radius === 0 && kind !== 'meteor' ? ' worldwide' : ''}.`, { x: dx, y: dy });
-  startDisaster(sim, kind, dx, dy, radius, inten, dur);
+  // startDisaster logs the one start entry (area, effect, and "You started …" for the user's own), so no
+  // separate "triggered" entry here; a scenario's scheduled disaster is the world's doing
+  startDisaster(sim, kind, dx, dy, radius, inten, dur, sim.scripted ? 'world' : 'user');
 }
 
 // ------------------------------------------------------------------ config

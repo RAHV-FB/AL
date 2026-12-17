@@ -2570,7 +2570,7 @@ try {
     });
     await check('the filter row: All plus one icon chip per kind, labelled', async () => {
       const st = await ev(() => [...document.querySelectorAll('.ev-chip')].map((c) => ({ text: c.textContent, aria: c.getAttribute('aria-label'), svg: !!c.querySelector('svg path, svg circle, svg rect'), tip: c.dataset.tip })));
-      assert(st[0].text === 'All' && st.length === 10, `${st.length} chips, first "${st[0].text}"`);
+      assert(st[0].text === 'All' && st.length === 11, `${st.length} chips, first "${st[0].text}"`);
       for (const c of st.slice(1)) assert(c.aria && c.svg && c.text === '' && c.tip && c.tip.startsWith(c.aria), JSON.stringify(c));
       return st
         .slice(1)
