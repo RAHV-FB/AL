@@ -73,7 +73,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     const raw = seedInput.value.trim();
     const v = readSeed();
     seedInput.classList.toggle('bad', raw !== '' && v === undefined);
-    seedNote.textContent = raw !== '' && v === undefined ? 'A seed is a whole number from 0 to 4294967295.' : "The seed is the world's recipe number: the same number always gives the same world.";
+    seedNote.textContent = raw !== '' && v === undefined ? 'A seed is a whole number from 0 to 4294967295.' : "The world's recipe number: same seed, same world.";
   };
   seedInput.addEventListener('input', () => {
     paintSeedNote();

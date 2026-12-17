@@ -605,7 +605,7 @@ try {
       await page.locator('#st-seed').fill('777');
       await waitFor(() => window.app.shownSim.config.seed === 777, null, 3000);
       const note = await page.locator('.st-note').textContent();
-      assert(note === 'The same seed always gives the same world.', `note "${note}"`);
+      assert(note === "The world's recipe number: same seed, same world.", `note "${note}"`);
       assert((await tick()) === 0 && !(await ev(() => window.app.running)), 'the run moved');
     });
     await check('an invalid seed is marked and leaves the preview alone', async () => {
@@ -673,7 +673,7 @@ try {
     });
     await check('a one-time hint explains zoom, drag and click', async () => {
       const st = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.hint-box')), text: document.querySelector('.hint-box span')?.textContent }));
-      assert(st.shown && st.text === 'Scroll to zoom, drag to move. Click an agent to see what it is doing.', JSON.stringify(st));
+      assert(st.shown && st.text === 'Scroll to zoom, drag to move. Click a creature to see what it is doing.', JSON.stringify(st));
     });
     await check('the experiment name in the top bar reopens the start screen and pauses', async () => {
       await ev(() => {
@@ -1523,7 +1523,7 @@ try {
       await frames(3);
       assert((await ev(() => window.app.sim.state.interventionLog.length)) === l0, 'an intervention was recorded');
       const t = await page.locator('.toasts .toast').textContent();
-      assert(/Click on an agent to bless it/.test(t), `hint "${t}"`);
+      assert(/Click a creature to heal it/.test(t), `hint "${t}"`);
     });
 
     // ---------------- brush size controls
@@ -1850,9 +1850,16 @@ try {
   await section('zoom', async () => {
     await fresh('two-civs', 12345, 300);
     const settle = () => waitFor(() => !window.app.camera.animating, null, 3000);
-    await check('the + and - buttons zoom 1.5x about the centre', async () => {
-      await ev(() => window.__ui.centre(window.app.sim.worldW / 2, window.app.sim.worldH / 2, 2));
-      const c0 = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y }));
+    await check('the + and - buttons zoom 1.5x, toward the selected creature', async () => {
+      const c0 = await ev(() => {
+        const app = window.app;
+        window.__zoomWasRunning = app.running;
+        app.setPaused(true);
+        const a = app.sim.state.agents.find((x) => x.alive);
+        app.select(a.id);
+        window.__ui.centre(a.x, a.y, 2);
+        return { x: app.camera.x, y: app.camera.y };
+      });
       await page.getByRole('button', { name: 'Zoom in' }).click();
       await settle();
       const z1 = await ev(() => ({ z: window.app.camera.zoom, x: window.app.camera.x, y: window.app.camera.y }));
@@ -1865,6 +1872,28 @@ try {
       approx(z1.x, c0.x, 0.5, 'centre x');
       approx(z1.y, c0.y, 0.5, 'centre y');
       return `2 to ${z1.z.toFixed(2)} to ${z2.toFixed(2)}`;
+    });
+    await check('with no creature in view, + heads for the nearest creature instead of empty ground', async () => {
+      await ev(() => {
+        window.app.select(-1);
+        window.__ui.centre(4, 4, 4); // the island's corner: open sea
+      });
+      await page.getByRole('button', { name: 'Zoom in' }).click();
+      await sleep(600);
+      await settle();
+      const n = await ev(() => {
+        const app = window.app;
+        const cam = app.camera;
+        const seen = app.sim.state.agents.filter((a) => {
+          if (!a.alive) return false;
+          const s = cam.worldToScreen(a.x, a.y);
+          return s.x >= 0 && s.y >= 0 && s.x <= cam.viewW && s.y <= cam.viewH;
+        }).length;
+        app.setPaused(!window.__zoomWasRunning);
+        return seen;
+      });
+      assert(n > 0, 'no creature on screen after zooming in');
+      return `${n} creatures in view`;
     });
     await check('the Fit button shows the whole map', async () => {
       await ev(() => window.__ui.centre(50, 50, 5));
@@ -2148,7 +2177,7 @@ try {
       await ev(() => window.app.select(-1));
       await page.keyboard.press('f');
       const t = await page.locator('.toasts .toast').textContent();
-      assert(/Select an agent first/.test(t), `notice "${t}"`);
+      assert(/Select a creature first/.test(t), `notice "${t}"`);
     });
     await check('moving the map stops following', async () => {
       await ev(() => {
@@ -2258,7 +2287,7 @@ try {
         const e = document.querySelector('.pane-inspector .insp-empty');
         return e && window.__ui.visible(e) ? e.textContent : '';
       });
-      assert(t === 'Click an agent on the map to see what it is doing and why.', `empty state "${t}"`);
+      assert(t === 'Click a creature on the map to see what it is doing and why.', `empty state "${t}"`);
     });
     const fam = await ev(() => {
       const sim = window.app.sim;
@@ -2427,7 +2456,7 @@ try {
       assert(st.rows.length === Math.min(8, st.living) && st.rows.length >= 2, `${st.rows.length} rows for ${st.living} tribes`);
       for (const r of st.rows) {
         assert(/^[\d,]+ members?, [\d,]+ food$/.test(r.n), `"${r.n}"`);
-        assert(/^(At war with|Hostile toward|Allied with|At peace|The only tribe)/.test(r.rel), `relations "${r.rel}"`);
+        assert(/^(At war with|On bad terms with|Allied with|At peace|The only tribe)/.test(r.rel), `relations "${r.rel}"`);
         assert(r.sw.startsWith('rgb'), `swatch ${r.sw}`);
       }
       assert(st.rows.some((r) => /At war with/.test(r.rel)), 'no tribe is at war in Two Civilizations');
@@ -3053,7 +3082,7 @@ try {
       await page.mouse.move(700, 20);
       assert(a.show && a.text === 'Play or pause (Space)', `play: ${JSON.stringify(a)}`);
       assert(b.show && b.text === 'Inspect (1)', `rail: ${JSON.stringify(b)}`);
-      assert(c.show && c.text.startsWith('Agents alive now'), `key number: ${JSON.stringify(c)}`);
+      assert(c.show && c.text.startsWith('Creatures alive now'), `key number: ${JSON.stringify(c)}`);
     });
   });
 

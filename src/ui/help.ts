@@ -56,7 +56,7 @@ export function helpGuide(): HTMLElement {
         h('h3', { class: 'help-h' }, 'What am I looking at?'),
         p('A small island full of ', b('creatures'), ', each one a dot. They look for food, rest, make friends and enemies, have babies and grow old.'),
         p(
-          'Babies inherit their parents\u2019 ',
+          "Babies inherit their parents' ",
           b('genes'),
           ' (speed, size, eyesight, appetite and more) with small random changes. Creatures that fit their world best live longer and have more babies, so over the generations the whole population slowly changes: that is evolution.',
         ),
@@ -88,13 +88,13 @@ export function helpGuide(): HTMLElement {
         'dl',
         { class: 'help-words' },
         h('dt', null, 'Seed'),
-        h('dd', null, 'The world\u2019s recipe number: the same number always gives the same world.'),
+        h('dd', null, "The world's recipe number: the same number always gives the same world."),
         h('dt', null, 'Generation'),
         h('dd', null, 'The first creatures are generation 0, their children generation 1, and so on.'),
         h('dt', null, 'Tick'),
         h('dd', null, 'The smallest step of time. A day has 600 of them.'),
         h('dt', null, 'On bad terms, at war'),
-        h('dd', null, 'Two tribes are on bad terms when their members treat each other as enemies. If it gets worse they go to war: they fight and raid each other\u2019s camps. Allies help each other.'),
+        h('dd', null, "Two tribes are on bad terms when their members treat each other as enemies. If it gets worse they go to war: they fight and raid each other's camps. Allies help each other."),
         h('dt', null, 'Heal, kill'),
         h('dd', null, 'The hand tool (key 9) heals and feeds a creature (bless), or with Shift kills it (smite).'),
       ),
@@ -121,7 +121,7 @@ export function buildMapKey(): MapKey {
   );
   const button = h(
     'button',
-    { type: 'button', class: 'btn map-btn mk-btn', 'aria-expanded': 'false', tip: 'What the dots, rings, houses and lines on the map mean', onclick: () => set(!open) },
+    { type: 'button', class: 'btn map-btn mk-btn', 'aria-label': 'Map key', 'aria-expanded': 'false', tip: 'What the dots, rings, houses and lines on the map mean', onclick: () => set(!open) },
     icon('info', 15),
     h('span', null, 'Map key'),
   );
