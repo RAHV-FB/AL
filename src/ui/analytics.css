@@ -146,6 +146,19 @@
 .an-link[hidden] {
   display: none;
 }
+/* data export row under the population chart (export.ts) */
+.an-export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+.an-export .insp-btn {
+  flex: 1 1 auto;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
 .an-seg:focus-visible,
 .an-chip:focus-visible,
 .an-link:focus-visible,
@@ -620,6 +633,13 @@ details[open] > .insp-sec-title::before {
 }
 .insp-util {
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 34px;
+}
+.insp-trait {
+  grid-template-columns: 92px minmax(0, 1fr) 30px 92px;
+}
+.insp-trait-raw {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .insp-meter-label,
 .insp-trait-name,

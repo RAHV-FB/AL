@@ -14,7 +14,7 @@
  *  10. statistics sampling                                       → stats.updateStats
  *  11. tick++
  */
-import { Rng } from './rng';
+import { DISASTER_RNG_SALT, Rng } from './rng';
 import { SpatialHash } from './spatial';
 import { DEFAULT_CONFIG } from './config';
 import { LIMITS, SAVE_VERSION, TERRAIN_INFO } from './constants';
@@ -67,6 +67,12 @@ const ROLE_ORDER: Role[] = ['none', 'forager', 'warrior', 'caretaker', 'explorer
 export class Simulation {
   state: SimState;
   rng: Rng;
+  /**
+   * Separate stream for scheduling random disasters (when, which kind, how big, how strong, how long),
+   * derived from the seed alone. Nothing else draws from it, so an intervention that changes how the
+   * main stream is consumed leaves the random-disaster schedule of a seed untouched.
+   */
+  disasterRng: Rng;
   spatial: SpatialHash;
   /** Indexes over state (rebuilt on load; maintained incrementally). */
   readonly agentById = new Map<AgentId, Agent>();
@@ -88,6 +94,9 @@ export class Simulation {
   private constructor(state: SimState, rng: Rng) {
     this.state = state;
     this.rng = rng;
+    this.disasterRng = new Rng(state.config.seed, DISASTER_RNG_SALT);
+    if (Array.isArray(state.disasterRngState) && state.disasterRngState.length === 4) this.disasterRng.setState(state.disasterRngState);
+    state.disasterRngState = this.disasterRng.getState();
     this.worldW = state.world.width * state.world.tileSize;
     this.worldH = state.world.height * state.world.tileSize;
     this.spatial = new SpatialHash(this.worldW, this.worldH, 32);
@@ -252,6 +261,7 @@ export class Simulation {
 
     s.tick++;
     s.rngState = this.rng.getState();
+    s.disasterRngState = this.disasterRng.getState();
     this.stepping = false;
   }
 
@@ -538,6 +548,7 @@ export class Simulation {
     mix(s.tick);
     // the live generator: state.rngState is only a snapshot refreshed by step() (and saved by serializeSim)
     for (const v of this.rng.getState()) mix(v);
+    for (const v of this.disasterRng.getState()) mix(v);
     mix(s.nextAgentId);
     mix(s.nextTribeId);
     if (withEvents) mix(s.nextEventId);

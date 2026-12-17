@@ -4,6 +4,7 @@ import { PARAM_SPECS } from '../sim/config';
 import type { SimConfig } from '../sim/types';
 import type { App } from './app';
 import { CONFIG_TOGGLES } from './controls';
+import { exportActions } from './export';
 import { fmtInt, fold, h, icon, slider, toggle, type SliderCtl, type ToggleCtl } from './dom';
 
 export interface SettingsDrawer {
@@ -146,6 +147,14 @@ export function buildSettings(app: App): SettingsDrawer {
         h('button', { type: 'button', class: 'btn wide', onclick: () => app.save(), tip: 'Download this world as a file: the land, every agent, the tribes, the history, the charts and your interventions (Ctrl+S).' }, icon('save', 15), 'Save this world'),
         h('button', { type: 'button', class: 'btn wide mt6', onclick: () => app.openLoadDialog(), tip: 'Open a saved world and carry on where it left off (Ctrl+O).' }, icon('load', 15), 'Load a saved world'),
         h('p', { class: 'note' }, 'You can also drop a save file onto the window.'),
+        h(
+          'div',
+          { class: 'row gap6 mt10' },
+          ...exportActions({ getSim: () => app.sim, notify: (m) => app.confirm(m) }).map((a) =>
+            h('button', { type: 'button', class: 'btn grow', onclick: () => a.run(), tip: a.tip }, icon('chart', 15), a.label),
+          ),
+        ),
+        h('p', { class: 'note' }, 'Spreadsheet files for Excel, R or Python. The charts can be saved as an image from the Overview.'),
       ),
       h('section', { class: 'dsec' }, h('h3', null, 'Notices'), notices.el),
       h(

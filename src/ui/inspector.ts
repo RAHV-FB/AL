@@ -149,7 +149,7 @@ function folded(parent: HTMLElement, title: string): HTMLElement {
 function phenotype(g: GeneName, t: Traits, dayLen: number): string {
   switch (g) {
     case 'speed':
-      return `${t.speed.toFixed(2)} units per tick`;
+      return `${t.speed.toFixed(2)} units/tick`;
     case 'size':
       return `${t.size.toFixed(2)}x`;
     case 'perception':
@@ -445,6 +445,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       const track = h('span', 'insp-track insp-track-thin');
       const fill = h('span', 'insp-fill insp-fill-gene');
       track.append(fill);
+      const raw = h('span', 'insp-trait-raw');
       const val = h('span', 'insp-trait-val');
       const eff = h('span', 'insp-trait-eff');
       row.append(lab, track, val, eff);

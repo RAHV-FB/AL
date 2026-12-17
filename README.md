@@ -30,7 +30,7 @@ The app is written in TypeScript with Vite and Canvas 2D and has no runtime depe
 
 ## Controls
 
-The app opens on a start screen. It lists the experiments, shows the description of the selected one and what to watch for, and previews its world, paused, on the map behind the list. Type a seed or leave the box empty for the experiment's own seed, then press Start. A run starts at 1× (30 ticks per second). The start screen can also load a saved world and show the keyboard shortcuts, and the experiment name in the top bar brings it back. A link ending in `#run` skips it and starts the experiment you ran last (Garden of Eden the first time), and `#run=<id>&seed=<n>` starts a given experiment and seed.
+The app opens on a start screen. It lists the experiments, shows the description of the selected one and what to watch for, and previews its world, paused, on the map behind the list. Type a seed or leave the box empty for the experiment's own seed, switch random disasters on or off (it starts at the experiment's own setting, and Restart and Replay keep your choice), then press Start. A run starts at 1× (30 ticks per second). The start screen can also load a saved world and show the keyboard shortcuts, and the experiment name in the top bar brings it back. A link ending in `#run` skips it and starts the experiment you ran last (Garden of Eden the first time), and `#run=<id>&seed=<n>` starts a given experiment and seed.
 
 Hover over a control to see what it does, or press `H` for the list of controls.
 
@@ -96,17 +96,25 @@ On the map, Layers (top right) picks the data shown over the terrain (food, fert
 
 The side panel has three tabs:
 
-- Overview: a few sentences about what is happening now; "How they're changing", a plain sentence comparing the creatures alive now with the founders (for example "Since day 1, creatures are 11% faster and more peaceful, and breed more often"), which names only changes clearly larger than chance, links each trait to its Genes chart and can color the map by it; key numbers with trend lines, the population chart and the list of tribes. More charts open below it: births and deaths, health, energy and hunger, food and soil, tribe sizes, causes of death, gene distributions over time and behavior, over all days or the last 20, 5 or 1.
-- Agent: the selected agent's current action and needs, the options it weighed, the agents it knows, its family, genes, skills and life story, with buttons to follow, bless or smite it.
+- Overview: a few sentences about what is happening now; "How they're changing", a plain sentence comparing the creatures alive now with the founders (for example "Since day 1, creatures are 11% faster and more peaceful, and breed more often"), which names only changes clearly larger than chance, links each trait to its Genes chart and can color the map by it; key numbers with trend lines, the population chart with export buttons under it, and the list of tribes. More charts open below it: births and deaths, health, energy and hunger, food and soil, tribe sizes, causes of death, gene distributions over time and behavior, over all days or the last 20, 5 or 1.
+- Agent: the selected agent's current action and needs, the options it weighed, the agents it knows, its family, genes (each raw value from 0 to 1 next to the trait it gives), skills and life story, with buttons to follow, bless or smite it.
 - Events: a chronicle you can filter by kind of event. Click an event to see where it happened.
 
 The Settings drawer holds:
 
 - World rules: toggles for overgrazing, seasons, day/night and tribes, and under More settings the 12 sliders defined by `PARAM_SPECS` in `src/sim/config.ts` (mutation rate, mutation size, reproduction rate, plant regrowth, food capacity, environmental harshness, random disasters, disease virulence, aggression bias, cooperation bias, mate compatibility and population cap), with a button that resets them to the experiment's values. Each change is recorded as an intervention, so it replays deterministically.
 - This run: the seed box, Restart (from the beginning with that seed, without your interventions), New seed, and Replay my interventions (restart and re-apply them at the ticks you made them).
-- Save and load: save the world as a JSON file, or load one.
+- Save and load: save the world as a JSON file, or load one, and export the time series or the creatures as CSV (see [Exporting data](#exporting-data)).
 - Notices: pop-up notices for wars, tribes dying out, epidemics, big disasters and population crashes.
 - Performance: ticks and frames per second.
+
+### Exporting data
+
+Exports are built in the browser and downloaded as files; nothing is sent anywhere. The buttons sit under the population chart in the Overview, and the two CSVs are also under Save and load in Settings. File names carry the experiment, seed and day, such as `artificial-life_fittest_seed42_day16_timeseries.csv`.
+
+- Time series CSV: one row per stats sample (every 30 ticks; older history is merged into longer rows, see `ticks_since_last_row`). Columns: `tick`, `day` (a decimal on the calendar the charts use, so `floor(day)` is the day the clock shows; one day is 600 ticks), `calendar_day`, `time_of_day`, the population, births and deaths since the last row and by cause, births and deaths per day, average health, energy and hunger in percent, average age in days, food on the map, average soil fertility, infected, tribes, mean and highest generation, fights and food shares, agents per role, the mean and standard deviation of every gene by name (`gene_speed_mean_0to1`, `gene_speed_sd_0to1`, ...) and one `tribe_<id>_<name>_members` column per tribe.
+- Creatures CSV: every living agent now, with id, name, tribe, generation, parents, age in days, role, action, position, health, energy and hunger, skills, each gene as its raw value from 0 to 1 (`gene_<name>_0to1`) and the traits they give (speed in units per tick, vision in units, maximum age in days and so on). Sort it by any column to find agents.
+- Charts PNG: the charts open in the Overview, with their titles and legends, as one image. Open sections under More charts first to include them.
 
 ## Experiment presets
 
@@ -115,7 +123,7 @@ Each preset is a declarative `ScenarioDef` in `src/sim/presets.ts`. It sets the 
 | Preset | Setup | What it explores |
 | --- | --- | --- |
 | Garden of Eden (`eden`) | Twice the plant regrowth, 1.5× food capacity, cheap metabolism and no random disasters. Three gentle tribes. A bloom on day 5 | Growth with selection relaxed: how fast the bands fill the island, what finally limits them, and what happens when their territories meet |
-| Survival of the Fittest (`fittest`) | Scarce food, wide deserts, 1.6× harshness, 1.5× aggression and a raised mutation rate. Four groups of very diverse loners. Drought on day 4, frost on day 8, plague on day 11 | Selection under pressure. A short boom ends in a starvation crash (seed 42: a peak of 285 on day 4, then 78 by day 12), and the survivors are faster, leaner and more fertile (speed 0.48 to 0.64, metabolism 0.50 to 0.45, fertility 0.50 to 0.70). Also whether loners still band together into tribes |
+| Survival of the Fittest (`fittest`) | Scarce food, wide deserts, 1.6× harshness, 1.5× aggression and a raised mutation rate. Four groups of very diverse loners. Drought on day 4, frost on day 8, plague on day 11 | Selection under pressure. A short boom ends in a starvation crash (seed 42: a peak of 245 on day 4, then 79 by day 12), and the survivors are faster, leaner and more fertile (speed 0.49 to 0.64, metabolism 0.50 to 0.39, fertility 0.51 to 0.60). Also whether loners still band together into tribes |
 | Two Civilizations (`two-civs`) | A river with three fords splits the island. Gentle foragers who gather food well live in the west and big, aggressive raiders in the east, and the two peoples start at war as old rivals. A western harvest on day 6 and an eastern drought on day 10 | Raids across the river, with no intervention needed: raiding parties cross the fords, sleep out on the march, plunder the foragers' stockpile and carry the loot home. Also which people grows faster, the foragers who gather food or the raiders who take it |
 | Evolution Laboratory (`evolab`) | About 3× the mutation rate, strict mate compatibility (0.2) and a mountain range with passes. Four groups of loners. Every 2 days a drought, cold snap or bloom hits the next quadrant | Local adaptation and speciation: hue clusters separating by region, and gene histograms with two peaks |
 | Civilization Collapse (`collapse`) | A lush world with one big, fast-breeding tribe, overgrazing on and a cap of 1,400. Global drought plus a heartland blight on day 9, a global cold snap on day 11, and rain returning only in the north-east on day 15 | Overshoot, soil degradation (fertility overlay), starvation collapse and possible recovery |
@@ -206,7 +214,7 @@ A day lasts `dayLength` ticks (default 600) and a season lasts `daysPerSeason` d
 
 ### Disasters and disease
 
-Disasters happen at random (`disasterRate`), on a preset's schedule or when you trigger one, and there are six kinds:
+Disasters happen at random (`disasterRate`, switched on or off on the start screen), on a preset's schedule or when you trigger one, and there are six kinds:
 
 - drought: regrowth collapses
 - blight: food and soil fertility are destroyed
@@ -214,6 +222,8 @@ Disasters happen at random (`disasterRate`), on a preset's schedule or when you 
 - plague: agents are infected
 - meteor: agents at the impact point die and the land is scorched
 - cold snap: the temperature plunges
+
+Random disasters are scheduled from their own random stream (`Simulation.disasterRng`), derived from the seed and saved with the world. Nothing else draws from it, so for a given seed they start at the same ticks with the same kind, size, intensity and duration whatever you do; your interventions cannot add or remove one. Only the place of one that strikes near an agent follows where the agents are. This keeps a controlled experiment (the same seed with and without one intervention) down to the change you made.
 
 Disease spreads between nearby agents. Each infection has a virulence that mutates as it spreads, and infected agents lose health. Survivors gain temporary immunity, and the immunity gene lowers the risk. `diseaseVirulence` scales both how contagious and how lethal disease is.
 
@@ -272,7 +282,7 @@ Derived indexes (`agentById`, `tribeById`, `lineageById` and the spatial hash) l
 
 ## Determinism, replays and save files
 
-The same seed and the same interventions at the same ticks give the same simulation. `Simulation.hash()` fingerprints the state, and `tests/determinism.test.ts` checks it at several checkpoints.
+The same seed and the same interventions at the same ticks give the same simulation. Random disasters draw from a separate stream, so an intervention does not change which random disasters come (see [Disasters and disease](#disasters-and-disease)). `Simulation.hash()` fingerprints the state, and `tests/determinism.test.ts` checks it at several checkpoints.
 
 Your interventions, parameter changes included, are recorded with their ticks in `state.interventionLog`. Replay my interventions recreates the run from the scenario and seed, then re-applies the log at the original ticks.
 
@@ -295,6 +305,8 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | `tests/longrun.test.ts` | 20,000 ticks on two presets: population, state arrays and retained heap all stay bounded |
 | `tests/perf.bench.test.ts` | about 1,000 agents for 500 ticks; prints mean, p50 and p95 ms per tick and checks a generous budget |
 | `tests/balance.report.test.ts` | informational: a per-day table for each preset (population, births, deaths by cause, tribes, generation, hunger, food, gene means) |
+| `tests/disaster-stream.test.ts` | random disasters have their own random stream: Survival of the Fittest with seed 42 gets the same random disasters with and without a drought on day 3, the stream is saved, and old saves without it still load deterministically |
+| `tests/export.test.ts` | the time-series and creatures CSVs: named columns with units, one row per stats sample or living creature, values that match the simulation |
 | `tests/spec-requirements.test.ts` | the required features and presets exist, every intervention is explained, the offline build is self-contained, selection visibly shifts a gene, and this README matches the code |
 | `tests/spec-docs-drift.test.ts` | what this README says about loading save files (repairs are made, listed and shown to the user) still matches the code |
 | `tests/core-*.test.ts` | core audit regressions: population accounting at the cap, exact replay (also through a save file), hostile interventions and save files, full-state hash, world generation per preset |

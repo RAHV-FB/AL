@@ -116,8 +116,10 @@ describe('Two Civilizations: the raiders cross the fords and raid by default', (
       for (const x of a.state.agents) if (x.trek) expect(sameMap(x.trek, ref), 'every trek object has one shape').toBe(true);
     }
 
-    a.run(900);
-    b.run(900);
+    // 1200 ticks: with seed 42 the next plunder comes about 900 ticks after the save (random disasters have
+    // their own random stream since the experiment-control fix, which moved this run's raids by a few ticks)
+    a.run(1200);
+    b.run(1200);
     expect(b.hash()).toBe(a.hash());
     expect(b.state.events.map((e) => `${e.tick}:${e.message}`)).toEqual(a.state.events.map((e) => `${e.tick}:${e.message}`));
     // and the raids went on after the save: the foragers' stockpile was plundered

@@ -12,7 +12,8 @@
  *    env.tempOffset (part of the world-wide env.temperature); LOCAL cold snaps only
  *    chill their own area — read them with temperatureAt(sim, x, y).
  *
- * Determinism: randomness only via sim.rng. climateMod is a pure function of
+ * Determinism: randomness only via sim.rng, except the random-disaster schedule, which draws
+ * from its own stream sim.disasterRng (see maybeRandomDisaster). climateMod is a pure function of
  * (active disasters, tick quantised to CLIMATE_INTERVAL) and tempOffset of
  * (active disasters, tick), so recomputing them at any moment (e.g. right after
  * loading a save) yields identical values; module state is only a cache key.
@@ -21,6 +22,7 @@ import type { Simulation } from './simulation';
 import { LIMITS, TERRAIN_INFO } from './constants';
 import { tileCapacity } from './ecology';
 import { infect } from './disease';
+import { DISASTER_DETAIL_SALT, Rng } from './rng';
 import { DISASTER_KINDS, TERRAIN, type Agent, type Disaster, type DisasterKind, type TerrainType } from './types';
 
 /** Human-readable explanations (shown in the UI). */
@@ -623,8 +625,7 @@ function pickKind(u: number): DisasterKind {
 }
 
 /** Half the time near a random agent (disasters hit where life is), otherwise a random land tile. */
-function pickLocation(sim: Simulation, radius: number): { x: number; y: number } {
-  const rng = sim.rng;
+function pickLocation(sim: Simulation, radius: number, rng: Rng): { x: number; y: number } {
   const agents = sim.state.agents;
   if (agents.length > 0 && rng.next() < 0.5) {
     const a = agents[rng.int(agents.length)];
@@ -643,12 +644,20 @@ function pickLocation(sim: Simulation, radius: number): { x: number; y: number }
   return { x, y };
 }
 
+/**
+ * Random disasters draw only from sim.disasterRng, and always the same amount per tick: one draw to
+ * decide whether one starts, and when one does, one more that seeds a private generator for all of its
+ * details. So the schedule of a seed (when, which kind, how big, how strong, how long) does not depend
+ * on anything the agents or the user do; only the place of one that strikes near an agent follows
+ * where the agents are.
+ */
 function maybeRandomDisaster(sim: Simulation): void {
   const rate = sim.config.disasterRate;
   if (!(rate > 0)) return;
   const dayLen = dayLength(sim);
-  const rng = sim.rng;
-  if (rng.next() >= Math.min(1, (rate * T.randomPerDay) / dayLen)) return;
+  const stream = sim.disasterRng;
+  if (stream.next() >= Math.min(1, (rate * T.randomPerDay) / dayLen)) return;
+  const rng = new Rng(stream.nextU32(), DISASTER_DETAIL_SALT);
   let active = 0;
   for (const d of sim.state.disasters) if (d.active) active++;
   if (active >= T.randomMaxActive) return;
@@ -658,7 +667,7 @@ function maybeRandomDisaster(sim: Simulation): void {
   if (kind === 'coldsnap' && rng.next() < T.randomGlobalColdsnap) radius = 0;
   const intensity = rng.range(T.randomIntensity[0], T.randomIntensity[1]);
   const duration = Math.round(rng.range(T.randomDays[0], T.randomDays[1]) * dayLen);
-  const pos = pickLocation(sim, radius);
+  const pos = pickLocation(sim, radius, rng);
   startDisaster(sim, kind, pos.x, pos.y, radius, intensity, duration);
 }
 

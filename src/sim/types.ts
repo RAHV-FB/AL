@@ -492,6 +492,8 @@ export interface SimState {
   config: SimConfig;
   tick: number;
   rngState: number[];
+  /** State of the random-disaster stream (Simulation.disasterRng); absent in saves made before it existed. */
+  disasterRngState?: number[];
   nextAgentId: number;
   nextTribeId: number;
   nextEventId: number;

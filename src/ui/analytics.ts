@@ -33,6 +33,7 @@ import { DAY_START, estimateCarryingCapacity, tileCapacity } from '../sim/ecolog
 import { SOCIAL_TUNING } from '../sim/social';
 import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc, formatNum, formatPct } from './charts';
 import { GENE_WORDS, describeEvolution } from './evolution';
+import { buildExportBar } from './export';
 
 export interface AnalyticsPanel {
   /** Refresh from the simulation (called a few times a second by the app; cheap when nothing changed). */
@@ -44,6 +45,8 @@ export interface AnalyticsPanelOptions {
   onJump?(x: number, y: number): void;
   /** Colour the creatures on the map by a gene (index into GENES): the evolution headline's "Show on the map". */
   onShowGene?(gene: number): void;
+  /** Short confirmation (e.g. after an export download). */
+  onNotify?(message: string): void;
 }
 
 // ------------------------------------------------------------------ shared labels and colours
@@ -740,6 +743,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   // --- population chart
   const popB = block('Population');
   const popChart = new LineChart(popB.body, { height: 120, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Population over time' });
+  // data export (CSV of the history and the creatures, the open charts as a PNG): see export.ts
+  popB.body.append(buildExportBar({ getSim: () => sim, charts: container, notify: (m) => opts.onNotify?.(m) }));
 
   // --- tribes
   const triB = block('Tribes', 'an-tribes-block');
