@@ -43,7 +43,7 @@ function makeSim(opts: { w?: number; h?: number; config?: Partial<SimConfig>; fi
     baseFertility: new Float32Array(n).fill(1),
     elevation: new Float32Array(n).fill(0.5),
     climateMod: new Float32Array(n).fill(1),
-    territory: new Int16Array(n).fill(-1),
+    territory: new Int32Array(n).fill(-1),
     terrainVersion: 0,
   };
   if (opts.terrain) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) world.terrain[y * w + x] = opts.terrain(x, y);

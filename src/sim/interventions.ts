@@ -8,7 +8,7 @@
  */
 import type { Simulation } from './simulation';
 import { DEFAULT_CONFIG, PARAM_SPECS } from './config';
-import { TERRAIN_INFO } from './constants';
+import { LIMITS, TERRAIN_INFO } from './constants';
 import { DISASTER_INFO, startDisaster } from './disasters';
 import { expressTraits, randomGenes } from './genetics';
 import { addHistory, createAgent } from './lifecycle';
@@ -350,6 +350,8 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
   let tribe: Tribe | undefined;
   let founded = false;
   let revived = false;
+  /** A new tribe was asked for but the tribe limit is reached: the group joined the nearest living tribe. */
+  let full = false;
   /** Camp at the centre of the group rather than wherever the first founder landed. */
   const settle = (t: Tribe): void => {
     let mx = 0;
@@ -365,7 +367,19 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
     }
   };
   if (sim.config.tribesEnabled !== false) {
-    if (iv.tribe === 'new') {
+    if (iv.tribe === 'new' && !sim.canFoundTribe()) {
+      full = true;
+      let best = Infinity;
+      for (const t of sim.state.tribes) {
+        if (t.extinctTick !== -1) continue;
+        const d = (t.homeX - cx) ** 2 + (t.homeY - cy) ** 2;
+        if (d < best) {
+          best = d;
+          tribe = t;
+        }
+      }
+      if (tribe) for (const a of made) joinTribe(sim, a, tribe.id);
+    } else if (iv.tribe === 'new') {
       const hueGene = iv.template?.hue;
       const hue = typeof hueGene === 'number' && Number.isFinite(hueGene) ? (clamp(hueGene, 0, 1) * 360) % 360 : undefined;
       const name = iv.tribeName || undefined; // already trimmed / capped by normalizeIntervention
@@ -396,6 +410,7 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
     const name = theTribe(tribe);
     msg += founded ? `, founding ${name}` : revived ? `, reviving ${name.replace(/^the /i, 'the extinct ')}` : ` into ${name}`;
   }
+  if (full) msg += ` (no new tribe: the limit of ${LIMITS.tribesKept} living tribes is reached${tribe ? ', so they joined the nearest one' : ''})`;
   if (made.length < count) msg += capped ? ' (population cap reached)' : ` (${count - made.length} found no room)`;
   sim.log('intervention', 'info', `${msg}.`, { x: cx, y: cy, tribeId: tribe ? tribe.id : NONE });
 }

@@ -78,7 +78,7 @@ describe('save → load round trip', () => {
     expect(typeof file.savedAt).toBe('string');
     expect(file.tick).toBe(300);
     expect(file.state.world.food.$typed).toBe('Float32Array');
-    expect(file.state.world.territory.$typed).toBe('Int16Array');
+    expect(file.state.world.territory.$typed).toBe('Int32Array'); // Int32 since tribe ids may pass 32,767
 
     const warnings: string[] = [];
     const state = deserializeState(json, { warnings });

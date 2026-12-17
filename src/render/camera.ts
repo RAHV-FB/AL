@@ -114,10 +114,15 @@ export class Camera {
     this.clamp();
   }
 
-  /** Ease the camera centre towards (x,y); lerp 1 = snap. Call every frame for follow mode. */
-  follow(x: number, y: number, lerp = 0.15): void {
+  /**
+   * Ease the camera centre towards (x,y); lerp 1 = snap. Call every frame for follow mode. `lerp` is
+   * the share of the gap closed per 60 Hz frame; pass the frame time `dtMs` to keep the speed the
+   * same at any frame rate.
+   */
+  follow(x: number, y: number, lerp = 0.15, dtMs = 1000 / 60): void {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    const k = lerp < 0 ? 0 : lerp > 1 ? 1 : lerp;
+    const l = lerp < 0 ? 0 : lerp > 1 ? 1 : lerp;
+    const k = l >= 1 ? 1 : 1 - Math.pow(1 - l, Math.max(0, Number.isFinite(dtMs) ? dtMs : 0) / (1000 / 60));
     this.x += (x - this.x) * k;
     this.y += (y - this.y) * k;
     this.clamp();

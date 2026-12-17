@@ -723,7 +723,11 @@ function sanitizeWorld(raw: unknown, r: Repairs): WorldState {
   const baseFertility = worldLayer(raw, 'baseFertility', 'Float32Array', n, width, height) as Float32Array;
   const elevation = worldLayer(raw, 'elevation', 'Float32Array', n, width, height) as Float32Array;
   const climateMod = worldLayer(raw, 'climateMod', 'Float32Array', n, width, height) as Float32Array;
-  const territory = worldLayer(raw, 'territory', 'Int16Array', n, width, height) as Int16Array;
+  // tribe ids are not bounded by 32,767: territory is Int32 (saves from before that stored Int16, widened here)
+  const oldTerritory = ArrayBuffer.isView(raw.territory) && typedTag(raw.territory as ArrayBufferView) === 'Int16Array';
+  const territory = oldTerritory
+    ? Int32Array.from(worldLayer(raw, 'territory', 'Int16Array', n, width, height) as Int16Array)
+    : (worldLayer(raw, 'territory', 'Int32Array', n, width, height) as Int32Array);
 
   let bad = 0;
   for (let i = 0; i < n; i++) {

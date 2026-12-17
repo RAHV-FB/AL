@@ -631,7 +631,8 @@ function pickLocation(sim: Simulation, radius: number, rng: Rng): { x: number; y
     const a = agents[rng.int(agents.length)];
     const ang = rng.next() * Math.PI * 2;
     const off = rng.next() * Math.max(20, radius) * 0.4;
-    return { x: sim.clampX(a.x + Math.cos(ang) * off), y: sim.clampY(a.y + Math.sin(ang) * off) };
+    // an agent killed earlier this tick stays listed until the end-of-tick flush: never centre on it
+    if (a.alive) return { x: sim.clampX(a.x + Math.cos(ang) * off), y: sim.clampY(a.y + Math.sin(ang) * off) };
   }
   let x = sim.worldW / 2;
   let y = sim.worldH / 2;

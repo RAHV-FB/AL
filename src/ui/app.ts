@@ -1665,7 +1665,7 @@ export class App {
     this.applyKeyPan(dt);
     if (this.drag?.kind === 'paint') this.painter.hold(this.settings.radius, performance.now(), this.tool.airbrush);
     this.simulate(dt);
-    this.updateCamera(now);
+    this.updateCamera(now, dt);
     this.updateHover();
     this.updateBrush();
     this.renderSafe(now);
@@ -1746,7 +1746,7 @@ export class App {
     this.tickCost += (Math.min(ms, 50) - this.tickCost) * 0.1;
   }
 
-  private updateCamera(now: number): void {
+  private updateCamera(now: number, dt = 1000 / 60): void {
     const cam = this.camera;
     if (this.flight) {
       const f = this.flight;
@@ -1759,8 +1759,10 @@ export class App {
     if (this.followId !== -1 && !this.startOpen) {
       const a = this.sim.getAgent(this.followId);
       if (a) {
-        cam.x += (a.x - cam.x) * 0.16;
-        cam.y += (a.y - cam.y) * 0.16;
+        // 16% of the gap per 60 Hz frame, at any frame rate (exponential smoothing over dt)
+        const k = 1 - Math.pow(0.84, dt / (1000 / 60));
+        cam.x += (a.x - cam.x) * k;
+        cam.y += (a.y - cam.y) * k;
       } else {
         const rec = this.sim.lineageById.get(this.followId);
         if (rec) this.confirm(`${rec.name} ${rec.deathCause ? DEATH_LABEL[rec.deathCause] : 'died'}. The camera stopped following.`, { timeout: 4000 });

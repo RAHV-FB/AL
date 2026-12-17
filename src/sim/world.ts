@@ -32,7 +32,7 @@ export function createEmptyWorld(width: number, height: number, tileSize: number
     baseFertility: new Float32Array(n).fill(1),
     elevation: new Float32Array(n).fill(0.5),
     climateMod: new Float32Array(n).fill(1),
-    territory: new Int16Array(n).fill(-1),
+    territory: new Int32Array(n).fill(-1),
     terrainVersion: 0,
     navVersion: 0,
   };

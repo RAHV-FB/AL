@@ -1470,7 +1470,7 @@ function territoryPass(sim: Simulation, c: SocialCache): void {
   const W = w.width;
   const H = w.height;
   const N = W * H;
-  if (!(w.territory instanceof Int16Array) || w.territory.length !== N) w.territory = new Int16Array(N).fill(-1);
+  if (!(w.territory instanceof Int32Array) || w.territory.length !== N) w.territory = new Int32Array(N).fill(-1);
   const terr = w.territory;
   if (!s.config.tribesEnabled) {
     terr.fill(-1);
@@ -1540,7 +1540,7 @@ function territoryPass(sim: Simulation, c: SocialCache): void {
   const terrain = w.terrain;
   for (let i = 0; i < N; i++) {
     const b = best[i];
-    const owner = b >= K.territoryMin && PASSABLE[terrain[i]] === 1 && bestT[i] <= 32767 ? bestT[i] : -1;
+    const owner = b >= K.territoryMin && PASSABLE[terrain[i]] === 1 ? bestT[i] : -1;
     terr[i] = owner;
     if (owner === -1) continue;
     counts.set(owner, (counts.get(owner) ?? 0) + 1);

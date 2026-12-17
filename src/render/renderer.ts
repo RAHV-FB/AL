@@ -147,12 +147,34 @@ export class Renderer {
       this.ro = new ResizeObserver(() => this.resize());
       this.ro.observe(canvas);
     }
+    this.watchDpr();
   }
 
-  /** Stop observing canvas size changes. */
+  /** Stop observing canvas size and pixel density changes. */
   destroy(): void {
     this.ro?.disconnect();
     this.ro = null;
+    this.dprQuery?.removeEventListener('change', this.onDprChange);
+    this.dprQuery = null;
+  }
+
+  // Moving the window to a screen with another pixel density keeps the CSS size (no ResizeObserver
+  // callback) but changes devicePixelRatio: a resolution media query for the current ratio fires then.
+  private dprQuery: MediaQueryList | null = null;
+  private readonly onDprChange = (): void => {
+    this.watchDpr();
+    this.resize();
+  };
+
+  /** (Re-)arm the media query that matches only the current devicePixelRatio. */
+  private watchDpr(): void {
+    this.dprQuery?.removeEventListener('change', this.onDprChange);
+    this.dprQuery = null;
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const q = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    if (typeof q.addEventListener !== 'function') return;
+    q.addEventListener('change', this.onDprChange);
+    this.dprQuery = q;
   }
 
   /** Match the backing store to the element size × devicePixelRatio (capped at 2). */
