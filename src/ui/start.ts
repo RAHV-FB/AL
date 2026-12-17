@@ -5,6 +5,7 @@ import { SCENARIOS } from '../sim/presets';
 import type { ScenarioDef } from '../sim/types';
 import { fill, h, icon } from './dom';
 import { plainText } from './analytics';
+import { rovingIndex } from './a11y';
 
 export interface StartHandlers {
   /** The selection or seed changed: regenerate the preview (seed undefined = experiment default). */
@@ -139,6 +140,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       const on = id === sc.id;
       b.classList.toggle('on', on);
       b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1; // one tab stop for the list; arrow keys move inside it
       entries.get(id)?.classList.toggle('on', on);
     }
     paintDetail();
@@ -166,20 +168,33 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     else if (er.bottom > br.bottom) scroll.scrollTop += er.bottom - br.bottom + 6;
   };
 
-  // arrow keys move through the list
+  // arrow keys, Home and End move through the list
   list.addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    if (e.key === 'Enter' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      // Enter on an experiment starts it (Space or a click only selects it)
+      const row = (e.target as Element).closest?.('.st-item');
+      const sc = SCENARIOS.find((s) => rows.get(s.id) === row);
+      if (!sc) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (sc.id !== selected.id) pick(sc);
+      flushSeed();
+      handlers.onStart();
+      return;
+    }
+    const i = SCENARIOS.findIndex((s) => s.id === selected.id);
+    const j = rovingIndex(e.key, i, SCENARIOS.length, 'vertical');
+    if (j < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     e.stopPropagation();
-    const i = SCENARIOS.findIndex((s) => s.id === selected.id);
-    const next = SCENARIOS[(i + (e.key === 'ArrowDown' ? 1 : SCENARIOS.length - 1)) % SCENARIOS.length];
+    const next = SCENARIOS[j];
     pick(next);
     rows.get(next.id)?.focus();
   });
 
   const el = h(
     'div',
-    { class: 'start', role: 'dialog', 'aria-label': 'Choose an experiment' },
+    { class: 'start', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Choose an experiment' },
     h(
       'div',
       { class: 'st-head' },

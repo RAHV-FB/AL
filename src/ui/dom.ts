@@ -184,8 +184,7 @@ export function installTooltips(): void {
     window.clearTimeout(timer);
     tip.classList.remove('show');
   };
-  document.addEventListener('pointerover', (e) => {
-    const target = e.target as Element | null;
+  const showFor = (target: Element | null, delay: number) => {
     const t = (target && typeof target.closest === 'function' ? target.closest('[data-tip]') : null) as HTMLElement | null;
     if (t === cur) return;
     cur = t;
@@ -215,7 +214,21 @@ export function installTooltips(): void {
       x = Math.max(6, Math.min(window.innerWidth - tr.width - 6, x));
       y = Math.max(6, Math.min(window.innerHeight - tr.height - 6, y));
       tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-    }, 350);
+    }, delay);
+  };
+  document.addEventListener('pointerover', (e) => showFor(e.target as Element | null, 350));
+  // keyboard focus shows the same tip (icon-only buttons have no visible name otherwise)
+  let keyed = false;
+  document.addEventListener('keydown', () => (keyed = true), true);
+  document.addEventListener('pointerdown', () => (keyed = false), true);
+  document.addEventListener('focusin', (e) => {
+    if (keyed) showFor(e.target as Element | null, 0);
+  });
+  document.addEventListener('focusout', () => {
+    if (keyed) {
+      cur = null;
+      hide();
+    }
   });
   document.addEventListener('pointerdown', hide, true);
   document.addEventListener('wheel', hide, { passive: true, capture: true });
@@ -269,10 +282,41 @@ export class Toaster {
       opts.onClick?.();
       dismiss();
     });
+    if (opts.onClick) {
+      // keyboard path: the message itself is a button (Enter or Space runs its action)
+      const body = el.querySelector('.toast-body') as HTMLElement;
+      body.setAttribute('role', 'button');
+      body.tabIndex = 0;
+      body.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        e.stopPropagation();
+        opts.onClick?.();
+        dismiss();
+      });
+    }
+    // a notice being read (pointer over it or keyboard focus inside) does not time out under the reader
+    const ms = opts.timeout ?? (kind === 'error' ? 8000 : 4000);
+    const hold = () => window.clearTimeout(this.timer);
+    const resume = () => {
+      if (this.cur !== el || el.matches(':hover') || el.contains(document.activeElement)) return;
+      window.clearTimeout(this.timer);
+      this.timer = window.setTimeout(dismiss, Math.min(ms, 2500));
+    };
+    el.addEventListener('pointerenter', hold);
+    el.addEventListener('focusin', hold);
+    el.addEventListener('pointerleave', resume);
+    el.addEventListener('focusout', () => window.setTimeout(resume, 0));
+    el.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      dismiss();
+    });
     this.el.append(el);
     this.cur = el;
     this.lastShown = performance.now();
-    this.timer = window.setTimeout(dismiss, opts.timeout ?? (kind === 'error' ? 8000 : 4000));
+    this.timer = window.setTimeout(dismiss, ms);
   }
 
   clear(): void {
@@ -392,11 +436,34 @@ export function chips<T extends string | number>(items: ChoiceItem<T>[], value: 
   const btns = new Map<T, HTMLButtonElement>();
   const el = h('div', { class: `choice ${cls || 'chips'}`, role: 'radiogroup' });
   const set = (v: T) => {
+    let any = false;
     for (const [k, b] of btns) {
       b.classList.toggle('on', k === v);
       b.setAttribute('aria-checked', String(k === v));
+      b.tabIndex = k === v ? 0 : -1; // one tab stop for the group; arrow keys move inside it
+      any ||= k === v;
+    }
+    if (!any) {
+      const first = btns.values().next().value;
+      if (first) first.tabIndex = 0;
     }
   };
+  // arrow keys, Home and End choose the next option (the radio group pattern)
+  el.addEventListener('keydown', (e) => {
+    const list = [...btns.entries()];
+    const i = list.findIndex(([, b]) => b === document.activeElement);
+    if (i < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+    const k = e.key;
+    const n = list.length;
+    const j = k === 'ArrowRight' || k === 'ArrowDown' ? (i + 1) % n : k === 'ArrowLeft' || k === 'ArrowUp' ? (i - 1 + n) % n : k === 'Home' ? 0 : k === 'End' ? n - 1 : -1;
+    if (j < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const [v, b] = list[j];
+    set(v);
+    b.focus();
+    onPick(v);
+  });
   for (const it of items) {
     const b = h(
       'button',
