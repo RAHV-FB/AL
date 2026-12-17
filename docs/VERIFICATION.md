@@ -187,3 +187,23 @@ All numbers here come from runs on the final tree:
 - In `tests/perf.bench.test.ts`, 1000 agents took a mean of 3.46 ms per tick (p95 5.51), against about 3.9 ms before the feature. `tests/agent-shape.test.ts` enforces one hidden class per agent, for live and loaded agents. In the long runs eden ran 20,000 ticks at 4.02 ms/tick with the heap going from 35.9 to 28.5 MB, and predators ran at 3.59 ms/tick, from 28.3 to 33.3 MB.
 - `node scripts/ui-audit.mjs --file dist/index.html` reported 231 passed and 0 failed. With about 1000 agents the app ran at 58 FPS on 1×, and at 38.6 FPS and 178 TPS on Max. `node scripts/browser-smoke.mjs` passed.
 - Final populations after 12 days with seed 42: eden 1000, fittest 78, two-civs 519, evolab 770, collapse 1219, plague-island 1000 and predators 689. No preset went extinct, and all were within a few percent of the pre-feature runs.
+
+### 2026-12-17: preset rebalance (populations below the cap, a real collapse, stronger meteors)
+
+The 20,000-tick audit found most presets pinned at their hard population cap, so the cap rather than food, disease or winters set the population, and Civilization Collapse never collapsed. The presets were rebalanced in `src/sim/presets.ts` (config only, no rule changes): `collapse` now has 112 founders, plants that regrow at half speed (`foodRegen` 0.5, `foodCapacity` 1.2) and `reproductionRate` 1.2; `evolab` has `foodRegen` 0.75 and `foodCapacity` 0.8; `plague-island` has `foodRegen` 0.75; `predators` has `foodRegen` 0.6 and `foodCapacity` 0.9. Garden of Eden still levels off at its cap on purpose, and its description now says so and explains the scripted day-4 abundance (the "Bloom" circle). Measured with a 30-day headless run per preset (seed 42), before → after:
+
+| Preset | Peak | Low after the peak | Population, days 21 to 30 (mean) | Natural deaths a day, days 16 to 30 | Cap reached |
+| --- | --- | --- | --- | --- | --- |
+| eden | 1000 (day 6) → unchanged | 1000 → unchanged | 1000 → unchanged | 92 → unchanged | day 6, by design |
+| fittest | 285 (day 4) → unchanged | 75 (day 13) → unchanged | 184 → 183 | 15 → 15 | no |
+| two-civs | 685 (day 30) → unchanged | still growing | 552 → unchanged | 41 → unchanged | no |
+| evolab | 900 (day 15) → 623 (day 20) | 812 → 500 (day 28) | 887 → 526 | 81 → 53 | day 15 → no |
+| collapse | 1400 (day 8) → 1065 (day 11) | 890 (day 14) → 108 (day 15) | 1400 → 503 | 124 → 20 | day 8 → no |
+| plague-island | 1000 (day 10) → 850 (day 19) | 938 → 526 (day 26) | 991 → 631 | 95 → 76 | day 10 → no |
+| predators | 1000 (day 19) → 776 (day 22) | 854 → 584 (day 25) | 970 → 653 | 90 → 58 | day 19 → no |
+
+- Collapse now overshoots and crashes: the tribe lives off its stored-up plants (world food falls from 196k on day 1 to 115k on day 8 while the population grows to 838), the drought and cold snap starve 484 on day 12 alone, and 108 survive on day 15. They then regrow (178 on day 18, 846 on day 30); over 40 days the second boom peaked at 1,084 on day 34 and fell to 610 in the following winter, still below the cap of 1,400. Seed 7: a peak of 1,109 on day 11 and 98 on day 15.
+- Garden of Eden has no deaths in the first 4 days because founders start young. Old age kills 5 on day 5, 25 on day 6, and 22 to 204 a day from then on, with no starvation.
+- Meteors (`DISASTER_TUNING.meteorCore*`, `meteorBlast*`): everyone inside r·(0.3 + 0.5·intensity) dies and a blast wave wounds agents out to 1.5·r, by up to (0.2 + 0.8·intensity) of their maximum health. Dropped on the Crimson Raiders' camp in Two Civilizations (tick 900, about 315 agents), a 70% meteor of radius 40 now kills 17 and injures 30 (before: 1 killed, as in the focus-group report), a 100% meteor of radius 40 kills 21, and one of radius 120 kills 53 and injures 30.
+- `npm run balance` (12 days, seed 42), population on day 6 and day 12 and the peak: eden 1000, 1000, 1000 (day 6); fittest 186, 78, 285 (day 4); two-civs 406, 362, 424 (day 5); evolab 482, 431, 550 (day 9); collapse 585, 478, 1065 (day 11, crashing); plague-island 687, 666, 848 (day 10); predators 591, 417, 619 (day 6). In `tests/longrun.test.ts` predators (seed 778) peaked at 745 instead of reaching the cap.
+- `tests/preset-dynamics.test.ts` checks that collapse peaks below 90% of its cap, falls below 35% of its peak with starvation as the cause, and recovers, and that eden reaches its cap with old age, not starvation, as the main cause of death.

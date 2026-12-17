@@ -73,11 +73,13 @@ export const SCENARIOS: ScenarioDef[] = [
     tagline: 'Plenty of food and no disasters, so the tribes grow until the population cap',
     description:
       'Plants regrow twice as fast as normal, each tile holds 50% more food, metabolism is cheap and there are no random disasters. ' +
-      'Three small, gentle tribes start far apart. The run shows how a population grows when selection is relaxed, and what finally stops it.',
+      'On day 5 a season of abundance (the large "Bloom" circle) fills the middle of the island with even more food. ' +
+      'Three small, gentle tribes start far apart. The land could feed many times more creatures than the population cap of 1,000, so here the cap is what finally stops growth: ' +
+      'the run shows how a population grows when selection is relaxed.',
     lookFor: [
-      'The population rising steeply, then levelling off at the population cap',
+      'The population rising steeply, with a baby boom after the day-5 abundance, then levelling off at the population cap of 1,000 around day 6, where each birth replaces a death',
       'Tribes spreading out until their territories meet, then sharing or contesting the border',
-      'Few deaths from starvation: old age is the main cause of death',
+      'Nobody dies in the first few days. From about day 5 the oldest founders die of old age, and old age stays the main cause of death, with almost no starvation',
       'Gene spread (standard deviation) widening over the generations instead of narrowing, because selection is weak',
     ],
     config: {
@@ -214,7 +216,7 @@ export const SCENARIOS: ScenarioDef[] = [
     description:
       'Mutations are about three times as frequent as normal and larger, and mates must be genetically similar, so isolated groups can drift apart into separate species. ' +
       'Every two days the climate shifts in another quadrant, in an 8-day cycle: drought in the north-west, cold in the north-east, a bloom in the south-west, then drought in the south-east. ' +
-      'A mountain range with passes divides east from west.',
+      'A mountain range with passes divides east from west. Plants are sparse, so each region feeds only a small population and gene frequencies drift faster.',
     lookFor: [
       'Colour clusters (the neutral hue gene) separating by region, a sign of reproductive isolation',
       'Gene histograms with two peaks as regional populations adapt to their own climate',
@@ -226,8 +228,8 @@ export const SCENARIOS: ScenarioDef[] = [
       mutationSize: 0.12,
       mateCompatibility: 0.2,
       reproductionRate: 1.4,
-      foodRegen: 1.15,
-      foodCapacity: 1.1,
+      foodRegen: 0.75,
+      foodCapacity: 0.8,
       difficulty: 1.1,
       disasterRate: 0,
       diseaseVirulence: 0.4,
@@ -275,20 +277,21 @@ export const SCENARIOS: ScenarioDef[] = [
     tagline: 'One big tribe outgrows its land, then a long drought starts',
     description:
       'One large, fast-breeding tribe starts on lush land with overgrazing on, so land grazed bare loses fertility. ' +
+      'The land is full of food but regrows only half as fast as normal, so the growing tribe eats it faster than it comes back. ' +
       'On day 9 a long drought starts across the whole island and blight hits the heartland. A cold snap follows on day 11, and on day 15 rain returns, but only in the far north-east. ' +
       'The run shows overshoot and collapse, and whether the survivors move and recover.',
     lookFor: [
-      'Rapid growth while food is plentiful, then fewer births as the land around the camps is grazed down',
-      'Starvation deaths rising after day 9 as the stockpiles drain, and the tribe splitting up',
-      'Survivors gathering on the last fertile patches, and whether they recover after the rain returns on day 15',
+      'Rapid growth to about a thousand creatures while the world food total falls day after day: the tribe is living off its stored-up plants',
+      'Mass starvation from about day 11, when the stockpiles and the last plants run out, killing most of the tribe within a few days, and the tribe splitting up',
+      'Survivors gathering on the last fertile patches, and the population growing again after the rain returns on day 15',
       'Which genomes come through the famine (compare the gene charts before and after)',
     ],
     config: {
-      foodRegen: 1.4,
-      foodCapacity: 1.6,
+      foodRegen: 0.5,
+      foodCapacity: 1.2,
       difficulty: 0.85,
       overgrazing: true,
-      reproductionRate: 1.6,
+      reproductionRate: 1.2,
       disasterRate: 0,
       aggressionBias: 0.8,
       cooperationBias: 1.2,
@@ -296,7 +299,7 @@ export const SCENARIOS: ScenarioDef[] = [
       maxAgents: 1400,
     },
     world: { waterLevel: 0.26, desertLevel: 0.06, mountainLevel: 0.08, fertility: 1.3, initialFood: 1 },
-    populations: [{ x: 800, y: 500, count: 160, radius: 150, template: PROLIFIC, tribe: 'new', tribeName: 'The Golden Realm' }],
+    populations: [{ x: 800, y: 500, count: 112, radius: 150, template: PROLIFIC, tribe: 'new', tribeName: 'The Golden Realm' }],
     scheduled: [
       {
         tick: 8 * DAY,
@@ -329,6 +332,7 @@ export const SCENARIOS: ScenarioDef[] = [
     description:
       'Five sociable tribes with weak immune systems live crowded together on an archipelago, and disease is 1.5 times as virulent as normal. ' +
       'Plague breaks out in the central harbour on day 4, and a second strain appears in the south-east on day 11. ' +
+      'Each small island feeds only so many, so between the outbreaks numbers level off and dip every winter. ' +
       'The run shows how contact spreads disease, whether water works as a quarantine and how fast immunity evolves.',
     lookFor: [
       'The infected count rising and falling in waves; compare islands reached early with isolated ones',
@@ -340,7 +344,7 @@ export const SCENARIOS: ScenarioDef[] = [
       diseaseVirulence: 1.5,
       cooperationBias: 1.5,
       aggressionBias: 0.6,
-      foodRegen: 1.2,
+      foodRegen: 0.75,
       foodCapacity: 1.1,
       difficulty: 0.9,
       disasterRate: 0,
@@ -387,8 +391,8 @@ export const SCENARIOS: ScenarioDef[] = [
     config: {
       aggressionBias: 1.8,
       cooperationBias: 1.2,
-      foodRegen: 0.9,
-      foodCapacity: 0.95,
+      foodRegen: 0.6,
+      foodCapacity: 0.9,
       difficulty: 1,
       disasterRate: 0.1,
       mutationRate: 0.1,

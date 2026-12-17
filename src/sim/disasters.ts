@@ -30,9 +30,9 @@ export const DISASTER_INFO: Record<DisasterKind, { label: string; icon: string; 
   drought: { label: 'Drought', icon: '', help: 'Plant regrowth in the area drops by up to 90% while it lasts.' },
   blight: { label: 'Blight', icon: '', help: 'Destroys the standing food in the area and damages the soil. Plant regrowth there drops by up to 60% while it lasts.' },
   bloom: { label: 'Abundance', icon: '', help: 'Fills the area with food, and plants regrow up to three times as fast while it lasts.' },
-  plague: { label: 'Plague', icon: '', help: 'Infects creatures in the area with a contagious disease.' },
-  meteor: { label: 'Meteor', icon: '', help: 'Kills creatures at the impact point and scorches the land and food around it.' },
-  coldsnap: { label: 'Cold snap', icon: '', help: 'The temperature drops, so creatures burn more food to keep warm and plants grow half as fast.' },
+  plague: { label: 'Plague', icon: '', help: 'Infects creatures in the area with a contagious disease. At 100% intensity more than half the creatures there catch it, at 30% about a third, and a stronger strain is also deadlier.' },
+  meteor: { label: 'Meteor', icon: '', help: 'Kills every creature in the middle of the circle and wounds those around it, leaving a crater. At 100% intensity nobody in the inner four fifths of the circle survives; at 30%, a little under half of it.' },
+  coldsnap: { label: 'Cold snap', icon: '', help: 'The temperature drops (by up to 20°C at 100% intensity), so creatures burn more food to keep warm and plants grow half as fast.' },
 };
 
 /** Tunable disaster constants. */
@@ -68,8 +68,18 @@ export const DISASTER_TUNING = {
   randomDays: [1, 3] as [number, number],
   /** Chance a random cold snap is global. */
   randomGlobalColdsnap: 0.3,
-  meteorKillFrac: 0.45,
-  meteorDamage: 40,
+  /**
+   * Meteor scale (intensity I, radius r = the circle you draw). Everyone inside the lethal core
+   * r·(meteorCoreMin + meteorCoreGain·I) dies: the inner 35% of the circle at 10%, about 65% at 70%
+   * and 80% at 100%. A blast wave then wounds agents out to meteorBlastFrac·r, losing up to
+   * (meteorBlastMin + meteorBlastGain·I) of their maximum health at the edge of the core and less
+   * further out, so at high intensity the weak and the already wounded just outside the core die too.
+   */
+  meteorCoreMin: 0.3,
+  meteorCoreGain: 0.5,
+  meteorBlastFrac: 1.5,
+  meteorBlastMin: 0.2,
+  meteorBlastGain: 0.8,
   meteorDuration: 60,
   plagueGlobalFrac: 0.06,
   plagueGlobalMin: 3,
@@ -366,10 +376,12 @@ function meteorImpact(sim: Simulation, d: Disaster): [number, number] {
   const w = s.world;
   const r = d.radius;
   const I = d.intensity;
-  const killR = r * T.meteorKillFrac;
-  const r2 = r * r;
+  const killR = r * clamp(T.meteorCoreMin + T.meteorCoreGain * I, 0, 1);
+  const blastR = Math.max(killR + 1e-6, r * T.meteorBlastFrac);
+  const r2 = blastR * blastR;
   const k2 = killR * killR;
-  const warn2 = 4 * r2;
+  const warn2 = Math.max(4 * r * r, r2);
+  const blastFrac = T.meteorBlastMin + T.meteorBlastGain * I;
   const victims: Agent[] = [];
   let injured = 0;
   for (const a of s.agents) {
@@ -383,8 +395,9 @@ function meteorImpact(sim: Simulation, d: Disaster): [number, number] {
       continue;
     }
     if (d2 <= r2) {
-      const fall = clamp(1 - (Math.sqrt(d2) - killR) / Math.max(1e-6, r - killR), 0, 1);
-      a.health -= T.meteorDamage * I * fall;
+      const fall = clamp(1 - (Math.sqrt(d2) - killR) / Math.max(1e-6, blastR - killR), 0, 1);
+      const maxH = a.traits.maxHealth > 0 ? a.traits.maxHealth : 100;
+      a.health -= maxH * blastFrac * fall;
       if (!(a.health > 0)) {
         victims.push(a);
         continue;
