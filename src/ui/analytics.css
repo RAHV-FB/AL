@@ -629,6 +629,16 @@ details[open] > .insp-sec-title::before {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* what a gene value means for this body, under its bar (inspector Genes) */
+.insp-trait-eff {
+  grid-column: 2 / -1;
+  margin: -7px 0 1px;
+  color: var(--_muted);
+  font-size: 11px;
+}
+.insp-trait-eff[hidden] {
+  display: none;
+}
 .insp-meter-val,
 .insp-trait-val,
 .insp-util-val {

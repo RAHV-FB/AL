@@ -164,12 +164,50 @@ export function dayPosOfTick(sim: Simulation, tick: number): number {
 
 /** "Day 3, 14:00": the calendar day and the clock time (to 10 minutes) of a tick. */
 export function clockOfTick(sim: Simulation, tick: number): string {
-  const pos = dayPosOfTick(sim, tick);
-  const day = Math.floor(pos);
-  const mins = Math.min(24 * 60 - 1, Math.floor((pos - day) * 24 * 60 + 1e-6));
+  return clockOfDayPos(dayPosOfTick(sim, tick));
+}
+
+/** "14:00": the clock time (to 10 minutes, truncated) of a calendar position (dayPosOfTick). */
+export function timeOfDayPos(pos: number): string {
+  const day = Math.floor(pos + 1e-9);
+  const mins = Math.max(0, Math.min(24 * 60 - 1, Math.floor((pos - day) * 24 * 60 + 1e-6)));
   const hh = Math.floor(mins / 60);
   const mm = Math.floor((mins % 60) / 10) * 10;
-  return `Day ${day}, ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+/** "Day 3, 14:00" for a calendar position (dayPosOfTick), as the event log and the clock write it. */
+export function clockOfDayPos(pos: number): string {
+  return `Day ${Math.floor(pos + 1e-9)}, ${timeOfDayPos(pos)}`;
+}
+
+const HOUR = 1 / 24;
+/** Chart steps along the calendar, in days: whole hours of the clock, then whole days. */
+const DAY_STEPS = [HOUR, 2 * HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+
+/**
+ * Tick positions for a chart x axis in calendar positions (dayPosOfTick): on the clock's hours when the range
+ * is short, otherwise on whole days (midnight), so the labels read "Day 3" or "12:00", never "Day 1.32".
+ */
+export function dayTicks(x0: number, x1: number, target: number): number[] {
+  if (!(x1 > x0) || !Number.isFinite(x0) || !Number.isFinite(x1)) return Number.isFinite(x0) ? [x0] : [];
+  const want = (x1 - x0) / Math.max(1, target);
+  const step = DAY_STEPS.find((st) => st >= want) ?? DAY_STEPS[DAY_STEPS.length - 1];
+  const out: number[] = [];
+  // whole-day steps start on Day 1 + k * step, so a step of 5 reads Day 1, 6, 11 ... like a calendar
+  const base = step >= 1 ? 1 : 0;
+  for (let k = Math.ceil((x0 - base) / step - 1e-9); out.length < 60; k++) {
+    const v = base + k * step;
+    if (v > x1 + 1e-9) break;
+    out.push(Number(v.toFixed(6)));
+  }
+  return out;
+}
+
+/** Axis label for a calendar position from dayTicks: "Day 3" at midnight, otherwise the time of day. */
+export function dayTickLabel(pos: number): string {
+  const day = Math.round(pos);
+  return Math.abs(pos - day) < 1e-6 ? `Day ${day}` : timeOfDayPos(pos);
 }
 
 // ------------------------------------------------------------------ plain-language summaries (pure)
@@ -352,6 +390,38 @@ export function plainText(t: string): string {
 }
 
 /**
+ * Births and deaths over the last day, counted the same way wherever they are shown (the Overview "Now"
+ * sentence and the Key numbers): from the last stats sample at least a day old (exclusive) up to now,
+ * including the flows not yet sampled. While the run is younger than a day, the window starts at the
+ * beginning of the run (`sinceStart`), and `fromPopulation` is the founding population (before any births
+ * of the first tick), so "grown by N since the start" and "N births" add up. Null before the first sample.
+ */
+export function lastDayFlows(sim: Simulation): { births: number; deaths: number; fromTick: number; fromPopulation: number; sinceStart: boolean } | null {
+  const s = sim.state;
+  const samples = s.stats.samples;
+  if (!samples.length) return null;
+  const tick = s.tick;
+  const dl = dayLenOf(sim);
+  let ref = -1;
+  for (let i = samples.length - 1; i >= 0; i--) {
+    if (samples[i].tick <= tick - dl) {
+      ref = i;
+      break;
+    }
+  }
+  let births = s.stats.counters.births;
+  let deaths = s.stats.counters.deaths;
+  for (let i = samples.length - 1; i > ref; i--) {
+    births += samples[i].births;
+    deaths += samples[i].deaths;
+  }
+  if (ref >= 0) return { births, deaths, fromTick: samples[ref].tick, fromPopulation: samples[ref].population, sinceStart: false };
+  const first = samples[0];
+  const founding = Math.max(0, first.population - first.births + first.deaths);
+  return { births, deaths, fromTick: first.tick, fromPopulation: founding, sinceStart: true };
+}
+
+/**
  * Three to six short plain sentences about what is happening now, from the simulation's real state only:
  * the population and its tribes, the change over the last day, food against what the land can hold and
  * feed, wars, disease, disasters under way and the latest major event. A sentence is left out when its
@@ -373,28 +443,13 @@ export function describeNow(sim: Simulation): string[] {
   else add(0, 0, `${plural(pop, 'agent')}: ${fmtInt(pop - loners)} in ${plural(tribes, 'tribe')} and ${fmtInt(loners)} on ${loners === 1 ? 'its' : 'their'} own.`);
 
   // 2. change over the last day (or since the first sample when the run is younger than a day)
-  const samples = s.stats.samples;
-  let ref: StatsSample | null = null;
-  let since = false;
-  for (let i = samples.length - 1; i >= 0; i--) {
-    if (samples[i].tick <= tick - dl) {
-      ref = samples[i];
-      break;
-    }
-  }
-  if (!ref && samples.length && samples[0].tick <= tick - dl * 0.1) {
-    ref = samples[0];
-    since = true;
-  }
-  if (ref) {
-    let births = s.stats.counters.births;
-    let deaths = s.stats.counters.deaths;
-    for (let i = samples.length - 1; i >= 0 && samples[i].tick > ref.tick; i--) {
-      births += samples[i].births;
-      deaths += samples[i].deaths;
-    }
-    const delta = pop - ref.population;
-    const steady = Math.abs(delta) <= Math.max(1, Math.round(ref.population * 0.01));
+  // (the same window and counts as the Key numbers' births and deaths; see lastDayFlows)
+  const flows = lastDayFlows(sim);
+  const since = !!flows && flows.sinceStart;
+  if (flows && (!since || flows.fromTick <= tick - dl * 0.1)) {
+    const { births, deaths } = flows;
+    const delta = pop - flows.fromPopulation;
+    const steady = Math.abs(delta) <= Math.max(1, Math.round(flows.fromPopulation * 0.01));
     const when = since ? 'since the start' : 'over the last day';
     let text: string;
     if (steady) text = since ? `The population has held steady ${when}` : `The population held steady ${when}`;
@@ -453,7 +508,12 @@ export function describeNow(sim: Simulation): string[] {
   }
 
   // 6. disasters (and abundance) under way; meteor strikes are instant, the event log reports them
-  const active = s.disasters.filter((d) => d.active && d.kind !== 'meteor' && d.startTick <= tick && d.startTick + d.duration > tick);
+  // A plague is an outbreak only while someone is sick: a map-wide plague infects once at its start, so with
+  // nobody infected it is over; a local plague area stays contagious for its duration, which is said as such.
+  const running = s.disasters.filter((d) => d.active && d.kind !== 'meteor' && d.startTick <= tick && d.startTick + d.duration > tick);
+  const active = running.filter((d) => !(d.kind === 'plague' && infected === 0));
+  const zone = running.find((d) => d.kind === 'plague' && infected === 0 && d.radius > 0);
+  if (zone) add(5, 4, `A plague area stays contagious (${daysLeftText(zone, tick, dl)}), but nobody is sick now.`);
   if (active.length) {
     active.sort((a, b) => b.intensity - a.intensity || a.id - b.id);
     const what = (d: Disaster) => `${DISASTER_NOUN[d.kind] ?? 'a disaster'}${d.radius <= 0 ? ' across the whole map' : ''}`;
@@ -481,7 +541,8 @@ export function describeNow(sim: Simulation): string[] {
     else if (latest.category === 'disaster' && said(5) && !/meteor/i.test(m)) latest = null;
   }
   if (latest && latest.message) {
-    const msg = plainText(latest.message.trim());
+    // a scripted note already starts with its day ("Day 4: a dry season ..."): say the day once, from the clock
+    const msg = plainText(latest.message.trim()).replace(/^Day \d+\s*[:,.]\s*/i, '');
     add(6, 6, `Day ${dayOfTick(sim, latest.tick)}: ${/[.!?]$/.test(msg) ? msg : `${msg}.`}`);
   }
 
@@ -513,8 +574,12 @@ function renderLegend(el: HTMLElement, items: { name: string; color: string; val
   el.innerHTML = html;
 }
 
-/** Trailing-window rate per day of a flow counter (window in ticks). */
-function rollingRate(samples: StatsSample[], get: (s: StatsSample) => number, windowTicks: number, dayLen: number, interval: number): Float64Array {
+/**
+ * Trailing-window rate per day of a flow counter (window in ticks). The window is never shorter than
+ * `windowTicks`: early in a run it reaches back before the start, when nothing was counted, so the first
+ * births are not extrapolated into a spike (37 births in the first 60 ticks used to read as 370 a day).
+ */
+export function rollingRate(samples: StatsSample[], get: (s: StatsSample) => number, windowTicks: number, dayLen: number, interval: number): Float64Array {
   const n = samples.length;
   const out = new Float64Array(n);
   let first = 0;
@@ -526,17 +591,14 @@ function rollingRate(samples: StatsSample[], get: (s: StatsSample) => number, wi
       first++;
     }
     const startTick = first > 0 ? samples[first - 1].tick : samples[0].tick - interval;
-    out[i] = (sum / Math.max(1, samples[i].tick - startTick)) * dayLen;
+    out[i] = (sum / Math.max(1, windowTicks, samples[i].tick - startTick)) * dayLen;
   }
   return out;
 }
 
-const dayFmt = (v: number) => `Day ${formatNum(v)}`;
-// truncated, not rounded: "Day 11.0" late on Day 10 would contradict the clock
-const dayHover = (v: number) => {
-  const k = v < 10 ? 100 : 10;
-  return `Day ${(Math.floor(v * k + 1e-6) / k).toFixed(v < 10 ? 2 : 1)}`;
-};
+const dayFmt = dayTickLabel;
+// "Day 10, 23:50", truncated like the clock, never rounded up into the next day
+const dayHover = clockOfDayPos;
 const pctFmt = (v: number) => `${Math.round(v * 100)}%`;
 const rateFmt = (v: number) => (Number.isInteger(v) ? formatNum(v) : v < 10 ? v.toFixed(1) : formatNum(Math.round(v)));
 
@@ -597,8 +659,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     return { root, value, spark };
   };
   const kPop = keyRow('Population', 'Agents alive now, and the recent trend.');
-  const kBirths = keyRow('Births per day', 'Births over the last day.');
-  const kDeaths = keyRow('Deaths per day', 'Deaths over the last day.');
+  const kBirths = keyRow('Births, last day', 'Births over the last day.');
+  const kDeaths = keyRow('Deaths, last day', 'Deaths over the last day.');
   const kTribes = keyRow('Tribes', 'Tribes with at least one living member.');
   const kGen = keyRow('Highest generation', 'The highest generation among living agents. Founders are generation 0.');
   const kInf = keyRow('Infected', 'Agents carrying a disease now.');
@@ -617,7 +679,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const triMore = h('button', 'an-link', '');
   triMore.type = 'button';
   triMore.hidden = true;
-  triB.body.append(triList, triEmpty, triMore);
+  // the agents in no tribe, so the members listed add up to the population shown above
+  const triLoners = h('p', 'an-empty an-tribe-loners', '');
+  triLoners.hidden = true;
+  triB.body.append(triList, triEmpty, triMore, triLoners);
   const TRIBES_SHOWN = 8;
   let showAllTribes = false;
   triMore.addEventListener('click', () => {
@@ -759,7 +824,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     yTicks: 2,
     ariaLabel: 'Gene values over time',
   });
-  const geneHist = new BarChart(sub(secGen, 'Values now'), {
+  const geneHist = new BarChart(sub(secGen, 'Values now, by gene value (0 to 1)'), {
     height: 90,
     orientation: 'vertical',
     labelEvery: 2,
@@ -794,11 +859,27 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const roleLegend = h('div', 'an-legend');
   roleWrap.append(roleLegend);
 
+  // axis units, and x ticks on the clock's days and hours ("Day 3", "12:00", never "Day 1.32")
+  const axes: [LineChart | StackedAreaChart | Heatmap, string][] = [
+    [popChart, 'agents'],
+    [bdChart, 'per day'],
+    [vitChart, 'average, % of full'],
+    [foodChart, 'food units'],
+    [fertChart, 'average soil fertility'],
+    [tribeChart, 'members'],
+    [deathChart, 'deaths per day'],
+    [geneLine, 'gene value (0 to 1)'],
+    [geneHeat, 'gene value (0 to 1)'],
+    [roleChart, 'agents'],
+  ];
+  for (const [c, yLabel] of axes) c.setOptions({ yLabel, xTicks: dayTicks });
+  geneHist.setOptions({ yLabel: 'agents' });
+
   // ------------------------------------------------------------------ state
   let sim: Simulation | null = null;
   let lastTick = -1;
+  let lastAlive = -1;
   let lastKey = '';
-  let lastTribeT = -Infinity;
   let view: { samples: StatsSample[]; x: Float64Array; key: string } | null = null;
 
   function selectGene(i: number): void {
@@ -813,7 +894,6 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     if (sim) update(sim, force);
   }
 
-  let lastSlowT = -Infinity;
   let landShare = '';
   let landTitle = '';
 
@@ -835,12 +915,20 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const sum = currentSummary(s);
     setText(kPop.value, fmtInt(sum.population));
     kPop.root.dataset.tip = `Agents alive now, and the recent trend. The highest so far was ${fmtInt(sum.peakPopulation)}, on day ${dayOfTick(s, sum.peakTick)}.`;
-    // in the first hours a rate per day would be extrapolated from a few ticks: show the counts so far
-    const young = s.state.tick < Math.max(1, s.config.dayLength || 600) / 4;
-    setText(kBirths.value, young ? `${fmtInt(sum.totalBirths)} so far` : rateFmt(sum.birthsPerDay));
-    kBirths.root.dataset.tip = young ? 'Births since the start. The rate per day shows once the run is a few hours old.' : `Births over the last day. ${fmtInt(sum.totalBirths)} since the start.`;
-    setText(kDeaths.value, young ? `${fmtInt(sum.totalDeaths)} so far` : rateFmt(sum.deathsPerDay));
-    kDeaths.root.dataset.tip = young ? 'Deaths since the start. The rate per day shows once the run is a few hours old.' : `Deaths over the last day. ${fmtInt(sum.totalDeaths)} since the start.`;
+    // counts over the last day, the same window and numbers as the "Now" sentence (lastDayFlows); in the first
+    // day that window is the whole run, so the counts are the totals so far
+    const flows = lastDayFlows(s);
+    const young = !flows || flows.sinceStart;
+    const nb = flows ? flows.births : sum.totalBirths;
+    const nd = flows ? flows.deaths : sum.totalDeaths;
+    setText(kBirths.value, young ? `${fmtInt(nb)} so far` : fmtInt(nb));
+    kBirths.root.dataset.tip = young
+      ? 'Births since the start (the run is less than a day old). The trend line is the birth rate per day.'
+      : `Births over the last day, ${fmtInt(sum.totalBirths)} since the start. The trend line is the birth rate per day.`;
+    setText(kDeaths.value, young ? `${fmtInt(nd)} so far` : fmtInt(nd));
+    kDeaths.root.dataset.tip = young
+      ? 'Deaths since the start (the run is less than a day old). The trend line is the death rate per day.'
+      : `Deaths over the last day, ${fmtInt(sum.totalDeaths)} since the start. The trend line is the death rate per day.`;
     setText(kTribes.value, fmtInt(sum.tribes));
     setText(kGen.value, fmtInt(sum.maxGeneration));
     kGen.root.dataset.tip = `The highest generation among living agents (average ${sum.meanGeneration.toFixed(1)}). Founders are generation 0.`;
@@ -850,11 +938,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     kFood.root.dataset.tip = landTitle;
   }
 
-  /** The parts that scan every tile (the sentences and the food share): about once a second. */
-  function updateSlow(s: Simulation, force: boolean): void {
-    const now = typeof performance !== 'undefined' ? performance.now() : 0;
-    if (!force && now - lastSlowT < 900) return;
-    lastSlowT = now;
+  /** The parts that scan every tile (the sentences and the food share), about 2 ms on a full map. */
+  function updateSlow(s: Simulation): void {
     const { food, capacity } = landFood(s);
     landShare = capacity > 0 ? `${Math.round((100 * food) / capacity)}%` : fmtInt(food);
     landTitle = `Plant food on the map (${formatNum(Math.round(food))} units), as a share of what the land can hold.`;
@@ -866,6 +951,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     setText(triCount, list.length ? String(list.length) : '');
     triEmpty.hidden = list.length > 0;
     triEmpty.textContent = s.config.tribesEnabled ? 'No tribes yet.' : 'Tribes are turned off in this run.';
+    let loners = 0;
+    for (const a of s.state.agents) if (a.alive && a.tribeId === NONE) loners++;
+    triLoners.hidden = !list.length || loners === 0;
+    setText(triLoners, loners ? `Plus ${plural(loners, 'agent')} on ${loners === 1 ? 'its' : 'their'} own, in no tribe.` : '');
     const shown = showAllTribes ? list : list.slice(0, TRIBES_SHOWN);
     triMore.hidden = list.length <= TRIBES_SHOWN;
     setText(triMore, showAllTribes ? 'Show fewer' : `Show all ${list.length} tribes`);
@@ -938,19 +1027,19 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     if (s !== sim) {
       sim = s;
       force = true;
-      lastTribeT = -Infinity;
-      lastSlowT = -Infinity;
     }
     const tick = s.state.tick;
-    if (!force && tick === lastTick) return;
+    // a spawn or removal while paused changes the population without a tick: refresh then too
+    let alive = 0;
+    for (const a of s.state.agents) if (a.alive) alive++;
+    if (!force && tick === lastTick && alive === lastAlive) return;
     lastTick = tick;
-    updateSlow(s, force);
+    lastAlive = alive;
+    // "Now", Key numbers and the tribe list are read in one pass, at the same tick (and the app writes the
+    // top bar's population in the same frame), so every population figure on screen agrees
+    updateSlow(s);
     updateKeys(s);
-    const now = typeof performance !== 'undefined' ? performance.now() : 0;
-    if (force || now - lastTribeT > 450) {
-      lastTribeT = now;
-      updateTribes(s);
-    }
+    updateTribes(s);
     const st = s.state.stats;
     const all = st.samples;
     const n0 = all.length;

@@ -166,6 +166,36 @@ function phenotype(g: GeneName, t: Traits, dayLen: number): string {
   }
 }
 
+/**
+ * What a gene does for this body, as a short labelled effect ("top speed 1.42 units per tick"), or '' when the
+ * trait is the gene value itself (aggression, sociability, altruism, fertility, immunity).
+ */
+export function geneEffect(g: GeneName, t: Traits, dayLen: number): string {
+  switch (g) {
+    case 'speed':
+      return `top speed ${phenotype(g, t, dayLen)}`;
+    case 'size':
+      return `size ${phenotype(g, t, dayLen)}`;
+    case 'perception':
+      return `sees ${phenotype(g, t, dayLen)}`;
+    case 'metabolism':
+      return `burns food at ${phenotype(g, t, dayLen)}`;
+    case 'longevity':
+      return `lives up to ${phenotype(g, t, dayLen)}`;
+    case 'efficiency':
+      return `${phenotype(g, t, dayLen)} food per bite`;
+    case 'hue':
+      return `color ${phenotype(g, t, dayLen)}`;
+    default:
+      return '';
+  }
+}
+
+/** A gene's raw value as shown in the gene table: 0.00 to 1.00. */
+export function geneValueText(gene: number): string {
+  return Number.isFinite(gene) ? Math.max(0, Math.min(1, gene)).toFixed(2) : '?';
+}
+
 const days = (ticks: number, dl: number): string => {
   const d = ticks / dl;
   return `${d.toFixed(1)} ${d.toFixed(1) === '1.0' ? 'day' : 'days'}`;
@@ -404,7 +434,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
 
     // ---------------------------------------------------------------- folded details
     const traitSec = folded(root, 'Genes');
-    traitSec.append(h('p', 'insp-explain', 'Gene values from 0 to 1, with what they mean for this body.'));
+    traitSec.append(h('p', 'insp-explain', 'Each gene is a value from 0 to 1 (the bar and the number). Below it, what that value means for this body.'));
     const traitTable = h('div', 'insp-traits');
     traitSec.append(traitTable);
     const traitRows = GENES.map((g) => {
@@ -415,9 +445,10 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       const fill = h('span', 'insp-fill insp-fill-gene');
       track.append(fill);
       const val = h('span', 'insp-trait-val');
-      row.append(lab, track, val);
+      const eff = h('span', 'insp-trait-eff');
+      row.append(lab, track, val, eff);
       traitTable.append(row);
-      return { g, fill, val };
+      return { g, fill, val, eff };
     });
     const derived = h('p', 'insp-derived');
     traitSec.append(derived);
@@ -630,7 +661,10 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
         for (const r of traitRows) {
           const gv = a.genes[GENES.indexOf(r.g)] ?? 0;
           setWidth(r.fill, gv);
-          setText(r.val, phenotype(r.g, tr, dl));
+          setText(r.val, geneValueText(gv));
+          const eff = geneEffect(r.g, tr, dl);
+          setText(r.eff, eff);
+          r.eff.hidden = !eff;
         }
         setText(
           derived,

@@ -1727,7 +1727,6 @@ export class App {
       const clock = this.el.clock.parentElement;
       if (clock) clock.dataset.tip = `Tick ${fmtInt(sim.tick)}. A day is ${fmtInt(sim.config.dayLength)} ticks.`;
     }
-    this.setText('pop', plural(sim.state.agents.length, 'agent'));
     const limited = this.running && SPEEDS[this.speedIdx] !== 0 && now < this.limitedUntil;
     const lk = String(limited);
     if (this.text.limited !== lk) {
@@ -1756,6 +1755,11 @@ export class App {
   }
 
   private updatePanels(force: boolean): void {
+    // the top bar's population is written with the panels, at the same tick, so it always matches the
+    // Overview ("Now", Key numbers, tribe list), which counts living agents the same way
+    let alive = 0;
+    for (const a of this.sim.state.agents) if (a.alive) alive++;
+    this.setText('pop', plural(alive, 'agent'));
     if (force) for (const t of this.panes.keys()) this.updatePanel(t, true);
     else if (!this.startOpen && !this.root.classList.contains('no-side')) this.updatePanel(this.tab, false);
     this.checkEvents();
