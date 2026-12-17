@@ -941,3 +941,32 @@ span.insp-person {
 .ev-hide-record .ev-c-record {
   display: none;
 }
+
+/* ------------------------------------------------------------------ evolution headline */
+.an-evo-text,
+.an-evo-gen {
+  margin: 0 0 4px;
+  color: var(--_text);
+}
+.an-evo-gen {
+  color: var(--_muted);
+}
+.an-evo-link {
+  font-size: inherit;
+  padding: 0;
+  line-height: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--_accent) 45%, transparent);
+  text-underline-offset: 2px;
+}
+.an-evo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 6px;
+}
+.an-tech {
+  font-size: 11px;
+  opacity: 0.85;
+}
