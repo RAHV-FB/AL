@@ -5,12 +5,13 @@ import { SCENARIOS } from '../sim/presets';
 import { DEFAULT_CONFIG } from '../sim/config';
 import { SEASON_NAMES, TERRAIN_INFO } from '../sim/constants';
 import { deserializeState, loadFailure, MAX_SAVE_CHARS, serializeSim, tooLarge } from '../sim/persistence';
-import type { DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType } from '../sim/types';
+import type { Agent, DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
 import { geneLayerIndex } from '../render/geneLayer';
 import { GENE_WORDS } from './evolution';
 import { GENES, type GeneName } from '../sim/types';
+import { PICK_PX, pickAgents, screenGapPx, zoomAnchor } from '../render/pick';
 import { createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { createInspector, describeAction, type Inspector, type InspectorHandlers } from './inspector';
 import { createEventLog, type EventLogPanel } from './eventlog';
@@ -23,12 +24,21 @@ import { buildSettings, type SettingsDrawer } from './settings';
 import { buildStartScreen, defaultDisasterRateOf, defaultSeedOf, parseSeed, SEED_RULE, type StartScreen } from './start';
 import { askConfirm, confirmOpen } from './confirm';
 import { DialogFocus, liveRegion, ownsActivationKeys, ownsArrowKeys, reducedMotion, rovingIndex, tabbables, trapTab } from './a11y';
+import { buildMapKey, helpGuide } from './help';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
 const SPEED_LABELS = ['1/4x', '1/2x', '1x', '2x', '4x', '8x', '16x', '32x', '64x', 'Max'];
 /** Ticks per second at 1x. */
 const BASE_TPS = 30;
+/** Ticks in a default day (for the plain speed descriptions). */
+const DAY_TICKS = DEFAULT_CONFIG.dayLength;
+/** A speed in everyday words: "a day every 20 s", "2 days a second". */
+export function dayPace(secondsPerDay: number): string {
+  if (secondsPerDay >= 1.5) return `a day every ${Math.round(secondsPerDay)} s`;
+  const perSec = 1 / secondsPerDay;
+  return `${perSec < 1.5 ? 'about a day' : `${Math.round(perSec)} days`} a second`;
+}
 /** Hard budget for simulation stepping per animation frame (ms). */
 const STEP_BUDGET_MS = 12;
 const PAN_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
@@ -180,6 +190,14 @@ export class App {
   private text: Record<string, string> = {};
   private hoverKey = '';
   private hudKey = '';
+  /** Pointer position when the hovered agent was chosen: it stays chosen while the pointer holds still. */
+  private hoverAt = { x: -1e9, y: -1e9 };
+  /** Agent ringed when the button went down (the ring hides during the press). */
+  private pressHoverId = -1;
+  /** Last Inspect click: a second click on the same spot (not a double-click) picks the next agent there. */
+  private lastPick = { x: -1e9, y: -1e9, t: -1e9 };
+  /** The "no creature here" hint is shown once per session. */
+  private missHinted = false;
 
   constructor(mount: HTMLElement) {
     installTooltips();
@@ -188,7 +206,7 @@ export class App {
 
     // ---------------------------------------------------------- stage (canvas + map controls)
     this.canvas = h('canvas', { class: 'world', tabindex: '0', 'aria-label': 'World map', 'aria-describedby': 'map-keys' });
-    this.stage = h('main', { class: 'stage' }, this.canvas, h('p', { id: 'map-keys', class: 'sr-only' }, 'Press N to select the agent nearest the centre of the map, N again for the next one out and Shift+N to go back. Enter opens the selected agent. Arrow keys move the map.'));
+    this.stage = h('main', { class: 'stage' }, this.canvas, h('p', { id: 'map-keys', class: 'sr-only' }, 'Press N to select the creature nearest the centre of the map, N again for the next one out and Shift+N to go back. Enter opens the selected creature. Arrow keys move the map.'));
     this.sr = liveRegion(this.stage);
     this.renderer = new Renderer(this.canvas);
     this.renderer.camera.smoothZoom = !this.reduceMotion;
@@ -387,7 +405,7 @@ export class App {
           'button',
           { type: 'button', class: 'menu-item', role: 'menuitemradio', 'data-i': String(i), onclick: () => { this.setSpeed(i); this.toggleSpeedMenu(false); } },
           h('span', null, SPEED_LABELS[i]),
-          h('span', { class: 'menu-sub' }, s === 0 ? 'as fast as possible' : `${fmtInt(BASE_TPS * s)} ticks per second`),
+          h('span', { class: 'menu-sub', tip: s === 0 ? '' : `${fmtInt(BASE_TPS * s)} ticks per second (a day is ${fmtInt(DAY_TICKS)} ticks)` }, s === 0 ? 'as fast as possible' : dayPace(DAY_TICKS / (BASE_TPS * s))),
         ),
       );
     });
@@ -408,20 +426,20 @@ export class App {
       'header',
       { class: 'topbar', 'data-tip-side': 'bottom' },
       h('div', { class: 'brand' }, icon('logo', 20, 'brand-ic'), h('span', { class: 'brand-name' }, 'Artificial Life')),
-      h('button', { type: 'button', class: 'exp-btn', tip: 'Choose an experiment', onclick: () => this.openStart() }, el.expName, icon('chevronDown', 14)),
+      h('button', { type: 'button', class: 'exp-btn', tip: 'Back to the experiments: pick another one or start again', onclick: () => this.openStart() }, icon('flask', 15, 'exp-ic'), h('span', { class: 'exp-kicker' }, 'Experiments'), el.expName, icon('chevronDown', 14)),
       h('div', { class: 'tb-gap' }),
       h(
         'div',
         { class: 'transport' },
         el.play,
-        h('button', { type: 'button', class: 'btn icon ghost', tip: 'Step one tick (.)', 'aria-label': 'Step one tick', onclick: () => this.stepOnce() }, icon('step', 16)),
+        h('button', { type: 'button', class: 'btn icon ghost', tip: 'Step forward one moment: one tick, the smallest step of time (.)', 'aria-label': 'Step one tick', onclick: () => this.stepOnce() }, icon('step', 16)),
         speed,
       ),
       h('div', { class: 'clock', tip: '' }, el.dayIcon, el.clock),
       el.pop,
       h('div', { class: 'tb-gap' }),
       el.settingsBtn,
-      h('button', { type: 'button', class: 'btn ghost', 'aria-label': 'Help', tip: 'Mouse and keyboard controls (H)', onclick: () => this.showHelp(true) }, icon('help', 17), h('span', null, 'Help')),
+      h('button', { type: 'button', class: 'btn ghost', 'aria-label': 'Help', tip: 'What you are looking at, things to try, and the controls (H)', onclick: () => this.showHelp(true) }, icon('help', 17), h('span', null, 'Help')),
       el.sideBtn,
     );
   }
@@ -429,7 +447,7 @@ export class App {
   private buildSide(): HTMLElement {
     const tabs: { id: Tab; label: string; icon: string }[] = [
       { id: 'stats', label: 'Overview', icon: 'chart' },
-      { id: 'inspector', label: 'Agent', icon: 'person' },
+      { id: 'inspector', label: 'Creature', icon: 'person' },
       { id: 'events', label: 'Events', icon: 'list' },
     ];
     const bar = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Side panel' });
@@ -473,7 +491,8 @@ export class App {
     el.follow = h('button', { type: 'button', class: 'pill', onclick: () => this.stopFollow(), tip: 'Stop following (F, or move the map)' });
     el.pills = h('div', { class: 'pills' }, el.paused, el.follow);
     // layers (top right)
-    const layersWrap = h('div', { class: 'map-tr' }, this.layers.button, this.layers.menu);
+    const mapKey = buildMapKey();
+    const layersWrap = h('div', { class: 'map-tr' }, mapKey.button, this.layers.button, this.layers.menu, mapKey.panel);
     // zoom (bottom right)
     el.zoom = h(
       'div',
@@ -486,7 +505,7 @@ export class App {
     el.hint = h(
       'div',
       { class: 'hint-box', role: 'note' },
-      h('span', null, forPointer('Scroll to zoom, drag to move. Click an agent to see what it is doing.')),
+      h('span', null, forPointer('Scroll to zoom, drag to move. Click a creature to see what it is doing.')),
       h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Dismiss hint', onclick: () => this.dismissHint() }, icon('x', 14)),
     );
     // hover card near the cursor
@@ -498,8 +517,10 @@ export class App {
     const row = (keys: string[], what: string) => h('div', { class: 'key-row' }, h('span', { class: 'keys' }, ...keys.map((k) => (k === 'or' || k === 'and' || k === 'to' ? h('span', { class: 'key-sep' }, k) : h('kbd', null, k)))), h('span', null, what));
     const modal = h(
       'div',
-      { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Controls' },
-      h('div', { class: 'modal-head' }, h('h2', null, 'Controls'), h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Close', onclick: () => this.showHelp(false) }, icon('x', 18))),
+      { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Help' },
+      h('div', { class: 'modal-head' }, h('h2', null, 'Help'), h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Close', onclick: () => this.showHelp(false) }, icon('x', 18))),
+      helpGuide(),
+      h('h3', { class: 'help-h help-controls' }, 'Controls'),
       h(
         'div',
         { class: 'key-grid' },
@@ -510,10 +531,10 @@ export class App {
           row(['Scroll'], 'Zoom in and out'),
           row(['Drag'], 'Move the map'),
           row(['Right-drag'], 'Move the map with any tool'),
-          row(['Click'], 'Select an agent (Inspect tool)'),
-          row(['Double-click'], 'On an agent: follow it up close. On the ground: zoom in there.'),
+          row(['Click'], 'Select a creature (Inspect tool)'),
+          row(['Double-click'], 'On a creature: follow it up close. On the ground: zoom in there.'),
           row(['Alt', 'and', 'Scroll'], 'Brush size'),
-          row(['Shift', 'and', 'Click'], 'Smite an agent (Bless or smite tool)'),
+          row(['Shift', 'and', 'Click'], 'Kill a creature (Heal or kill tool)'),
           h('h3', null, 'Tools'),
           ...TOOLS.map((t) => row([t.key], t.name)),
         ),
@@ -529,17 +550,17 @@ export class App {
           row(['+', 'and', '-'], 'Zoom in and out'),
           row(['0'], 'Show the whole map'),
           row(['W', 'A', 'S', 'D'], 'Move the map (or the arrow keys)'),
-          row(['N'], 'Select the agent nearest the centre, then the next one out (Shift+N goes back)'),
-          row(['Enter'], 'Open the selected agent in the side panel'),
-          row(['F'], 'Follow the selected agent'),
+          row(['N'], 'Select the creature nearest the centre, then the next one out (Shift+N goes back)'),
+          row(['Enter'], 'Open the selected creature in the side panel'),
+          row(['F'], 'Follow the selected creature'),
           row(['O'], 'Next data layer (Shift+O for the previous one)'),
           row(['Esc'], 'Close, deselect, back to Inspect'),
-          row(['H', 'or', '?'], 'This list'),
+          row(['H', 'or', '?'], 'This help'),
           row(['Ctrl', 'and', 'S'], 'Save the world'),
           row(['Ctrl', 'and', 'O'], 'Load a saved world'),
         ),
       ),
-      h('p', { class: 'modal-note' }, 'Everything you do to the world is recorded with its tick, so the same seed and the same interventions always replay the same history.'),
+      h('p', { class: 'modal-note' }, 'Everything you do to the world is recorded with the moment (tick) you did it, so the same seed and the same interventions always replay the same history.'),
     );
     const back = h('div', { class: 'modal-back', onclick: (e: Event) => { if (e.target === back) this.showHelp(false); } }, modal);
     this.el.help = back;
@@ -886,7 +907,7 @@ export class App {
       return;
     }
     const savedDay = Math.floor(sim.state.env.day) + 1;
-    if (!(await this.confirmReplace(`Load ${file.name} (day ${fmtInt(savedDay)}, ${plural(sim.state.agents.length, 'agent')})?`, 'Load it'))) {
+    if (!(await this.confirmReplace(`Load ${file.name} (day ${fmtInt(savedDay)}, ${plural(sim.state.agents.length, 'creature')})?`, 'Load it'))) {
       this.confirm('Nothing was loaded. Your run goes on.');
       return;
     }
@@ -909,7 +930,7 @@ export class App {
     this.unknownScenario = !known;
     if (fromStart) this.setPaused(false);
     const day = Math.floor(sim.state.env.day) + 1;
-    this.confirm(`Loaded ${file.name}: day ${fmtInt(day)}, ${plural(sim.state.agents.length, 'agent')}.`);
+    this.confirm(`Loaded ${file.name}: day ${fmtInt(day)}, ${plural(sim.state.agents.length, 'creature')}.`);
     if (warnings.length) {
       console.info('Save file repairs:', warnings);
       const shown = warnings.slice(0, 3).join('; ');
@@ -1022,13 +1043,17 @@ export class App {
     const sim = this.sim;
     switch (this.tool.id) {
       case 'inspect': {
-        const a = this.renderer.pickAgent(sim, sx, sy);
+        const a = this.agentAtClick(sx, sy, true);
+        if (!a && !this.missHinted) {
+          this.missHinted = true;
+          this.confirm(this.camera.zoom < 2 ? 'No creature here. Try zooming in (scroll or +) to make them bigger.' : 'No creature here. Click right on a dot.', { timeout: 3200 });
+        }
         this.select(a ? a.id : -1, true);
         break;
       }
       case 'spawn': {
         if (!sim.passableAt(w.x, w.y)) {
-          this.confirm('Agents cannot stand on deep water or walls.', { kind: 'bad' });
+          this.confirm('Creatures cannot stand on deep water or walls.', { kind: 'bad' });
           return;
         }
         if (sim.population >= sim.config.maxAgents) {
@@ -1048,9 +1073,9 @@ export class App {
         break;
       }
       case 'bless': {
-        const a = this.renderer.pickAgent(sim, sx, sy);
+        const a = this.agentAtClick(sx, sy, false);
         if (!a) {
-          this.confirm('Click on an agent to bless it, or Shift-click to smite it.', { timeout: 2500 });
+          this.confirm('Click a creature to heal it, or Shift-click it to kill it.', { timeout: 2500 });
           return;
         }
         if (shift) {
@@ -1065,6 +1090,35 @@ export class App {
       default:
         break;
     }
+  }
+
+  /**
+   * Agent a click at (sx,sy) picks: the hovered (ringed) agent while the pointer has held still since it was
+   * ringed, so a creature that walks a little between aiming and clicking is still the one you get; else the
+   * nearest within PICK_PX. With `cycle`, a second click on the same spot (slower than a double-click) moves
+   * to the next agent there, so overlapping dots can all be reached.
+   */
+  private agentAtClick(sx: number, sy: number, cycle: boolean): Agent | null {
+    const cam = this.camera;
+    const list = pickAgents(cam, this.sim.state.agents, sx, sy);
+    const now = performance.now();
+    const last = this.lastPick;
+    const again = cycle && Math.hypot(sx - last.x, sy - last.y) <= 4 && now - last.t > 500;
+    this.lastPick = { x: sx, y: sy, t: now };
+    if (again && list.length > 1) {
+      const i = list.findIndex((a) => a.id === this.view.selectedId);
+      if (i >= 0) return list[(i + 1) % list.length];
+    }
+    const held = this.heldHover(sx, sy);
+    return held ?? list[0] ?? null;
+  }
+
+  /** The hovered agent if the pointer at (sx,sy) has not moved since it was ringed and it is still in reach. */
+  private heldHover(sx: number, sy: number): Agent | null {
+    const id = this.view.hoverId !== -1 ? this.view.hoverId : this.pressHoverId;
+    if (id === -1 || Math.hypot(sx - this.hoverAt.x, sy - this.hoverAt.y) > 3) return null;
+    const a = this.sim.getAgent(id);
+    return a && a.alive && screenGapPx(this.camera, a, sx, sy) <= PICK_PX + 6 ? a : null;
   }
 
   /** Expanding ring at a world position (visual confirmation of a click). */
@@ -1181,7 +1235,7 @@ export class App {
   toggleFollow(): void {
     if (this.followId !== -1) return this.stopFollow();
     if (this.view.selectedId !== -1 && this.sim.getAgent(this.view.selectedId)) this.follow(this.view.selectedId);
-    else this.confirm('Select an agent first (Inspect tool), then press F.', { timeout: 2600 });
+    else this.confirm('Select a creature first (Inspect tool), then press F.', { timeout: 2600 });
   }
 
   private updateFollowChip(): void {
@@ -1204,9 +1258,48 @@ export class App {
     this.camera.fit(this.sim.worldW, this.sim.worldH);
   }
 
-  /** Zoom around the centre of the map by `factor`. */
+  /**
+   * Zoom buttons and +/- keys: zoom by `factor` toward the creatures, never into empty ground. The anchor is
+   * the selected or followed agent when on screen, else the view centre when creatures are near it, else the
+   * densest group on screen. Zooming in glides that point to the middle; with no creature on screen it
+   * first flies to the nearest one.
+   * (The mouse wheel zooms around the cursor instead.)
+   */
   zoomBy(factor: number): void {
-    this.camera.zoomAt(this.camera.viewW / 2, this.camera.viewH / 2, factor);
+    const cam = this.camera;
+    const sim = this.shownSim;
+    if (this.startOpen) {
+      cam.zoomAt(cam.viewW / 2, cam.viewH / 2, factor);
+      return;
+    }
+    const focusId = this.followId !== -1 ? this.followId : this.view.selectedId;
+    const focus = focusId !== -1 ? sim.getAgent(focusId) : undefined;
+    const rect = { x0: 56, y0: 8, x1: Math.max(64, cam.viewW - ZOOM_COL), y1: Math.max(16, cam.viewH - 8) };
+    const p = zoomAnchor(cam, sim.state.agents, focus, rect);
+    if (p) {
+      if (factor > 1 && this.followId === -1 && Math.hypot(p.sx - cam.viewW / 2, p.sy - cam.viewH / 2) > 40) {
+        // glide the creatures to the middle while zooming in, so they stay in view press after press
+        const w = cam.screenToWorld(p.sx, p.sy);
+        this.flyTo(w.x, w.y, false);
+        cam.zoomAt(cam.viewW / 2, cam.viewH / 2, factor);
+      } else cam.zoomAt(p.sx, p.sy, factor);
+      return;
+    }
+    if (factor > 1) {
+      // nothing on screen: go to the creature nearest the view centre, then zoom there
+      let best: Agent | null = null;
+      let bestD = Infinity;
+      for (const a of sim.state.agents) {
+        if (!a.alive) continue;
+        const d = (a.x - cam.x) ** 2 + (a.y - cam.y) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = a;
+        }
+      }
+      if (best) this.flyTo(best.x, best.y, false);
+    }
+    cam.zoomAt(cam.viewW / 2, cam.viewH / 2, factor);
   }
 
   /** Smoothly move the camera centre to a world point. */
@@ -1410,6 +1503,7 @@ export class App {
   private onPointerDown(e: PointerEvent): void {
     const p = this.local(e);
     this.pointer = { x: p.x, y: p.y, inside: true };
+    this.pressHoverId = this.view.hoverId;
     if (this.touchDown(e, p)) return;
     if (document.activeElement instanceof HTMLElement && document.activeElement !== this.canvas) document.activeElement.blur();
     if (this.drag) return;
@@ -1500,6 +1594,7 @@ export class App {
     } else if (d.kind === 'click' && !d.moved && e.type === 'pointerup') {
       this.clickAt(p.x, p.y, e.shiftKey);
     }
+    this.pressHoverId = -1;
     this.updateCursor();
   }
 
@@ -1718,7 +1813,7 @@ export class App {
     let p = c.pos + dir;
     while (p >= 0 && p < c.seen.length && !sim.getAgent(c.seen[p])) p += dir;
     if (dir < 0 && p < 0) {
-      this.confirm('That was the first agent. Press N for the next one out.', { timeout: 2600 });
+      this.confirm('That was the first creature. Press N for the next one out.', { timeout: 2600 });
       return;
     }
     if (p >= c.seen.length) {
@@ -1743,7 +1838,7 @@ export class App {
         id = pick(new Set());
       }
       if (id === -1) {
-        this.confirm('No agents are alive.', { timeout: 2600 });
+        this.confirm('No creatures are alive.', { timeout: 2600 });
         return;
       }
       c.seen.push(id);
@@ -1760,7 +1855,7 @@ export class App {
     const ins = this.view.insets ?? { top: 0, right: 0, bottom: 0, left: 0 };
     const m = 48;
     if (s.x < ins.left + m || s.y < ins.top + m || s.x > cam.viewW - ins.right - m || s.y > cam.viewH - ins.bottom - m) this.flyTo(a.x, a.y, false);
-    this.sr.textContent = `${a.name} selected. ${describeAction(sim, a)} Press Enter to open it, F to follow, N for the next agent.`;
+    this.sr.textContent = `${a.name} selected. ${describeAction(sim, a)} Press Enter to open it, F to follow, N for the next creature.`;
   }
 
   /** Enter on the map: show the selected agent in the side panel and move focus there (selects one first if none). */
@@ -1954,7 +2049,11 @@ export class App {
   /** Hovered agent: view.hoverId (the renderer rings it) and the hover card. */
   private updateHover(): void {
     const allow = !this.startOpen && this.pointer.inside && !this.drag && (this.tool.mode !== 'paint' || this.tool.id === 'remove') && !this.helpOpen && !this.minimapWorld(this.pointer.x, this.pointer.y);
-    const a = allow ? this.renderer.pickAgent(this.sim, this.pointer.x, this.pointer.y) : null;
+    let a = allow ? this.heldHover(this.pointer.x, this.pointer.y) : null;
+    if (allow && !a) {
+      a = this.renderer.pickAgent(this.sim, this.pointer.x, this.pointer.y);
+      this.hoverAt = { x: this.pointer.x, y: this.pointer.y };
+    }
     const id = a ? a.id : -1;
     if (id !== this.view.hoverId) {
       this.view.hoverId = id;
@@ -2162,7 +2261,7 @@ export class App {
     // Overview ("Now", Key numbers, tribe list), which counts living agents the same way
     let alive = 0;
     for (const a of this.sim.state.agents) if (a.alive) alive++;
-    this.setText('pop', plural(alive, 'agent'));
+    this.setText('pop', plural(alive, 'creature'));
     if (force) for (const t of this.panes.keys()) this.updatePanel(t, true);
     else if (!this.startOpen && !this.root.classList.contains('no-side')) this.updatePanel(this.tab, false);
     this.checkEvents();

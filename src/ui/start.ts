@@ -112,7 +112,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     const raw = seedInput.value.trim();
     const v = readSeed();
     seedInput.classList.toggle('bad', raw !== '' && v === undefined);
-    seedNote.textContent = raw !== '' && v === undefined ? SEED_RULE : 'The same seed always gives the same world.';
+    seedNote.textContent = raw !== '' && v === undefined ? SEED_RULE : "The world's recipe number: same seed, same world.";
   };
   seedInput.addEventListener('input', () => {
     paintSeedNote();

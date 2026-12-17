@@ -35,7 +35,7 @@ describe('describeNow', () => {
     expect(lines.length).toBeGreaterThanOrEqual(3);
     const pop = living(sim);
     expect(lines[0]).toContain(pop.toLocaleString('en-US'));
-    expect(lines[0]).toMatch(/agents?/);
+    expect(lines[0]).toMatch(/creatures?/); // the UI says creatures, not agents (README, Wording)
     // the change over the last day matches the samples
     const trend = lines.find((l) => l.startsWith('The population'));
     expect(trend, lines.join(' | ')).toBeTruthy();
@@ -122,7 +122,7 @@ describe('describeNow', () => {
     expect(living(sim)).toBe(0);
     const lines = describeNow(sim);
     checkSentences(lines);
-    expect(lines[0]).toBe('No agents are alive.');
+    expect(lines[0]).toBe('No creatures are alive.');
   });
 
   it('works on a fresh world before any samples exist', () => {

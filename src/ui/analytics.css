@@ -632,7 +632,7 @@ details[open] > .insp-sec-title::before {
   min-width: 0;
 }
 .insp-util {
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 34px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 60px; /* the value is a word: strongest .. faint */
 }
 .insp-trait {
   grid-template-columns: 92px minmax(0, 1fr) 30px 92px;

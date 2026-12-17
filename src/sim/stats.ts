@@ -226,7 +226,7 @@ function detectEvents(sim: Simulation, prev: StatsSample[], cur: StatsSample): v
   // Extinction.
   if (cur.population === 0) {
     if (last.population > 0) {
-      sim.log('population', 'major', 'Extinction: the last agent has died. Add new agents to start again.');
+      sim.log('population', 'major', 'Extinction: the last creature has died. Add new creatures to start again.');
     }
     return;
   }

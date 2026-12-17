@@ -64,7 +64,7 @@ describe('spawn', () => {
     expect(inside).toBeGreaterThanOrEqual(20);
     const ev = lastEvent(sim);
     expect(ev.category).toBe('intervention');
-    expect(ev.message).toContain('Spawned 25 agents');
+    expect(ev.message).toContain('Spawned 25 creatures');
     expect(ev.x).toBe(p.x);
   });
 
@@ -148,7 +148,7 @@ describe('agent interventions', () => {
     expect(groupB.every((g) => g.alive)).toBe(true);
     expect(sim.state.agents.length).toBe(20);
     expect(sim.state.stats.counters.deathsByCause.removed).toBe(20);
-    expect(lastEvent(sim).message).toBe('Removed 20 agents.');
+    expect(lastEvent(sim).message).toBe('Removed 20 creatures.');
   });
 
   it('killAgent removes one agent; boostAgent restores vitals; missing ids are ignored', () => {

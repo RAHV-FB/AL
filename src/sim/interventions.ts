@@ -31,16 +31,16 @@ import {
 
 /** One-sentence explanations of every intervention (for tooltips / help panels). */
 export const INTERVENTION_HELP: Record<Intervention['kind'], string> = {
-  spawn: 'Add a group of adult agents with the chosen genes. They can stay unaffiliated, found a new tribe or join an existing one.',
-  remove: 'Remove every agent inside the brush circle.',
-  killAgent: 'Remove one chosen agent from the world.',
+  spawn: 'Add a group of adult creatures with the chosen genes. They can stay unaffiliated, found a new tribe or join an existing one.',
+  remove: 'Remove every creature inside the brush circle.',
+  killAgent: 'Remove one chosen creature from the world.',
   addFood: "Add food to every tile under the brush, up to 1.5 times the tile's normal capacity.",
   removeFood: 'Remove all standing food from the tiles under the brush.',
-  paintTerrain: 'Paint terrain onto the map. Agents left on impassable tiles move to the nearest open ground, or die if there is none nearby.',
+  paintTerrain: 'Paint terrain onto the map. Creatures left on impassable tiles move to the nearest open ground, or die if there is none nearby.',
   fertilize: 'Make the soil under the brush richer, so it holds more food and regrows faster. Negative amounts make it poorer.',
   disaster: 'Start a drought, blight, plague, meteor, cold snap or abundance around a point. Radius 0 covers the whole world, except for a meteor, which always strikes one spot.',
   setConfig: 'Change settings such as mutation rate, plant regrowth or aggression while the simulation runs.',
-  boostAgent: 'Fully heal, feed and rest one agent.',
+  boostAgent: 'Fully heal, feed and rest one creature.',
 };
 
 // ------------------------------------------------------------------ helpers
@@ -405,7 +405,7 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
     addHistory(sim, a, tribe ? (founded ? `Founded ${theTribe(tribe)}` : `Arrived to join ${theTribe(tribe)}`) : 'Arrived in the world');
   }
 
-  let msg = `Spawned ${plural(made.length, 'agent')}`;
+  let msg = `Spawned ${plural(made.length, 'creature')}`;
   if (tribe) {
     const name = theTribe(tribe);
     msg += founded ? `, founding ${name}` : revived ? `, reviving ${name.replace(/^the /i, 'the extinct ')}` : ` into ${name}`;
@@ -421,7 +421,7 @@ function remove(sim: Simulation, x: number, y: number, r: number): void {
   if (!isPoint(x, y)) return;
   const victims = agentsInRadius(sim, x, y, brushRadius(sim, r));
   for (const a of victims) sim.killAgent(a, 'removed');
-  if (victims.length) sim.log('intervention', 'bad', `Removed ${plural(victims.length, 'agent')}.`, { x, y });
+  if (victims.length) sim.log('intervention', 'bad', `Removed ${plural(victims.length, 'creature')}.`, { x, y });
 }
 
 // ------------------------------------------------------------------ food & soil
@@ -523,8 +523,8 @@ function paintTerrain(sim: Simulation, x: number, y: number, r: number, terrain:
   }
 
   let msg = `Painted ${plural(changed, 'tile')} of ${info.name.toLowerCase()}`;
-  if (moved) msg += `, ${plural(moved, 'agent')} displaced`;
-  if (doomed.length) msg += `, ${moved ? doomed.length : plural(doomed.length, 'agent')} trapped and killed`;
+  if (moved) msg += `, ${plural(moved, 'creature')} displaced`;
+  if (doomed.length) msg += `, ${moved ? doomed.length : plural(doomed.length, 'creature')} trapped and killed`;
   sim.log('intervention', doomed.length ? 'bad' : 'info', `${msg}.`, { x, y });
 }
 

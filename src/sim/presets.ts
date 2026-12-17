@@ -70,13 +70,13 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'eden',
     name: 'Garden of Eden',
-    tagline: 'Plenty of food and no disasters, so the bands grow until the population cap',
+    tagline: 'Plenty of food and no disasters, so the tribes grow until the population cap',
     description:
       'Plants regrow twice as fast as normal, each tile holds 50% more food, metabolism is cheap and there are no random disasters. ' +
-      'Three small, gentle bands start far apart. The run shows how a population grows when selection is relaxed, and what finally stops it.',
+      'Three small, gentle tribes start far apart. The run shows how a population grows when selection is relaxed, and what finally stops it.',
     lookFor: [
       'The population rising steeply, then levelling off at the population cap',
-      'Bands spreading out until their territories meet, then sharing or contesting the border',
+      'Tribes spreading out until their territories meet, then sharing or contesting the border',
       'Few deaths from starvation: old age is the main cause of death',
       'Gene spread (standard deviation) widening over the generations instead of narrowing, because selection is weak',
     ],
@@ -112,7 +112,7 @@ export const SCENARIOS: ScenarioDef[] = [
     name: 'Survival of the Fittest',
     tagline: 'Scarce food and a harsh climate put strong selection on varied loners',
     description:
-      'Food is scarce and slow to regrow, deserts are widespread, metabolism is costly and agents fight readily. ' +
+      'Food is scarce and slow to regrow, deserts are widespread, metabolism is costly and creatures fight readily. ' +
       'Four groups of loners start with widely varied genomes and a raised mutation rate. A dry season comes on day 4, a frost on day 8 and a plague on day 11. ' +
       'The run shows which trait combinations come through strong selection, and whether the loners still band together.',
     lookFor: [
@@ -334,7 +334,7 @@ export const SCENARIOS: ScenarioDef[] = [
       'The infected count rising and falling in waves; compare islands reached early with isolated ones',
       'Disease deaths concentrated in dense, sociable clusters, while loners and remote islands do better',
       'Mean immunity rising in the generations after each outbreak, and perhaps sociability falling',
-      'Recovered agents, immune for a while, slowing the second strain in their tribe',
+      'Recovered creatures, immune for a while, slowing the second strain in their tribe',
     ],
     config: {
       diseaseVirulence: 1.5,

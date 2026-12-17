@@ -97,7 +97,7 @@ const LEGENDS: Record<Exclude<OverlayKind, 'none' | 'territory' | 'gene'>, Legen
   food: { title: 'Food', ramp: RAMP.food, lo: 'bare', hi: 'abundant' },
   fertility: { title: 'Soil fertility', ramp: RAMP.fertility, lo: 'degraded', hi: 'fertile' },
   density: { title: 'Population density', ramp: RAMP.density, lo: 'empty', hi: 'crowded' },
-  disease: { title: 'Disease', ramp: RAMP.disease, lo: 'healthy', hi: 'outbreak', note: 'Ringed agents are infected' },
+  disease: { title: 'Disease', ramp: RAMP.disease, lo: 'healthy', hi: 'outbreak', note: 'Ringed creatures are infected' },
   climate: { title: 'Climate effect on regrowth', ramp: null, lo: 'slower', hi: 'faster' },
 };
 

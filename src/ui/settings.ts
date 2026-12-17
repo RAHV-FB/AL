@@ -91,7 +91,7 @@ export function buildSettings(app: App): SettingsDrawer {
   );
 
   // ---------------------------------------------------------------- this run
-  const seedInput = h('input', { type: 'text', inputmode: 'numeric', class: 'text seed-input', 'aria-label': 'Seed', maxlength: 10, tip: 'The same seed always gives the same world, and without interventions the same history.' });
+  const seedInput = h('input', { type: 'text', inputmode: 'numeric', class: 'text seed-input', 'aria-label': 'Seed', maxlength: 10, tip: "The seed is the world's recipe number: the same number always gives the same world, and without interventions the same history." });
   const seedNote = h('p', { class: 'note warn', style: 'display:none' }, SEED_RULE);
   /** The seed in the box (empty: the current one), or undefined when the box holds no valid seed. */
   const readSeed = (): number | undefined => (seedInput.value.trim() === '' ? app.sim.config.seed : parseSeed(seedInput.value));
@@ -165,7 +165,7 @@ export function buildSettings(app: App): SettingsDrawer {
         'section',
         { class: 'dsec' },
         h('h3', null, 'Save and load'),
-        h('button', { type: 'button', class: 'btn wide', onclick: () => app.save(), tip: 'Download this world as a file: the land, every agent, the tribes, the history, the charts and your interventions (Ctrl+S).' }, icon('save', 15), 'Save this world'),
+        h('button', { type: 'button', class: 'btn wide', onclick: () => app.save(), tip: 'Download this world as a file: the land, every creature, the tribes, the history, the charts and your interventions (Ctrl+S).' }, icon('save', 15), 'Save this world'),
         h('button', { type: 'button', class: 'btn wide mt6', onclick: () => app.openLoadDialog(), tip: 'Open a saved world and carry on where it left off (Ctrl+O).' }, icon('load', 15), 'Load a saved world'),
         h('p', { class: 'note' }, 'You can also drop a save file onto the window.'),
         h(

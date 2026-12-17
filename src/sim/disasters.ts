@@ -30,9 +30,9 @@ export const DISASTER_INFO: Record<DisasterKind, { label: string; icon: string; 
   drought: { label: 'Drought', icon: '', help: 'Plant regrowth in the area drops by up to 90% while it lasts.' },
   blight: { label: 'Blight', icon: '', help: 'Destroys the standing food in the area and damages the soil. Plant regrowth there drops by up to 60% while it lasts.' },
   bloom: { label: 'Abundance', icon: '', help: 'Fills the area with food, and plants regrow up to three times as fast while it lasts.' },
-  plague: { label: 'Plague', icon: '', help: 'Infects agents in the area with a contagious disease.' },
-  meteor: { label: 'Meteor', icon: '', help: 'Kills agents at the impact point and scorches the land and food around it.' },
-  coldsnap: { label: 'Cold snap', icon: '', help: 'The temperature drops, so agents burn more food to keep warm and plants grow half as fast.' },
+  plague: { label: 'Plague', icon: '', help: 'Infects creatures in the area with a contagious disease.' },
+  meteor: { label: 'Meteor', icon: '', help: 'Kills creatures at the impact point and scorches the land and food around it.' },
+  coldsnap: { label: 'Cold snap', icon: '', help: 'The temperature drops, so creatures burn more food to keep warm and plants grow half as fast.' },
 };
 
 /** Tunable disaster constants. */

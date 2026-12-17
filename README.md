@@ -30,9 +30,11 @@ The app is written in TypeScript with Vite and Canvas 2D and has no runtime depe
 
 ## Controls
 
-The app opens on a start screen. It lists the experiments, shows the description of the selected one and what to watch for, and previews its world, paused, on the map behind the list. Type a seed (a whole number from 0 to 4294967295) or leave the box empty for the experiment's own seed, switch random disasters on or off (it starts at the experiment's own setting, and Restart and Replay keep your choice), then press Start. Start refuses a seed that is not valid instead of quietly using another one; the seed box in Settings works the same way. A run starts at 1× (30 ticks per second). The start screen can also load a saved world and show the keyboard shortcuts, and the experiment name in the top bar brings it back. A link ending in `#run` skips it and starts the experiment you ran last (Garden of Eden the first time), and `#run=<id>&seed=<n>` starts a given experiment and seed. If the link names an experiment this version does not have, or a seed that is not valid, a notice says what was used instead. Changing the link while the app is open starts that experiment and seed, after asking if a run would be replaced.
+The app opens on a start screen. It lists the experiments, shows the description of the selected one and what to watch for, and previews its world, paused, on the map behind the list. Type a seed (a whole number from 0 to 4294967295) or leave the box empty for the experiment's own seed, switch random disasters on or off (it starts at the experiment's own setting, and Restart and Replay keep your choice), then press Start. Start refuses a seed that is not valid instead of quietly using another one; the seed box in Settings works the same way. A run starts at 1× (30 ticks per second). The start screen can also load a saved world and show the keyboard shortcuts, and the Experiments button with the experiment name, at the top left, brings it back. A link ending in `#run` skips it and starts the experiment you ran last (Garden of Eden the first time), and `#run=<id>&seed=<n>` starts a given experiment and seed. If the link names an experiment this version does not have, or a seed that is not valid, a notice says what was used instead. Changing the link while the app is open starts that experiment and seed, after asking if a run would be replaced.
 
-Hover over a control to see what it does, or press `H` for the list of controls.
+Hover over a control to see what it does, or press `H` for Help: what the map shows, things to try and the list of controls.
+
+Wording: the app calls the simulated individuals **creatures** and their groups **tribes**; this README keeps the technical word *agent* when it describes the model and the code. Two tribes are *on bad terms* when their members treat each other as enemies, and *at war* once a war has been declared.
 
 ### Keyboard
 
@@ -43,15 +45,15 @@ Hover over a control to see what it does, or press `H` for the list of controls.
 | `<` `>` | Slower or faster (¼× to 64×, then Max) |
 | `1` to `9` | Choose a tool (see [Tools](#tools)) |
 | `W` `A` `S` `D` or arrow keys | Move the map |
-| `+` `-` | Zoom in or out |
+| `+` `-` | Zoom in or out, toward the selected creature or the nearest group of creatures |
 | `0` | Show the whole map |
-| `N`, `Shift`+`N` | Select the agent nearest the centre of the map, then the next one out from there; `Shift`+`N` goes back |
-| `Enter` | Open the selected agent in the Agent tab and move keyboard focus there (selects the nearest agent if none is selected) |
-| `F` | Follow the selected agent (press again to stop) |
+| `N`, `Shift`+`N` | Select the creature nearest the centre of the map, then the next one out from there; `Shift`+`N` goes back |
+| `Enter` | Open the selected creature in the Creature tab and move keyboard focus there (selects the nearest creature if none is selected) |
+| `F` | Follow the selected creature (press again to stop) |
 | `[` `]` | Shrink or grow the brush |
 | `O`, `Shift`+`O` | Next or previous data layer |
-| `Esc` | Close the open menu or Settings; otherwise deselect the agent, stop following and go back to Inspect |
-| `H` or `?` | Open the list of controls |
+| `Esc` | Close the open menu or Settings; otherwise deselect the creature, stop following and go back to Inspect |
+| `H` or `?` | Open Help |
 | `Ctrl`+`S`, `Ctrl`+`O` (`⌘` on macOS) | Save the world, or load a saved one |
 
 Everything works from the keyboard. `Tab` moves between controls, and `Space` or `Enter` presses the one with keyboard focus; on the map, or after a mouse click, `Space` pauses as usual. The other shortcuts work everywhere except in text boxes. The arrow keys move between the side panel tabs, the options of a choice and the experiments on the start screen, where `Enter` starts the highlighted experiment. The start screen and the list of controls keep focus inside them until closed, and focus goes back to where it was. Screen readers hear a short summary of new events at most every 10 seconds, the charts describe their latest values and trend, and with the system's reduce-motion setting the camera jumps instead of gliding and animations stop.
@@ -61,47 +63,47 @@ Everything works from the keyboard. `Tab` moves between controls, and `Space` or
 | Input | Action |
 | --- | --- |
 | Wheel | Zoom in or out at the cursor (`Alt`+wheel changes the brush size) |
-| Left-drag | Move the map with Inspect, Add agents, Disaster and Bless or smite; paint with Remove agents, Add food, Remove food, Fertilize and Paint terrain |
+| Left-drag | Move the map with Inspect, Add creatures, Disaster and Heal or kill; paint with Remove creatures, Add food, Remove food, Fertilize and Paint terrain |
 | Right-drag or middle-drag | Move the map, with any tool |
-| Click (Inspect) | Select an agent and show it in the Agent tab |
-| Double-click (Inspect) | On an agent, follow it up close; on the ground, zoom in there |
-| Click (Bless or smite) | Fully heal, feed and rest an agent |
-| `Shift`+click (Bless or smite) | Kill an agent |
+| Click (Inspect) | Select the creature under the pointer (within 12 pixels of its dot, at any zoom) and show it in the Creature tab; click the same spot again for the next creature there |
+| Double-click (Inspect) | On a creature, follow it up close; on the ground, zoom in there |
+| Click (Heal or kill) | Fully heal, feed and rest a creature (bless it) |
+| `Shift`+click (Heal or kill) | Kill a creature (smite it) |
 | Click or drag on the minimap | Move the view |
 | Drop a `.json` save on the window | Load it |
 
 ### Touch
 
-On a phone or tablet, tap does what a click does and one finger drags the map. Pinch with two fingers to zoom; a second finger cancels the first finger's tap or brush stroke. To kill an agent without a `Shift` key, select it and press Smite in the Agent tab. Hints and tool descriptions say "tap" and "pinch" on touch screens, and buttons, tools and option controls are at least 44 px tall.
+On a phone or tablet, tap does what a click does and one finger drags the map. Pinch with two fingers to zoom; a second finger cancels the first finger's tap or brush stroke. To kill a creature without a `Shift` key, select it and press Kill in the Creature tab. Hints and tool descriptions say "tap" and "pinch" on touch screens, and buttons, tools and option controls are at least 44 px tall.
 
 ### Tools
 
 The tools sit on a rail at the left edge of the map, and keys `1` to `9` select them. The options of the selected tool open in a panel next to the rail.
 
-- `1` Inspect: select an agent to see what it is doing and why, or double-click it to follow it.
-- `2` Add agents: place a group of adult agents inside the circle. The options set the group size, the tribe (found a new one, join a living one or none; with 64 living tribes no new one is founded and the group joins the nearest tribe), and the genes, from a few ready-made types or gene by gene with an amount of variation.
-- `3` Remove agents: remove every agent inside the circle. They count as removed in the death statistics.
+- `1` Inspect: select a creature to see what it is doing and why, or double-click it to follow it. The creature a click would select has a light ring under the pointer.
+- `2` Add creatures: place a group of adult creatures inside the circle. The options set the group size, the tribe (found a new one, join a living one or none; with 64 living tribes no new one is founded and the group joins the nearest tribe), and the genes, from a few ready-made types or gene by gene with an amount of variation.
+- `3` Remove creatures: remove every creature inside the circle. They count as removed in the death statistics.
 - `4` Add food: add food to every tile under the circle.
 - `5` Remove food: strip all standing food from the tiles under the circle. Plants grow back over time.
 - `6` Fertilize: make the soil richer, so tiles hold more food and regrow faster. This also repairs overgrazed land.
 - `7` Paint terrain: change the land under the circle to the chosen terrain, including impassable walls and deep water.
 - `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. A button in the options starts it on the whole map instead; a meteor always strikes one spot.
-- `9` Bless or smite: click an agent to fully heal, feed and rest it, or `Shift`+click it to kill it. Its death is recorded as "Smitten by you", apart from agents taken away with Remove agents ("Removed by you").
+- `9` Heal or kill: click a creature to fully heal, feed and rest it (bless), or `Shift`+click it to kill it (smite). Its death is recorded as "Smitten by you", apart from creatures taken away with Remove creatures ("Removed by you").
 
-Add agents, Disaster and the painting tools draw a circle that shows where they act. Remove agents, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.
+Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.
 
 ### Screen
 
-The top bar shows the experiment name, play/pause, single step and the speed control (¼× to 64×, and Max), then the calendar and the population. Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
+The top bar shows the Experiments button with the experiment name, play/pause, single step and the speed control (¼× to 64×, and Max), then the calendar and the population. Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
 
 On a phone or a small window (narrower than 700 px or shorter than 500 px at the default text size, which includes a desktop at 200% zoom), the side panel starts closed so the map gets the screen. On a narrow screen the top bar takes two rows and the side panel opens as a sheet under the map, with its own close button; picking a tool closes the sheet. Hiding or showing the panel, or turning the phone, keeps a whole-map view showing the whole map. When the map is too short for every tool, the tool rail wraps into more columns. Text, controls and these breakpoints follow the browser's text-size setting, so large text gets the same small-screen layout instead of an overflowing top bar.
 
-On the map, Layers (top right) picks the data shown over the terrain (food, fertility, density, territory, disease or climate), or Color by gene, which colors every creature by one trait (speed, body size, eyesight and so on) on a color-blind-safe scale from dark blue (low) to yellow (high), with a legend that marks the average at the start and now. It also toggles tribe camps, names, connections, trails and routes, the vision radius and the minimap. The buttons at the bottom right zoom in, zoom out and show the whole map. Hovering over an agent shows a short card about it.
+On the map, Layers (top right) picks the data shown over the terrain (food, fertility, density, territory, disease or climate), or Color by gene, which colors every creature by one trait (speed, body size, eyesight and so on) on a color-blind-safe scale from dark blue (low) to yellow (high), with a legend that marks the average at the start and now. It also toggles tribe camps, names, connections, trails and routes, the vision radius and the minimap. The buttons at the bottom right zoom in, zoom out and show the whole map; zooming in heads for the selected creature, else the nearest group of creatures, never empty ground. Map key (top right) explains the dots, rings, camps, territory and lines. Hovering over a creature shows a short card about it.
 
 The side panel has three tabs:
 
 - Overview: a few sentences about what is happening now; "How they're changing", a plain sentence comparing the creatures alive now with the founders (for example "Since day 1, creatures are 11% faster and more peaceful, and breed more often"), which names only changes clearly larger than chance, links each trait to its Genes chart and can color the map by it; key numbers with trend lines, the population chart with export buttons under it, and the list of tribes. More charts open below it: births and deaths, health, energy and hunger, food and soil, tribe sizes, causes of death, gene distributions over time and behavior, over all days or the last 20, 5 or 1.
-- Agent: the selected agent's current action and needs, the options it weighed, the agents it knows, its family, genes (each raw value from 0 to 1 next to the trait it gives), skills and life story, with buttons to follow, bless or smite it.
+- Creature: the selected creature's current action and needs, the options it weighed (as bars, with words from strongest to faint), the creatures it knows, its family, genes (each raw value from 0 to 1 next to the trait it gives), skills and life story, with buttons to follow, heal or kill it.
 - Events: a chronicle you can filter by kind of event. Click an event to see where it happened.
 
 The Settings drawer holds:
@@ -126,7 +128,7 @@ Each preset is a declarative `ScenarioDef` in `src/sim/presets.ts`. It sets the 
 
 | Preset | Setup | What it explores |
 | --- | --- | --- |
-| Garden of Eden (`eden`) | Twice the plant regrowth, 1.5× food capacity, cheap metabolism and no random disasters. Three gentle tribes. A bloom on day 5 | Growth with selection relaxed: how fast the bands fill the island, what finally limits them, and what happens when their territories meet |
+| Garden of Eden (`eden`) | Twice the plant regrowth, 1.5× food capacity, cheap metabolism and no random disasters. Three gentle tribes. A bloom on day 5 | Growth with selection relaxed: how fast the tribes fill the island, what finally limits them, and what happens when their territories meet |
 | Survival of the Fittest (`fittest`) | Scarce food, wide deserts, 1.6× harshness, 1.5× aggression and a raised mutation rate. Four groups of very diverse loners. Drought on day 4, frost on day 8, plague on day 11 | Selection under pressure. A short boom ends in a starvation crash (seed 42: a peak of 245 on day 4, then 79 by day 12), and the survivors are faster, leaner and more fertile (speed 0.49 to 0.64, metabolism 0.50 to 0.39, fertility 0.51 to 0.60). Also whether loners still band together into tribes |
 | Two Civilizations (`two-civs`) | A river with three fords splits the island. Gentle foragers who gather food well live in the west and big, aggressive raiders in the east, and the two peoples start at war as old rivals. A western harvest on day 6 and an eastern drought on day 10 | Raids across the river, with no intervention needed: raiding parties cross the fords, sleep out on the march, plunder the foragers' stockpile and carry the loot home. Also which people grows faster, the foragers who gather food or the raiders who take it |
 | Evolution Laboratory (`evolab`) | About 3× the mutation rate, strict mate compatibility (0.2) and a mountain range with passes. Four groups of loners. Every 2 days a drought, cold snap or bloom hits the next quadrant | Local adaptation and speciation: hue clusters separating by region, and gene histograms with two peaks |
@@ -140,7 +142,7 @@ Each preset is a declarative `ScenarioDef` in `src/sim/presets.ts`. It sets the 
 
 Each agent has a stomach (hunger = 1 − food/maxFood), health, energy (stamina, restored by resting) and the food it carries, which it can share or deposit at camp.
 
-Every few ticks, and sooner when threatened, a utility-AI brain scores 14 actions and picks the best one: idle, wander, explore, forage, eat, rest, flee, attack, share, mate, socialize, go home, deposit and withdraw. The Agent tab shows the options it weighed and a plain-language "thought".
+Every few ticks, and sooner when threatened, a utility-AI brain scores 14 actions and picks the best one: idle, wander, explore, forage, eat, rest, flee, attack, share, mate, socialize, go home, deposit and withdraw. The Creature tab shows the options it weighed and a plain-language "thought".
 
 Agents also have:
 
@@ -167,7 +169,7 @@ A hungry agent on land grazed bare, with no camp store to fall back on, looks fa
 
 Route searches share a per-tick budget of 12,000 node expansions, with at most 10,000 for one search, and a search starts only when the tick can afford it. An agent refused for budget keeps walking while the way ahead is open, stops at the obstacle and tries again a few ticks later; after several refusals in a row it may overdraw the budget (one agent per tick). All agents share one object shape, so the route fields do not slow the hot loops. Routes are part of the save, so a loaded run follows the same waypoints.
 
-To watch this, select an agent with Trails and routes switched on in Layers. While the agent follows a planned route, the route appears as a dashed ochre line with dots at the waypoints. The Agent tab says when the agent is following a route, working one out, migrating or on a raid, and when it has no way there on foot.
+To watch this, select an agent with Trails and routes switched on in Layers. While the agent follows a planned route, the route appears as a dashed ochre line with dots at the waypoints. The Creature tab says when the agent is following a route, working one out, migrating or on a raid, and when it has no way there on foot.
 
 ### Genes and trade-offs
 
@@ -192,7 +194,7 @@ There are 12 genes, each in [0, 1], and `genetics.expressTraits` turns them into
 
 Two fertile adults produce a child. Its genes come from crossover with mild gene linkage, followed by Gaussian mutation (`mutationRate`, `mutationSize`). Close kin cannot mate.
 
-An agent is fertile when it is an adult and not senescent, off the post-birth cooldown, well fed (the stomach threshold depends on the fertility gene), rested and at least half healthy. The couple also needs a lush home range: the standing food on the tiles around them must be above a threshold, which is lower for high-fertility genomes. Grazed-down land, crowded camps included, therefore stops births long before famine, and this density dependence is what levels populations off. The Agent tab spells out which condition an agent is missing.
+An agent is fertile when it is an adult and not senescent, off the post-birth cooldown, well fed (the stomach threshold depends on the fertility gene), rested and at least half healthy. The couple also needs a lush home range: the standing food on the tiles around them must be above a threshold, which is lower for high-fertility genomes. Grazed-down land, crowded camps included, therefore stops births long before famine, and this density dependence is what levels populations off. The Creature tab spells out which condition an agent is missing.
 
 Mates must be within `mateCompatibility` of each other in genetic distance (the mean absolute gene difference, hue included). A low value causes reproductive isolation and speciation. A capped lineage registry tracks generations and family trees.
 
@@ -323,7 +325,7 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | `tests/raid-*.test.ts` | raids and old rivalries: raid treks hold through the night and turn for home when the raid is over, raids are valued by walking distance, children stay home and raiders do not court, old rivalries cool slowly and pass to daughter tribes, raiders neither drag their camp nor split off, and raid treks and rivalries are saved, repaired on load and covered by `hash()`. In Two Civilizations with seed 42 the peoples start at war, raiders cross the river at least 10 times within 12 days (the first within 3 days), plunder the foragers at least 3 times and both peoples survive, and a save taken mid-raid continues identically |
 | `tests/route-planning.test.ts` | route planning: regions, A* through the only ford (every leg walkable), unreachable goals, the per-tick budget, crossing to the far bank, re-planning after a ford is painted over, thin walls near the goal, diagonal walls, a maze crossed with partial routes, starving migrants trekking to a lush far bank on 3 seeds (12 of 12 cross on each, 0 without routing), routes kept through land-to-land repaints, one agent shape, routes in saves, Plague Island routing |
 | `scripts/ui-audit.mjs` | Playwright: drives the built app like a user, from the start screen through the top bar, every tool and its options, whole-map disasters, Layers, zoom, the hover card, the keyboard, the Overview, Agent and Events tabs, Settings, save and load, and notices, and asserts a real effect for each control. It also checks the layout at 1280×720, 1440×900 and 1920×1080, text contrast, the design rules (no gradients, glass, blur, glows or all-caps text, on the page or on the map) and the frame rate with about 1000 agents |
-| `scripts/browser-smoke.mjs` | loads `dist/index.html` (or `--file`, `--url`) in headless Chromium, picks Two Civilizations on the start screen, starts it, opens an agent in the Agent tab and saves a 1440×900 screenshot to `docs/screenshot.png`, then tries the transport controls and a few shortcuts. It fails on console or page errors, failed requests, a blank map, a world that runs before Start, or a run that does not start |
+| `scripts/browser-smoke.mjs` | loads `dist/index.html` (or `--file`, `--url`) in headless Chromium, picks Two Civilizations on the start screen, starts it, opens a creature in the Creature tab and saves a 1440×900 screenshot to `docs/screenshot.png`, then tries the transport controls and a few shortcuts. It fails on console or page errors, failed requests, a blank map, a world that runs before Start, or a run that does not start |
 
 Vitest hides the console output of passing tests. Add `--silent=false` to see the reports:
 

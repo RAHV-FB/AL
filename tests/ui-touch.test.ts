@@ -51,7 +51,7 @@ describe('touch wording', () => {
 
   it('tells touch users how to smite without a Shift key', () => {
     const bless = TOOLS.find((t) => t.id === 'bless')!;
-    expect(touchWording(bless.how)).toContain('press Smite');
+    expect(touchWording(bless.how)).toContain('press Kill');
   });
 
   it('keeps double-click and past tense readable', () => {
