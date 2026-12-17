@@ -184,7 +184,10 @@ export function installTooltips(): void {
     window.clearTimeout(timer);
     tip.classList.remove('show');
   };
+  let touchTimer = 0;
   document.addEventListener('pointerover', (e) => {
+    // a finger has no hover to end the tip: it shows briefly, then goes
+    const touch = e.pointerType === 'touch';
     const target = e.target as Element | null;
     const t = (target && typeof target.closest === 'function' ? target.closest('[data-tip]') : null) as HTMLElement | null;
     if (t === cur) return;
@@ -215,6 +218,8 @@ export function installTooltips(): void {
       x = Math.max(6, Math.min(window.innerWidth - tr.width - 6, x));
       y = Math.max(6, Math.min(window.innerHeight - tr.height - 6, y));
       tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+      window.clearTimeout(touchTimer);
+      if (touch) touchTimer = window.setTimeout(() => cur === t && tip.classList.remove('show'), 2500);
     }, 350);
   });
   document.addEventListener('pointerdown', hide, true);
@@ -418,10 +423,10 @@ export function isCoarsePointer(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 }
 
-/** Phones and small windows (also a desktop at 200% zoom): the side panel starts closed. */
-export const COMPACT_QUERY = '(max-width: 700px), (max-height: 500px)';
+/** Phones and small windows (also a desktop at 200% zoom or large text): the side panel starts closed. In em, so the breakpoints follow the browser text size (700 and 500 px at 16 px). */
+export const COMPACT_QUERY = '(max-width: 43.75em), (max-height: 31.25em)';
 /** Narrow windows, where the side panel is a sheet under the map instead of a column beside it. */
-export const SHEET_QUERY = '(max-width: 700px)';
+export const SHEET_QUERY = '(max-width: 43.75em)';
 
 /** True when the media query matches (false where there is no window, as in tests). */
 export function mediaMatches(query: string): boolean {
