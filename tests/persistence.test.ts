@@ -78,7 +78,7 @@ describe('save → load round trip', () => {
     expect(typeof file.savedAt).toBe('string');
     expect(file.tick).toBe(300);
     expect(file.state.world.food.$typed).toBe('Float32Array');
-    expect(file.state.world.territory.$typed).toBe('Int16Array');
+    expect(file.state.world.territory.$typed).toBe('Int32Array'); // Int32 since tribe ids may pass 32,767
 
     const warnings: string[] = [];
     const state = deserializeState(json, { warnings });
@@ -159,9 +159,9 @@ describe('save → load round trip', () => {
 
   it('suggests a descriptive, filesystem-safe file name', () => {
     const sim = fresh('two-civs', 42, 10);
-    expect(saveFileName(sim)).toBe('artificial-life_two-civs_seed42_day0_t10.json');
+    expect(saveFileName(sim)).toBe('artificial-life_two-civs_seed42_day1_t10.json');
     sim.state.scenarioId = '../evil name!';
-    expect(saveFileName(sim)).toMatch(/^artificial-life_evil-name_seed42_day0_t10\.json$/);
+    expect(saveFileName(sim)).toMatch(/^artificial-life_evil-name_seed42_day1_t10\.json$/);
   });
 });
 

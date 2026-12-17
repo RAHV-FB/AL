@@ -22,7 +22,7 @@ export const GENE_LABEL: Record<GeneName, string> = {
 };
 
 export const GENE_HELP: Record<GeneName, string> = {
-  speed: 'How fast it moves. Fast agents reach food and escape danger first, but every stride costs energy.',
+  speed: 'How fast it moves. Fast creatures reach food and escape danger first, but every stride costs energy.',
   size: 'Body size: more strength and health, and a hungrier body.',
   perception: 'How far away it notices food, mates and threats. Slightly costly.',
   metabolism: 'Heals and recovers faster, and burns food faster.',
@@ -73,7 +73,7 @@ export class PopulationDesigner {
 
   constructor(private getSim: () => Simulation) {
     for (const g of GENES) this.genes[g] = 0.5;
-    const countSlider = slider({ label: 'Group size', min: 1, max: 100, step: 1, value: this.count, help: 'Agents placed per click, spread over the circle. Nothing is added once the population cap is reached.', onInput: (v) => (this.count = v) });
+    const countSlider = slider({ label: 'Group size', min: 1, max: 100, step: 1, value: this.count, help: 'Creatures placed per click, spread over the circle. Nothing is added once the population cap is reached.', onInput: (v) => (this.count = v) });
     this.presetChips = chips(
       PRESETS.map((p) => ({ value: p.id, label: p.name, tip: p.tip })),
       'balanced',
@@ -100,18 +100,18 @@ export class PopulationDesigner {
       this.geneSliders.set(g, s);
       grid.append(s.el);
     }
-    this.spreadSlider = slider({ label: 'Variation', min: 0, max: 0.3, step: 0.01, value: this.spread, help: 'How much the agents differ from each other around these values. 0 makes identical clones; more variation gives natural selection more to work with.', onInput: (v) => (this.spread = v) });
+    this.spreadSlider = slider({ label: 'Variation', min: 0, max: 0.3, step: 0.01, value: this.spread, help: 'How much the creatures differ from each other around these values. 0 makes identical clones; more variation gives natural selection more to work with.', onInput: (v) => (this.spread = v) });
     this.tribeSelect = h('select', { class: 'select', 'aria-label': 'Tribe', onchange: () => this.readTribe() });
     this.nameInput = h('input', { type: 'text', class: 'text', placeholder: 'Tribe name (optional)', maxlength: 24, 'aria-label': 'New tribe name', oninput: () => (this.tribeName = this.nameInput.value.trim()) });
     this.swatch = h('span', { class: 'designer-swatch', 'aria-hidden': 'true' });
-    this.preview = h('div', { class: 'designer-preview', tip: 'Traits of an average agent from this group: speed in world units per tick, vision radius in world units, maximum health and maximum lifespan in ticks.' });
+    this.preview = h('div', { class: 'designer-preview', tip: 'Traits of an average creature from this group: speed in world units per tick, vision radius in world units, maximum health and maximum lifespan in ticks.' });
     const genes = fold('Customize genes', 'genes');
     genes.body.append(grid, this.spreadSlider.el);
     this.el = h(
       'div',
       { class: 'designer' },
       countSlider.el,
-      h('div', { class: 'ctl', tip: 'New agents can found a tribe with a camp where you click, join a living tribe, or stay on their own and maybe join one later.' }, h('div', { class: 'ctl-row' }, h('span', { class: 'ctl-label' }, 'Tribe')), h('div', { class: 'stack' }, this.tribeSelect, this.nameInput)),
+      h('div', { class: 'ctl', tip: 'New creatures can found a tribe with a camp where you click, join a living tribe, or stay on their own and maybe join one later.' }, h('div', { class: 'ctl-row' }, h('span', { class: 'ctl-label' }, 'Tribe')), h('div', { class: 'stack' }, this.tribeSelect, this.nameInput)),
       h('div', { class: 'sub-title' }, h('span', null, 'Genes'), this.swatch),
       this.presetChips.el,
       this.preview,

@@ -7,11 +7,26 @@
  * knows and its family; genes, skills and its life story are folded.
  */
 import './analytics.css';
+import { forPointer } from './dom';
 import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type LineageRecord, type Relationship, type Traits } from '../sim/types';
-import { ACTION_LABELS, OPTION_LABELS, GENE_DESCRIPTIONS, GENE_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, plainText, tribeColor } from './analytics';
+import { ACTION_LABELS, OPTION_LABELS, GENE_DESCRIPTIONS, GENE_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, plainText } from './analytics';
+import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 import { REPRO, mateFoodThreshold, rangeFoodThreshold } from '../sim/genetics';
 import { localFoodFraction } from '../sim/ecology';
+
+/** Plain word for how strongly an option appealed, relative to the strongest one (the exact score is a tooltip). */
+export function appealWord(rel: number): string {
+  return rel >= 0.999 ? 'strongest' : rel >= 0.75 ? 'strong' : rel >= 0.5 ? 'medium' : rel >= 0.25 ? 'weak' : 'faint';
+}
+
+/** What each tribe role means, shown as a tooltip on the role. */
+const ROLE_HELP: Partial<Record<string, string>> = {
+  forager: 'Forager: its job in the tribe is gathering food, so it forages more than most.',
+  warrior: 'Warrior: its job in the tribe is fighting, so it is quicker to defend and attack.',
+  caretaker: 'Caretaker: its job in the tribe is looking after others, so it shares food more than most.',
+  explorer: 'Explorer: its job in the tribe is scouting, so it wanders and explores more than most.',
+};
 import { SOCIAL_TUNING, carryCapacity, theTribe } from '../sim/social';
 
 export interface InspectorHandlers {
@@ -24,7 +39,8 @@ export interface InspectorHandlers {
 }
 
 export interface Inspector {
-  update(sim: Simulation, selectedId: number): void;
+  /** `force`: refresh now even though the tick did not change (an edit applied while paused). */
+  update(sim: Simulation, selectedId: number, force?: boolean): void;
 }
 
 /** What the agent is doing, as one short sentence ("Fighting Ada Brook."). Pure; also used by the map's hover card. */
@@ -148,7 +164,7 @@ function folded(parent: HTMLElement, title: string): HTMLElement {
 function phenotype(g: GeneName, t: Traits, dayLen: number): string {
   switch (g) {
     case 'speed':
-      return `${t.speed.toFixed(2)} units per tick`;
+      return `${t.speed.toFixed(2)} units/tick`;
     case 'size':
       return `${t.size.toFixed(2)}x`;
     case 'perception':
@@ -164,6 +180,36 @@ function phenotype(g: GeneName, t: Traits, dayLen: number): string {
     default:
       return `${Math.round((t[g] as number) * 100)}%`;
   }
+}
+
+/**
+ * What a gene does for this body, as a short labelled effect ("top speed 1.42 units per tick"), or '' when the
+ * trait is the gene value itself (aggression, sociability, altruism, fertility, immunity).
+ */
+export function geneEffect(g: GeneName, t: Traits, dayLen: number): string {
+  switch (g) {
+    case 'speed':
+      return `top speed ${phenotype(g, t, dayLen)}`;
+    case 'size':
+      return `size ${phenotype(g, t, dayLen)}`;
+    case 'perception':
+      return `sees ${phenotype(g, t, dayLen)}`;
+    case 'metabolism':
+      return `burns food at ${phenotype(g, t, dayLen)}`;
+    case 'longevity':
+      return `lives up to ${phenotype(g, t, dayLen)}`;
+    case 'efficiency':
+      return `${phenotype(g, t, dayLen)} food per bite`;
+    case 'hue':
+      return `color ${phenotype(g, t, dayLen)}`;
+    default:
+      return '';
+  }
+}
+
+/** A gene's raw value as shown in the gene table: 0.00 to 1.00. */
+export function geneValueText(gene: number): string {
+  return Number.isFinite(gene) ? Math.max(0, Math.min(1, gene)).toFixed(2) : '?';
 }
 
 const days = (ticks: number, dl: number): string => {
@@ -185,7 +231,7 @@ function personRef(sim: Simulation, id: AgentId): PersonRef {
   if (a) return { id, name: a.name, alive: true, known: true };
   const rec = sim.lineageById.get(id);
   if (rec) return { id, name: rec.name, alive: false, known: true };
-  return { id, name: `Agent ${id}`, alive: false, known: false };
+  return { id, name: `Creature ${id}`, alive: false, known: false };
 }
 
 function parentsOf(sim: Simulation, id: AgentId): [AgentId, AgentId] | null {
@@ -249,7 +295,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
   container.textContent = '';
   container.classList.add('insp-root');
   const empty = h('div', 'insp-empty');
-  empty.append(h('p', '', 'Click an agent on the map to see what it is doing and why.'));
+  empty.append(h('p', '', forPointer('Click a creature on the map to see what it is doing and why.')));
   container.append(empty);
 
   let sim: Simulation | null = null;
@@ -332,13 +378,13 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     const btns = h('div', 'insp-btns');
     const bFollow = h('button', 'insp-btn insp-btn-primary', 'Follow');
     const bShow = h('button', 'insp-btn', 'Show on map');
-    const bBoost = h('button', 'insp-btn insp-btn-small', 'Bless');
-    const bKill = h('button', 'insp-btn insp-btn-small insp-btn-bad', 'Smite');
+    const bBoost = h('button', 'insp-btn insp-btn-small', 'Heal');
+    const bKill = h('button', 'insp-btn insp-btn-small insp-btn-bad', 'Kill');
     for (const b of [bFollow, bShow, bBoost, bKill]) b.type = 'button';
-    bFollow.dataset.tip = 'Keep the camera on this agent';
-    bShow.dataset.tip = 'Move the camera to this agent';
-    bBoost.dataset.tip = 'Fully heal and feed this agent';
-    bKill.dataset.tip = 'Kill this agent';
+    bFollow.dataset.tip = 'Keep the camera on this creature';
+    bShow.dataset.tip = 'Move the camera to this creature';
+    bBoost.dataset.tip = 'Fully heal, feed and rest this creature (bless it)';
+    bKill.dataset.tip = 'Kill this creature (smite it)';
     bFollow.addEventListener('click', () => handlers.onFollow(id));
     bShow.addEventListener('click', () => (handlers.onShowOnMap ? handlers.onShowOnMap(id) : handlers.onSelect(id)));
     bBoost.addEventListener('click', () => handlers.onBoost(id));
@@ -367,13 +413,13 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     const navLine = h('p', 'insp-status');
     navLine.hidden = true;
     repro.dataset.tip =
-      'To breed, an agent must be an adult and not too old, past the rest after its last birth, well fed (how full depends on its fertility gene), rested and healthy, with a willing partner nearby.';
+      'To breed, a creature must be an adult and not too old, past the rest after its last birth, well fed (how full depends on its fertility gene), rested and healthy, with a willing partner nearby.';
     nowB.append(disease, repro, navLine);
 
     // ---------------------------------------------------------------- why
     const whyB = block(root, 'Why');
     const whySec = whyB.parentElement as HTMLElement;
-    whyB.append(h('p', 'insp-explain', 'How much each option appealed to it at its last decision.'));
+    whyB.append(h('p', 'insp-explain', 'How much each option appealed to it at its last decision. The longest bar won.'));
     const utilList = h('div', 'insp-utils');
     whyB.append(utilList);
     const utilNote = h('p', 'insp-explain insp-util-note', 'It has changed what it is doing since that decision.');
@@ -404,7 +450,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
 
     // ---------------------------------------------------------------- folded details
     const traitSec = folded(root, 'Genes');
-    traitSec.append(h('p', 'insp-explain', 'Gene values from 0 to 1, with what they mean for this body.'));
+    traitSec.append(h('p', 'insp-explain', 'Each gene is a value from 0 to 1 (the bar and the number). Below it, what that value means for this body.'));
     const traitTable = h('div', 'insp-traits');
     traitSec.append(traitTable);
     const traitRows = GENES.map((g) => {
@@ -414,10 +460,12 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       const track = h('span', 'insp-track insp-track-thin');
       const fill = h('span', 'insp-fill insp-fill-gene');
       track.append(fill);
+      const raw = h('span', 'insp-trait-raw');
       const val = h('span', 'insp-trait-val');
-      row.append(lab, track, val);
+      const eff = h('span', 'insp-trait-eff');
+      row.append(lab, track, val, eff);
       traitTable.append(row);
-      return { g, fill, val };
+      return { g, fill, val, eff };
     });
     const derived = h('p', 'insp-derived');
     traitSec.append(derived);
@@ -444,15 +492,15 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     function refresh(s2: Simulation, a: Agent | null, rec: LineageRecord | null, force: boolean): void {
       const dl = dayLen();
       const alive = !!a && a.alive;
-      const nm = a ? a.name : rec ? rec.name : `Agent ${id}`;
+      const nm = a ? a.name : rec ? rec.name : `Creature ${id}`;
       const gen = a ? a.generation : rec ? rec.generation : 0;
       const hue = a ? a.traits.hue : rec ? rec.hue : 0;
       const tribeId = a ? a.tribeId : rec ? rec.tribeId : NONE;
       setText(name, nm);
       badge.hidden = alive;
       const tribe = s2.getTribe(tribeId);
-      const swc = tribe ? tribeColor(tribe.hue) : tribeColor(hue);
-      if (sw.style.background !== swc) sw.style.background = swc;
+      if (tribe) paintTribeSwatch(sw, tribe.hue);
+      else paintLonerSwatch(sw, hue);
       setText(tribeName, tribe ? tribe.name + (tribe.extinctTick !== -1 ? ' (died out)' : '') : 'No tribe');
       tribeName.dataset.tip = tribe ? `${tribe.name}: ${tribe.members} members` : 'Not a member of any tribe';
       const role = a ? a.role : 'none';
@@ -463,6 +511,11 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       const roleText = a && role !== 'none' ? `${ROLE_LABELS[role]}, ` : '';
       const ageText = `${days(ageTicks, dl)} old${a && !adult ? ', not yet adult' : ''}, generation ${gen}`;
       setText(meta2, roleText ? roleText + ageText : ageText[0].toUpperCase() + ageText.slice(1));
+      const roleTip = a && role !== 'none' ? ROLE_HELP[role] ?? '' : '';
+      if ((meta2.dataset.tip ?? '') !== roleTip) {
+        if (roleTip) meta2.dataset.tip = roleTip;
+        else delete meta2.dataset.tip;
+      }
 
       // death line
       const cause = a ? a.deathCause : rec ? rec.deathCause : null;
@@ -471,6 +524,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
         const day = deathTick >= 0 ? dayOfTick(s2, deathTick) : NaN;
         const on = Number.isFinite(day) ? ` on day ${day}` : '';
         if (cause === 'removed') setText(deathLine, `Removed by you${on}, aged ${days(ageTicks, dl)}.`);
+        else if (cause === 'smitten') setText(deathLine, `Smitten by you${on}, aged ${days(ageTicks, dl)}.`);
         else setText(deathLine, `Died${on}${cause ? ` ${CAUSE_PHRASE[cause] ?? ''}` : ''}, aged ${days(ageTicks, dl)}.`);
       }
       for (const b of [bFollow, bShow, bBoost, bKill]) b.disabled = !alive;
@@ -580,7 +634,8 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
           },
           (row, u) => {
             setWidth(row.children[1].firstChild as HTMLElement, umax > 0 ? u[1] / umax : 0);
-            setText(row.children[2] as HTMLElement, u[1].toFixed(2));
+            setText(row.children[2] as HTMLElement, appealWord(umax > 0 ? u[1] / umax : 0));
+            row.dataset.tip = `Score ${u[1].toFixed(2)}; the highest score wins.`;
             row.classList.toggle('insp-on', alive && u[0] === a.action);
           },
         );
@@ -630,7 +685,10 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
         for (const r of traitRows) {
           const gv = a.genes[GENES.indexOf(r.g)] ?? 0;
           setWidth(r.fill, gv);
-          setText(r.val, phenotype(r.g, tr, dl));
+          setText(r.val, geneValueText(gv));
+          const eff = geneEffect(r.g, tr, dl);
+          setText(r.eff, eff);
+          r.eff.hidden = !eff;
         }
         setText(
           derived,
@@ -704,7 +762,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     return { id, root, refresh };
   }
 
-  function update(s: Simulation, selectedId: number): void {
+  function update(s: Simulation, selectedId: number, forceNow = false): void {
     const id = selectedId ?? NONE;
     if (s !== sim) {
       sim = s;
@@ -724,7 +782,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       return;
     }
     const live = s.getAgent(id) ?? null;
-    let force = false;
+    let force = forceNow;
     if (!view || view.id !== id) {
       if (view) view.root.remove();
       view = buildView(s, id);

@@ -75,7 +75,9 @@ describe('preset populations and tribes', () => {
         }
         expect(agents.length).toBe(k);
         expect(sim.state.tribes.length).toBe(sc.populations.filter((p) => p.tribe === 'new').length);
-        expect(sim.state.events.filter((e) => e.category === 'intervention' && e.severity === 'bad')).toEqual([]); // no "spawn failed"
+        // setup spawns are filed under 'scenario' (not the user's interventions); none of them failed
+        expect(sim.state.events.filter((e) => e.category === 'intervention')).toEqual([]);
+        expect(sim.state.events.filter((e) => e.category === 'scenario' && e.severity === 'bad')).toEqual([]); // no "spawn failed"
       }
     });
   }
@@ -93,7 +95,13 @@ describe('preset schedules fire at the documented ticks', () => {
       sim.state.tick = next;
       sim.step();
       const started = sim.state.disasters.filter((d) => d.startTick === next).map((d) => d.kind);
-      for (const e of sim.state.events) if (e.tick === next && e.category === 'environment' && e.severity === 'major') fired.push({ tick: next, note: e.message, started });
+      // a note is logged on its own, or (scheduled disasters) opens the disaster's single start entry
+      const notes = sc.scheduled.map((e) => e.note!);
+      for (const e of sim.state.events) {
+        if (e.tick !== next || e.severity !== 'major') continue;
+        const note = notes.find((n) => e.message === n || e.message.startsWith(n.replace(/[.!?]$/, '')));
+        if (note) fired.push({ tick: next, note, started });
+      }
     }
     return { sim, fired };
   }

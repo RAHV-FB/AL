@@ -13,6 +13,8 @@
  * Heatmap (x = time, y = value bins, colour = density) and Sparkline.
  */
 
+import { chartSummary, describeTrend } from './a11y';
+
 export interface ChartTheme {
   panel: string;
   text: string;
@@ -247,6 +249,17 @@ abstract class CanvasChart<D, O extends BaseOptions> {
     this.data = data;
     this.dirty = true;
     this.paint();
+    this.describe();
+  }
+
+  /** Text alternative (role img): the chart's name, then its time span and latest values with their trend. */
+  private describe(): void {
+    const base = this.opts.ariaLabel;
+    if (!base || this.data === null) return;
+    const o = this.opts as BaseOptions & { yFormat?: (v: number) => string; valueFormat?: (v: number) => string; xFormat?: (v: number) => string; xHoverFormat?: (v: number) => string };
+    const text = chartSummary(this.data, o.yFormat ?? o.valueFormat ?? formatNum, o.xHoverFormat ?? o.xFormat);
+    const label = text ? `${base}. ${text}` : base;
+    if (this.el.getAttribute('aria-label') !== label) this.el.setAttribute('aria-label', label);
   }
 
   /** Merge option changes (applied on the next data change or invalidate()). */
@@ -347,6 +360,24 @@ function tipRow(color: string | null, name: string, value: string, strong = fals
 
 // ------------------------------------------------------------------ XY base
 
+/** Room above the plot for the y-axis label (px). */
+const AXIS_LABEL_H = 20;
+
+/** The y-axis label ("agents", "births per day"), top left above the axis, in the muted label colour. */
+function drawAxisLabel(ctx: CanvasRenderingContext2D, th: ChartTheme, label: string, w: number): void {
+  ctx.save();
+  ctx.fillStyle = th.muted;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  let text = label;
+  if (ctx.measureText(text).width > w - 4) {
+    while (text.length > 1 && ctx.measureText(`${text}…`).width > w - 4) text = text.slice(0, -1);
+    text += '…';
+  }
+  ctx.fillText(text, 2, 2);
+  ctx.restore();
+}
+
 export interface XYOptions extends BaseOptions {
   /** Fixed y-domain bounds (auto when undefined). */
   yMin?: number;
@@ -361,6 +392,10 @@ export interface XYOptions extends BaseOptions {
   /** Horizontal reference lines (e.g. a population cap). */
   refLines?: { y: number; label: string }[];
   yTicks?: number;
+  /** What the y axis measures, with its unit ("agents", "births per day"), written above the axis. */
+  yLabel?: string;
+  /** Custom x tick positions for [x0, x1] with about `target` ticks (default: nice numbers). */
+  xTicks?: (x0: number, x1: number, target: number) => number[];
 }
 
 interface Frame extends Rect {
@@ -406,10 +441,11 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
     const x0 = xs[0];
     let x1 = xs[xs.length - 1];
     if (!(x1 > x0)) x1 = x0 + 1;
-    const f: Frame = { x: Math.ceil(labelW) + 8, y: 6, w: 0, h: 0, x0, x1, y0: yt.min, y1: yt.max };
+    const f: Frame = { x: Math.ceil(labelW) + 8, y: o.yLabel ? AXIS_LABEL_H : 6, w: 0, h: 0, x0, x1, y0: yt.min, y1: yt.max };
     f.w = Math.max(10, w - f.x - 8);
     f.h = Math.max(10, h - f.y - 18);
     this.frame = f;
+    if (o.yLabel) drawAxisLabel(ctx, th, o.yLabel, w);
 
     // grid + y labels
     ctx.lineWidth = 1;
@@ -427,12 +463,14 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
       ctx.fillText(yFmt(t), f.x - 5, y);
     }
     // x labels
-    const xt = niceTicks(f.x0, f.x1, Math.max(2, Math.floor(f.w / 70)), false);
+    const xTarget = Math.max(2, Math.floor(f.w / 70));
+    const xTicks = o.xTicks ? o.xTicks(f.x0, f.x1, xTarget) : niceTicks(f.x0, f.x1, xTarget, false).ticks;
     const xFmt = o.xFormat ?? formatNum;
     ctx.textBaseline = 'top';
     ctx.fillStyle = th.muted;
     let lastRight = -Infinity;
-    for (const t of xt.ticks) {
+    for (const t of xTicks) {
+      if (t < f.x0 - 1e-9 || t > f.x1 + 1e-9) continue;
       const x = this.sx(t);
       const label = xFmt(t);
       const lw = ctx.measureText(label).width;
@@ -804,6 +842,8 @@ export interface BarOptions extends BaseOptions {
   tipHeader?: (d: BarDatum, i: number) => string;
   /** Show percentages of the total in the tooltip. */
   showShare?: boolean;
+  /** Vertical bars: what the y axis counts ("agents"), written above the axis. */
+  yLabel?: string;
 }
 
 export class BarChart extends CanvasChart<BarData, BarOptions> {
@@ -859,7 +899,8 @@ export class BarChart extends CanvasChart<BarData, BarOptions> {
     let labelW = 0;
     for (const t of yt.ticks) labelW = Math.max(labelW, ctx.measureText(fmt(t)).width);
     const fx = Math.ceil(labelW) + 8;
-    const fy = 6;
+    const fy = o.yLabel ? AXIS_LABEL_H : 6;
+    if (o.yLabel) drawAxisLabel(ctx, th, o.yLabel, w);
     const fw = Math.max(10, w - fx - 6);
     const fh = Math.max(10, h - fy - 18);
     const sy = (v: number) => fy + fh - (v / yt.max) * fh;
@@ -1075,6 +1116,7 @@ export class Sparkline {
     this.color = opts.color ?? PALETTE[0];
     const el = document.createElement('canvas');
     el.className = 'an-spark';
+    el.setAttribute('role', 'img');
     el.style.height = `${opts.height ?? 26}px`;
     parent.appendChild(el);
     this.el = el;
@@ -1096,6 +1138,8 @@ export class Sparkline {
     this.values = values;
     if (color) this.color = color;
     this.draw();
+    const label = `Trend: ${describeTrend(values, formatNum)}`;
+    if (this.el.getAttribute('aria-label') !== label) this.el.setAttribute('aria-label', label);
   }
 
   destroy(): void {

@@ -14,6 +14,7 @@
  */
 import type { Simulation } from './simulation';
 import { LIMITS, TERRAIN_INFO } from './constants';
+import { updateChronicle } from './chronicle';
 import {
   DEATH_CAUSES,
   GENE_COUNT,
@@ -54,7 +55,7 @@ const FOOD_TERRAIN = new Uint8Array(TERRAIN_COUNT);
 for (let t = 0; t < TERRAIN_COUNT; t++) FOOD_TERRAIN[t] = (TERRAIN_INFO[t as TerrainType]?.maxFood ?? 0) > 0 ? 1 : 0;
 
 export function emptyCauses(): Record<DeathCause, number> {
-  return { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0 };
+  return { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0, smitten: 0 };
 }
 
 export function emptyRoles(): Record<Role, number> {
@@ -102,6 +103,7 @@ export function updateStats(sim: Simulation): void {
   const sample = takeSample(sim);
   resetCounters(st);
   detectEvents(sim, st.samples, sample);
+  updateChronicle(sim, sample);
   st.samples.push(sample);
   if (st.samples.length > LIMITS.statSamples) compactSamples(st.samples, LIMITS.statSamples);
 }
@@ -226,7 +228,7 @@ function detectEvents(sim: Simulation, prev: StatsSample[], cur: StatsSample): v
   // Extinction.
   if (cur.population === 0) {
     if (last.population > 0) {
-      sim.log('population', 'major', 'Extinction: the last agent has died. Add new agents to start again.');
+      sim.log('population', 'major', 'Extinction: the last creature has died. Add new creatures to start again.');
     }
     return;
   }
@@ -315,6 +317,7 @@ const CAUSE_LABEL: Record<DeathCause, string> = {
   disease: 'disease',
   disaster: 'disasters',
   removed: 'removal by the experimenter',
+  smitten: 'smiting by the experimenter',
 };
 
 // ------------------------------------------------------------------ compaction

@@ -17,8 +17,9 @@
  *   node scripts/ui-audit.mjs --no-perf                        # skip the ~1000-agent FPS run
  *
  * Prints one PASS/FAIL line per check (plus INFO lines with measurements) and exits 1 when any
- * check fails, 2 on setup problems. Needs Playwright with Chromium (a global install reachable
- * through NODE_PATH works).
+ * check fails, 2 on setup problems. Also `npm run audit:ui -- <options>`. Needs Playwright (a
+ * devDependency) and its Chromium: run `npx playwright install chromium` once (a global install
+ * reachable through NODE_PATH also works).
  */
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -47,7 +48,7 @@ async function loadPlaywright() {
     try {
       return await import('playwright');
     } catch {
-      console.error('Playwright not found. Install it: npm i -D playwright && npx playwright install chromium');
+      console.error('Playwright not found. Run npm install, then npx playwright install chromium');
       process.exit(2);
     }
   }
@@ -419,9 +420,13 @@ async function clickWorld(x, y, { zoom = 2, shift = false, settle = 2 } = {}) {
   return p;
 }
 
-/** Wait until the paused app applied queued interventions (one tick after the click). */
+/**
+ * Wait until the app applied queued interventions. A running world applies them on its next tick (t); a
+ * paused one applies them at once without advancing the clock, so there the queue being empty is the sign.
+ */
 async function waitTick(t, timeout = 5000) {
-  await waitFor((t) => window.app.sim.tick >= t, t, timeout);
+  await frames(2);
+  await waitFor((t) => window.app.sim.tick >= t || !window.app.sim.state.pendingQueue?.length, t, timeout);
 }
 
 /** Step n ticks through the app (the Step button path) and return the hash. */
@@ -483,7 +488,7 @@ async function pickSpeed(i) {
 
 const SPEED_LABELS = ['1/4x', '1/2x', '1x', '2x', '4x', '8x', '16x', '32x', '64x', 'Max'];
 const TOOL_IDS = ['inspect', 'spawn', 'remove', 'addFood', 'removeFood', 'fertilize', 'terrain', 'disaster', 'bless'];
-const TOOL_NAMES = ['Inspect', 'Add agents', 'Remove agents', 'Add food', 'Remove food', 'Fertilize', 'Paint terrain', 'Disaster', 'Bless or smite'];
+const TOOL_NAMES = ['Inspect', 'Add creatures', 'Remove creatures', 'Add food', 'Remove food', 'Fertilize', 'Paint terrain', 'Disaster', 'Heal or kill'];
 const TOOL_SLIDERS = {
   inspect: null,
   spawn: ['Group size', 'Brush size'],
@@ -604,14 +609,14 @@ try {
     await check('a typed seed regenerates the preview', async () => {
       await page.locator('#st-seed').fill('777');
       await waitFor(() => window.app.shownSim.config.seed === 777, null, 3000);
-      const note = await page.locator('.st-note').textContent();
-      assert(note === 'The same seed always gives the same world.', `note "${note}"`);
+      const note = await page.locator('.st-foot .st-note').textContent();
+      assert(note === "The world's recipe number: same seed, same world.", `note "${note}"`);
       assert((await tick()) === 0 && !(await ev(() => window.app.running)), 'the run moved');
     });
     await check('an invalid seed is marked and leaves the preview alone', async () => {
       await page.locator('#st-seed').fill('12ab');
       await sleep(500);
-      const st = await ev(() => ({ bad: document.querySelector('#st-seed').classList.contains('bad'), note: document.querySelector('.st-note').textContent, seed: window.app.shownSim.config.seed }));
+      const st = await ev(() => ({ bad: document.querySelector('#st-seed').classList.contains('bad'), note: document.querySelector('.st-foot .st-note').textContent, seed: window.app.shownSim.config.seed }));
       await page.locator('#st-seed').fill('777');
       assert(st.bad && /whole number from 0 to 4294967295/.test(st.note) && st.seed === 777, JSON.stringify(st));
     });
@@ -673,7 +678,7 @@ try {
     });
     await check('a one-time hint explains zoom, drag and click', async () => {
       const st = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.hint-box')), text: document.querySelector('.hint-box span')?.textContent }));
-      assert(st.shown && st.text === 'Scroll to zoom, drag to move. Click an agent to see what it is doing.', JSON.stringify(st));
+      assert(st.shown && st.text === 'Scroll to zoom, drag to move. Click a creature to see what it is doing.', JSON.stringify(st));
     });
     await check('the experiment name in the top bar reopens the start screen and pauses', async () => {
       await ev(() => {
@@ -834,7 +839,7 @@ try {
       const st = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.speed-menu')), subs: [...document.querySelectorAll('.speed-menu .menu-sub')].map((s) => s.textContent) }));
       await page.keyboard.press('Escape');
       assert(labels.join(' ') === SPEED_LABELS.join(' '), `labels ${labels.join(' ')}`);
-      assert(st.shown && st.subs[2] === '30 ticks per second' && st.subs[9] === 'as fast as possible', JSON.stringify(st));
+      assert(st.shown && st.subs[2] === 'a day every 20 s' && st.subs[9] === 'as fast as possible', JSON.stringify(st));
       assert(!(await page.locator('.speed-menu').isVisible()), 'Esc did not close the speed menu');
       return labels.join(' ');
     });
@@ -882,8 +887,8 @@ try {
     await check('help button opens the controls list; the close button closes it', async () => {
       await page.locator('.topbar').getByRole('button', { name: 'Help' }).click();
       await page.locator('.modal-back.show').waitFor({ state: 'visible', timeout: 2000 });
-      const st = await ev(() => ({ rows: document.querySelectorAll('.modal .key-row').length, heads: [...document.querySelectorAll('.modal h3')].map((x) => x.textContent), title: document.querySelector('.modal h2').textContent }));
-      assert(st.rows >= 25 && st.title === 'Controls' && st.heads.join(',') === 'Mouse,Tools,Keyboard', JSON.stringify(st));
+      const st = await ev(() => ({ rows: document.querySelectorAll('.modal .key-row').length, heads: [...document.querySelectorAll('.modal .key-grid h3')].map((x) => x.textContent), guide: [...document.querySelectorAll('.modal .help-h')].map((x) => x.textContent), title: document.querySelector('.modal h2').textContent }));
+      assert(st.rows >= 25 && st.title === 'Help' && st.heads.join(',') === 'Mouse,Tools,Keyboard' && st.guide.join(',') === 'What am I looking at?,Map key,Things to try,A few words,Controls', JSON.stringify(st));
       await page.locator('.modal').getByRole('button', { name: 'Close' }).click();
       assert(!(await page.locator('.modal-back').isVisible()), 'overlay still visible after close');
       return `${st.rows} rows: ${st.heads.join(', ')}`;
@@ -925,12 +930,14 @@ try {
       const r = await ev(() => {
         const a = window.app;
         const env = a.sim.state.env;
+        // the population is written with the panels (4 times a second), from the living agents: refresh, then compare
+        a.updatePanels(false);
         return {
           clock: document.querySelector('.clock-text').textContent,
           tip: document.querySelector('.clock').dataset.tip ?? '',
           icon: !!document.querySelector('.day-ic svg'),
           pop: document.querySelector('.pop-text').textContent,
-          n: a.sim.state.agents.length,
+          n: a.sim.state.agents.filter((g) => g.alive).length,
           day: Math.floor(env.day) + 1,
           year: env.year + 1,
           simTick: a.sim.tick,
@@ -940,7 +947,7 @@ try {
       assert(/^Day [\d,]+(, (spring|summer|autumn|winter))?, year \d+$/.test(r.clock), `clock "${r.clock}"`);
       assert(r.clock.startsWith(`Day ${r.day.toLocaleString('en-US')},`) && r.clock.endsWith(`year ${r.year}`), `clock "${r.clock}" vs day ${r.day}, year ${r.year}`);
       assert(r.icon, 'no sun or moon icon');
-      assert(r.pop === `${r.n.toLocaleString('en-US')} ${r.n === 1 ? 'agent' : 'agents'}`, `"${r.pop}" vs ${r.n}`);
+      assert(r.pop === `${r.n.toLocaleString('en-US')} ${r.n === 1 ? 'creature' : 'creatures'}`, `"${r.pop}" vs ${r.n}`);
       assert(/Tick [\d,]+/.test(r.tip), `clock tooltip "${r.tip}"`);
       assert(!/\b(TPS|FPS)\b/.test(r.top), 'TPS or FPS still in the top bar');
       return `${r.clock}, ${r.pop}`;
@@ -1032,7 +1039,7 @@ try {
       assert(st.tool === 'inspect' && !st.shown, JSON.stringify(st));
     });
 
-    await check('inspect: a click selects the agent under the cursor and opens the Agent tab', async () => {
+    await check('inspect: a click selects the agent under the cursor and opens the Creature tab', async () => {
       await page.keyboard.press('1');
       await setTab('Overview');
       const a = await ev(() => {
@@ -1044,8 +1051,8 @@ try {
       await frames(2);
       const st = await ev(() => ({ sel: window.app.view.selectedId, tab: document.querySelector('.tab.on')?.textContent, name: document.querySelector('.pane-inspector .insp-name')?.textContent ?? '' }));
       assert(st.sel === a.id, `selected ${st.sel}, wanted ${a.id}`);
-      assert(st.tab === 'Agent', `tab ${st.tab}`);
-      assert(st.name === a.name, `Agent tab shows "${st.name}"`);
+      assert(st.tab === 'Creature', `tab ${st.tab}`);
+      assert(st.name === a.name, `Creature tab shows "${st.name}"`);
       return a.name;
     });
     await check('inspect: clicking an agent opens a hidden side panel', async () => {
@@ -1058,7 +1065,7 @@ try {
       await clickWorld(a.x, a.y, { zoom: 3 });
       await frames(3);
       const st = await ev(() => ({ side: getComputedStyle(document.querySelector('.side')).display !== 'none', sel: window.app.view.selectedId, tab: document.querySelector('.tab.on')?.textContent }));
-      assert(st.side && st.sel === a.id && st.tab === 'Agent', JSON.stringify(st));
+      assert(st.side && st.sel === a.id && st.tab === 'Creature', JSON.stringify(st));
     });
     await check('inspect: a click on empty ground deselects', async () => {
       const g = await ev(() => window.__ui.findTerrain(window.__ui.TERRAIN.Grass, 2, undefined, undefined, 30));
@@ -1482,7 +1489,7 @@ try {
       await setRange(slider('.tool-panel', 'Brush size'), 60);
       assert(iv.kind === 'disaster' && iv.disaster === 'meteor', JSON.stringify(iv));
       assert(preview === iv.radius, `brush preview radius ${preview} but the meteor hits radius ${iv.radius}`);
-      assert(st0.size === `${iv.radius} units (meteor limit)`, `brush size shows "${st0.size}" for an impact radius of ${iv.radius}`);
+      assert(st0.size === `${Math.max(1, Math.round((2 * iv.radius) / 8))} tiles wide (meteor limit)`, `brush size shows "${st0.size}" for an impact radius of ${iv.radius}`);
       assert(!st0.dur && !st0.whole && st0.note === 'A meteor always strikes one spot.', `meteor options ${JSON.stringify(st0)}`);
       assert(after.preview === 250 && after.dur && after.whole, `after switching to Drought: ${JSON.stringify(after)}`);
       return `preview ${preview} = impact ${iv.radius}`;
@@ -1514,7 +1521,7 @@ try {
       await clickWorld(a.x, a.y, { zoom: 3, shift: true });
       await waitTick(a.t + 1);
       const r = await ev((id) => ({ alive: !!window.app.sim.getAgent(id), cause: window.app.sim.lineageById.get(id)?.deathCause }), a.id);
-      assert(!r.alive && r.cause === 'removed', JSON.stringify(r));
+      assert(!r.alive && r.cause === 'smitten', JSON.stringify(r));
     });
     await check('bless: a click on empty ground only shows a hint', async () => {
       const g = await ev(() => window.__ui.findTerrain(3, 2, undefined, undefined, 30));
@@ -1523,7 +1530,7 @@ try {
       await frames(3);
       assert((await ev(() => window.app.sim.state.interventionLog.length)) === l0, 'an intervention was recorded');
       const t = await page.locator('.toasts .toast').textContent();
-      assert(/Click on an agent to bless it/.test(t), `hint "${t}"`);
+      assert(/Click a creature to heal it/.test(t), `hint "${t}"`);
     });
 
     // ---------------- brush size controls
@@ -1543,7 +1550,7 @@ try {
       const iv = await ev(() => window.app.sim.state.interventionLog.at(-1).intervention);
       assert(iv.kind === 'removeFood' && iv.radius === 33, JSON.stringify(iv));
       const shown = await sliderVal('.tool-panel', 'Brush size').textContent();
-      assert(shown === '33 units', `brush size shows "${shown}"`);
+      assert(shown === '8 tiles wide', `brush size shows "${shown}"`);
     });
     await check('[ and ] keys resize the brush', async () => {
       await page.locator('canvas.world').focus();
@@ -1693,8 +1700,8 @@ try {
       const n = await renderDiff();
       assert(n === 0, `${n} pixels differ between identical renders`);
     });
-    const OVERLAYS = ['None', 'Food', 'Fertility', 'Density', 'Territory', 'Disease', 'Climate'];
-    const OVAL = { None: 'none', Food: 'food', Fertility: 'fertility', Density: 'density', Territory: 'territory', Disease: 'disease', Climate: 'climate' };
+    const OVERLAYS = ['None', 'Food', 'Fertility', 'Density', 'Territory', 'Disease', 'Climate', 'Color by gene'];
+    const OVAL = { None: 'none', Food: 'food', Fertility: 'fertility', Density: 'density', Territory: 'territory', Disease: 'disease', Climate: 'climate', 'Color by gene': 'gene' };
     await openLayers();
     await chip('.layers-menu .rows.radio', 'None').click();
     await renderSnap();
@@ -1850,9 +1857,16 @@ try {
   await section('zoom', async () => {
     await fresh('two-civs', 12345, 300);
     const settle = () => waitFor(() => !window.app.camera.animating, null, 3000);
-    await check('the + and - buttons zoom 1.5x about the centre', async () => {
-      await ev(() => window.__ui.centre(window.app.sim.worldW / 2, window.app.sim.worldH / 2, 2));
-      const c0 = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y }));
+    await check('the + and - buttons zoom 1.5x, toward the selected creature', async () => {
+      const c0 = await ev(() => {
+        const app = window.app;
+        window.__zoomWasRunning = app.running;
+        app.setPaused(true);
+        const a = app.sim.state.agents.find((x) => x.alive);
+        app.select(a.id);
+        window.__ui.centre(a.x, a.y, 2);
+        return { x: app.camera.x, y: app.camera.y };
+      });
       await page.getByRole('button', { name: 'Zoom in' }).click();
       await settle();
       const z1 = await ev(() => ({ z: window.app.camera.zoom, x: window.app.camera.x, y: window.app.camera.y }));
@@ -1865,6 +1879,28 @@ try {
       approx(z1.x, c0.x, 0.5, 'centre x');
       approx(z1.y, c0.y, 0.5, 'centre y');
       return `2 to ${z1.z.toFixed(2)} to ${z2.toFixed(2)}`;
+    });
+    await check('with no creature in view, + heads for the nearest creature instead of empty ground', async () => {
+      await ev(() => {
+        window.app.select(-1);
+        window.__ui.centre(4, 4, 4); // the island's corner: open sea
+      });
+      await page.getByRole('button', { name: 'Zoom in' }).click();
+      await sleep(600);
+      await settle();
+      const n = await ev(() => {
+        const app = window.app;
+        const cam = app.camera;
+        const seen = app.sim.state.agents.filter((a) => {
+          if (!a.alive) return false;
+          const s = cam.worldToScreen(a.x, a.y);
+          return s.x >= 0 && s.y >= 0 && s.x <= cam.viewW && s.y <= cam.viewH;
+        }).length;
+        app.setPaused(!window.__zoomWasRunning);
+        return seen;
+      });
+      assert(n > 0, 'no creature on screen after zooming in');
+      return `${n} creatures in view`;
     });
     await check('the Fit button shows the whole map', async () => {
       await ev(() => window.__ui.centre(50, 50, 5));
@@ -1947,7 +1983,7 @@ try {
       await page.mouse.dblclick(p.x, p.y);
       await settle();
       const st = await ev(() => ({ f: window.app.followId, s: window.app.view.selectedId, z: window.app.camera.zoom, pill: window.__ui.visible(document.querySelectorAll('.pills .pill')[1]), pillText: document.querySelectorAll('.pills .pill')[1].textContent, tab: document.querySelector('.tab.on')?.textContent }));
-      assert(st.f === a.id && st.s === a.id && st.tab === 'Agent', JSON.stringify(st));
+      assert(st.f === a.id && st.s === a.id && st.tab === 'Creature', JSON.stringify(st));
       approx(st.z, 5, 0.01, 'zoom');
       assert(st.pill && st.pillText.startsWith('Following '), `follow pill "${st.pillText}"`);
       await page.locator('.pills .pill').nth(1).click();
@@ -2148,7 +2184,7 @@ try {
       await ev(() => window.app.select(-1));
       await page.keyboard.press('f');
       const t = await page.locator('.toasts .toast').textContent();
-      assert(/Select an agent first/.test(t), `notice "${t}"`);
+      assert(/Select a creature first/.test(t), `notice "${t}"`);
     });
     await check('moving the map stops following', async () => {
       await ev(() => {
@@ -2253,12 +2289,12 @@ try {
     await fresh('eden', 12345, 1500);
     await check('with nothing selected it asks to click an agent', async () => {
       await ev(() => window.app.select(-1));
-      await setTab('Agent');
+      await setTab('Creature');
       const t = await ev(() => {
         const e = document.querySelector('.pane-inspector .insp-empty');
         return e && window.__ui.visible(e) ? e.textContent : '';
       });
-      assert(t === 'Click an agent on the map to see what it is doing and why.', `empty state "${t}"`);
+      assert(t === 'Click a creature on the map to see what it is doing and why.', `empty state "${t}"`);
     });
     const fam = await ev(() => {
       const sim = window.app.sim;
@@ -2295,7 +2331,7 @@ try {
       assert(st.utils >= 2 && st.genes === 12, `${st.utils} options, ${st.genes} genes`);
       assert(['Now', 'Why', 'Relationships', 'Family'].every((n) => st.heads.includes(n)), `sections ${st.heads}`);
       assert(st.folds.join(',') === 'Genes,Skills and lifetime,Life story', `folds ${st.folds}`);
-      assert(st.btns.join(',') === 'Follow,Show on map,Bless,Smite', `buttons ${st.btns}`);
+      assert(st.btns.join(',') === 'Follow,Show on map,Heal,Kill', `buttons ${st.btns}`);
       return `${st.name}, ${st.tribe}: ${st.doing}`;
     });
     await check('clicking a relative selects it and shows it on the map', async () => {
@@ -2313,7 +2349,7 @@ try {
         return { sel: window.app.view.selectedId, name: document.querySelector('.pane-inspector .insp-name')?.textContent, d: a ? Math.hypot(a.x - window.app.camera.x, a.y - window.app.camera.y) : -1, z: window.app.camera.targetZoom };
       });
       assert(st.sel !== fam.id && st.sel !== -1, `selection ${st.sel}`);
-      assert(st.name === target, `Agent tab shows ${st.name}, clicked ${target}`);
+      assert(st.name === target, `Creature tab shows ${st.name}, clicked ${target}`);
       assert(st.d >= 0 && st.d < 6 && st.z >= 3 - 1e-9, `camera ${st.d.toFixed(1)} units away at zoom ${st.z}`);
       return `${target}`;
     });
@@ -2333,14 +2369,14 @@ try {
       });
       assert(st.d < 6 && st.z >= 3 - 1e-9 && st.f === -1, JSON.stringify(st));
     });
-    await check('Bless heals and feeds it', async () => {
+    await check('Heal (bless) heals and feeds it', async () => {
       const before = await ev(() => {
         const a = window.app.sim.getAgent(window.app.view.selectedId);
         a.food = a.traits.maxFood * 0.3; // make the effect observable
         a.health = a.traits.maxHealth * 0.5;
         return { food: a.food, hp: a.health, t: window.app.sim.tick };
       });
-      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Bless') }).click();
+      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Heal') }).click();
       await waitTick(before.t + 1);
       const r = await ev(() => {
         const a = window.app.sim.getAgent(window.app.view.selectedId);
@@ -2351,10 +2387,10 @@ try {
       const meter = await page.locator('.pane-inspector .insp-m-health .insp-meter-val').textContent();
       assert(meter === `${Math.round(r.hp)} of ${Math.round(r.maxHp)}`, `health meter "${meter}"`);
     });
-    await check('Smite kills it; the tab shows the death and disables the buttons', async () => {
+    await check('Kill (smite) kills it; the tab shows the death and disables the buttons', async () => {
       const t0 = await tick();
       const id = await ev(() => window.app.view.selectedId);
-      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Smite') }).click();
+      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Kill') }).click();
       await waitTick(t0 + 1);
       await sleep(400);
       const st = await ev(
@@ -2367,7 +2403,7 @@ try {
         }),
         id,
       );
-      assert(!st.alive && st.badge === 'Dead' && /^Removed by you/.test(st.banner ?? '') && st.disabled && !st.now, JSON.stringify(st));
+      assert(!st.alive && st.badge === 'Dead' && /^Smitten by you/.test(st.banner ?? '') && st.disabled && !st.now, JSON.stringify(st));
       return st.banner;
     });
     await check('genes, skills and life story fold and unfold', async () => {
@@ -2398,7 +2434,7 @@ try {
     });
     await check('key numbers: a label, a value and a trend line each', async () => {
       const st = await ev(() => [...document.querySelectorAll('.pane-stats .an-key')].map((k) => ({ l: k.querySelector('.an-key-label').textContent, v: k.querySelector('.an-key-value').textContent, spark: window.__ui.canvasStats(k.querySelector('canvas.an-spark')).opaque })));
-      const want = ['Population', 'Births per day', 'Deaths per day', 'Tribes', 'Highest generation', 'Infected', 'Food'];
+      const want = ['Population', 'Births, last day', 'Deaths, last day', 'Tribes', 'Highest generation', 'Infected', 'Food'];
       assert(st.map((k) => k.l).join('|') === want.join('|'), `labels ${st.map((k) => k.l).join(', ')}`);
       const n = await pop();
       const popRow = st[0];
@@ -2427,7 +2463,7 @@ try {
       assert(st.rows.length === Math.min(8, st.living) && st.rows.length >= 2, `${st.rows.length} rows for ${st.living} tribes`);
       for (const r of st.rows) {
         assert(/^[\d,]+ members?, [\d,]+ food$/.test(r.n), `"${r.n}"`);
-        assert(/^(At war with|Hostile toward|Allied with|At peace|The only tribe)/.test(r.rel), `relations "${r.rel}"`);
+        assert(/^(At war with|On bad terms with|Allied with|At peace|The only tribe)/.test(r.rel), `relations "${r.rel}"`);
         assert(r.sw.startsWith('rgb'), `swatch ${r.sw}`);
       }
       assert(st.rows.some((r) => /At war with/.test(r.rel)), 'no tribe is at war in Two Civilizations');
@@ -2541,7 +2577,7 @@ try {
     });
     await check('the filter row: All plus one icon chip per kind, labelled', async () => {
       const st = await ev(() => [...document.querySelectorAll('.ev-chip')].map((c) => ({ text: c.textContent, aria: c.getAttribute('aria-label'), svg: !!c.querySelector('svg path, svg circle, svg rect'), tip: c.dataset.tip })));
-      assert(st[0].text === 'All' && st.length === 10, `${st.length} chips, first "${st[0].text}"`);
+      assert(st[0].text === 'All' && st.length === 11, `${st.length} chips, first "${st[0].text}"`);
       for (const c of st.slice(1)) assert(c.aria && c.svg && c.text === '' && c.tip && c.tip.startsWith(c.aria), JSON.stringify(c));
       return st
         .slice(1)
@@ -2563,15 +2599,16 @@ try {
       return `${st.row}: ${st.msg.slice(0, 50)}`;
     });
     await check('a filter chip hides and shows its kind', async () => {
-      const c = page.locator('.ev-chip.ev-c-intervention');
+      // the whole-map Abundance above is filed under Disasters (your interventions that are not disasters go under You)
+      const c = page.locator('.ev-chip.ev-c-disaster');
       await c.click();
-      const hidden = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-intervention')].every((r) => getComputedStyle(r).display === 'none'));
-      const n = await page.locator('.ev-row.ev-c-intervention').count();
+      const hidden = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-disaster')].every((r) => getComputedStyle(r).display === 'none'));
+      const n = await page.locator('.ev-row.ev-c-disaster').count();
       const note = await page.locator('.ev-filter-note').textContent();
       assert(n > 0 && hidden && (await c.getAttribute('aria-pressed')) === 'false', `rows ${n}, hidden ${hidden}`);
-      assert(/^Showing .+\.$/.test(note) && !note.includes('interventions'), `note "${note}"`);
+      assert(/^Showing .+\.$/.test(note) && !note.includes('disasters'), `note "${note}"`);
       await c.click();
-      const shown = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-intervention')].some((r) => getComputedStyle(r).display !== 'none'));
+      const shown = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-disaster')].some((r) => getComputedStyle(r).display !== 'none'));
       assert(shown && !(await page.locator('.ev-filter-note').isVisible()), 'rows not shown again');
     });
     await check('every kind chip toggles its rows', async () => {
@@ -2603,12 +2640,12 @@ try {
       assert(vis1 === 0 && vis2 > 0 && note === 'All kinds of events are hidden.', `${vis1} / ${vis2}, note "${note}"`);
     });
     await check('a double-click on a chip shows only that kind', async () => {
-      await page.locator('.ev-chip.ev-c-intervention').dblclick();
-      const other = await ev(() => [...document.querySelectorAll('.ev-row:not(.ev-c-intervention)')].filter((r) => getComputedStyle(r).display !== 'none').length);
-      const mine = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-intervention')].filter((r) => getComputedStyle(r).display !== 'none').length);
+      await page.locator('.ev-chip.ev-c-disaster').dblclick();
+      const other = await ev(() => [...document.querySelectorAll('.ev-row:not(.ev-c-disaster)')].filter((r) => getComputedStyle(r).display !== 'none').length);
+      const mine = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-disaster')].filter((r) => getComputedStyle(r).display !== 'none').length);
       await page.locator('.ev-chip-all').click();
       if (await ev(() => document.querySelector('.ev-chip-all').getAttribute('aria-pressed') !== 'true')) await page.locator('.ev-chip-all').click();
-      assert(other === 0 && mine > 0, `${other} other rows visible, ${mine} intervention rows`);
+      assert(other === 0 && mine > 0, `${other} other rows visible, ${mine} disaster rows`);
     });
     await check('clicking an event moves the camera to its place', async () => {
       const e = await ev(() => {
@@ -2869,9 +2906,22 @@ try {
     }
     let savedPath = '';
     let saved = null;
-    const loadThroughChooser = async (trigger, path) => {
+    /** Answer "Load it" when the app asks before a load replaces the run; true when it asked. */
+    const acceptLoad = async (timeout = 3000) => {
+      const btn = page.locator('.modal.confirm button', { hasText: 'Load it' });
+      try {
+        await btn.waitFor({ state: 'visible', timeout });
+      } catch {
+        return false;
+      }
+      await btn.click();
+      return true;
+    };
+    let asked = false;
+    const loadThroughChooser = async (trigger, path, { replaces = true } = {}) => {
       const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), trigger()]);
       await fc.setFiles(path);
+      if (replaces) asked = await acceptLoad();
     };
     await check('Save this world downloads valid JSON', async () => {
       await openDrawer();
@@ -2893,6 +2943,7 @@ try {
       await stepN(25);
       await openDrawer();
       await loadThroughChooser(() => toolBtn('.drawer', 'Load a saved world').click(), savedPath);
+      assert(asked, 'no "Load it?" question before the load replaced the run');
       await waitFor((t) => window.app.sim.tick === t, saved.tick);
       const st = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash() }));
       assert(st.tick === saved.tick && st.hash === saved.hash, `loaded tick ${st.tick} hash ${st.hash}, saved ${saved.tick} ${saved.hash}`);
@@ -2921,7 +2972,7 @@ try {
       await loadThroughChooser(() => toolBtn('.drawer', 'Load a saved world').click(), bad);
       await page.locator('.toasts .toast-error').waitFor({ timeout: 3000 });
       const msg = await page.locator('.toasts .toast-error').textContent();
-      assert(msg.startsWith('broken.json is not an Artificial Life save.'), `error "${msg}"`);
+      assert(/^broken\.json is damaged and cannot be loaded\..*not valid JSON.*Your current run was not changed\./.test(msg), `error "${msg}"`);
       await ev(() => window.app.setPaused(false));
       await sleep(400);
       const t1 = await tick();
@@ -2946,6 +2997,7 @@ try {
         if (!shown) throw new Error('drop overlay not shown on dragenter');
         if (label !== 'Drop a saved world (.json) to load it') throw new Error(`drop overlay says "${label}"`);
       }, text);
+      await acceptLoad();
       await waitFor((t) => window.app.sim.tick === t, saved.tick);
       assert(!(await ev(() => document.querySelector('.drop').classList.contains('show'))), 'drop overlay stuck');
     });
@@ -3053,7 +3105,7 @@ try {
       await page.mouse.move(700, 20);
       assert(a.show && a.text === 'Play or pause (Space)', `play: ${JSON.stringify(a)}`);
       assert(b.show && b.text === 'Inspect (1)', `rail: ${JSON.stringify(b)}`);
-      assert(c.show && c.text.startsWith('Agents alive now'), `key number: ${JSON.stringify(c)}`);
+      assert(c.show && c.text.startsWith('Creatures alive now'), `key number: ${JSON.stringify(c)}`);
     });
   });
 
@@ -3082,9 +3134,9 @@ try {
       const a = window.app.sim.state.agents.find((x) => x.relationships.length > 2 && x.history.length > 1) || window.app.sim.state.agents[0];
       window.app.select(a.id);
     });
-    await setTab('Agent');
+    await setTab('Creature');
     for (const s of await page.locator('.pane-inspector summary.insp-sec-title').all()) await s.click();
-    await take('Agent');
+    await take('Creature');
     await setTab('Events');
     await take('Events');
     await openMore();
@@ -3343,7 +3395,7 @@ try {
           await page.keyboard.press('Escape');
           await ev(() => window.app.select(window.app.sim.state.agents[0].id));
           await sleep(300);
-          for (const tab of ['Agent', 'Overview', 'Events']) {
+          for (const tab of ['Creature', 'Overview', 'Events']) {
             await setTab(tab);
             await sleep(250);
             fails.push(...(await ev(contrastAudit)));
@@ -3678,7 +3730,8 @@ function textAudit() {
   // dashes, minus, multiplication sign, ellipsis, curly quotes, arrows, bullets, middle dot, degree,
   // approximately, dagger, check marks, symbol and emoji ranges
   const bad = /[\u2012-\u2015\u2212\u00d7\u2026\u2018\u2019\u201c\u201d\u2190-\u21ff\u2022\u00b7\u00b0\u2248\u2020\u2021\u2600-\u27bf\u2b00-\u2bff\u{1f000}-\u{1faff}]/u;
-  const caps = /\b[A-Z]{3,}\b/;
+  // file-format acronyms (CSV, PNG, JSON) are names, not all-caps styling
+  const caps = /\b(?!(?:CSV|PNG|JSON)\b)[A-Z]{3,}\b/;
   const show = (s) => s.replace(/\s+/g, ' ').trim().slice(0, 60);
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {

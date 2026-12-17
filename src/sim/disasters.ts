@@ -12,7 +12,8 @@
  *    env.tempOffset (part of the world-wide env.temperature); LOCAL cold snaps only
  *    chill their own area — read them with temperatureAt(sim, x, y).
  *
- * Determinism: randomness only via sim.rng. climateMod is a pure function of
+ * Determinism: randomness only via sim.rng, except the random-disaster schedule, which draws
+ * from its own stream sim.disasterRng (see maybeRandomDisaster). climateMod is a pure function of
  * (active disasters, tick quantised to CLIMATE_INTERVAL) and tempOffset of
  * (active disasters, tick), so recomputing them at any moment (e.g. right after
  * loading a save) yields identical values; module state is only a cache key.
@@ -21,16 +22,17 @@ import type { Simulation } from './simulation';
 import { LIMITS, TERRAIN_INFO } from './constants';
 import { tileCapacity } from './ecology';
 import { infect } from './disease';
-import { DISASTER_KINDS, TERRAIN, type Agent, type Disaster, type DisasterKind, type TerrainType } from './types';
+import { DISASTER_DETAIL_SALT, Rng } from './rng';
+import { DISASTER_KINDS, TERRAIN, type Agent, type DeathCause, type Disaster, type DisasterKind, type TerrainType } from './types';
 
 /** Human-readable explanations (shown in the UI). */
 export const DISASTER_INFO: Record<DisasterKind, { label: string; icon: string; help: string }> = {
   drought: { label: 'Drought', icon: '', help: 'Plant regrowth in the area drops by up to 90% while it lasts.' },
   blight: { label: 'Blight', icon: '', help: 'Destroys the standing food in the area and damages the soil. Plant regrowth there drops by up to 60% while it lasts.' },
   bloom: { label: 'Abundance', icon: '', help: 'Fills the area with food, and plants regrow up to three times as fast while it lasts.' },
-  plague: { label: 'Plague', icon: '', help: 'Infects agents in the area with a contagious disease.' },
-  meteor: { label: 'Meteor', icon: '', help: 'Kills agents at the impact point and scorches the land and food around it.' },
-  coldsnap: { label: 'Cold snap', icon: '', help: 'The temperature drops, so agents burn more food to keep warm and plants grow half as fast.' },
+  plague: { label: 'Plague', icon: '', help: 'Infects creatures in the area with a contagious disease. At 100% intensity more than half the creatures there catch it, at 30% about a third, and a stronger strain is also deadlier.' },
+  meteor: { label: 'Meteor', icon: '', help: 'Kills every creature in the middle of the circle and wounds those around it, leaving a crater. At 100% intensity nobody in the inner four fifths of the circle survives; at 30%, a little under half of it.' },
+  coldsnap: { label: 'Cold snap', icon: '', help: 'The temperature drops (by up to 20°C at 100% intensity), so creatures burn more food to keep warm and plants grow half as fast.' },
 };
 
 /** Tunable disaster constants. */
@@ -66,8 +68,18 @@ export const DISASTER_TUNING = {
   randomDays: [1, 3] as [number, number],
   /** Chance a random cold snap is global. */
   randomGlobalColdsnap: 0.3,
-  meteorKillFrac: 0.45,
-  meteorDamage: 40,
+  /**
+   * Meteor scale (intensity I, radius r = the circle you draw). Everyone inside the lethal core
+   * r·(meteorCoreMin + meteorCoreGain·I) dies: the inner 35% of the circle at 10%, about 65% at 70%
+   * and 80% at 100%. A blast wave then wounds agents out to meteorBlastFrac·r, losing up to
+   * (meteorBlastMin + meteorBlastGain·I) of their maximum health at the edge of the core and less
+   * further out, so at high intensity the weak and the already wounded just outside the core die too.
+   */
+  meteorCoreMin: 0.3,
+  meteorCoreGain: 0.5,
+  meteorBlastFrac: 1.5,
+  meteorBlastMin: 0.2,
+  meteorBlastGain: 0.8,
   meteorDuration: 60,
   plagueGlobalFrac: 0.06,
   plagueGlobalMin: 3,
@@ -364,10 +376,12 @@ function meteorImpact(sim: Simulation, d: Disaster): [number, number] {
   const w = s.world;
   const r = d.radius;
   const I = d.intensity;
-  const killR = r * T.meteorKillFrac;
-  const r2 = r * r;
+  const killR = r * clamp(T.meteorCoreMin + T.meteorCoreGain * I, 0, 1);
+  const blastR = Math.max(killR + 1e-6, r * T.meteorBlastFrac);
+  const r2 = blastR * blastR;
   const k2 = killR * killR;
-  const warn2 = 4 * r2;
+  const warn2 = Math.max(4 * r * r, r2);
+  const blastFrac = T.meteorBlastMin + T.meteorBlastGain * I;
   const victims: Agent[] = [];
   let injured = 0;
   for (const a of s.agents) {
@@ -381,8 +395,9 @@ function meteorImpact(sim: Simulation, d: Disaster): [number, number] {
       continue;
     }
     if (d2 <= r2) {
-      const fall = clamp(1 - (Math.sqrt(d2) - killR) / Math.max(1e-6, r - killR), 0, 1);
-      a.health -= T.meteorDamage * I * fall;
+      const fall = clamp(1 - (Math.sqrt(d2) - killR) / Math.max(1e-6, blastR - killR), 0, 1);
+      const maxH = a.traits.maxHealth > 0 ? a.traits.maxHealth : 100;
+      a.health -= maxH * blastFrac * fall;
       if (!(a.health > 0)) {
         victims.push(a);
         continue;
@@ -447,61 +462,146 @@ function article(d: Disaster, noun: string): string {
   return `A ${adj}${noun}`;
 }
 
-function applyImmediate(sim: Simulation, d: Disaster): void {
+/** Who started a disaster: the user (an intervention), or the world (random, or a scenario script). */
+export type DisasterOrigin = 'user' | 'world';
+
+/** Rough compass name of a map position: "north-west", "east", "centre", … */
+function placeName(sim: Simulation, x: number, y: number): string {
+  const fx = sim.worldW > 0 ? x / sim.worldW : 0.5;
+  const fy = sim.worldH > 0 ? y / sim.worldH : 0.5;
+  const ns = fy < 1 / 3 ? 'north' : fy > 2 / 3 ? 'south' : '';
+  const ew = fx < 1 / 3 ? 'west' : fx > 2 / 3 ? 'east' : '';
+  return ns && ew ? `${ns}-${ew}` : ns || ew || 'centre';
+}
+
+/** Where a disaster is, for the event log: " across the whole world" or " in the north-west (radius 80 units)". */
+function areaText(sim: Simulation, d: Disaster): string {
+  return d.radius <= 0 ? ' across the whole world' : ` in the ${placeName(sim, d.x, d.y)} (radius ${Math.round(d.radius)} units)`;
+}
+
+/**
+ * The single start entry of a disaster: what happened, where (area), and its immediate effect. A scheduled
+ * scenario event's note replaces the generic opening (sim.scriptNote is consumed, so the scenario does not
+ * log it again); a disaster the user started says so.
+ */
+function startText(sim: Simulation, d: Disaster, origin: DisasterOrigin, noun: string, effect: string): string {
+  const where = areaText(sim, d);
+  const note = sim.scriptNote;
+  if (note) {
+    sim.scriptNote = null;
+    const n = note.trim();
+    const size = d.radius > 0 ? ` (radius ${Math.round(d.radius)} units)` : '';
+    const head = /[.!?]$/.test(n) ? `${n.slice(0, -1)}${size}${n.slice(-1)}` : `${n}${size}.`;
+    return `${head} ${effect}`;
+  }
+  if (origin === 'user') return `You started ${article(d, noun).replace(/^A /, 'a ')}${where}. ${effect}`;
+  return `${article(d, noun)} begins${where}. ${effect}`;
+}
+
+function applyImmediate(sim: Simulation, d: Disaster, origin: DisasterOrigin): void {
   const at = { x: d.x, y: d.y };
   const big = d.radius <= 0 || d.radius >= 250 || d.intensity >= 0.85;
-  const where = d.radius <= 0 ? ' across the whole world' : '';
-  const sev = big ? 'major' : 'bad';
+  const scripted = sim.scriptNote !== null;
+  const sev = big || scripted ? 'major' : 'bad';
   switch (d.kind) {
     case 'drought':
-      sim.log('disaster', sev, `${article(d, 'drought')} begins${where}. Plant regrowth is down ${Math.round(90 * d.intensity)}%.`, at);
+      sim.log('disaster', sev, startText(sim, d, origin, 'drought', `Plant regrowth is down ${Math.round(90 * d.intensity)}%.`), at);
       break;
     case 'blight':
       blightArea(sim, d);
-      sim.log('disaster', sev, `${article(d, 'blight')} begins${where}. It destroys standing food and damages the soil.`, at);
+      sim.log('disaster', sev, startText(sim, d, origin, 'blight', 'It destroys standing food and damages the soil.'), at);
       break;
-    case 'bloom':
+    case 'bloom': {
       bloomArea(sim, d);
-      sim.log('disaster', 'good', `Abundance begins${where}. The land fills with food and plants regrow faster.`, at);
+      const effect = 'The land fills with food and plants regrow faster.';
+      const where = areaText(sim, d);
+      const msg = scripted ? startText(sim, d, origin, 'abundance', effect) : origin === 'user' ? `You started an abundance${where}. ${effect}` : `Abundance begins${where}. ${effect}`;
+      sim.log('disaster', scripted ? 'major' : 'good', msg, at);
       break;
+    }
     case 'plague': {
       const n = plagueOutbreak(sim, d);
+      d.infected = n;
       const v = Math.min(1, d.intensity * configVirulence(sim));
-      if (n > 0) {
-        sim.log('disease', n >= 20 || d.radius <= 0 ? 'major' : 'bad', `Plague outbreak${where}: ${n} infected (virulence ${v.toFixed(2)}).`, at);
-      } else {
-        sim.log('disease', 'info', 'A plague outbreak infects no one.', at);
-      }
+      const effect = n > 0 ? `${n} infected (virulence ${v.toFixed(2)}).` : 'It infects no one.';
+      const where = areaText(sim, d);
+      const msg = scripted
+        ? startText(sim, d, origin, 'plague', effect)
+        : origin === 'user'
+          ? `You started a plague${where}: ${n > 0 ? effect : 'it infects no one.'}`
+          : n > 0
+            ? `Plague outbreak${where}: ${effect}`
+            : `A plague outbreak${where} infects no one.`;
+      sim.log('disease', scripted ? 'major' : n > 0 ? (n >= 20 || d.radius <= 0 ? 'major' : 'bad') : 'info', msg, at);
       break;
     }
     case 'meteor': {
       const [killed, injured] = meteorImpact(sim, d);
-      sim.log('disaster', 'major', `Meteor strike: ${killed} killed, ${injured} injured.`, at);
+      d.deaths = killed;
+      d.killed = killed;
+      d.injured = injured;
+      const effect = `${killed} killed, ${injured} injured.`;
+      const where = areaText(sim, d);
+      const msg = scripted ? startText(sim, d, origin, 'meteor strike', effect) : origin === 'user' ? `You dropped a meteor${where}: ${effect}` : `Meteor strike${where}: ${effect}`;
+      sim.log('disaster', 'major', msg, at);
       break;
     }
     case 'coldsnap':
-      sim.log('disaster', sev, `${article(d, 'cold snap')} begins${where}. Temperatures drop by ${Math.round(coldMagnitude(d) * d.intensity)}°C.`, at);
+      sim.log('disaster', sev, startText(sim, d, origin, 'cold snap', `Temperatures drop by ${Math.round(coldMagnitude(d) * d.intensity)}°C.`), at);
       break;
   }
 }
 
+/** Death causes a disaster is held to account for in its end entry (the meteor counts its own kills). */
+function deathCauseOf(kind: DisasterKind): DeathCause | null {
+  return kind === 'plague' ? 'disease' : kind === 'drought' || kind === 'blight' || kind === 'coldsnap' ? 'starvation' : null;
+}
+
+/**
+ * Called by Simulation.killAgent: count the death against every active disaster of the matching kind whose
+ * area holds the agent (starvation for droughts, blights and cold snaps; disease for plagues).
+ */
+export function noteDisasterDeath(sim: Simulation, a: Agent, cause: DeathCause): void {
+  const list = sim.state.disasters;
+  if (!Array.isArray(list) || list.length === 0) return;
+  for (const d of list) {
+    if (!d.active || deathCauseOf(d.kind) !== cause || !inside(d, a.x, a.y)) continue;
+    d.deaths = deathsOf(d) + 1;
+  }
+}
+
+/** A disaster's death count (0 when missing or invalid, e.g. from an older save). */
+function deathsOf(d: Disaster): number {
+  const n = d.deaths;
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** The single end entry: the disaster is over, and what it cost. */
 function logEnd(sim: Simulation, d: Disaster): void {
   const at = { x: d.x, y: d.y };
+  const n = deathsOf(d);
+  const where = d.radius <= 0 ? '' : ` in the ${placeName(sim, d.x, d.y)}`;
+  const span = d.radius <= 0 ? 'while it lasted' : 'in the area while it lasted';
+  const starved = n > 0 ? ` ${n === 1 ? '1 creature' : `${n} creatures`} starved ${span}.` : ` No one starved ${span}.`;
+  const sev = n >= 10 ? 'bad' : 'good';
   switch (d.kind) {
     case 'drought':
-      sim.log('disaster', 'good', 'The drought is over. Plant regrowth is back to normal.', at);
+      sim.log('disaster', sev, `The drought${where} is over. Plant regrowth is back to normal.${starved}`, at);
       break;
     case 'blight':
-      sim.log('disaster', 'good', 'The blight is over. The soil starts to recover.', at);
+      sim.log('disaster', sev, `The blight${where} is over. The soil starts to recover.${starved}`, at);
       break;
     case 'bloom':
-      sim.log('disaster', 'info', 'The abundance is over.', at);
+      sim.log('disaster', 'info', `The abundance${where} is over.`, at);
       break;
     case 'coldsnap':
-      sim.log('disaster', 'good', 'The cold snap is over. Temperatures rise again.', at);
+      sim.log('disaster', sev, `The cold snap${where} is over. Temperatures rise again.${starved}`, at);
       break;
     case 'plague':
-      if (d.radius > 0) sim.log('disease', 'info', 'The plague area is no longer contagious.', at);
+      if (d.radius > 0) {
+        const died = n > 0 ? ` ${n === 1 ? '1 creature' : `${n} creatures`} died of disease in the area while it lasted.` : ' No one died of disease in the area.';
+        sim.log('disease', n >= 10 ? 'bad' : 'info', `The plague area${where} is no longer contagious.${died}`, at);
+      }
       break;
     default:
       break;
@@ -532,6 +632,7 @@ export function startDisaster(
   radius: number,
   intensity: number,
   duration: number,
+  origin: DisasterOrigin = 'world',
 ): Disaster {
   const s = sim.state;
   if (!Array.isArray(s.disasters)) s.disasters = [];
@@ -550,7 +651,7 @@ export function startDisaster(
   const d: Disaster = { id: s.nextDisasterId++, kind, x: cx, y: cy, radius: r, startTick: s.tick, duration: dur, intensity: I, active: true };
   s.disasters.push(d);
   enforceCap(s.disasters);
-  applyImmediate(sim, d);
+  applyImmediate(sim, d, origin);
   refreshClimate(sim);
   s.env.tempOffset = coldOffset(sim, s.tick);
   return d;
@@ -623,14 +724,14 @@ function pickKind(u: number): DisasterKind {
 }
 
 /** Half the time near a random agent (disasters hit where life is), otherwise a random land tile. */
-function pickLocation(sim: Simulation, radius: number): { x: number; y: number } {
-  const rng = sim.rng;
+function pickLocation(sim: Simulation, radius: number, rng: Rng): { x: number; y: number } {
   const agents = sim.state.agents;
   if (agents.length > 0 && rng.next() < 0.5) {
     const a = agents[rng.int(agents.length)];
     const ang = rng.next() * Math.PI * 2;
     const off = rng.next() * Math.max(20, radius) * 0.4;
-    return { x: sim.clampX(a.x + Math.cos(ang) * off), y: sim.clampY(a.y + Math.sin(ang) * off) };
+    // an agent killed earlier this tick stays listed until the end-of-tick flush: never centre on it
+    if (a.alive) return { x: sim.clampX(a.x + Math.cos(ang) * off), y: sim.clampY(a.y + Math.sin(ang) * off) };
   }
   let x = sim.worldW / 2;
   let y = sim.worldH / 2;
@@ -643,12 +744,20 @@ function pickLocation(sim: Simulation, radius: number): { x: number; y: number }
   return { x, y };
 }
 
+/**
+ * Random disasters draw only from sim.disasterRng, and always the same amount per tick: one draw to
+ * decide whether one starts, and when one does, one more that seeds a private generator for all of its
+ * details. So the schedule of a seed (when, which kind, how big, how strong, how long) does not depend
+ * on anything the agents or the user do; only the place of one that strikes near an agent follows
+ * where the agents are.
+ */
 function maybeRandomDisaster(sim: Simulation): void {
   const rate = sim.config.disasterRate;
   if (!(rate > 0)) return;
   const dayLen = dayLength(sim);
-  const rng = sim.rng;
-  if (rng.next() >= Math.min(1, (rate * T.randomPerDay) / dayLen)) return;
+  const stream = sim.disasterRng;
+  if (stream.next() >= Math.min(1, (rate * T.randomPerDay) / dayLen)) return;
+  const rng = new Rng(stream.nextU32(), DISASTER_DETAIL_SALT);
   let active = 0;
   for (const d of sim.state.disasters) if (d.active) active++;
   if (active >= T.randomMaxActive) return;
@@ -658,7 +767,7 @@ function maybeRandomDisaster(sim: Simulation): void {
   if (kind === 'coldsnap' && rng.next() < T.randomGlobalColdsnap) radius = 0;
   const intensity = rng.range(T.randomIntensity[0], T.randomIntensity[1]);
   const duration = Math.round(rng.range(T.randomDays[0], T.randomDays[1]) * dayLen);
-  const pos = pickLocation(sim, radius);
+  const pos = pickLocation(sim, radius, rng);
   startDisaster(sim, kind, pos.x, pos.y, radius, intensity, duration);
 }
 
@@ -684,3 +793,4 @@ export function activeDisasterAt(sim: Simulation, x: number, y: number): Disaste
 export function disasterProgress(sim: Simulation, d: Disaster): number {
   return d.duration > 0 ? Math.max(0, (sim.state.tick - d.startTick) / d.duration) : 1;
 }
+

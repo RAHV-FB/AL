@@ -26,15 +26,15 @@ export interface ToolDef {
 }
 
 export const TOOLS: ToolDef[] = [
-  { id: 'inspect', key: '1', name: 'Inspect', icon: 'inspect', mode: 'select', brush: false, airbrush: false, color: '', how: 'Click an agent to see what it is doing and why. Drag to move the map; double-click an agent to follow it.', what: 'The Agent tab shows its needs, the options it weighed, its genes, family, friends and life story.' },
-  { id: 'spawn', key: '2', name: 'Add agents', icon: 'spawn', mode: 'click', brush: true, airbrush: false, color: 'rgba(143,181,115,0.95)', how: 'Click the map to place a group inside the circle.', what: 'Adds adult agents with the genes and tribe you choose here.' },
-  { id: 'remove', key: '3', name: 'Remove agents', icon: 'remove', mode: 'paint', brush: true, airbrush: true, color: 'rgba(207,91,69,0.95)', how: 'Click or drag over agents to remove them.', what: 'Removes every agent inside the circle. They count as removed in the death statistics.' },
+  { id: 'inspect', key: '1', name: 'Inspect', icon: 'inspect', mode: 'select', brush: false, airbrush: false, color: '', how: 'Click a creature to see what it is doing and why. Drag to move the map; double-click a creature to follow it.', what: 'The Creature tab shows its needs, the options it weighed, its genes, family, friends and life story.' },
+  { id: 'spawn', key: '2', name: 'Add creatures', icon: 'spawn', mode: 'click', brush: true, airbrush: false, color: 'rgba(143,181,115,0.95)', how: 'Click the map to place a group inside the circle.', what: 'Adds adult creatures with the genes and tribe you choose here.' },
+  { id: 'remove', key: '3', name: 'Remove creatures', icon: 'remove', mode: 'paint', brush: true, airbrush: true, color: 'rgba(207,91,69,0.95)', how: 'Click or drag over creatures to remove them.', what: 'Removes every creature inside the circle. They count as removed in the death statistics.' },
   { id: 'addFood', key: '4', name: 'Add food', icon: 'food', mode: 'paint', brush: true, airbrush: true, color: 'rgba(170,200,120,0.95)', how: 'Click or drag. Hold the button still to keep adding.', what: 'Adds food to every tile under the circle.' },
   { id: 'removeFood', key: '5', name: 'Remove food', icon: 'nofood', mode: 'paint', brush: true, airbrush: true, color: 'rgba(214,166,72,0.95)', how: 'Click or drag to strip the land bare. Plants grow back over time.', what: 'Removes all standing food from the tiles under the circle.' },
   { id: 'fertilize', key: '6', name: 'Fertilize', icon: 'sprout', mode: 'paint', brush: true, airbrush: true, color: 'rgba(190,196,110,0.95)', how: 'Click or drag. Hold the button still to keep enriching the soil.', what: 'Makes the soil richer, so tiles hold more food and regrow faster. Repairs overgrazed land.' },
   { id: 'terrain', key: '7', name: 'Paint terrain', icon: 'terrain', mode: 'paint', brush: true, airbrush: false, color: 'rgba(232,227,216,0.95)', how: 'Click or drag to paint. A wall or deep water splits a population in two.', what: 'Changes the land under the circle to the chosen terrain.' },
   { id: 'disaster', key: '8', name: 'Disaster', icon: 'bolt', mode: 'click', brush: true, airbrush: false, color: 'rgba(207,91,69,0.95)', how: 'Click the map to start it inside the circle, or start it on the whole map.', what: 'Starts a disaster with the chosen strength and length.' },
-  { id: 'bless', key: '9', name: 'Bless or smite', icon: 'hand', mode: 'click', brush: false, airbrush: false, color: '', how: 'Click an agent to heal and feed it. Shift-click an agent to kill it.', what: 'Blessing fully heals, feeds and rests one agent. Smiting kills it at once.' },
+  { id: 'bless', key: '9', name: 'Heal or kill', icon: 'hand', mode: 'click', brush: false, airbrush: false, color: '', how: 'Click a creature to heal and feed it (bless). Shift-click a creature to kill it (smite).', what: 'Healing fully heals, feeds and rests one creature. Killing removes it at once.' },
 ];
 
 export const toolById = (id: ToolId): ToolDef => TOOLS.find((t) => t.id === id) ?? TOOLS[0];
@@ -125,7 +125,7 @@ export function choiceHelp(tool: ToolDef, s: ToolSettings): string {
     const d = DISASTER_INFO[s.disaster];
     return `${d.label}: ${d.help}`;
   }
-  if (tool.id === 'remove') return 'Removed agents count as removed in the death statistics.';
+  if (tool.id === 'remove') return 'Removed creatures count as removed in the death statistics.';
   return '';
 }
 
@@ -170,25 +170,40 @@ export function brushIntervention(tool: ToolId, s: ToolSettings, x: number, y: n
  * Throttled drag painter: stamps along the pointer path at most every ~40 ms,
  * spaced radius/2 apart (interpolated so fast strokes leave no gaps), and
  * repeats while held still for accumulating ("airbrush") tools.
+ * Every stamp of one drag (begin … end) carries the same stroke id, so the
+ * simulation logs the whole drag as one event-log entry.
  */
 export class Painter {
   private active = false;
   private lx = 0;
   private ly = 0;
   private lt = 0;
+  /** Id of the current (or last) stroke; starts from a time-based value so ids stay distinct across page loads. */
+  private strokeId: number;
 
-  constructor(private emit: (x: number, y: number) => void) {}
+  constructor(
+    private emit: (x: number, y: number, stroke: number) => void,
+    firstStroke = (Math.floor(Date.now() / 1000) % 1_000_000_000) + 1,
+  ) {
+    this.strokeId = firstStroke - 1;
+  }
 
   get painting(): boolean {
     return this.active;
   }
 
+  /** The current stroke's id (1 or more). */
+  get stroke(): number {
+    return this.strokeId;
+  }
+
   begin(x: number, y: number, now: number): void {
     this.active = true;
+    this.strokeId = this.strokeId >= 2 ** 31 - 1 ? 1 : this.strokeId + 1;
     this.lx = x;
     this.ly = y;
     this.lt = now;
-    this.emit(x, y);
+    this.emit(x, y, this.strokeId);
   }
 
   move(x: number, y: number, radius: number, now: number, airbrush: boolean, force = false): void {
@@ -200,7 +215,7 @@ export class Painter {
     const spacing = Math.max(1.5, radius / 2);
     if (d < spacing) {
       if (airbrush && now - this.lt > 280) {
-        this.emit(x, y);
+        this.emit(x, y, this.strokeId);
         this.lt = now;
       }
       return;
@@ -208,7 +223,7 @@ export class Painter {
     const n = Math.min(24, Math.max(1, Math.floor(d / spacing)));
     for (let i = 1; i <= n; i++) {
       const t = i / n;
-      this.emit(this.lx + dx * t, this.ly + dy * t);
+      this.emit(this.lx + dx * t, this.ly + dy * t, this.strokeId);
     }
     this.lx = x;
     this.ly = y;

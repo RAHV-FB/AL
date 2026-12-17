@@ -19,12 +19,18 @@ import { LEGEND_WIDTH, OverlayLayer } from './overlays';
 import { DisasterFx } from './effects';
 import { AgentPainter, DETAIL_ZOOM, agentRadius, type AgentColorMode } from './agents';
 import { Minimap } from './minimap';
-import { PAL, TIE, flatPanel, tribeColor, tribeShade } from './colors';
+import { GENE_LEGEND_WIDTH, drawGeneLegend, drawGeneWash, geneLayerIndex, geneScale } from './geneLayer';
+import { GENE_WORDS } from '../ui/evolution';
+import { GENES } from '../sim/types';
+import { PICK_PX, pickAgentAt } from './pick';
+import { PAL, TIE, drawTribeMark, flatPanel, tribeColor, tribeShade } from './colors';
 
-export type OverlayKind = 'none' | 'food' | 'fertility' | 'density' | 'territory' | 'disease' | 'climate';
+export type OverlayKind = 'none' | 'food' | 'fertility' | 'density' | 'territory' | 'disease' | 'climate' | 'gene';
 
 export interface ViewOptions {
   overlay: OverlayKind;
+  /** Gene (index into GENES) the creatures are coloured by while `overlay` is 'gene' (default speed). */
+  geneLayer?: number;
   selectedId: number; // -1 none
   hoverId: number; // -1 none
   showVision: boolean; // draw selected agent's perception radius
@@ -66,6 +72,8 @@ export interface RenderStats {
 const TAU = Math.PI * 2;
 const TRAIL_N = 240;
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+/** Room (CSS px) for the tribe marker drawn before a camp name; the name shifts right by this much. */
+const CAMP_MARK_GAP = 7;
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 /** Lines between agents per frame at most (the selected agent's ties come on top). */
 const MAX_LINES = 600;
@@ -129,9 +137,7 @@ export class Renderer {
   private readonly toSX = (x: number) => (x - this.camX) * this.camZ + this.camera.viewW / 2;
   private readonly toSY = (y: number) => (y - this.camY) * this.camZ + this.camera.viewH / 2;
   /** Keeps agent labels clear of a label box (CSS px) written by another layer. */
-  private readonly reserveLabel = (x0: number, y0: number, x1: number, y1: number) => {
-    this.painter.reserve(x0, y0, x1, y1);
-  };
+  private readonly reserveLabel = (x0: number, y0: number, x1: number, y1: number): boolean => this.painter.reserve(x0, y0, x1, y1);
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -142,12 +148,34 @@ export class Renderer {
       this.ro = new ResizeObserver(() => this.resize());
       this.ro.observe(canvas);
     }
+    this.watchDpr();
   }
 
-  /** Stop observing canvas size changes. */
+  /** Stop observing canvas size and pixel density changes. */
   destroy(): void {
     this.ro?.disconnect();
     this.ro = null;
+    this.dprQuery?.removeEventListener('change', this.onDprChange);
+    this.dprQuery = null;
+  }
+
+  // Moving the window to a screen with another pixel density keeps the CSS size (no ResizeObserver
+  // callback) but changes devicePixelRatio: a resolution media query for the current ratio fires then.
+  private dprQuery: MediaQueryList | null = null;
+  private readonly onDprChange = (): void => {
+    this.watchDpr();
+    this.resize();
+  };
+
+  /** (Re-)arm the media query that matches only the current devicePixelRatio. */
+  private watchDpr(): void {
+    this.dprQuery?.removeEventListener('change', this.onDprChange);
+    this.dprQuery = null;
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const q = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    if (typeof q.addEventListener !== 'function') return;
+    q.addEventListener('change', this.onDprChange);
+    this.dprQuery = q;
   }
 
   /** Match the backing store to the element size × devicePixelRatio (capped at 2). */
@@ -224,7 +252,11 @@ export class Renderer {
     // ---- caches
     this.terrain.syncTerrain(world);
     if (this.frame % 8 === 0 || this.terrain.vegTick < 0) this.terrain.updateVegetation(world, env, state.config?.foodCapacity ?? 1, state.tick);
-    this.overlays.update(sim, view.overlay, this.frame);
+    // the gene layer colours the creatures, not the ground: no tile overlay under it
+    const geneOn = view.overlay === 'gene';
+    const ground: OverlayKind = geneOn ? 'none' : view.overlay;
+    const gene = geneLayerIndex(view.geneLayer);
+    this.overlays.update(sim, ground, this.frame);
     this.fx.sync(sim, time);
 
     // ---- background: flat, no pattern
@@ -257,7 +289,8 @@ export class Renderer {
     ctx.lineWidth = px;
     ctx.strokeRect(0, 0, WW, WH);
 
-    this.overlays.draw(ctx, sim, view.overlay, z);
+    this.overlays.draw(ctx, sim, ground, z);
+    if (geneOn) drawGeneWash(ctx, WW, WH);
     ctx.globalAlpha = 1;
     this.fx.drawWorld(ctx, time, z, b.x0, b.y0, b.x1, b.y1, WW, WH);
     const edges = view.showCamps && z >= DETAIL_ZOOM && view.overlay !== 'territory' && this.drawTerritoryEdges(ctx, sim, z);
@@ -266,7 +299,10 @@ export class Renderer {
     this.updateTrail(sel);
     if (sel) this.drawSelectionWorld(ctx, sel, view, z);
 
-    this.painter.collect(sim, z, b.x0, b.y0, b.x1, b.y1, 10, view.colorBy ?? 'tribe');
+    if (geneOn) {
+      const [glo, ghi] = geneScale(sim, gene);
+      this.painter.collectGene(sim, z, b.x0, b.y0, b.x1, b.y1, 10, gene, glo, ghi);
+    } else this.painter.collect(sim, z, b.x0, b.y0, b.x1, b.y1, 10, view.colorBy ?? 'tribe');
     // camps: on the ground under the agents up close, on top of the crowd from afar so they stay visible
     const campsUnder = z >= DETAIL_ZOOM;
     if (view.showCamps && campsUnder) this.drawCamps(ctx, sim, z);
@@ -299,8 +335,8 @@ export class Renderer {
     if (view.showLegend !== false && view.overlay !== 'none') {
       const right = vw - ins.right - 12;
       const bottom = vh - ins.bottom - 12;
-      lr.h = this.overlays.drawLegend(ctx, sim, view.overlay, right, bottom);
-      lr.w = LEGEND_WIDTH;
+      lr.h = geneOn ? drawGeneLegend(ctx, sim, gene, GENE_WORDS[GENES[gene]], right, bottom) : this.overlays.drawLegend(ctx, sim, ground, right, bottom);
+      lr.w = geneOn ? GENE_LEGEND_WIDTH : LEGEND_WIDTH;
       lr.x = right - lr.w;
       lr.y = bottom - lr.h;
       lr.visible = lr.h > 0;
@@ -317,26 +353,9 @@ export class Renderer {
     this.stats.drawMs = this.stats.drawMs > 0 ? this.stats.drawMs * 0.9 + ms * 0.1 : ms;
   }
 
-  /** Agent under a screen point (CSS px), or null. Generous hit radius for small agents. */
-  pickAgent(sim: Simulation, sx: number, sy: number): Agent | null {
-    const w = this.camera.screenToWorld(sx, sy, this.tmp);
-    const hit = Math.max(2.5, 11 / this.camera.zoom);
-    let best: Agent | null = null;
-    let bestD = Infinity;
-    const agents = sim.state.agents;
-    for (let i = 0; i < agents.length; i++) {
-      const a = agents[i];
-      if (!a.alive) continue;
-      const dx = a.x - w.x;
-      const dy = a.y - w.y;
-      if (Math.abs(dx) > 40 || Math.abs(dy) > 40) continue;
-      const d = Math.sqrt(dx * dx + dy * dy) - agentRadius(a);
-      if (d < hit && d < bestD) {
-        bestD = d;
-        best = a;
-      }
-    }
-    return best;
+  /** Nearest agent within `maxPx` screen pixels of a point (CSS px) beyond its drawn dot, or null (see pick.ts). */
+  pickAgent(sim: Simulation, sx: number, sy: number, maxPx = PICK_PX): Agent | null {
+    return pickAgentAt(this.camera, sim.state.agents, sx, sy, maxPx);
   }
 
   // ------------------------------------------------------------ lighting
@@ -427,12 +446,15 @@ export class Renderer {
       const w = ctx.measureText(t.name).width;
       const stock = Math.round(Math.max(0, t.stockpile || 0));
       const line = stock > 0 ? `${stock.toLocaleString('en-US')} food stored` : 'No food stored';
-      const half = Math.max(w, second ? line.length * 5.8 : 0) / 2 + 3;
+      // the tribe's marker shape before the name: a second cue besides colour
+      const half = Math.max(w + 2 * CAMP_MARK_GAP, second ? line.length * 5.8 : 0) / 2 + 3;
       if (!this.painter.reserve(sx - half, sy - 2, sx + half, sy + (second ? 29 : 16))) continue;
       ctx.lineWidth = 3.2;
-      ctx.strokeText(t.name, sx, sy);
+      ctx.strokeText(t.name, sx + CAMP_MARK_GAP, sy);
       ctx.fillStyle = PAL.text;
-      ctx.fillText(t.name, sx, sy);
+      ctx.fillText(t.name, sx + CAMP_MARK_GAP, sy);
+      drawTribeMark(ctx, t.hue, sx - w / 2 - 1, sy + 7, 5);
+      ctx.strokeStyle = PAL.ink;
       if (second) {
         ctx.font = `400 11px ${FONT}`;
         ctx.lineWidth = 3;

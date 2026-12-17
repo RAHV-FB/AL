@@ -4,7 +4,10 @@ import { PARAM_SPECS } from '../sim/config';
 import type { SimConfig } from '../sim/types';
 import type { App } from './app';
 import { CONFIG_TOGGLES } from './controls';
+import { exportActions } from './export';
+import { DialogFocus } from './a11y';
 import { fmtInt, fold, h, icon, slider, toggle, type SliderCtl, type ToggleCtl } from './dom';
+import { parseSeed, SEED_RULE } from './start';
 
 export interface SettingsDrawer {
   el: HTMLElement;
@@ -70,6 +73,7 @@ export function buildSettings(app: App): SettingsDrawer {
         class: 'btn wide',
         tip: "Set every rule and setting back to this experiment's starting values.",
         onclick: () => {
+          if (app.refuseUnknownDefaults()) return;
           const base = app.scenarioConfig();
           const patch: Partial<SimConfig> = {};
           for (const spec of PARAM_SPECS) (patch as Record<string, unknown>)[spec.key] = base[spec.key];
@@ -87,15 +91,32 @@ export function buildSettings(app: App): SettingsDrawer {
   );
 
   // ---------------------------------------------------------------- this run
-  const seedInput = h('input', { type: 'text', inputmode: 'numeric', class: 'text seed-input', 'aria-label': 'Seed', maxlength: 10, tip: 'The same seed always gives the same world, and without interventions the same history.' });
-  const readSeed = (): number => {
-    const v = Number(seedInput.value.trim());
-    return seedInput.value.trim() !== '' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) >>> 0 : app.sim.config.seed;
+  const seedInput = h('input', { type: 'text', inputmode: 'numeric', class: 'text seed-input', 'aria-label': 'Seed', maxlength: 10, tip: "The seed is the world's recipe number: the same number always gives the same world, and without interventions the same history." });
+  const seedNote = h('p', { class: 'note warn', style: 'display:none' }, SEED_RULE);
+  /** The seed in the box (empty: the current one), or undefined when the box holds no valid seed. */
+  const readSeed = (): number | undefined => (seedInput.value.trim() === '' ? app.sim.config.seed : parseSeed(seedInput.value));
+  const paintSeed = () => {
+    const bad = readSeed() === undefined;
+    seedInput.classList.toggle('bad', bad);
+    seedNote.style.display = bad ? '' : 'none';
   };
+  seedInput.addEventListener('input', paintSeed);
+  /** Run `fn` with the typed seed; refuse (never wrap, round or ignore it) when it is not a seed. */
+  const withSeed = (fn: (seed: number) => void) => () => {
+    const v = readSeed();
+    paintSeed();
+    if (v === undefined) {
+      app.toaster.show(`"${seedInput.value.trim().slice(0, 24)}" is not a seed. ${SEED_RULE}`, { kind: 'bad', title: 'Nothing was restarted.', timeout: 6000 });
+      seedInput.focus();
+      return;
+    }
+    fn(v);
+  };
+  const restartTyped = withSeed((s) => app.restart(s));
   seedInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      app.restart(readSeed());
+      restartTyped();
     }
   });
   const replayLabel = h('span', null, 'Replay my interventions');
@@ -105,7 +126,7 @@ export function buildSettings(app: App): SettingsDrawer {
       type: 'button',
       class: 'btn wide',
       tip: 'Start again from the beginning with this seed and redo every intervention you made, at the tick you made it. With the same seed you get your run again; with another seed you see the same interventions in a different world.',
-      onclick: () => app.replay(readSeed()),
+      onclick: withSeed((s) => app.replay(s)),
     },
     icon('replay', 15),
     replayLabel,
@@ -131,10 +152,11 @@ export function buildSettings(app: App): SettingsDrawer {
         { class: 'dsec' },
         h('h3', null, 'This run'),
         h('div', { class: 'seed-row' }, h('label', { class: 'ctl-label' }, 'Seed'), seedInput),
+        seedNote,
         h(
           'div',
           { class: 'row gap6 mt10' },
-          h('button', { type: 'button', class: 'btn grow', onclick: () => app.restart(readSeed()), tip: 'Start this experiment again from the beginning with the seed in the box. Your interventions are not repeated.' }, icon('restart', 15), 'Restart'),
+          h('button', { type: 'button', class: 'btn grow', onclick: restartTyped, tip: 'Start this experiment again from the beginning with the seed in the box. Your interventions are not repeated.' }, icon('restart', 15), 'Restart'),
           h('button', { type: 'button', class: 'btn grow', onclick: () => app.restart(Math.floor(Math.random() * 1e9)), tip: 'Start this experiment again in a new world.' }, icon('dice', 15), 'New seed'),
         ),
         replayBtn,
@@ -143,9 +165,17 @@ export function buildSettings(app: App): SettingsDrawer {
         'section',
         { class: 'dsec' },
         h('h3', null, 'Save and load'),
-        h('button', { type: 'button', class: 'btn wide', onclick: () => app.save(), tip: 'Download this world as a file: the land, every agent, the tribes, the history, the charts and your interventions (Ctrl+S).' }, icon('save', 15), 'Save this world'),
+        h('button', { type: 'button', class: 'btn wide', onclick: () => app.save(), tip: 'Download this world as a file: the land, every creature, the tribes, the history, the charts and your interventions (Ctrl+S).' }, icon('save', 15), 'Save this world'),
         h('button', { type: 'button', class: 'btn wide mt6', onclick: () => app.openLoadDialog(), tip: 'Open a saved world and carry on where it left off (Ctrl+O).' }, icon('load', 15), 'Load a saved world'),
         h('p', { class: 'note' }, 'You can also drop a save file onto the window.'),
+        h(
+          'div',
+          { class: 'row gap6 mt10' },
+          ...exportActions({ getSim: () => app.sim, notify: (m) => app.confirm(m) }).map((a) =>
+            h('button', { type: 'button', class: 'btn grow', onclick: () => a.run(), tip: a.tip }, icon('chart', 15), a.label),
+          ),
+        ),
+        h('p', { class: 'note' }, 'Spreadsheet files for Excel, R or Python. The charts can be saved as an image from the Overview.'),
       ),
       h('section', { class: 'dsec' }, h('h3', null, 'Notices'), notices.el),
       h(
@@ -159,10 +189,20 @@ export function buildSettings(app: App): SettingsDrawer {
   );
 
   let open = false;
+  // not modal (the map stays usable), but focus moves in on open and back to the opener on close
+  const focus = new DialogFocus();
   const set = (v: boolean) => {
+    if (v === open) {
+      if (v) sync();
+      return;
+    }
+    if (!v) focus.closed(el);
     open = v;
     el.classList.toggle('show', v);
-    if (v) sync();
+    if (v) {
+      sync();
+      focus.opened(close);
+    }
   };
 
   let lastLogLen = -1;
@@ -197,6 +237,7 @@ export function buildSettings(app: App): SettingsDrawer {
     if (document.activeElement !== seedInput && seedInput.dataset.seed !== String(cfg.seed)) {
       seedInput.dataset.seed = String(cfg.seed);
       seedInput.value = String(cfg.seed);
+      paintSeed();
     }
     notices.set(app.notices);
   };

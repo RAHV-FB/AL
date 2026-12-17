@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuMs, timeBudget } from './timing';
 import { Simulation } from '../src/sim/simulation';
 import { DEFAULT_CONFIG } from '../src/sim/config';
 import { TERRAIN_INFO } from '../src/sim/constants';
@@ -43,7 +44,7 @@ function makeSim(opts: { w?: number; h?: number; config?: Partial<SimConfig>; fi
     baseFertility: new Float32Array(n).fill(1),
     elevation: new Float32Array(n).fill(0.5),
     climateMod: new Float32Array(n).fill(1),
-    territory: new Int16Array(n).fill(-1),
+    territory: new Int32Array(n).fill(-1),
     terrainVersion: 0,
   };
   if (opts.terrain) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) world.terrain[y * w + x] = opts.terrain(x, y);
@@ -69,7 +70,7 @@ function makeSim(opts: { w?: number; h?: number; config?: Partial<SimConfig>; fi
     stats: {
       sampleInterval: 30,
       samples: [],
-      counters: { births: 0, deaths: 0, deathsByCause: { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0 }, fights: 0, shares: 0 },
+      counters: { births: 0, deaths: 0, deathsByCause: { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0, smitten: 0 }, fights: 0, shares: 0 },
       totals: { births: 0, deaths: 0, peakPopulation: 0, peakTick: 0 },
     },
   };
@@ -500,8 +501,8 @@ describe('ecology: robustness & aggregates', () => {
   it('full-size world resource update is cheap (staggered, allocation-free)', () => {
     const sim = makeSim({ w: 200, h: 125 });
     advance(sim, 50);
-    const t0 = performance.now();
+    const t0 = cpuMs(); // CPU time, so parallel test files and busy CI runners do not fail it (tests/timing.ts)
     advance(sim, 1000);
-    expect(performance.now() - t0).toBeLessThan(1500); // ~0.2 ms/tick expected
+    expect(cpuMs() - t0).toBeLessThan(timeBudget(1500)); // ~0.2 ms/tick expected
   });
 });

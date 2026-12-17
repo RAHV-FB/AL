@@ -8,3 +8,6 @@ test-results
 # temporary experiment files written by reviewers/auditors
 tests/*-tmp-*.test.ts
 tests/*-tmp-*.ts
+
+# browser screenshots written by CI (npm run smoke:browser / audit:ui)
+ci-shots

@@ -374,9 +374,11 @@ describe('save → load → continue is identical to an uninterrupted run', () =
     const end = 260;
     const { a, b } = roundTrip(make, 60, end);
     // every climate shift fired at its first tick and then again every 70 ticks, also in the loaded copy
+    // (a scheduled disaster's note opens its single start entry, followed by the area and the effect)
     for (const [i, ev] of getScenario('evolab').scheduled.entries()) {
       const want = [0, 1, 2, 3].map((k) => 10 + 15 * i + 70 * k).filter((t) => t < end);
-      for (const s of [a, b]) expect(s.state.events.filter((e) => e.message === ev.note).map((e) => e.tick), ev.note).toEqual(want);
+      const stem = ev.note!.replace(/[.!?]$/, '');
+      for (const s of [a, b]) expect(s.state.events.filter((e) => e.message === ev.note || e.message.startsWith(`${stem} (`)).map((e) => e.tick), ev.note).toEqual(want);
     }
   });
 

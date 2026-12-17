@@ -1,0 +1,149 @@
+// OWNER: map agents engineer.
+/**
+ * Tribe colour slots. A tribe's colour is one of TRIBE_SLOT_COUNT fixed palette entries, chosen to stay
+ * apart for viewers with normal vision and with red-green colour blindness (deuteranopia, protanopia):
+ * the entries vary in lightness and saturation as well as hue. A tribe stores its slot as a hue
+ * (slot × 30°), so saves keep loading: any older hue reads as the nearest slot.
+ *
+ * When a tribe is founded the simulation picks its slot here, deterministically and without the RNG, as
+ * far as possible from the colours of the living tribes (see pickTribeHue). The renderer and the panels
+ * draw the slot colours (src/render/colors.ts tribeColor).
+ */
+import type { Tribe } from './types';
+
+/** Number of colour slots. Slot i is stored as hue i × TRIBE_SLOT_STEP. */
+export const TRIBE_SLOT_COUNT = 12;
+export const TRIBE_SLOT_STEP = 360 / TRIBE_SLOT_COUNT;
+
+/**
+ * sRGB colour of each slot, in hue order of the stored hue (0 red, 30 orange, 60 yellow ... 330 rose).
+ * Optimised for the closest pair under normal vision, deuteranopia and protanopia (Machado 2009
+ * simulation, CIE76 ΔE): see tests/tribe-palette.test.ts for the floor it keeps.
+ */
+export const TRIBE_PALETTE: readonly string[] = [
+  '#953e38', // 0: brick red
+  '#987635', // 30: ochre
+  '#bcbb44', // 60: mustard
+  '#c0cca3', // 90: pale sage
+  '#7dc369', // 120: leaf green
+  '#4a906a', // 150: jade
+  '#73cdcc', // 180: light teal
+  '#4e8099', // 210: slate blue
+  '#4643bd', // 240: indigo
+  '#5f488d', // 270: dusk violet
+  '#c68cd7', // 300: orchid
+  '#963769', // 330: plum
+];
+
+/** Palette slot of a stored tribe hue (nearest slot; any finite hue works, others read as slot 0). */
+export function tribeSlot(hue: number): number {
+  if (!Number.isFinite(hue)) return 0;
+  const h = ((hue % 360) + 360) % 360;
+  return Math.round(h / TRIBE_SLOT_STEP) % TRIBE_SLOT_COUNT;
+}
+
+/** Stored hue of a palette slot. */
+export function slotHue(slot: number): number {
+  return (((Math.round(slot) % TRIBE_SLOT_COUNT) + TRIBE_SLOT_COUNT) % TRIBE_SLOT_COUNT) * TRIBE_SLOT_STEP;
+}
+
+// ------------------------------------------------------------------ perceptual distance between slots
+
+const DEUTAN = [
+  [0.367322, 0.860646, -0.227968],
+  [0.280085, 0.672501, 0.047413],
+  [-0.01182, 0.04294, 0.968881],
+];
+const PROTAN = [
+  [0.152286, 1.052583, -0.204868],
+  [0.114503, 0.786281, 0.099216],
+  [-0.003882, -0.048116, 1.051998],
+];
+
+const toLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+
+function hexToLinear(hex: string): number[] {
+  const v = parseInt(hex.slice(1), 16);
+  return [toLinear(((v >> 16) & 255) / 255), toLinear(((v >> 8) & 255) / 255), toLinear((v & 255) / 255)];
+}
+
+/** Linear RGB through a colour-vision matrix (clamped to the gamut). */
+function simulate(lin: number[], m: number[][]): number[] {
+  return m.map((r) => Math.max(0, Math.min(1, r[0] * lin[0] + r[1] * lin[1] + r[2] * lin[2])));
+}
+
+/** Linear RGB → CIELAB (D65). */
+function lab(lin: number[]): number[] {
+  const [r, g, b] = lin;
+  const x = (r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047;
+  const y = r * 0.2126 + g * 0.7152 + b * 0.0722;
+  const z = (r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883;
+  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
+}
+
+const dist = (a: number[], b: number[]): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/** CIE76 ΔE between two palette entries as seen with normal vision, deuteranopia and protanopia. */
+export function paletteDistances(a: string, b: string): [number, number, number] {
+  const la = hexToLinear(a);
+  const lb = hexToLinear(b);
+  return [
+    dist(lab(la), lab(lb)),
+    dist(lab(simulate(la, DEUTAN)), lab(simulate(lb, DEUTAN))),
+    dist(lab(simulate(la, PROTAN)), lab(simulate(lb, PROTAN))),
+  ];
+}
+
+/**
+ * Slot distance used to pick colours: the worst of the three views, rounded to a whole ΔE so the choice is
+ * the same on every JavaScript engine. 0 on the diagonal.
+ */
+const SLOT_DIST: number[][] = TRIBE_PALETTE.map((a, i) =>
+  TRIBE_PALETTE.map((b, j) => (i === j ? 0 : Math.round(Math.min(...paletteDistances(a, b))))),
+);
+
+export function slotDistance(a: number, b: number): number {
+  return SLOT_DIST[a]?.[b] ?? 0;
+}
+
+/** A preferred colour is kept when it is at least this far (ΔE, worst view) from every living tribe. */
+export const KEEP_PREFERRED_DE = 24;
+
+/**
+ * Hue (a slot) for a new tribe, given the tribes that exist now. Every slot is scored by its distance to
+ * the closest colour among the living tribes; the best score wins.
+ * - `distinct` (splinter and player-founded tribes): always the best slot; ties go to the slot nearest
+ *   `preferred`, then to the lower slot.
+ * - otherwise the slot of `preferred` (a scenario's chosen colour, or a random roll) is kept when it is
+ *   clearly apart from every living tribe (KEEP_PREFERRED_DE, or as far as any slot gets), else the best.
+ * Pure and deterministic: no RNG.
+ */
+export function pickTribeHue(tribes: readonly Tribe[], preferred: number, distinct = false): number {
+  const used: number[] = [];
+  for (const t of tribes) if (t.extinctTick === -1) used.push(tribeSlot(t.hue));
+  const score = (s: number): number => {
+    let m = Infinity;
+    for (const u of used) m = Math.min(m, slotDistance(s, u));
+    return m;
+  };
+  const pref = tribeSlot(preferred);
+  const near = (s: number): number => {
+    const d = Math.abs(s - pref) % TRIBE_SLOT_COUNT;
+    return Math.min(d, TRIBE_SLOT_COUNT - d);
+  };
+  let best = -1;
+  let bestScore = -1;
+  for (let s = 0; s < TRIBE_SLOT_COUNT; s++) {
+    const sc = score(s);
+    if (sc > bestScore || (sc === bestScore && near(s) < near(best))) {
+      best = s;
+      bestScore = sc;
+    }
+  }
+  if (!distinct) {
+    const ps = score(pref);
+    if (ps >= Math.min(KEEP_PREFERRED_DE, bestScore)) return slotHue(pref);
+  }
+  return slotHue(best);
+}

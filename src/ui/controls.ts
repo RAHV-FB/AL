@@ -5,26 +5,29 @@ import { DISASTER_INFO } from '../sim/disasters';
 import { DISASTER_KINDS, type DisasterKind } from '../sim/types';
 import type { OverlayKind, ViewOptions } from '../render/renderer';
 import type { App } from './app';
-import { chips, h, icon, slider, toggle, type ToggleCtl } from './dom';
+import { chips, forPointer, h, icon, slider, toggle, type ToggleCtl } from './dom';
 import { TERRAIN_ORDER, choiceHelp, effectiveRadius, terrainColor, type ToolId } from './tools';
+import { GENES } from '../sim/types';
+import { EVOLVING_GENES, GENE_WORDS } from './evolution';
 
 export const OVERLAYS: { value: OverlayKind; label: string; tip: string }[] = [
   { value: 'none', label: 'None', tip: 'The plain map.' },
   { value: 'food', label: 'Food', tip: 'Food standing on each tile. Brighter means more. Watch grazed land and regrowth.' },
   { value: 'fertility', label: 'Fertility', tip: 'How much food each tile can hold and how fast it regrows. Overgrazing wears it down.' },
-  { value: 'density', label: 'Density', tip: 'Where agents crowd together.' },
+  { value: 'density', label: 'Density', tip: 'Where creatures crowd together.' },
   { value: 'territory', label: 'Territory', tip: 'Land claimed by each tribe, in tribe colors.' },
-  { value: 'disease', label: 'Disease', tip: 'Infected agents and where the disease spreads.' },
+  { value: 'disease', label: 'Disease', tip: 'Infected creatures and where the disease spreads.' },
   { value: 'climate', label: 'Climate', tip: 'Where droughts, blights, abundance and cold snaps change plant growth.' },
+  { value: 'gene', label: 'Color by gene', tip: 'Every creature colored by one trait, from low (dark blue) to high (yellow). Watch the colors shift as the trait evolves.' },
 ];
 
 /** Map toggles in the Layers menu (view flags, remembered per viewer). */
 export const VIEW_TOGGLES: { key: string; label: string; tip: string }[] = [
   { key: 'showCamps', label: 'Tribe camps', tip: 'Camp markers with the tribe name and its stored food.' },
-  { key: 'showLabels', label: 'Names', tip: 'Agent names and what they are doing, when you zoom in close.' },
-  { key: 'showConnections', label: 'Connections', tip: "Lines between agents with strong ties when you zoom in: family, friends and enemies. The selected agent's ties always show." },
-  { key: 'showTrails', label: 'Trails and routes', tip: 'The path behind the selected agent, and the route it plans around rivers, lakes and walls.' },
-  { key: 'showVision', label: 'Vision radius', tip: 'How far the selected agent can see.' },
+  { key: 'showLabels', label: 'Names', tip: 'Creature names and what they are doing, when you zoom in close.' },
+  { key: 'showConnections', label: 'Connections', tip: "Lines between creatures with strong ties when you zoom in: family, friends and enemies. The selected creature's ties always show." },
+  { key: 'showTrails', label: 'Trails and routes', tip: 'The path behind the selected creature, and the route it plans around rivers, lakes and walls.' },
+  { key: 'showVision', label: 'Vision radius', tip: 'How far the selected creature can see.' },
   { key: 'showMinimap', label: 'Minimap', tip: 'The whole world in a corner of the map. Click or drag on it to move the view.' },
 ];
 
@@ -32,8 +35,8 @@ export const VIEW_TOGGLES: { key: string; label: string; tip: string }[] = [
 export const CONFIG_TOGGLES: { key: 'overgrazing' | 'seasons' | 'dayNight' | 'tribesEnabled'; label: string; tip: string }[] = [
   { key: 'overgrazing', label: 'Overgrazing', tip: 'Land grazed bare loses fertility and slowly turns barren. When off, land always recovers.' },
   { key: 'seasons', label: 'Seasons', tip: 'Plant growth and temperature change through spring, summer, autumn and winter. When off, it is always a mild spring.' },
-  { key: 'dayNight', label: 'Day / night', tip: 'At night agents see less and tend to rest.' },
-  { key: 'tribesEnabled', label: 'Tribes', tip: 'Agents can found, join and split tribes with camps, shared food stores, territory and wars.' },
+  { key: 'dayNight', label: 'Day / night', tip: 'At night creatures see less and tend to rest.' },
+  { key: 'tribesEnabled', label: 'Tribes', tip: 'Creatures can found, join and split tribes with camps, shared food stores, territory and wars.' },
 ];
 
 /** View flags persisted per viewer (overlay excluded). */
@@ -62,6 +65,12 @@ export interface ToolPanel {
 
 const fmtDays = (v: number): string => `${v} ${v === 1 ? 'day' : 'days'}`;
 
+/** Brush radius (world units) as the circle's width in map tiles: "10 tiles wide". */
+export function brushText(radius: number, tileSize: number): string {
+  const n = Math.max(1, Math.round((2 * radius) / Math.max(1, tileSize || 8)));
+  return `${n} ${n === 1 ? 'tile' : 'tiles'} wide`;
+}
+
 export function buildToolPanel(app: App): ToolPanel {
   const title = h('div', { class: 'tp-title' });
   const how = h('p', { class: 'tp-how' });
@@ -76,8 +85,8 @@ export function buildToolPanel(app: App): ToolPanel {
     max: 320,
     step: 1,
     value: app.settings.radius,
-    help: `Radius of the circle in world units (a tile is ${app.sim.state.world.tileSize} units). Keys [ and ], or Alt and the mouse wheel.`,
-    fmt: (v) => `${Math.round(v)} units`,
+    help: `How wide the circle is, in tiles (the small squares of the map). Exactly: its radius in world units, a tile being ${app.sim.state.world.tileSize} units. Keys [ and ], or Alt and the mouse wheel.`,
+    fmt: (v) => brushText(v, app.sim.state.world.tileSize),
     onInput: (v) => app.setRadius(v),
   });
 
@@ -115,7 +124,7 @@ export function buildToolPanel(app: App): ToolPanel {
     },
     'rows two',
   );
-  const intensity = slider({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, value: app.settings.intensity, help: 'How strong the disaster is, from mild to catastrophic.', fmt: (v) => `${Math.round(v * 100)}%`, onInput: (v) => (app.settings.intensity = v) });
+  const intensity = slider({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, value: app.settings.intensity, help: 'How strong the disaster is: below 50% is mild, 50 to 75% is serious and 80% or more is severe. The note above says what it does at full strength.', fmt: (v) => `${Math.round(v * 100)}%`, onInput: (v) => (app.settings.intensity = v) });
   const duration = slider({ label: 'Duration', min: 0.25, max: 12, step: 0.25, value: app.settings.durationDays, help: 'How long it lasts, in days.', fmt: fmtDays, onInput: (v) => (app.settings.durationDays = v) });
   const wholeLabel = h('span');
   const whole = h(
@@ -150,7 +159,7 @@ export function buildToolPanel(app: App): ToolPanel {
     el.classList.toggle('show', show);
     if (!show) return;
     title.replaceChildren(icon(t.icon, 18), h('span', null, t.name), h('kbd', { tip: 'Shortcut' }, t.key));
-    how.textContent = t.how;
+    how.textContent = forPointer(t.how);
     refreshChoice();
     const block = blocks[t.id];
     body.replaceChildren();
@@ -166,7 +175,8 @@ export function buildToolPanel(app: App): ToolPanel {
     radius.set(app.settings.radius);
     const eff = Math.round(effectiveRadius(app.tool.id, app.settings));
     const capped = eff < Math.round(app.settings.radius);
-    radius.el.querySelector('.ctl-val')!.textContent = capped ? `${eff} units (meteor limit)` : `${Math.round(app.settings.radius)} units`;
+    const tile = app.sim.state.world.tileSize;
+    radius.el.querySelector('.ctl-val')!.textContent = capped ? `${brushText(eff, tile)} (meteor limit)` : brushText(app.settings.radius, tile);
   };
 
   return { el, onToolChanged, sync };
@@ -192,6 +202,8 @@ export interface LayersMenu {
   button: HTMLButtonElement;
   menu: HTMLElement;
   setOverlay(k: OverlayKind): void;
+  /** Reflect the gene of the "Color by gene" layer (index into GENES). */
+  setGene(g: number): void;
   open(v: boolean): void;
   readonly isOpen: boolean;
 }
@@ -203,6 +215,16 @@ export function buildLayersMenu(app: App): LayersMenu {
     (k) => app.setOverlay(k),
     'rows radio',
   );
+  // the trait of the "Color by gene" layer: shown only while that layer is on
+  const genePick = chips(
+    EVOLVING_GENES.map((g) => ({ value: GENES.indexOf(g), label: GENE_WORDS[g].name, tip: `Color by ${GENE_WORDS[g].name.toLowerCase()}: ${GENE_WORDS[g].lo} (dark blue) to ${GENE_WORDS[g].hi} (yellow).` })),
+    app.view.geneLayer ?? 0,
+    (g) => app.setGeneLayer(g),
+    'rows two',
+  );
+  const geneBlock = h('div', { class: 'layers-gene' }, h('div', { class: 'sub-title' }, 'Trait'), genePick.el);
+  const showGene = (k: OverlayKind) => (geneBlock.style.display = k === 'gene' ? '' : 'none');
+  showGene(app.view.overlay);
   const rec = app.view as unknown as Record<string, unknown>;
   const toggles: ToggleCtl[] = [];
   const list = h('div', { class: 'toggles' });
@@ -226,6 +248,7 @@ export function buildLayersMenu(app: App): LayersMenu {
     { class: 'menu layers-menu', role: 'dialog', 'aria-label': 'Layers', 'data-tip-side': 'left' },
     h('div', { class: 'menu-title' }, 'Data on the map', h('kbd', { tip: 'Shortcut: next layer' }, 'O')),
     overlayPick.el,
+    geneBlock,
     h('div', { class: 'menu-title' }, 'Show'),
     list,
   );
@@ -245,7 +268,11 @@ export function buildLayersMenu(app: App): LayersMenu {
   return {
     button,
     menu,
-    setOverlay: (k) => overlayPick.set(k),
+    setOverlay: (k) => {
+      overlayPick.set(k);
+      showGene(k);
+    },
+    setGene: (g) => genePick.set(g),
     open: set,
     get isOpen() {
       return open;

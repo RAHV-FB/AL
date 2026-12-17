@@ -3,6 +3,7 @@ import { Simulation } from '../src/sim/simulation';
 import { createAgent } from '../src/sim/lifecycle';
 import { randomGenes } from '../src/sim/genetics';
 import { LIMITS } from '../src/sim/constants';
+import { slotDistance, tribeSlot } from '../src/sim/tribePalette';
 import {
   CAMP_RADIUS,
   SOCIAL_TUNING,
@@ -528,9 +529,9 @@ describe('tribe dynamics', () => {
     expect(daughter).toBeDefined();
     expect(daughter!.members).toBeGreaterThanOrEqual(5);
     expect(sim.state.events.some((e) => e.category === 'tribe' && /split from/.test(e.message))).toBe(true);
-    const hueGap = Math.min(Math.abs(daughter!.hue - t.hue), 360 - Math.abs(daughter!.hue - t.hue));
-    expect(hueGap).toBeGreaterThanOrEqual(20);
-    expect(hueGap).toBeLessThanOrEqual(55);
+    // the daughter gets the colour slot most distinct from the living tribes, never one like its parent's
+    expect(tribeSlot(daughter!.hue)).not.toBe(tribeSlot(t.hue));
+    expect(slotDistance(tribeSlot(daughter!.hue), tribeSlot(t.hue))).toBeGreaterThanOrEqual(25);
   });
 
   it('territory map has the right size and only valid owners', () => {

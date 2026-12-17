@@ -2,6 +2,14 @@
  * Deterministic seeded PRNG (sfc32). All simulation randomness MUST go through
  * an Rng instance — never Math.random(). State is 4 uint32s and serialisable.
  */
+/**
+ * Salts of the independent streams derived from one seed: 0 is the main stream (sim.rng),
+ * 1 generates the world, 2 schedules random disasters (sim.disasterRng) and 3 seeds the
+ * details of each random disaster from one draw of that stream.
+ */
+export const DISASTER_RNG_SALT = 2;
+export const DISASTER_DETAIL_SALT = 3;
+
 export class Rng {
   private a = 0;
   private b = 0;

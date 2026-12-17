@@ -16,8 +16,8 @@
  *
  * Options: --url <url>, --file <html>, --wait <ms> (extra settle time after load, default 800),
  * --out <png>, --scale <n> (device pixel ratio of the screenshot, default 1), --no-screenshot.
- * Needs Playwright with Chromium (`npm i -D playwright && npx playwright install chromium`,
- * or a global install reachable through NODE_PATH).
+ * Needs Playwright (a devDependency) and its Chromium: run `npx playwright install chromium` once
+ * (CI adds --with-deps). A global install reachable through NODE_PATH also works.
  */
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -49,7 +49,7 @@ async function loadPlaywright() {
     try {
       return await import('playwright');
     } catch {
-      console.error('Playwright not found. Install it: npm i -D playwright && npx playwright install chromium');
+      console.error('Playwright not found. Run npm install, then npx playwright install chromium');
       process.exit(2);
     }
   }
@@ -200,7 +200,7 @@ try {
   await page.waitForTimeout(400);
   const sel = await ev(() => ({ id: window.app.view.selectedId, tab: document.querySelector('.tab.on')?.textContent, name: document.querySelector('.pane-inspector .insp-name')?.textContent, zoom: window.app.camera.zoom }));
   if (sel.id !== target.id) problems.push(`clicking ${target.name} selected agent ${sel.id}`);
-  if (sel.tab !== 'Agent' || sel.name !== target.name) problems.push(`the Agent tab shows "${sel.name}" on tab "${sel.tab}"`);
+  if (sel.tab !== 'Creature' || sel.name !== target.name) problems.push(`the Creature tab shows "${sel.name}" on tab "${sel.tab}"`);
   log(`  selected ${sel.name} at zoom ${sel.zoom.toFixed(2)}, tab ${sel.tab}`);
 
   // a clean frame: no hint, no notice, the pointer off the map

@@ -1,4 +1,4 @@
-import { earthyHue } from '../render/colors';
+import { paintTribeSwatch, tribeColor as paletteColor } from '../render/colors';
 /**
  * Overview panel (OWNER: UI panels). From top to bottom: a few plain sentences about what is happening now
  * (describeNow), key numbers with small trend lines, one population chart, the tribes list, and the detailed
@@ -32,6 +32,8 @@ import { ROLES, currentSummary } from '../sim/stats';
 import { DAY_START, estimateCarryingCapacity, tileCapacity } from '../sim/ecology';
 import { SOCIAL_TUNING } from '../sim/social';
 import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc, formatNum, formatPct } from './charts';
+import { GENE_WORDS, describeEvolution } from './evolution';
+import { buildExportBar } from './export';
 
 export interface AnalyticsPanel {
   /** Refresh from the simulation (called a few times a second by the app; cheap when nothing changed). */
@@ -41,6 +43,10 @@ export interface AnalyticsPanel {
 export interface AnalyticsPanelOptions {
   /** Move the camera to a world position (a tribe row calls it with the tribe's camp position). */
   onJump?(x: number, y: number): void;
+  /** Colour the creatures on the map by a gene (index into GENES): the evolution headline's "Show on the map". */
+  onShowGene?(gene: number): void;
+  /** Short confirmation (e.g. after an export download). */
+  onNotify?(message: string): void;
 }
 
 // ------------------------------------------------------------------ shared labels and colours
@@ -91,6 +97,7 @@ export const CAUSE_LABELS: Record<DeathCause, string> = {
   disease: 'Disease',
   disaster: 'Disaster',
   removed: 'Removed by you',
+  smitten: 'Smitten by you',
 };
 export const CAUSE_COLORS: Record<DeathCause, string> = {
   starvation: COLORS.ochre,
@@ -99,6 +106,7 @@ export const CAUSE_COLORS: Record<DeathCause, string> = {
   disease: COLORS.moss,
   disaster: COLORS.water,
   removed: COLORS.sand,
+  smitten: COLORS.clay,
 };
 export const ROLE_LABELS: Record<Role, string> = { none: 'Unassigned', forager: 'Forager', warrior: 'Warrior', caretaker: 'Caretaker', explorer: 'Explorer' };
 export const ROLE_COLORS: Record<Role, string> = { none: NEUTRAL, forager: COLORS.sage, warrior: COLORS.rust, caretaker: COLORS.sand, explorer: COLORS.water };
@@ -118,7 +126,7 @@ export const GENE_LABELS: Record<GeneName, string> = {
   hue: 'Hue',
 };
 export const GENE_DESCRIPTIONS: Record<GeneName, string> = {
-  speed: 'Movement speed. A fast agent reaches food first but burns more energy.',
+  speed: 'Movement speed. A fast creature reaches food first but burns more energy.',
   size: 'Body size. More strength and health, but more food to stay alive.',
   perception: 'How far it sees food and danger.',
   metabolism: 'Metabolic rate. It heals faster but gets hungry sooner.',
@@ -134,7 +142,7 @@ export const GENE_DESCRIPTIONS: Record<GeneName, string> = {
 
 /** Tribe colour used everywhere (map bodies, territory, charts, swatches). */
 export function tribeColor(hue: number): string {
-  return `hsl(${Math.round(earthyHue(hue))}, 45%, 58%)`;
+  return paletteColor(hue);
 }
 
 // ------------------------------------------------------------------ calendar
@@ -164,12 +172,50 @@ export function dayPosOfTick(sim: Simulation, tick: number): number {
 
 /** "Day 3, 14:00": the calendar day and the clock time (to 10 minutes) of a tick. */
 export function clockOfTick(sim: Simulation, tick: number): string {
-  const pos = dayPosOfTick(sim, tick);
-  const day = Math.floor(pos);
-  const mins = Math.min(24 * 60 - 1, Math.floor((pos - day) * 24 * 60 + 1e-6));
+  return clockOfDayPos(dayPosOfTick(sim, tick));
+}
+
+/** "14:00": the clock time (to 10 minutes, truncated) of a calendar position (dayPosOfTick). */
+export function timeOfDayPos(pos: number): string {
+  const day = Math.floor(pos + 1e-9);
+  const mins = Math.max(0, Math.min(24 * 60 - 1, Math.floor((pos - day) * 24 * 60 + 1e-6)));
   const hh = Math.floor(mins / 60);
   const mm = Math.floor((mins % 60) / 10) * 10;
-  return `Day ${day}, ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+/** "Day 3, 14:00" for a calendar position (dayPosOfTick), as the event log and the clock write it. */
+export function clockOfDayPos(pos: number): string {
+  return `Day ${Math.floor(pos + 1e-9)}, ${timeOfDayPos(pos)}`;
+}
+
+const HOUR = 1 / 24;
+/** Chart steps along the calendar, in days: whole hours of the clock, then whole days. */
+const DAY_STEPS = [HOUR, 2 * HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+
+/**
+ * Tick positions for a chart x axis in calendar positions (dayPosOfTick): on the clock's hours when the range
+ * is short, otherwise on whole days (midnight), so the labels read "Day 3" or "12:00", never "Day 1.32".
+ */
+export function dayTicks(x0: number, x1: number, target: number): number[] {
+  if (!(x1 > x0) || !Number.isFinite(x0) || !Number.isFinite(x1)) return Number.isFinite(x0) ? [x0] : [];
+  const want = (x1 - x0) / Math.max(1, target);
+  const step = DAY_STEPS.find((st) => st >= want) ?? DAY_STEPS[DAY_STEPS.length - 1];
+  const out: number[] = [];
+  // whole-day steps start on Day 1 + k * step, so a step of 5 reads Day 1, 6, 11 ... like a calendar
+  const base = step >= 1 ? 1 : 0;
+  for (let k = Math.ceil((x0 - base) / step - 1e-9); out.length < 60; k++) {
+    const v = base + k * step;
+    if (v > x1 + 1e-9) break;
+    out.push(Number(v.toFixed(6)));
+  }
+  return out;
+}
+
+/** Axis label for a calendar position from dayTicks: "Day 3" at midnight, otherwise the time of day. */
+export function dayTickLabel(pos: number): string {
+  const day = Math.round(pos);
+  return Math.abs(pos - day) < 1e-6 ? `Day ${day}` : timeOfDayPos(pos);
 }
 
 // ------------------------------------------------------------------ plain-language summaries (pure)
@@ -309,7 +355,7 @@ export function tribeSummaries(sim: Simulation): TribeSummary[] {
       .sort(bySize);
     const parts: string[] = [];
     if (atWar.length) parts.push(`at war with ${listNames(atWar.map(nameOf))}`);
-    if (hostile.length) parts.push(`hostile toward ${listNames(hostile.map(nameOf))}`);
+    if (hostile.length) parts.push(`on bad terms with ${listNames(hostile.map(nameOf))}`);
     if (allied.length) parts.push(`allied with ${listNames(allied.map(nameOf))}`);
     let relations = parts.join('; ');
     if (!relations) relations = living.length > 1 ? 'at peace' : 'the only tribe';
@@ -352,6 +398,38 @@ export function plainText(t: string): string {
 }
 
 /**
+ * Births and deaths over the last day, counted the same way wherever they are shown (the Overview "Now"
+ * sentence and the Key numbers): from the last stats sample at least a day old (exclusive) up to now,
+ * including the flows not yet sampled. While the run is younger than a day, the window starts at the
+ * beginning of the run (`sinceStart`), and `fromPopulation` is the founding population (before any births
+ * of the first tick), so "grown by N since the start" and "N births" add up. Null before the first sample.
+ */
+export function lastDayFlows(sim: Simulation): { births: number; deaths: number; fromTick: number; fromPopulation: number; sinceStart: boolean } | null {
+  const s = sim.state;
+  const samples = s.stats.samples;
+  if (!samples.length) return null;
+  const tick = s.tick;
+  const dl = dayLenOf(sim);
+  let ref = -1;
+  for (let i = samples.length - 1; i >= 0; i--) {
+    if (samples[i].tick <= tick - dl) {
+      ref = i;
+      break;
+    }
+  }
+  let births = s.stats.counters.births;
+  let deaths = s.stats.counters.deaths;
+  for (let i = samples.length - 1; i > ref; i--) {
+    births += samples[i].births;
+    deaths += samples[i].deaths;
+  }
+  if (ref >= 0) return { births, deaths, fromTick: samples[ref].tick, fromPopulation: samples[ref].population, sinceStart: false };
+  const first = samples[0];
+  const founding = Math.max(0, first.population - first.births + first.deaths);
+  return { births, deaths, fromTick: first.tick, fromPopulation: founding, sinceStart: true };
+}
+
+/**
  * Three to six short plain sentences about what is happening now, from the simulation's real state only:
  * the population and its tribes, the change over the last day, food against what the land can hold and
  * feed, wars, disease, disasters under way and the latest major event. A sentence is left out when its
@@ -367,34 +445,19 @@ export function describeNow(sim: Simulation): string[] {
   const tribes = members.size;
 
   // 1. who is alive
-  if (pop === 0) add(0, 0, 'No agents are alive.');
-  else if (tribes === 0) add(0, 0, `${plural(pop, 'agent')} ${pop === 1 ? 'is' : 'are'} alive${s.config.tribesEnabled ? ', none of them in a tribe' : ''}.`);
-  else if (loners === 0) add(0, 0, `${plural(pop, 'agent')} ${pop === 1 ? 'lives' : 'live'} in ${plural(tribes, 'tribe')}.`);
-  else add(0, 0, `${plural(pop, 'agent')}: ${fmtInt(pop - loners)} in ${plural(tribes, 'tribe')} and ${fmtInt(loners)} on ${loners === 1 ? 'its' : 'their'} own.`);
+  if (pop === 0) add(0, 0, 'No creatures are alive.');
+  else if (tribes === 0) add(0, 0, `${plural(pop, 'creature')} ${pop === 1 ? 'is' : 'are'} alive${s.config.tribesEnabled ? ', none of them in a tribe' : ''}.`);
+  else if (loners === 0) add(0, 0, `${plural(pop, 'creature')} ${pop === 1 ? 'lives' : 'live'} in ${plural(tribes, 'tribe')}.`);
+  else add(0, 0, `${plural(pop, 'creature')}: ${fmtInt(pop - loners)} in ${plural(tribes, 'tribe')} and ${fmtInt(loners)} on ${loners === 1 ? 'its' : 'their'} own.`);
 
   // 2. change over the last day (or since the first sample when the run is younger than a day)
-  const samples = s.stats.samples;
-  let ref: StatsSample | null = null;
-  let since = false;
-  for (let i = samples.length - 1; i >= 0; i--) {
-    if (samples[i].tick <= tick - dl) {
-      ref = samples[i];
-      break;
-    }
-  }
-  if (!ref && samples.length && samples[0].tick <= tick - dl * 0.1) {
-    ref = samples[0];
-    since = true;
-  }
-  if (ref) {
-    let births = s.stats.counters.births;
-    let deaths = s.stats.counters.deaths;
-    for (let i = samples.length - 1; i >= 0 && samples[i].tick > ref.tick; i--) {
-      births += samples[i].births;
-      deaths += samples[i].deaths;
-    }
-    const delta = pop - ref.population;
-    const steady = Math.abs(delta) <= Math.max(1, Math.round(ref.population * 0.01));
+  // (the same window and counts as the Key numbers' births and deaths; see lastDayFlows)
+  const flows = lastDayFlows(sim);
+  const since = !!flows && flows.sinceStart;
+  if (flows && (!since || flows.fromTick <= tick - dl * 0.1)) {
+    const { births, deaths } = flows;
+    const delta = pop - flows.fromPopulation;
+    const steady = Math.abs(delta) <= Math.max(1, Math.round(flows.fromPopulation * 0.01));
     const when = since ? 'since the start' : 'over the last day';
     let text: string;
     if (steady) text = since ? `The population has held steady ${when}` : `The population held steady ${when}`;
@@ -419,8 +482,8 @@ export function describeNow(sim: Simulation): string[] {
       /* informational only */
     }
     if (Number.isFinite(feed)) {
-      if (feed < 1) text += '; its regrowth could not feed a single agent right now';
-      else text += `; its regrowth could feed at most about ${fmtInt(roundAbout(feed))} agents${pop > feed ? ', fewer than are alive now' : ''}`;
+      if (feed < 1) text += '; its regrowth could not feed a single creature right now';
+      else text += `; its regrowth could feed at most about ${fmtInt(roundAbout(feed))} creatures${pop > feed ? ', fewer than are alive now' : ''}`;
     }
     add(2, 5, `${text}.`);
   }
@@ -449,11 +512,16 @@ export function describeNow(sim: Simulation): string[] {
     if (ep && ep.active) {
       const dead = ep.deaths > 0 ? `, ${fmtInt(ep.deaths)} dead so far` : '';
       add(4, 3, `${ep.pandemic ? 'A pandemic' : 'An epidemic'} is spreading: ${fmtInt(infected)} infected now${dead}.`);
-    } else add(4, 3, `${plural(infected, 'agent')} ${infected === 1 ? 'is' : 'are'} sick.`);
+    } else add(4, 3, `${plural(infected, 'creature')} ${infected === 1 ? 'is' : 'are'} sick.`);
   }
 
   // 6. disasters (and abundance) under way; meteor strikes are instant, the event log reports them
-  const active = s.disasters.filter((d) => d.active && d.kind !== 'meteor' && d.startTick <= tick && d.startTick + d.duration > tick);
+  // A plague is an outbreak only while someone is sick: a map-wide plague infects once at its start, so with
+  // nobody infected it is over; a local plague area stays contagious for its duration, which is said as such.
+  const running = s.disasters.filter((d) => d.active && d.kind !== 'meteor' && d.startTick <= tick && d.startTick + d.duration > tick);
+  const active = running.filter((d) => !(d.kind === 'plague' && infected === 0));
+  const zone = running.find((d) => d.kind === 'plague' && infected === 0 && d.radius > 0);
+  if (zone) add(5, 4, `A plague area stays contagious (${daysLeftText(zone, tick, dl)}), but nobody is sick now.`);
   if (active.length) {
     active.sort((a, b) => b.intensity - a.intensity || a.id - b.id);
     const what = (d: Disaster) => `${DISASTER_NOUN[d.kind] ?? 'a disaster'}${d.radius <= 0 ? ' across the whole map' : ''}`;
@@ -481,7 +549,8 @@ export function describeNow(sim: Simulation): string[] {
     else if (latest.category === 'disaster' && said(5) && !/meteor/i.test(m)) latest = null;
   }
   if (latest && latest.message) {
-    const msg = plainText(latest.message.trim());
+    // a scripted note already starts with its day ("Day 4: a dry season ..."): say the day once, from the clock
+    const msg = plainText(latest.message.trim()).replace(/^Day \d+\s*[:,.]\s*/i, '');
     add(6, 6, `Day ${dayOfTick(sim, latest.tick)}: ${/[.!?]$/.test(msg) ? msg : `${msg}.`}`);
   }
 
@@ -513,8 +582,12 @@ function renderLegend(el: HTMLElement, items: { name: string; color: string; val
   el.innerHTML = html;
 }
 
-/** Trailing-window rate per day of a flow counter (window in ticks). */
-function rollingRate(samples: StatsSample[], get: (s: StatsSample) => number, windowTicks: number, dayLen: number, interval: number): Float64Array {
+/**
+ * Trailing-window rate per day of a flow counter (window in ticks). The window is never shorter than
+ * `windowTicks`: early in a run it reaches back before the start, when nothing was counted, so the first
+ * births are not extrapolated into a spike (37 births in the first 60 ticks used to read as 370 a day).
+ */
+export function rollingRate(samples: StatsSample[], get: (s: StatsSample) => number, windowTicks: number, dayLen: number, interval: number): Float64Array {
   const n = samples.length;
   const out = new Float64Array(n);
   let first = 0;
@@ -526,17 +599,14 @@ function rollingRate(samples: StatsSample[], get: (s: StatsSample) => number, wi
       first++;
     }
     const startTick = first > 0 ? samples[first - 1].tick : samples[0].tick - interval;
-    out[i] = (sum / Math.max(1, samples[i].tick - startTick)) * dayLen;
+    out[i] = (sum / Math.max(1, windowTicks, samples[i].tick - startTick)) * dayLen;
   }
   return out;
 }
 
-const dayFmt = (v: number) => `Day ${formatNum(v)}`;
-// truncated, not rounded: "Day 11.0" late on Day 10 would contradict the clock
-const dayHover = (v: number) => {
-  const k = v < 10 ? 100 : 10;
-  return `Day ${(Math.floor(v * k + 1e-6) / k).toFixed(v < 10 ? 2 : 1)}`;
-};
+const dayFmt = dayTickLabel;
+// "Day 10, 23:50", truncated like the clock, never rounded up into the next day
+const dayHover = clockOfDayPos;
 const pctFmt = (v: number) => `${Math.round(v * 100)}%`;
 const rateFmt = (v: number) => (Number.isInteger(v) ? formatNum(v) : v < 10 ? v.toFixed(1) : formatNum(Math.round(v)));
 
@@ -562,6 +632,70 @@ interface TribeRow {
   pos: { x: number; y: number };
 }
 
+// ------------------------------------------------------------------ evolution headline
+
+/** What "Highest generation" means, in plain words (the key number's tooltip). */
+const GENERATION_TIP =
+  'How far down the family tree the newest creatures alive are. The first creatures are generation 0, their babies generation 1, their grandchildren generation 2, and so on.';
+
+/**
+ * The "How they're changing" block: the evolution headline (each changed trait is a link that opens its Genes
+ * chart), what the newest generation is, and a button that colours the creatures on the map by the trait that
+ * changed most. The DOM is rebuilt only when the text changes.
+ */
+function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, onShowGene?: (gene: number) => void): { update(sim: Simulation): void } {
+  const head = h('p', 'an-evo-text');
+  head.setAttribute('aria-live', 'polite');
+  const gen = h('p', 'an-evo-gen');
+  const actions = h('div', 'an-evo-actions');
+  body.append(head, gen, actions);
+  let key = '';
+  return {
+    update(sim: Simulation): void {
+      let e: ReturnType<typeof describeEvolution>;
+      try {
+        e = describeEvolution(sim);
+      } catch {
+        return;
+      }
+      const top = e.changes[0];
+      const k = `${e.text}|${e.generation}|${top ? top.index : -1}`;
+      if (k === key) return;
+      key = k;
+      head.textContent = '';
+      for (const p of e.parts) {
+        if (!p.gene) {
+          head.append(p.text);
+          continue;
+        }
+        const gi = GENES.indexOf(p.gene);
+        const b = h('button', 'an-link an-evo-link', p.text);
+        b.type = 'button';
+        b.dataset.tip = `${GENE_WORDS[p.gene].name}: open its chart under More charts, Genes.`;
+        b.addEventListener('click', () => onGene(gi));
+        head.append(b);
+      }
+      setText(gen, e.generation);
+      actions.textContent = '';
+      const show = top ?? null;
+      if (onShowGene) {
+        const gi = show ? show.index : GENES.indexOf('speed');
+        const name = GENE_WORDS[GENES[gi]].name.toLowerCase();
+        const b = h('button', 'an-chip', `Color the map by ${name}`);
+        b.type = 'button';
+        b.dataset.tip = `Color every creature on the map by its ${name}, from low (dark blue) to high (yellow). Layers, Color by gene, picks another trait.`;
+        b.addEventListener('click', () => onShowGene(gi));
+        actions.append(b);
+      }
+      const all = h('button', 'an-link', 'See all genes');
+      all.type = 'button';
+      all.dataset.tip = 'Open the Genes chart under More charts.';
+      all.addEventListener('click', () => onGene(show ? show.index : 0));
+      actions.append(all);
+    },
+  };
+}
+
 // ------------------------------------------------------------------ panel
 
 export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPanelOptions = {}): AnalyticsPanel {
@@ -583,6 +717,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   nowB.body.append(nowText);
   let nowKey = '';
 
+  // --- how they're changing (evolution headline; each changed trait opens its Genes chart)
+  const evoB = block("How they're changing", 'an-evo');
+  const evo = createEvolutionView(evoB.body, (g) => openGene(g), opts.onShowGene);
+
   // --- key numbers
   const keyB = block('Key numbers');
   const keys = h('div', 'an-keys');
@@ -596,17 +734,19 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const spark = new Sparkline(root, { color, height: 16, zero: true });
     return { root, value, spark };
   };
-  const kPop = keyRow('Population', 'Agents alive now, and the recent trend.');
-  const kBirths = keyRow('Births per day', 'Births over the last day.');
-  const kDeaths = keyRow('Deaths per day', 'Deaths over the last day.');
+  const kPop = keyRow('Population', 'Creatures alive now, and the recent trend.');
+  const kBirths = keyRow('Births, last day', 'Births over the last day.');
+  const kDeaths = keyRow('Deaths, last day', 'Deaths over the last day.');
   const kTribes = keyRow('Tribes', 'Tribes with at least one living member.');
-  const kGen = keyRow('Highest generation', 'The highest generation among living agents. Founders are generation 0.');
-  const kInf = keyRow('Infected', 'Agents carrying a disease now.');
+  const kGen = keyRow('Highest generation', GENERATION_TIP);
+  const kInf = keyRow('Infected', 'Creatures carrying a disease now.');
   const kFood = keyRow('Food', 'Plant food on the map, as a share of what the land can hold.');
 
   // --- population chart
   const popB = block('Population');
   const popChart = new LineChart(popB.body, { height: 120, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Population over time' });
+  // data export (CSV of the history and the creatures, the open charts as a PNG): see export.ts
+  popB.body.append(buildExportBar({ getSim: () => sim, charts: container, notify: (m) => opts.onNotify?.(m) }));
 
   // --- tribes
   const triB = block('Tribes', 'an-tribes-block');
@@ -617,7 +757,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const triMore = h('button', 'an-link', '');
   triMore.type = 'button';
   triMore.hidden = true;
-  triB.body.append(triList, triEmpty, triMore);
+  // the agents in no tribe, so the members listed add up to the population shown above
+  const triLoners = h('p', 'an-empty an-tribe-loners', '');
+  triLoners.hidden = true;
+  triB.body.append(triList, triEmpty, triMore, triLoners);
   const TRIBES_SHOWN = 8;
   let showAllTribes = false;
   triMore.addEventListener('click', () => {
@@ -698,7 +841,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   ]);
 
   // vitals
-  const secVit = section('Health, energy and hunger', 'Averages over the living agents, from 0 to 100%. Hunger rises before starvation deaths do.');
+  const secVit = section('Health, energy and hunger', 'Averages over the living creatures, from 0 to 100%. Hunger rises before starvation deaths do.');
   const vitLegend = h('div', 'an-legend');
   secVit.append(vitLegend);
   renderLegend(vitLegend, [
@@ -734,7 +877,14 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   // genetics
   const secGen = section(
     'Genes',
-    'Pick a gene. The line is its average, with a band one standard deviation wide. The heat map shows how values spread over time: a band that moves means selection, a band that widens means more variety.',
+    'Pick a trait. The line is the average creature, and the shaded band around it shows how much creatures differ from each other. If the line moves, the trait is changing over the generations. If the band gets wider, the creatures are becoming more varied.',
+  );
+  secGen.append(
+    h(
+      'p',
+      'an-explain an-tech',
+      'For experts: gene values run from 0 to 1. The band is the mean plus and minus one standard deviation; "Who has which value" is a heat map of the gene distribution at each sample; "Who has which value now" is its latest histogram.',
+    ),
   );
   const geneChips = h('div', 'an-chips');
   secGen.append(geneChips);
@@ -752,14 +902,14 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const geneDesc = h('p', 'an-gene-desc');
   secGen.append(geneDesc);
   const geneLine = new LineChart(sub(secGen, 'Average and spread'), { height: 100, yMin: 0, yMax: 1, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Gene average over time' });
-  const geneHeat = new Heatmap(sub(secGen, 'Spread over time'), {
+  const geneHeat = new Heatmap(sub(secGen, 'Who has which value, over time (brighter means more creatures)'), {
     height: 110,
     xFormat: dayFmt,
     xHoverFormat: dayHover,
     yTicks: 2,
     ariaLabel: 'Gene values over time',
   });
-  const geneHist = new BarChart(sub(secGen, 'Values now'), {
+  const geneHist = new BarChart(sub(secGen, 'Who has which value now (number of creatures, by gene value 0 to 1)'), {
     height: 90,
     orientation: 'vertical',
     labelEvery: 2,
@@ -787,18 +937,34 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   });
 
   // behaviour
-  const secBeh = section('Behavior', 'What the agents are doing right now, and how many hold each role over time.');
-  const actChart = new BarChart(sub(secBeh, 'Doing now'), { height: 190, orientation: 'horizontal', color: COLORS.sage, showShare: true, ariaLabel: 'What agents are doing now' });
+  const secBeh = section('Behavior', 'What the creatures are doing right now, and how many hold each role over time.');
+  const actChart = new BarChart(sub(secBeh, 'Doing now'), { height: 190, orientation: 'horizontal', color: COLORS.sage, showShare: true, ariaLabel: 'What creatures are doing now' });
   const roleWrap = sub(secBeh, 'Roles over time');
   const roleChart = new StackedAreaChart(roleWrap, { height: 130, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Roles over time' });
   const roleLegend = h('div', 'an-legend');
   roleWrap.append(roleLegend);
 
+  // axis units, and x ticks on the clock's days and hours ("Day 3", "12:00", never "Day 1.32")
+  const axes: [LineChart | StackedAreaChart | Heatmap, string][] = [
+    [popChart, 'creatures'],
+    [bdChart, 'per day'],
+    [vitChart, 'average, % of full'],
+    [foodChart, 'food units'],
+    [fertChart, 'average soil fertility'],
+    [tribeChart, 'members'],
+    [deathChart, 'deaths per day'],
+    [geneLine, 'gene value (0 to 1)'],
+    [geneHeat, 'gene value (0 to 1)'],
+    [roleChart, 'creatures'],
+  ];
+  for (const [c, yLabel] of axes) c.setOptions({ yLabel, xTicks: dayTicks });
+  geneHist.setOptions({ yLabel: 'creatures' });
+
   // ------------------------------------------------------------------ state
   let sim: Simulation | null = null;
   let lastTick = -1;
+  let lastAlive = -1;
   let lastKey = '';
-  let lastTribeT = -Infinity;
   let view: { samples: StatsSample[]; x: Float64Array; key: string } | null = null;
 
   function selectGene(i: number): void {
@@ -809,11 +975,22 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   }
   multis[0].cell.classList.add('an-on');
 
+  /** Open "More charts" and the Genes chart on gene i, and bring it into view (the headline's trait links). */
+  function openGene(i: number): void {
+    more.open = true;
+    const d = secGen.parentElement as HTMLDetailsElement | null;
+    if (d) d.open = true;
+    selectGene(i);
+    if (sim) update(sim, true);
+    const target = d ?? secGen;
+    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    chipEls[i]?.focus({ preventScroll: true });
+  }
+
   function refresh(force: boolean): void {
     if (sim) update(sim, force);
   }
 
-  let lastSlowT = -Infinity;
   let landShare = '';
   let landTitle = '';
 
@@ -834,27 +1011,32 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   function updateKeys(s: Simulation): void {
     const sum = currentSummary(s);
     setText(kPop.value, fmtInt(sum.population));
-    kPop.root.dataset.tip = `Agents alive now, and the recent trend. The highest so far was ${fmtInt(sum.peakPopulation)}, on day ${dayOfTick(s, sum.peakTick)}.`;
-    // in the first hours a rate per day would be extrapolated from a few ticks: show the counts so far
-    const young = s.state.tick < Math.max(1, s.config.dayLength || 600) / 4;
-    setText(kBirths.value, young ? `${fmtInt(sum.totalBirths)} so far` : rateFmt(sum.birthsPerDay));
-    kBirths.root.dataset.tip = young ? 'Births since the start. The rate per day shows once the run is a few hours old.' : `Births over the last day. ${fmtInt(sum.totalBirths)} since the start.`;
-    setText(kDeaths.value, young ? `${fmtInt(sum.totalDeaths)} so far` : rateFmt(sum.deathsPerDay));
-    kDeaths.root.dataset.tip = young ? 'Deaths since the start. The rate per day shows once the run is a few hours old.' : `Deaths over the last day. ${fmtInt(sum.totalDeaths)} since the start.`;
+    kPop.root.dataset.tip = `Creatures alive now, and the recent trend. The highest so far was ${fmtInt(sum.peakPopulation)}, on day ${dayOfTick(s, sum.peakTick)}.`;
+    // counts over the last day, the same window and numbers as the "Now" sentence (lastDayFlows); in the first
+    // day that window is the whole run, so the counts are the totals so far
+    const flows = lastDayFlows(s);
+    const young = !flows || flows.sinceStart;
+    const nb = flows ? flows.births : sum.totalBirths;
+    const nd = flows ? flows.deaths : sum.totalDeaths;
+    setText(kBirths.value, young ? `${fmtInt(nb)} so far` : fmtInt(nb));
+    kBirths.root.dataset.tip = young
+      ? 'Births since the start (the run is less than a day old). The trend line is the birth rate per day.'
+      : `Births over the last day, ${fmtInt(sum.totalBirths)} since the start. The trend line is the birth rate per day.`;
+    setText(kDeaths.value, young ? `${fmtInt(nd)} so far` : fmtInt(nd));
+    kDeaths.root.dataset.tip = young
+      ? 'Deaths since the start (the run is less than a day old). The trend line is the death rate per day.'
+      : `Deaths over the last day, ${fmtInt(sum.totalDeaths)} since the start. The trend line is the death rate per day.`;
     setText(kTribes.value, fmtInt(sum.tribes));
     setText(kGen.value, fmtInt(sum.maxGeneration));
-    kGen.root.dataset.tip = `The highest generation among living agents (average ${sum.meanGeneration.toFixed(1)}). Founders are generation 0.`;
+    kGen.root.dataset.tip = `${GENERATION_TIP} The average creature alive is generation ${sum.meanGeneration.toFixed(1)}.`;
     setText(kInf.value, sum.population && sum.infected ? `${fmtInt(sum.infected)} (${formatPct(sum.infected / sum.population)})` : fmtInt(sum.infected));
     kInf.root.classList.toggle('an-alert', sum.infected > 0 && sum.infected >= sum.population * 0.1);
     setText(kFood.value, landShare);
     kFood.root.dataset.tip = landTitle;
   }
 
-  /** The parts that scan every tile (the sentences and the food share): about once a second. */
-  function updateSlow(s: Simulation, force: boolean): void {
-    const now = typeof performance !== 'undefined' ? performance.now() : 0;
-    if (!force && now - lastSlowT < 900) return;
-    lastSlowT = now;
+  /** The parts that scan every tile (the sentences and the food share), about 2 ms on a full map. */
+  function updateSlow(s: Simulation): void {
     const { food, capacity } = landFood(s);
     landShare = capacity > 0 ? `${Math.round((100 * food) / capacity)}%` : fmtInt(food);
     landTitle = `Plant food on the map (${formatNum(Math.round(food))} units), as a share of what the land can hold.`;
@@ -866,6 +1048,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     setText(triCount, list.length ? String(list.length) : '');
     triEmpty.hidden = list.length > 0;
     triEmpty.textContent = s.config.tribesEnabled ? 'No tribes yet.' : 'Tribes are turned off in this run.';
+    let loners = 0;
+    for (const a of s.state.agents) if (a.alive && a.tribeId === NONE) loners++;
+    triLoners.hidden = !list.length || loners === 0;
+    setText(triLoners, loners ? `Plus ${plural(loners, 'creature')} on ${loners === 1 ? 'its' : 'their'} own, in no tribe.` : '');
     const shown = showAllTribes ? list : list.slice(0, TRIBES_SHOWN);
     triMore.hidden = list.length <= TRIBES_SHOWN;
     setText(triMore, showAllTribes ? 'Show fewer' : `Show all ${list.length} tribes`);
@@ -876,8 +1062,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       if (!row) triRows.set(t.id, (row = makeTribeRow()));
       row.pos.x = t.x;
       row.pos.y = t.y;
-      const c = tribeColor(t.hue);
-      if (row.sw.style.background !== c) row.sw.style.background = c;
+      paintTribeSwatch(row.sw, t.hue);
       setText(row.name, t.name);
       setText(row.count, `${plural(t.members, 'member')}, ${fmtInt(t.stored)} food`);
       setText(row.rel, t.relations);
@@ -922,7 +1107,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
         overlay: mean,
         overlayLabel: 'Average',
         rowLabel: (r) => `Value ${(r / HIST_BINS).toFixed(1)} to ${((r + 1) / HIST_BINS).toFixed(1)}`,
-        valueLabel: (v) => `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}% of agents`,
+        valueLabel: (v) => `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}% of creatures`,
       },
       gkey,
     );
@@ -938,19 +1123,20 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     if (s !== sim) {
       sim = s;
       force = true;
-      lastTribeT = -Infinity;
-      lastSlowT = -Infinity;
     }
     const tick = s.state.tick;
-    if (!force && tick === lastTick) return;
+    // a spawn or removal while paused changes the population without a tick: refresh then too
+    let alive = 0;
+    for (const a of s.state.agents) if (a.alive) alive++;
+    if (!force && tick === lastTick && alive === lastAlive) return;
     lastTick = tick;
-    updateSlow(s, force);
+    lastAlive = alive;
+    // "Now", Key numbers and the tribe list are read in one pass, at the same tick (and the app writes the
+    // top bar's population in the same frame), so every population figure on screen agrees
+    updateSlow(s);
     updateKeys(s);
-    const now = typeof performance !== 'undefined' ? performance.now() : 0;
-    if (force || now - lastTribeT > 450) {
-      lastTribeT = now;
-      updateTribes(s);
-    }
+    updateTribes(s);
+    evo.update(s);
     const st = s.state.stats;
     const all = st.samples;
     const n0 = all.length;
@@ -1084,7 +1270,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     renderLegend(tribeLegend, top.length || anyOther ? tLegend : [], 'No tribes have formed yet.');
 
     // deaths by cause (per day, 1-day window)
-    const totals: Record<DeathCause, number> = { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0 };
+    const totals: Record<DeathCause, number> = { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0, smitten: 0 };
     for (const sm of all) for (const c of DEATH_CAUSES) totals[c] += sm.deathsByCause[c] ?? 0;
     for (const c of DEATH_CAUSES) totals[c] += st.counters.deathsByCause[c] ?? 0;
     let anyDeath = false;
