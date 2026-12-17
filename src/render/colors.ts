@@ -188,13 +188,20 @@ export function tribeMarkPath(ctx: CanvasRenderingContext2D, mark: TribeMark, x:
   ctx.closePath();
 }
 
-/** Draw a tribe marker: tribe colour with a dark outline (any transform; `px` is one screen pixel). */
+/**
+ * Draw a tribe marker like the label text beside it: a dark halo, the tribe colour, and a thin light rim
+ * so it never reads as an agent body (any transform; `px` is one screen pixel).
+ */
 export function drawTribeMark(ctx: CanvasRenderingContext2D, hue: number, x: number, y: number, r: number, px = 1): void {
   tribeMarkPath(ctx, tribeMark(hue), x, y, r);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3.2 * px;
+  ctx.strokeStyle = PAL.ink;
+  ctx.stroke();
   ctx.fillStyle = tribeColor(hue);
   ctx.fill();
-  ctx.lineWidth = 1.2 * px;
-  ctx.strokeStyle = PAL.ink;
+  ctx.lineWidth = 1.1 * px;
+  ctx.strokeStyle = PAL.text;
   ctx.stroke();
 }
 
