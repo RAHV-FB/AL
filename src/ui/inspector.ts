@@ -471,6 +471,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
         const day = deathTick >= 0 ? dayOfTick(s2, deathTick) : NaN;
         const on = Number.isFinite(day) ? ` on day ${day}` : '';
         if (cause === 'removed') setText(deathLine, `Removed by you${on}, aged ${days(ageTicks, dl)}.`);
+        else if (cause === 'smitten') setText(deathLine, `Smitten by you${on}, aged ${days(ageTicks, dl)}.`);
         else setText(deathLine, `Died${on}${cause ? ` ${CAUSE_PHRASE[cause] ?? ''}` : ''}, aged ${days(ageTicks, dl)}.`);
       }
       for (const b of [bFollow, bShow, bBoost, bKill]) b.disabled = !alive;

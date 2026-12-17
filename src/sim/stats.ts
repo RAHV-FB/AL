@@ -54,7 +54,7 @@ const FOOD_TERRAIN = new Uint8Array(TERRAIN_COUNT);
 for (let t = 0; t < TERRAIN_COUNT; t++) FOOD_TERRAIN[t] = (TERRAIN_INFO[t as TerrainType]?.maxFood ?? 0) > 0 ? 1 : 0;
 
 export function emptyCauses(): Record<DeathCause, number> {
-  return { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0 };
+  return { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0, smitten: 0 };
 }
 
 export function emptyRoles(): Record<Role, number> {
@@ -315,6 +315,7 @@ const CAUSE_LABEL: Record<DeathCause, string> = {
   disease: 'disease',
   disaster: 'disasters',
   removed: 'removal by the experimenter',
+  smitten: 'smiting by the experimenter',
 };
 
 // ------------------------------------------------------------------ compaction

@@ -13,7 +13,7 @@ function fakeSample(tick: number, pop: number, births = 1, deaths = 0): StatsSam
     population: pop,
     births,
     deaths,
-    deathsByCause: { starvation: deaths, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0 },
+    deathsByCause: { starvation: deaths, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0, smitten: 0 },
     avgHealth: 0.5,
     avgEnergy: 0.5,
     avgHunger: 0.5,

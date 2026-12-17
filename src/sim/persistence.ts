@@ -83,6 +83,7 @@ const MAX_ID = 2 ** 31 - 2;
 const BIG = 1e12;
 const MAX_COORD = 1e7;
 const MAX_TILE_FOOD = 1e6;
+/** Agent records read at most (a bound on work for hostile files); loading then keeps at most config.maxAgents. */
 const MAX_AGENTS_HARD = 20_000;
 const MAX_TRIBES_HARD = 2_000;
 const MAX_DISASTERS = 1_000;
@@ -119,6 +120,42 @@ const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInt
 const has = (o: Obj, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** Why a file could not be loaded (the app words its notice from this). */
+export type LoadFailure = 'not-a-save' | 'newer-version' | 'too-large' | 'damaged';
+
+/** A fatal load problem with its reason. Other errors thrown while loading count as 'damaged'. */
+export class SaveLoadError extends Error {
+  constructor(
+    readonly reason: LoadFailure,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The reason a load failed: SaveLoadError's own, otherwise 'damaged'. */
+export function loadFailure(e: unknown): LoadFailure {
+  return e instanceof SaveLoadError ? e.reason : 'damaged';
+}
+
+/** Control characters, NUL or decoding replacement characters near the start: an image or other binary file. */
+function looksBinary(text: string): boolean {
+  const n = Math.min(text.length, 4096);
+  for (let i = 0; i < n; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 0 || c === 0xfffd || (c < 32 && c !== 9 && c !== 10 && c !== 13)) return true;
+  }
+  return false;
+}
+
+/** Where JSON.parse stopped, from its message (" (line 3, column 7)"), without echoing the file's text. */
+function jsonErrorPlace(msg: string): string {
+  const lc = /line (\d+) column (\d+)/i.exec(msg);
+  if (lc) return ` (line ${lc[1]}, column ${lc[2]})`;
+  const at = /position (\d+)/i.exec(msg);
+  return at ? ` (at character ${Number(at[1]) + 1})` : '';
+}
 
 /** Collects non-fatal repairs; aggregated per field so a broken file yields a short, readable list. */
 class Repairs {
@@ -392,32 +429,34 @@ export interface LoadOptions {
 
 /** Parse + validate a save file. Throws Error with a human-readable message on invalid input. */
 export function deserializeState(json: string, options: LoadOptions = {}): SimState {
-  if (typeof json !== 'string') throw new Error('Cannot load: save data must be JSON text.');
+  if (typeof json !== 'string') throw new SaveLoadError('not-a-save', 'Cannot load: save data must be JSON text.');
   const limit = options.maxChars ?? MAX_SAVE_CHARS;
-  if (json.length > limit) {
-    const mb = (n: number) => (n / (1024 * 1024)).toFixed(1);
-    throw new Error(`Cannot load: the file is too large (${mb(json.length)} MB; the limit is ${mb(limit)} MB).`);
-  }
+  if (json.length > limit) throw tooLarge(json.length, limit);
   const text = json.charCodeAt(0) === 0xfeff ? json.slice(1) : json; // tolerate a UTF-8 BOM
-  if (/^\s*$/.test(text)) throw new Error('Cannot load: the file is empty.');
+  if (/^\s*$/.test(text)) throw new SaveLoadError('not-a-save', 'Cannot load: the file is empty.');
+  // never echo the file's bytes back (a renamed picture would fill the message with garbage)
+  if (looksBinary(text)) throw new SaveLoadError('not-a-save', 'Cannot load: this is not a save file. It looks like binary data, such as a picture or an archive.');
 
   let root: unknown;
   try {
     root = JSON.parse(text, reviver);
   } catch (e) {
     if (e instanceof SyntaxError) {
-      throw new Error(`Cannot load: the file is not valid JSON. It may be truncated, or not a save file (${e.message}).`);
+      const where = jsonErrorPlace(e.message);
+      if (/^\s*\{/.test(text)) throw new SaveLoadError('damaged', `Cannot load: the file is not valid JSON${where}. It may be truncated or damaged.`);
+      throw new SaveLoadError('not-a-save', `Cannot load: the file is not valid JSON${where}, so it is not a save file.`);
     }
     throw new Error(`Cannot load: ${errMsg(e)}.`);
   }
   if (!isObj(root) || root.format !== SAVE_FORMAT) {
-    throw new Error(`Cannot load: this is not an Artificial Life save file (expected "format": "${SAVE_FORMAT}").`);
+    throw new SaveLoadError('not-a-save', `Cannot load: this is not an Artificial Life save file (expected "format": "${SAVE_FORMAT}").`);
   }
   const version = root.version;
   if (!isInt(version) || version < 1) throw new Error('Cannot load: the save file has no valid format version.');
   if (version > SAVE_VERSION) {
-    throw new Error(
-      `Cannot load: this save was written by a newer version of Artificial Life (save format v${version}; this build reads up to v${SAVE_VERSION}).`,
+    throw new SaveLoadError(
+      'newer-version',
+      `Cannot load: this save was made by a newer version of Artificial Life (save format v${version}; this version reads up to v${SAVE_VERSION}). Open it with the version that made it.`,
     );
   }
   if (!isObj(root.state)) throw new Error('Cannot load: the save file contains no simulation state.');
@@ -435,6 +474,12 @@ export interface SaveValidation {
   errors: string[];
   /** Non-fatal problems that loading repairs automatically. */
   warnings: string[];
+}
+
+/** The error for a file over the size limit (also used by the app before it reads a file). */
+export function tooLarge(size: number, limit = MAX_SAVE_CHARS): SaveLoadError {
+  const mb = (n: number) => (n / (1024 * 1024)).toFixed(1);
+  return new SaveLoadError('too-large', `Cannot load: the file is too large (${mb(size)} MB; the limit is ${mb(limit)} MB).`);
 }
 
 /** Check a save without loading it into a simulation. */
@@ -728,15 +773,21 @@ function sanitizeEnv(raw: unknown, config: SimConfig, r: Repairs): EnvState {
 
 // ---------------------------------------------------------------- agents
 
-/** Pass 1: keep agents with a usable identity (unique id, alive, genes, finite position). */
-function collectAgents(raw: unknown, r: Repairs): Obj[] {
+/**
+ * Pass 1: keep agents with a usable identity (unique id, alive, genes, finite position), at most `cap`
+ * of them (the population cap: the first ones in the file, so the result is deterministic). A file whose
+ * agent list cannot be read at all is refused rather than loaded as an empty world.
+ */
+function collectAgents(raw: unknown, r: Repairs, cap: number): Obj[] {
   if (!Array.isArray(raw)) {
-    r.note(raw === undefined ? 'The save has no agent list, so it loaded with no agents.' : 'The agent list was unreadable, so it loaded with no agents.');
-    return [];
+    throw new SaveLoadError(
+      'damaged',
+      `Cannot load: the save is damaged. Its agent list is ${raw === undefined ? 'missing' : 'unreadable'}, so it would load as an empty world.`,
+    );
   }
   let src: unknown[] = raw;
   if (src.length > MAX_AGENTS_HARD) {
-    r.note(`The save lists ${src.length} agents; only the first ${MAX_AGENTS_HARD} were loaded.`);
+    r.note(`The save lists ${src.length} agents; only the first ${MAX_AGENTS_HARD} were read.`);
     src = src.slice(0, MAX_AGENTS_HARD);
   }
   const seen = new Set<number>();
@@ -754,9 +805,16 @@ function collectAgents(raw: unknown, r: Repairs): Obj[] {
       out.push(a);
     }
   }
+  if (invalid && !out.length) {
+    throw new SaveLoadError('damaged', `Cannot load: the save is damaged. None of its ${src.length} agent records could be read, so it would load as an empty world.`);
+  }
   if (invalid) r.note(`Removed ${invalid} corrupt agent record${invalid === 1 ? '' : 's'} (bad id, genes or position).`);
   if (dupes) r.note(`Removed ${dupes} agent${dupes === 1 ? '' : 's'} with duplicate ids.`);
   if (dead) r.note(`Removed ${dead} dead agent${dead === 1 ? '' : 's'} from the living population.`);
+  if (out.length > cap) {
+    r.note(`The save has ${out.length} living agents, more than its population cap of ${cap}. Only the first ${cap} were loaded, so the simulation stays fast.`);
+    out.length = cap;
+  }
   return out;
 }
 
@@ -1201,7 +1259,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
   }
 
   // --- pass 1: identities, then id counters (references are validated against them)
-  const agents = collectAgents(raw.agents, r);
+  const agents = collectAgents(raw.agents, r, config.maxAgents);
   const lineage = capLineage(collectById(raw.lineage, 'lineage', Number.MAX_SAFE_INTEGER, r), r);
   const tribes = collectById(raw.tribes, 'tribe', MAX_TRIBES_HARD, r);
   let maxAgentId = 0;
