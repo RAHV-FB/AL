@@ -5,7 +5,7 @@ import { DISASTER_INFO } from '../sim/disasters';
 import { DISASTER_KINDS, type DisasterKind } from '../sim/types';
 import type { OverlayKind, ViewOptions } from '../render/renderer';
 import type { App } from './app';
-import { chips, h, icon, slider, toggle, type ToggleCtl } from './dom';
+import { chips, forPointer, h, icon, slider, toggle, type ToggleCtl } from './dom';
 import { TERRAIN_ORDER, choiceHelp, effectiveRadius, terrainColor, type ToolId } from './tools';
 import { GENES } from '../sim/types';
 import { EVOLVING_GENES, GENE_WORDS } from './evolution';
@@ -153,7 +153,7 @@ export function buildToolPanel(app: App): ToolPanel {
     el.classList.toggle('show', show);
     if (!show) return;
     title.replaceChildren(icon(t.icon, 18), h('span', null, t.name), h('kbd', { tip: 'Shortcut' }, t.key));
-    how.textContent = t.how;
+    how.textContent = forPointer(t.how);
     refreshChoice();
     const block = blocks[t.id];
     body.replaceChildren();

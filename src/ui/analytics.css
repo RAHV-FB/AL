@@ -25,7 +25,7 @@
   /* rust for text, the app's --rust-text (4.5:1 or more on the panel surfaces) */
   --_bad-text: var(--rust-text, #e2826f);
   color: var(--_text);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.5;
   min-width: 0;
   font-variant-numeric: tabular-nums;
@@ -58,7 +58,7 @@
   border: 1px solid var(--_border2);
   border-radius: 2px;
   padding: 5px 8px;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   white-space: nowrap;
   box-shadow: var(--pop-shadow, 0 6px 18px rgba(0, 0, 0, 0.35));
   color: var(--_text);
@@ -113,7 +113,7 @@
 .insp-btn,
 .ev-chip {
   font: inherit;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--_muted);
   background: transparent;
   border: 1px solid var(--_border2);
@@ -212,7 +212,7 @@ details[open] > .insp-sec-title::before {
 }
 .an-h {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   color: var(--_text);
   display: flex;
@@ -304,7 +304,7 @@ details[open] > .insp-sec-title::before {
 .an-tribe-rel {
   padding-left: 18px;
   color: var(--_muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .an-sw {
   flex: none;
@@ -333,7 +333,7 @@ details[open] > .insp-sec-title::before {
 .an-more-title {
   padding: 8px 0;
   font-weight: 600;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .an-toolbar {
   display: flex;
@@ -364,7 +364,7 @@ details[open] > .insp-sec-title::before {
 .an-gene-desc {
   margin: 0 0 8px;
   color: var(--_muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .an-gene-desc {
   margin: 6px 0 4px;
@@ -379,14 +379,14 @@ details[open] > .insp-sec-title::before {
 }
 .an-sub-title {
   color: var(--_muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   margin: 6px 0 2px;
 }
 .an-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 12px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .an-leg-item {
   display: inline-flex;
@@ -441,7 +441,7 @@ details[open] > .insp-sec-title::before {
   display: flex;
   justify-content: space-between;
   gap: 4px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .an-multi-name {
   color: var(--_muted);
@@ -490,7 +490,7 @@ details[open] > .insp-sec-title::before {
   min-width: 0;
 }
 .insp-name {
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -499,7 +499,7 @@ details[open] > .insp-sec-title::before {
 }
 .insp-badge {
   color: var(--_muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .insp-badge[hidden] {
   display: none;
@@ -561,7 +561,7 @@ details[open] > .insp-sec-title::before {
   margin-left: auto;
 }
 .insp-btn-small {
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   padding: 2px 7px;
   color: var(--_muted);
 }
@@ -579,7 +579,7 @@ details[open] > .insp-sec-title::before {
 }
 .insp-h {
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 .insp-block-body {
@@ -607,7 +607,7 @@ details[open] > .insp-sec-title::before {
 .insp-explain {
   margin: 0 0 4px;
   color: var(--_muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .insp-meter,
 .insp-trait,
@@ -634,7 +634,7 @@ details[open] > .insp-sec-title::before {
   grid-column: 2 / -1;
   margin: -7px 0 1px;
   color: var(--_muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 .insp-trait-eff[hidden] {
   display: none;
@@ -696,7 +696,7 @@ details[open] > .insp-sec-title::before {
   display: none;
   margin-left: 6px;
   color: var(--_accent);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
 }
 .insp-util.insp-on .insp-util-name {
   color: var(--_text);
@@ -717,7 +717,7 @@ details[open] > .insp-sec-title::before {
 }
 .insp-status {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--_muted);
 }
 .insp-status[hidden] {
@@ -731,7 +731,7 @@ details[open] > .insp-sec-title::before {
 }
 .insp-derived {
   color: var(--_muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   margin: 6px 0 0;
 }
 .insp-muted {
@@ -785,7 +785,7 @@ span.insp-person {
 .insp-sec-title {
   padding: 8px 0;
   font-weight: 600;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .insp-sec-body {
   display: flex;
@@ -872,7 +872,7 @@ span.insp-person {
 .ev-filter-note {
   margin: 0;
   color: var(--_muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .ev-filter-note[hidden] {
   display: none;
@@ -919,7 +919,7 @@ span.insp-person {
 }
 .ev-time {
   color: var(--_muted);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   white-space: nowrap;
 }
 .ev-jump {
@@ -977,6 +977,16 @@ span.insp-person {
   margin-top: 6px;
 }
 .an-tech {
-  font-size: 11px;
+  font-size: 0.6875rem;
   opacity: 0.85;
+}
+/* touch screens: buttons in the panels at least 44 px (Apple's minimum touch target) */
+@media (pointer: coarse) {
+  .insp-btn,
+  .an-seg,
+  .an-chip,
+  .ev-chip {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
