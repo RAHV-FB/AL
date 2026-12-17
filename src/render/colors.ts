@@ -1,4 +1,5 @@
 // OWNER: map agents engineer. Palette tokens, colour helpers, cached CSS strings, ramp tables and a flat panel.
+import { TRIBE_PALETTE, TRIBE_SLOT_COUNT, tribeSlot } from '../sim/tribePalette';
 
 /** Palette tokens shared by the canvas layers (same values as the CSS tokens of the UI). */
 export const PAL = {
@@ -77,9 +78,8 @@ export function hueColor(h: number, s: number, l: number, a = 1): string {
 }
 
 /**
- * Tribe hues are spread over the whole colour wheel by the simulation. On screen they are folded into
- * earthy bands (reds to yellows, yellow-greens to greens, a muted blue) so no tribe shows as purple,
- * magenta, cyan or teal. Order is kept, so tribes with distinct hues stay distinct.
+ * Earlier fold of the hue wheel into earthy bands (reds to yellows, yellow-greens to greens, a muted blue).
+ * Tribes no longer use it (see tribeColor); kept for callers that colour by a raw hue.
  */
 export function earthyHue(hue: number): number {
   const h = Number.isFinite(hue) ? (((hue % 360) + 360) % 360) : 0;
@@ -87,14 +87,155 @@ export function earthyHue(hue: number): number {
   return t < 55 ? t : t < 140 ? 65 + (t - 55) : 195 + (t - 140);
 }
 
-/** Tribe colour, the same everywhere (map bodies, territory, charts, swatches): hsl(earthyHue, 45%, 58%). */
+/** [r,g,b] 0..255 of each tribe colour slot, and of its darker outline shade. */
+const SLOT_RGB: number[][] = TRIBE_PALETTE.map((hex) => {
+  const v = parseInt(hex.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+});
+const SLOT_SHADE: number[][] = SLOT_RGB.map((c) => c.map((v) => Math.round(v * 0.36)));
+const tribeStrCache = new Map<number, string>();
+
+function slotCss(rgb: number[], key: number, a: number): string {
+  const ak = Math.round(Math.max(0, Math.min(1, a)) * 100);
+  const k = key * 101 + ak;
+  let v = tribeStrCache.get(k);
+  if (v === undefined) {
+    v = ak >= 100 ? `rgb(${rgb[0]},${rgb[1]},${rgb[2]})` : `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${ak / 100})`;
+    tribeStrCache.set(k, v);
+  }
+  return v;
+}
+
+/**
+ * Tribe colour, the same everywhere (map bodies, camps, territory fill and borders, minimap, legends,
+ * panels): the palette slot of the tribe's stored hue (src/sim/tribePalette.ts), a colour-blind-safe set.
+ */
 export function tribeColor(hue: number, a = 1): string {
-  return hueColor(earthyHue(hue), 0.45, 0.58, a);
+  const s = tribeSlot(hue);
+  return slotCss(SLOT_RGB[s], s, a);
 }
 
 /** Darker shade of a tribe colour, for outlines on the map. */
 export function tribeShade(hue: number, a = 1): string {
-  return hueColor(earthyHue(hue), 0.4, 0.26, a);
+  const s = tribeSlot(hue);
+  return slotCss(SLOT_SHADE[s], s + TRIBE_SLOT_COUNT, a);
+}
+
+/** [r,g,b] 0..255 of a tribe colour, written into `out` (for pixel buffers). */
+export function tribeRgb(hue: number, out: number[] = [0, 0, 0]): number[] {
+  const c = SLOT_RGB[tribeSlot(hue)];
+  out[0] = c[0];
+  out[1] = c[1];
+  out[2] = c[2];
+  return out;
+}
+
+/**
+ * Second cue besides colour (WCAG 1.4.1): every tribe colour slot also has a marker shape, drawn on the
+ * map next to the camp name and in legends and panel swatches. Slots six apart share a shape but have
+ * opposite colours.
+ */
+export type TribeMark = 'circle' | 'square' | 'triangle' | 'diamond' | 'down' | 'cross';
+const MARKS: readonly TribeMark[] = ['circle', 'square', 'triangle', 'diamond', 'down', 'cross'];
+
+export function tribeMark(hue: number): TribeMark {
+  return MARKS[tribeSlot(hue) % MARKS.length];
+}
+
+/** Add the path of a tribe marker centred on (x,y) with half-size r (call fill/stroke after). */
+export function tribeMarkPath(ctx: CanvasRenderingContext2D, mark: TribeMark, x: number, y: number, r: number): void {
+  ctx.beginPath();
+  switch (mark) {
+    case 'circle':
+      ctx.arc(x, y, r * 0.92, 0, Math.PI * 2);
+      break;
+    case 'square':
+      ctx.rect(x - r * 0.8, y - r * 0.8, r * 1.6, r * 1.6);
+      break;
+    case 'triangle':
+      ctx.moveTo(x, y - r);
+      ctx.lineTo(x + r, y + r * 0.78);
+      ctx.lineTo(x - r, y + r * 0.78);
+      break;
+    case 'down':
+      ctx.moveTo(x - r, y - r * 0.78);
+      ctx.lineTo(x + r, y - r * 0.78);
+      ctx.lineTo(x, y + r);
+      break;
+    case 'diamond':
+      ctx.moveTo(x, y - r);
+      ctx.lineTo(x + r, y);
+      ctx.lineTo(x, y + r);
+      ctx.lineTo(x - r, y);
+      break;
+    case 'cross': {
+      const w = r * 0.36;
+      ctx.moveTo(x - w, y - r);
+      ctx.lineTo(x + w, y - r);
+      ctx.lineTo(x + w, y - w);
+      ctx.lineTo(x + r, y - w);
+      ctx.lineTo(x + r, y + w);
+      ctx.lineTo(x + w, y + w);
+      ctx.lineTo(x + w, y + r);
+      ctx.lineTo(x - w, y + r);
+      ctx.lineTo(x - w, y + w);
+      ctx.lineTo(x - r, y + w);
+      ctx.lineTo(x - r, y - w);
+      ctx.lineTo(x - w, y - w);
+      break;
+    }
+  }
+  ctx.closePath();
+}
+
+/** Draw a tribe marker: tribe colour with a dark outline (any transform; `px` is one screen pixel). */
+export function drawTribeMark(ctx: CanvasRenderingContext2D, hue: number, x: number, y: number, r: number, px = 1): void {
+  tribeMarkPath(ctx, tribeMark(hue), x, y, r);
+  ctx.fillStyle = tribeColor(hue);
+  ctx.fill();
+  ctx.lineWidth = 1.2 * px;
+  ctx.strokeStyle = PAL.ink;
+  ctx.stroke();
+}
+
+const MARK_CLIP: Record<TribeMark, string> = {
+  circle: 'border-radius:50%',
+  square: 'border-radius:1px',
+  triangle: 'clip-path:polygon(50% 0,100% 90%,0 90%)',
+  down: 'clip-path:polygon(0 10%,100% 10%,50% 100%)',
+  diamond: 'clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)',
+  cross: 'clip-path:polygon(32% 0,68% 0,68% 32%,100% 32%,100% 68%,68% 68%,68% 100%,32% 100%,32% 68%,0 68%,0 32%,32% 32%)',
+};
+
+/** Inline CSS for an HTML tribe swatch: the tribe colour cut to the tribe's marker shape. */
+export function tribeSwatchStyle(hue: number): string {
+  return `background:${tribeColor(hue)};${MARK_CLIP[tribeMark(hue)]}`;
+}
+
+/** Colour an HTML swatch element as a tribe (colour and marker shape); writes only on change. */
+export function paintTribeSwatch(el: HTMLElement, hue: number): void {
+  const key = tribeSwatchStyle(hue);
+  if (el.dataset.tribeSw === key) return;
+  el.dataset.tribeSw = key;
+  const clip = MARK_CLIP[tribeMark(hue)];
+  el.style.background = tribeColor(hue);
+  el.style.borderRadius = clip.startsWith('border-radius:') ? clip.slice(14) : '0';
+  el.style.clipPath = clip.startsWith('clip-path:') ? clip.slice(10) : '';
+}
+
+/** Colour of an agent without a tribe on the map (pale, by its hue gene; same as the map bodies). */
+export function lonerColor(hue: number): string {
+  return hueColor(((hueBucket(hue) + 0.5) / HUE_BUCKETS) * 360, 0.2, 0.68);
+}
+
+/** Plain HTML swatch for an agent without a tribe (round, pale). */
+export function paintLonerSwatch(el: HTMLElement, hue: number): void {
+  const key = `l${hueBucket(hue)}`;
+  if (el.dataset.tribeSw === key) return;
+  el.dataset.tribeSw = key;
+  el.style.background = lonerColor(hue);
+  el.style.borderRadius = '50%';
+  el.style.clipPath = '';
 }
 
 /** 256-entry RGBA lookup table (Uint8ClampedArray, 1024 bytes) built from colour stops. */

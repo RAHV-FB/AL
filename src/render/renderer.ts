@@ -19,7 +19,7 @@ import { LEGEND_WIDTH, OverlayLayer } from './overlays';
 import { DisasterFx } from './effects';
 import { AgentPainter, DETAIL_ZOOM, agentRadius, type AgentColorMode } from './agents';
 import { Minimap } from './minimap';
-import { PAL, TIE, flatPanel, tribeColor, tribeShade } from './colors';
+import { PAL, TIE, drawTribeMark, flatPanel, tribeColor, tribeShade } from './colors';
 
 export type OverlayKind = 'none' | 'food' | 'fertility' | 'density' | 'territory' | 'disease' | 'climate';
 
@@ -66,6 +66,8 @@ export interface RenderStats {
 const TAU = Math.PI * 2;
 const TRAIL_N = 240;
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+/** Room (CSS px) for the tribe marker drawn before a camp name; the name shifts right by this much. */
+const CAMP_MARK_GAP = 7;
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 /** Lines between agents per frame at most (the selected agent's ties come on top). */
 const MAX_LINES = 600;
@@ -427,12 +429,15 @@ export class Renderer {
       const w = ctx.measureText(t.name).width;
       const stock = Math.round(Math.max(0, t.stockpile || 0));
       const line = stock > 0 ? `${stock.toLocaleString('en-US')} food stored` : 'No food stored';
-      const half = Math.max(w, second ? line.length * 5.8 : 0) / 2 + 3;
+      // the tribe's marker shape before the name: a second cue besides colour
+      const half = Math.max(w + 2 * CAMP_MARK_GAP, second ? line.length * 5.8 : 0) / 2 + 3;
       if (!this.painter.reserve(sx - half, sy - 2, sx + half, sy + (second ? 29 : 16))) continue;
       ctx.lineWidth = 3.2;
-      ctx.strokeText(t.name, sx, sy);
+      ctx.strokeText(t.name, sx + CAMP_MARK_GAP, sy);
       ctx.fillStyle = PAL.text;
-      ctx.fillText(t.name, sx, sy);
+      ctx.fillText(t.name, sx + CAMP_MARK_GAP, sy);
+      drawTribeMark(ctx, t.hue, sx - w / 2 - 1, sy + 7, 5);
+      ctx.strokeStyle = PAL.ink;
       if (second) {
         ctx.font = `400 11px ${FONT}`;
         ctx.lineWidth = 3;

@@ -1,4 +1,4 @@
-import { earthyHue } from '../render/colors';
+import { paintTribeSwatch, tribeColor as paletteColor } from '../render/colors';
 /**
  * Overview panel (OWNER: UI panels). From top to bottom: a few plain sentences about what is happening now
  * (describeNow), key numbers with small trend lines, one population chart, the tribes list, and the detailed
@@ -134,7 +134,7 @@ export const GENE_DESCRIPTIONS: Record<GeneName, string> = {
 
 /** Tribe colour used everywhere (map bodies, territory, charts, swatches). */
 export function tribeColor(hue: number): string {
-  return `hsl(${Math.round(earthyHue(hue))}, 45%, 58%)`;
+  return paletteColor(hue);
 }
 
 // ------------------------------------------------------------------ calendar
@@ -876,8 +876,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       if (!row) triRows.set(t.id, (row = makeTribeRow()));
       row.pos.x = t.x;
       row.pos.y = t.y;
-      const c = tribeColor(t.hue);
-      if (row.sw.style.background !== c) row.sw.style.background = c;
+      paintTribeSwatch(row.sw, t.hue);
       setText(row.name, t.name);
       setText(row.count, `${plural(t.members, 'member')}, ${fmtInt(t.stored)} food`);
       setText(row.rel, t.relations);
