@@ -97,6 +97,7 @@ export const CAUSE_LABELS: Record<DeathCause, string> = {
   disease: 'Disease',
   disaster: 'Disaster',
   removed: 'Removed by you',
+  smitten: 'Smitten by you',
 };
 export const CAUSE_COLORS: Record<DeathCause, string> = {
   starvation: COLORS.ochre,
@@ -105,6 +106,7 @@ export const CAUSE_COLORS: Record<DeathCause, string> = {
   disease: COLORS.moss,
   disaster: COLORS.water,
   removed: COLORS.sand,
+  smitten: COLORS.clay,
 };
 export const ROLE_LABELS: Record<Role, string> = { none: 'Unassigned', forager: 'Forager', warrior: 'Warrior', caretaker: 'Caretaker', explorer: 'Explorer' };
 export const ROLE_COLORS: Record<Role, string> = { none: NEUTRAL, forager: COLORS.sage, warrior: COLORS.rust, caretaker: COLORS.sand, explorer: COLORS.water };
@@ -1269,7 +1271,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     renderLegend(tribeLegend, top.length || anyOther ? tLegend : [], 'No tribes have formed yet.');
 
     // deaths by cause (per day, 1-day window)
-    const totals: Record<DeathCause, number> = { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0 };
+    const totals: Record<DeathCause, number> = { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0, smitten: 0 };
     for (const sm of all) for (const c of DEATH_CAUSES) totals[c] += sm.deathsByCause[c] ?? 0;
     for (const c of DEATH_CAUSES) totals[c] += st.counters.deathsByCause[c] ?? 0;
     let anyDeath = false;

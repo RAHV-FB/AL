@@ -18,7 +18,7 @@ function sample(tick: number, population: number, over: Partial<Record<keyof typ
     population,
     births: 0,
     deaths: 0,
-    deathsByCause: { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0 },
+    deathsByCause: { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0, smitten: 0 },
     avgHealth: 1,
     avgEnergy: 1,
     avgHunger: 0,

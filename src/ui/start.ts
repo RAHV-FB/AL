@@ -23,8 +23,12 @@ export interface StartScreen {
    */
   show(sc: ScenarioDef, seed: number | null, canGoBack: boolean, disasterRate?: number): void;
   readonly selected: ScenarioDef;
-  /** Seed in the box, or undefined for the experiment's default seed. */
+  /** Seed in the box, or undefined for the experiment's default seed (or when the box holds no valid seed). */
   readonly seed: number | undefined;
+  /** True when the box holds text that is not a seed (Start must refuse rather than use the default). */
+  readonly seedInvalid: boolean;
+  /** Put the cursor in the seed box with its text selected. */
+  focusSeed(): void;
   /** The experiment's own seed (used when the box is empty). */
   defaultSeed(sc: ScenarioDef): number;
   /** Random-disaster rate chosen with the "Random disasters" switch for the selected experiment. */
@@ -32,6 +36,8 @@ export interface StartScreen {
 }
 
 const MAX_SEED = 4294967295;
+/** What a seed may be: shown wherever a seed is typed (start screen, Settings, links) when it is not one. */
+export const SEED_RULE = 'A seed is a whole number from 0 to 4294967295.';
 
 export function defaultSeedOf(sc: ScenarioDef): number {
   const s = sc.config.seed ?? DEFAULT_CONFIG.seed;
@@ -50,7 +56,7 @@ export function disasterRateFor(sc: ScenarioDef, on: boolean): number {
   return defaultDisasterRateOf(sc) || DEFAULT_CONFIG.disasterRate;
 }
 
-/** Seed typed in the box (digits only, up to 2^32 - 1), or undefined when empty or not a number. */
+/** Seed typed in a box or a link (digits only, up to 2^32 - 1), or undefined when empty or not a seed. The one seed parser. */
 export function parseSeed(text: string): number | undefined {
   const t = text.trim();
   if (!/^\d{1,10}$/.test(t)) return undefined;
@@ -105,7 +111,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     const raw = seedInput.value.trim();
     const v = readSeed();
     seedInput.classList.toggle('bad', raw !== '' && v === undefined);
-    seedNote.textContent = raw !== '' && v === undefined ? 'A seed is a whole number from 0 to 4294967295.' : 'The same seed always gives the same world.';
+    seedNote.textContent = raw !== '' && v === undefined ? SEED_RULE : 'The same seed always gives the same world.';
   };
   seedInput.addEventListener('input', () => {
     paintSeedNote();
@@ -260,6 +266,13 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     },
     get seed() {
       return readSeed();
+    },
+    get seedInvalid() {
+      return seedInput.value.trim() !== '' && readSeed() === undefined;
+    },
+    focusSeed() {
+      seedInput.focus();
+      seedInput.select();
     },
     defaultSeed: defaultSeedOf,
     get disasterRate() {

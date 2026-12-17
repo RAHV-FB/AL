@@ -39,7 +39,7 @@ function slug(name: string): string {
 }
 
 const ROLES_ORDER: Role[] = ['forager', 'warrior', 'caretaker', 'explorer', 'none'];
-const CAUSE_COLUMN: Record<string, string> = { removed: 'removed_by_user' };
+const CAUSE_COLUMN: Record<string, string> = { removed: 'removed_by_user', smitten: 'smitten_by_user' };
 
 /** Column names of the time-series CSV that do not depend on the run (the per-tribe columns follow them). */
 export function timeSeriesBaseHeader(): string[] {

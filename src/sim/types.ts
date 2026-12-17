@@ -110,8 +110,9 @@ export const ACTIONS: ActionKind[] = [
   'share', 'mate', 'socialize', 'gohome', 'deposit', 'withdraw',
 ];
 
-export type DeathCause = 'starvation' | 'old_age' | 'combat' | 'disease' | 'disaster' | 'removed';
-export const DEATH_CAUSES: DeathCause[] = ['starvation', 'old_age', 'combat', 'disease', 'disaster', 'removed'];
+/** 'removed': the Remove agents tool; 'smitten': Smite (Shift+click with Bless or smite, or the inspector's button). */
+export type DeathCause = 'starvation' | 'old_age' | 'combat' | 'disease' | 'disaster' | 'removed' | 'smitten';
+export const DEATH_CAUSES: DeathCause[] = ['starvation', 'old_age', 'combat', 'disease', 'disaster', 'removed', 'smitten'];
 
 export type Role = 'none' | 'forager' | 'warrior' | 'caretaker' | 'explorer';
 

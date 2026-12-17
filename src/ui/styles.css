@@ -676,6 +676,13 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .key-sep { color: var(--faint); font-size: 0.75rem; }
 .modal-note { margin: 12px 0 0; color: var(--muted); font-size: 0.78125rem; }
 
+/* confirmation dialog (confirm.ts) */
+.confirm-back { z-index: 80; }
+.modal.confirm { width: min(460px, 92vw); }
+.confirm h2 { margin: 0; font-size: 16px; }
+.confirm-msg { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
 /* drag and drop */
 .drop { position: fixed; inset: 0; z-index: 70; display: none; place-items: center; background: rgba(12, 11, 10, 0.78); pointer-events: none; }
 .drop.show { display: grid; }

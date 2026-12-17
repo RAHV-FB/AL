@@ -264,8 +264,8 @@ export function applyIntervention(sim: Simulation, raw: Intervention): void {
     case 'killAgent': {
       const a = sim.getAgent(iv.id);
       if (!a) break;
-      sim.killAgent(a, 'removed');
-      sim.log('intervention', 'bad', `${a.name} was removed.`, { x: a.x, y: a.y, agentId: a.id });
+      sim.killAgent(a, 'smitten');
+      sim.log('intervention', 'bad', `${a.name} was smitten.`, { x: a.x, y: a.y, agentId: a.id });
       break;
     }
     case 'boostAgent': {

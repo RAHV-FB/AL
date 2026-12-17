@@ -30,7 +30,7 @@ The app is written in TypeScript with Vite and Canvas 2D and has no runtime depe
 
 ## Controls
 
-The app opens on a start screen. It lists the experiments, shows the description of the selected one and what to watch for, and previews its world, paused, on the map behind the list. Type a seed or leave the box empty for the experiment's own seed, switch random disasters on or off (it starts at the experiment's own setting, and Restart and Replay keep your choice), then press Start. A run starts at 1× (30 ticks per second). The start screen can also load a saved world and show the keyboard shortcuts, and the experiment name in the top bar brings it back. A link ending in `#run` skips it and starts the experiment you ran last (Garden of Eden the first time), and `#run=<id>&seed=<n>` starts a given experiment and seed.
+The app opens on a start screen. It lists the experiments, shows the description of the selected one and what to watch for, and previews its world, paused, on the map behind the list. Type a seed (a whole number from 0 to 4294967295) or leave the box empty for the experiment's own seed, switch random disasters on or off (it starts at the experiment's own setting, and Restart and Replay keep your choice), then press Start. Start refuses a seed that is not valid instead of quietly using another one; the seed box in Settings works the same way. A run starts at 1× (30 ticks per second). The start screen can also load a saved world and show the keyboard shortcuts, and the experiment name in the top bar brings it back. A link ending in `#run` skips it and starts the experiment you ran last (Garden of Eden the first time), and `#run=<id>&seed=<n>` starts a given experiment and seed. If the link names an experiment this version does not have, or a seed that is not valid, a notice says what was used instead. Changing the link while the app is open starts that experiment and seed, after asking if a run would be replaced.
 
 Hover over a control to see what it does, or press `H` for the list of controls.
 
@@ -82,9 +82,9 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 - `6` Fertilize: make the soil richer, so tiles hold more food and regrow faster. This also repairs overgrazed land.
 - `7` Paint terrain: change the land under the circle to the chosen terrain, including impassable walls and deep water.
 - `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. A button in the options starts it on the whole map instead; a meteor always strikes one spot.
-- `9` Bless or smite: click an agent to fully heal, feed and rest it, or `Shift`+click it to kill it.
+- `9` Bless or smite: click an agent to fully heal, feed and rest it, or `Shift`+click it to kill it. Its death is recorded as "Smitten by you", apart from agents taken away with Remove agents ("Removed by you").
 
-Add agents, Disaster and the painting tools draw a circle that shows where they act. Remove agents, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, each edit advances it by one tick so you can see the result.
+Add agents, Disaster and the painting tools draw a circle that shows where they act. Remove agents, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.
 
 ### Screen
 
@@ -288,7 +288,7 @@ Your interventions, parameter changes included, are recorded with their ticks in
 
 A save file is a JSON snapshot of `SimState`, tagged with `"format": "artificial-life-save"` and a `version` (`SAVE_VERSION`). Typed arrays are base64-encoded, and NaN and ±Infinity are tagged.
 
-Loading treats the file as untrusted. The loader enforces a size limit, checks the format and version, then validates every field. Damaged values are repaired, and unusable files are rejected with a readable message. The loader lists each repair (`deserializeState(json, { warnings })`), and the app shows them in a warning toast, with the full list in the browser console, so a damaged file never loads silently.
+Loading treats the file as untrusted. The loader enforces a size limit, checks the format and version, then validates every field. Damaged values are repaired, and unusable files are rejected with a message that says why: not a save file, made by a newer version, too large (checked before the file is read), or damaged. A save whose agent list cannot be read is refused rather than loaded as an empty world, and a save with more living agents than its population cap loads only the first ones up to the cap, with a notice. Before a load replaces a run in progress, the app asks, and offers to save the current world first. The loader lists each repair (`deserializeState(json, { warnings })`), and the app shows them in a warning toast, with the full list in the browser console, so a damaged file never loads silently.
 
 Saving, loading and continuing gives the same simulation as never saving, event log included. The save holds the epidemic and diplomacy bookkeeping, the interventions not yet applied and an unfinished "replay my interventions". `tests/determinism.test.ts`, `tests/persistence.test.ts` and `tests/lead-*.test.ts` cover this.
 

@@ -209,23 +209,10 @@ export class Simulation {
 
     // 1. scheduled + replayed + user interventions. Nothing iterates the agent array yet, so agents they
     //    spawn join the world at once: later interventions of this tick (remove, paint, …), the agent
-    //    loop and the tribe recount all see them. Deaths are still flushed at the end of the tick.
-    this.intervening = true;
-    if (s.scheduled.length) this.processScheduled();
-    const rq = s.pendingReplay;
-    if (rq) {
-      while (rq.length && rq[0].tick <= s.tick) {
-        const r = rq.shift()!;
-        this.applyRecorded(r.intervention);
-      }
-      if (!rq.length) delete s.pendingReplay;
-    }
-    const q = s.pendingQueue;
-    if (q) {
-      delete s.pendingQueue;
-      for (const iv of q) this.applyRecorded(iv);
-    }
-    this.intervening = false;
+    //    loop and the tribe recount all see them. Agents they kill leave the world right after this phase,
+    //    as they do when the interventions were applied while paused (applyPending).
+    this.applyDue();
+    if (this.deadThisTick) this.flush();
 
     // 2-4. environment
     updateEnvironment(this);
@@ -265,6 +252,52 @@ export class Simulation {
     this.stepping = false;
   }
 
+  /**
+   * Phase 1 of a tick: scheduled scenario events and replayed entries due now, then the user's queue.
+   * Safe to run more than once in a tick (applyPending, then step): what was applied is gone from the
+   * queues and fired scheduled events are not fired again.
+   */
+  private applyDue(): void {
+    const s = this.state;
+    this.intervening = true;
+    try {
+      if (s.scheduled.length) this.processScheduled();
+      const rq = s.pendingReplay;
+      if (rq) {
+        while (rq.length && rq[0].tick <= s.tick) {
+          const r = rq.shift()!;
+          this.applyRecorded(r.intervention);
+        }
+        if (!rq.length) delete s.pendingReplay;
+      }
+      const q = s.pendingQueue;
+      if (q) {
+        delete s.pendingQueue;
+        for (const iv of q) this.applyRecorded(iv);
+      }
+    } finally {
+      this.intervening = false;
+    }
+  }
+
+  /**
+   * Apply queued interventions now, without advancing time: while paused, edits show at once and the
+   * tick stays put. This is exactly phase 1 of the coming step() (same order, same tick, recorded the
+   * same way, and the agents it kills leave the world at once), so a run edited while paused replays
+   * identically, and a save taken meanwhile continues identically too.
+   */
+  applyPending(): void {
+    if (this.stepping) return;
+    if (!this.state.pendingQueue?.length) return;
+    this.stepping = true;
+    try {
+      this.applyDue();
+    } finally {
+      this.stepping = false;
+    }
+    if (this.deadThisTick) this.flush();
+  }
+
   /** Run n ticks (headless). */
   run(n: number): void {
     for (let i = 0; i < n; i++) this.step();
@@ -279,7 +312,9 @@ export class Simulation {
         if (ev.repeat && ev.repeat > 0) ev.tick += ev.repeat;
       }
     }
-    s.scheduled = s.scheduled.filter((e) => e.tick >= s.tick);
+    // every event due now has fired (a repeating one moved on), so keep only later ones: a second
+    // pass in the same tick (applyPending, then step) must not fire them again
+    s.scheduled = s.scheduled.filter((e) => e.tick > s.tick);
   }
 
   /**
