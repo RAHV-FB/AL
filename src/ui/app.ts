@@ -4,7 +4,7 @@ import { Simulation } from '../sim/simulation';
 import { SCENARIOS } from '../sim/presets';
 import { DEFAULT_CONFIG } from '../sim/config';
 import { SEASON_NAMES, TERRAIN_INFO } from '../sim/constants';
-import { deserializeState, serializeSim } from '../sim/persistence';
+import { deserializeState, loadFailure, MAX_SAVE_CHARS, serializeSim, tooLarge } from '../sim/persistence';
 import type { DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
@@ -16,7 +16,8 @@ import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effect
 import { PopulationDesigner } from './designer';
 import { OVERLAYS, VIEW_TOGGLES, applyConnections, buildLayersMenu, buildToolPanel, viewPrefs, type LayersMenu, type ToolPanel } from './controls';
 import { buildSettings, type SettingsDrawer } from './settings';
-import { buildStartScreen, defaultSeedOf, parseSeed, type StartScreen } from './start';
+import { buildStartScreen, defaultSeedOf, parseSeed, SEED_RULE, type StartScreen } from './start';
+import { askConfirm, confirmOpen } from './confirm';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
@@ -46,6 +47,7 @@ const DEATH_LABEL: Record<DeathCause, string> = {
   disease: 'died of disease',
   disaster: 'was killed by a disaster',
   removed: 'was removed',
+  smitten: 'was smitten',
 };
 
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -64,14 +66,21 @@ interface DragState {
 }
 
 /** URL hash options: #run starts the default experiment at once; #run=<id>&seed=<n> picks one. */
-function readHash(): { run: string | null; seed: number | undefined } {
+function readHash(): { run: string | null; seed: number | undefined; seedText: string | null } {
   try {
     const p = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-    return { run: p.has('run') ? (p.get('run') ?? '') : null, seed: parseSeed(p.get('seed') ?? '') };
+    const seedText = p.get('seed');
+    return { run: p.has('run') ? (p.get('run') ?? '') : null, seed: parseSeed(seedText ?? ''), seedText };
   } catch {
-    return { run: null, seed: undefined };
+    return { run: null, seed: undefined, seedText: null };
   }
 }
+
+/** Text from a link or a file, cut short for a notice. */
+const quoteShort = (t: string): string => `"${t.length > 40 ? `${t.slice(0, 40)}…` : t}"`;
+
+/** A link's seed that was given but is not a seed (empty counts as not given). */
+const badHashSeed = (hash: { seed: number | undefined; seedText: string | null }): boolean => hash.seed === undefined && (hash.seedText ?? '').trim() !== '';
 
 export class App {
   sim!: Simulation;
@@ -274,11 +283,57 @@ export class App {
     } else {
       this.openStart();
     }
+    this.noteHashFallbacks(hash, first);
+    window.addEventListener('hashchange', () => void this.onHashChange());
     requestAnimationFrame(this.frame);
   }
 
   get camera(): Camera {
     return this.renderer.camera;
+  }
+
+  /** Say what was used instead when the link at load named an unknown experiment or an invalid seed. */
+  private noteHashFallbacks(hash: ReturnType<typeof readHash>, sc: ScenarioDef): void {
+    const said: string[] = [];
+    if (hash.run && !SCENARIOS.some((s) => s.id === hash.run)) said.push(`This version has no experiment ${quoteShort(hash.run)}, so ${sc.name} was opened instead.`);
+    if (badHashSeed(hash)) said.push(`${quoteShort(hash.seedText ?? '')} is not a seed (${SEED_RULE.replace(/^A seed is /, 'it must be ').replace(/\.$/, '')}), so the experiment's own seed ${this.sim.config.seed} was used.`);
+    if (said.length) this.toaster.show(said.join(' '), { kind: 'bad', title: 'Part of the link was not understood.', timeout: 12000 });
+  }
+
+  /** The address's #run=<id>&seed=<n> changed while the app is open: start that run (after asking, if one is going). */
+  private async onHashChange(): Promise<void> {
+    const hash = readHash();
+    if (!hash.run) return; // no experiment named (#run alone only matters when the page opens)
+    const sc = SCENARIOS.find((s) => s.id === hash.run);
+    if (!sc) {
+      this.toaster.show(`This version has no experiment ${quoteShort(hash.run)}. Your current run goes on.`, { kind: 'bad', title: 'The link was not understood.', timeout: 9000 });
+      return;
+    }
+    if (badHashSeed(hash)) {
+      this.toaster.show(`${quoteShort(hash.seedText ?? '')} is not a seed. ${SEED_RULE} Your current run goes on.`, { kind: 'bad', title: 'The link was not understood.', timeout: 9000 });
+      return;
+    }
+    const seed = hash.seed ?? defaultSeedOf(sc);
+    if (!(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it'))) return;
+    this.startScenario(sc, { seed });
+  }
+
+  /**
+   * Ask before something replaces a run in progress (loading a save, following a link). Resolves true at
+   * once when there is nothing to lose; with "Save mine first" the current world is downloaded before.
+   */
+  private async confirmReplace(question: string, okLabel: string): Promise<boolean> {
+    if (!this.hasRun || this.sim.tick === 0) return true;
+    const choice = await askConfirm({
+      title: question,
+      message: `This replaces your current run (${this.scenario.name}, day ${fmtInt(Math.floor(this.sim.state.env.day) + 1)}). Anything you have not saved is lost.`,
+      ok: okLabel,
+      alt: 'Save mine first',
+      cancel: 'Keep my run',
+    });
+    if (choice === 'cancel') return false;
+    if (choice === 'alt') this.save();
+    return true;
   }
 
   /** The world on screen: the start screen preview while it is open, else the current run. */
@@ -517,6 +572,12 @@ export class App {
 
   /** Start the experiment chosen on the start screen (same as pressing Start). */
   begin(): void {
+    if (this.startOpen && this.start.seedInvalid) {
+      // never start with a different seed than the one typed: say why and let it be fixed
+      this.toaster.show(SEED_RULE, { kind: 'bad', title: 'Fix the seed first.', timeout: 6000 });
+      this.start.focusSeed();
+      return;
+    }
     const sc = this.startOpen ? this.start.selected : this.scenario;
     const want = this.startOpen ? (this.start.seed ?? defaultSeedOf(sc)) : this.sim.config.seed;
     let sim: Simulation | null = null;
@@ -615,6 +676,13 @@ export class App {
     return true;
   }
 
+  /** "Reset to experiment defaults" needs the experiment's starting rules, which this app lacks for an unknown save. */
+  refuseUnknownDefaults(): boolean {
+    if (!this.unknownScenario) return false;
+    this.toaster.show(`This save comes from an experiment this version does not have ("${this.sim.state.scenarioId}"), so its starting rules are unknown. Change the rules one by one instead.`, { kind: 'bad', title: 'Cannot reset the rules.', timeout: 9000 });
+    return true;
+  }
+
   restart(seed: number = this.sim.config.seed): void {
     if (this.refuseUnknownScenario('restart')) return;
     if (this.startScenario(this.scenario, { seed, quiet: true })) this.confirm(`Restarted ${this.scenario.name} with seed ${seed}.`);
@@ -697,7 +765,39 @@ export class App {
     input.click();
   }
 
+  /** True while a file is being read, checked or confirmed (a second load waits its turn by being ignored). */
+  private loading = false;
+
   async loadFile(file: File): Promise<void> {
+    if (this.loading || confirmOpen()) return;
+    this.loading = true;
+    try {
+      await this.loadFileNow(file);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  /** A file was refused: say why, in words that match the reason, and that the current run is untouched. */
+  private loadRefused(file: File, err: unknown): void {
+    const why = loadFailure(err);
+    const title =
+      why === 'newer-version' ? `${file.name} was made by a newer version.`
+      : why === 'too-large' ? `${file.name} is too large to load.`
+      : why === 'not-a-save' ? `${file.name} is not an Artificial Life save.`
+      : `${file.name} is damaged and cannot be loaded.`;
+    let msg = errMsg(err).replace(/^Cannot load: /, '');
+    msg = msg.charAt(0).toUpperCase() + msg.slice(1);
+    console.info('Rejected save file:', errMsg(err));
+    this.toaster.show(this.hasRun ? `${msg} Your current run was not changed.` : msg, { kind: 'error', title, timeout: 10000 });
+  }
+
+  private async loadFileNow(file: File): Promise<void> {
+    // check the size before reading: a huge file would be read whole into memory first
+    if (file.size > MAX_SAVE_CHARS) {
+      this.loadRefused(file, tooLarge(file.size));
+      return;
+    }
     let text: string;
     try {
       text = await file.text();
@@ -711,8 +811,12 @@ export class App {
       const state = deserializeState(text, { warnings });
       sim = Simulation.fromState(state);
     } catch (err) {
-      console.info('Rejected save file:', errMsg(err));
-      this.toaster.show(errMsg(err), { kind: 'error', title: `${file.name} is not an Artificial Life save.`, timeout: 9000 });
+      this.loadRefused(file, err);
+      return;
+    }
+    const savedDay = Math.floor(sim.state.env.day) + 1;
+    if (!(await this.confirmReplace(`Load ${file.name} (day ${fmtInt(savedDay)}, ${plural(sim.state.agents.length, 'agent')})?`, 'Load it'))) {
+      this.confirm('Nothing was loaded. Your run goes on.');
       return;
     }
     const id = sim.state.scenarioId;
@@ -835,7 +939,7 @@ export class App {
   /** The single path for world changes: queue on the simulation (deterministic, recorded, replayable). */
   enqueue(iv: Intervention): void {
     this.sim.enqueue(iv);
-    // while paused, advance one tick at the end of the frame so edits become visible
+    // while paused, apply it at the end of the frame (without advancing time) so edits show at once
     if (!this.running) this.needsApply = true;
   }
 
@@ -1497,8 +1601,8 @@ export class App {
           }
         }
       } else if (this.needsApply) {
-        this.sim.step();
-        ticks++;
+        // paused: the edit takes effect now, and the clock stays where it is
+        this.sim.applyPending();
       }
     } catch (err) {
       this.onSimError(err);
