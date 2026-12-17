@@ -92,7 +92,7 @@ The side panel has three tabs:
 
 - Overview: a few sentences about what is happening now, key numbers with trend lines, the population chart and the list of tribes. More charts open below it: births and deaths, health, energy and hunger, food and soil, tribe sizes, causes of death, gene distributions over time and behavior, over all days or the last 20, 5 or 1.
 - Agent: the selected agent's current action and needs, the options it weighed, the agents it knows, its family, genes, skills and life story, with buttons to follow, bless or smite it.
-- Events: a chronicle you can filter by kind of event. Click an event to see where it happened.
+- Events: a chronicle you can filter by kind of event. Click an event to see where it happened. Your own interventions are filed under You, and the experiment's setup and scripted events under Scenario. A brush drag is one entry with its totals, and actions with no effect (such as removing food from bare ground) are not logged. Each disaster has one entry when it starts, with its area, and one when it ends, with the deaths of its kind in its area. From the first minute the log also notes firsts (the first birth, the first grandchildren, the first deaths from hunger, fights and disease), population doublings and halvings, and a short summary of each day.
 
 The Settings drawer holds:
 
@@ -234,7 +234,7 @@ src/
     disasters.ts     droughts, blights, blooms, plagues, meteors, cold snaps
     disease.ts       infection, transmission, recovery and immunity
     interventions.ts every user or scenario action: validated, logged, explained
-    stats.ts         sampled statistics and milestone events
+    stats.ts         sampled statistics and milestone events; chronicle.ts adds firsts and daily summaries
     presets.ts       the seven experiments
     persistence.ts   save files: serialize, validate, repair
     spatial.ts       uniform-grid spatial hash; names.ts generates names
