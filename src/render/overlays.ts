@@ -11,7 +11,7 @@
  */
 import type { Simulation } from '../sim/simulation';
 import { TERRAIN, type Tribe } from '../sim/types';
-import { hslToRgb, hueColor, makeRamp, type Ramp, earthyHue } from './colors';
+import { makeRamp, type Ramp, drawTribeMark, tribeColor, tribeRgb } from './colors';
 import type { OverlayKind } from './renderer';
 
 /** Width of the overlay legend panel (CSS px). */
@@ -304,8 +304,8 @@ export class OverlayLayer {
       if (id !== lastId) {
         lastId = id;
         const tr = sim.getTribe(id);
-        // the tribe colour used everywhere: hsl(hue, 45%, 58%)
-        hslToRgb(earthyHue(tr ? tr.hue : (id * 137.5) % 360), 0.45, 0.58, this.rgb);
+        // the tribe colour used everywhere (colors.ts tribeColor)
+        tribeRgb(tr ? tr.hue : (id * 137.5) % 360, this.rgb);
         lr = this.rgb[0];
         lg = this.rgb[1];
         lb = this.rgb[2];
@@ -403,7 +403,7 @@ export class OverlayLayer {
       for (const [id, path] of this.borders) {
         const tr = sim.getTribe(id);
         const hue = tr ? tr.hue : (id * 137.5) % 360;
-        ctx.strokeStyle = hueColor(hue, 0.45, 0.58, 0.95);
+        ctx.strokeStyle = tribeColor(hue, 0.95);
         ctx.stroke(path);
       }
       ctx.lineCap = 'butt';
@@ -441,8 +441,7 @@ export class OverlayLayer {
       for (let i = 0; i < shown; i++) {
         const t = tribes[i];
         const yy = y + pad + 32 + i * rowH;
-        ctx.fillStyle = hueColor(t.hue, 0.45, 0.58);
-        ctx.fillRect(x + pad, yy - 9, 10, 10);
+        drawTribeMark(ctx, t.hue, x + pad + 5, yy - 4, 5.5);
         ctx.fillStyle = C_TEXT;
         ctx.fillText(clip(t.name, 16), x + pad + 18, yy);
         ctx.fillStyle = C_MUTED;

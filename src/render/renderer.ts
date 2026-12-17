@@ -23,7 +23,7 @@ import { GENE_LEGEND_WIDTH, drawGeneLegend, drawGeneWash, geneLayerIndex, geneSc
 import { GENE_WORDS } from '../ui/evolution';
 import { GENES } from '../sim/types';
 import { PICK_PX, pickAgentAt } from './pick';
-import { PAL, TIE, flatPanel, tribeColor, tribeShade } from './colors';
+import { PAL, TIE, drawTribeMark, flatPanel, tribeColor, tribeShade } from './colors';
 
 export type OverlayKind = 'none' | 'food' | 'fertility' | 'density' | 'territory' | 'disease' | 'climate' | 'gene';
 
@@ -72,6 +72,8 @@ export interface RenderStats {
 const TAU = Math.PI * 2;
 const TRAIL_N = 240;
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+/** Room (CSS px) for the tribe marker drawn before a camp name; the name shifts right by this much. */
+const CAMP_MARK_GAP = 7;
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 /** Lines between agents per frame at most (the selected agent's ties come on top). */
 const MAX_LINES = 600;
@@ -135,9 +137,7 @@ export class Renderer {
   private readonly toSX = (x: number) => (x - this.camX) * this.camZ + this.camera.viewW / 2;
   private readonly toSY = (y: number) => (y - this.camY) * this.camZ + this.camera.viewH / 2;
   /** Keeps agent labels clear of a label box (CSS px) written by another layer. */
-  private readonly reserveLabel = (x0: number, y0: number, x1: number, y1: number) => {
-    this.painter.reserve(x0, y0, x1, y1);
-  };
+  private readonly reserveLabel = (x0: number, y0: number, x1: number, y1: number): boolean => this.painter.reserve(x0, y0, x1, y1);
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -446,12 +446,15 @@ export class Renderer {
       const w = ctx.measureText(t.name).width;
       const stock = Math.round(Math.max(0, t.stockpile || 0));
       const line = stock > 0 ? `${stock.toLocaleString('en-US')} food stored` : 'No food stored';
-      const half = Math.max(w, second ? line.length * 5.8 : 0) / 2 + 3;
+      // the tribe's marker shape before the name: a second cue besides colour
+      const half = Math.max(w + 2 * CAMP_MARK_GAP, second ? line.length * 5.8 : 0) / 2 + 3;
       if (!this.painter.reserve(sx - half, sy - 2, sx + half, sy + (second ? 29 : 16))) continue;
       ctx.lineWidth = 3.2;
-      ctx.strokeText(t.name, sx, sy);
+      ctx.strokeText(t.name, sx + CAMP_MARK_GAP, sy);
       ctx.fillStyle = PAL.text;
-      ctx.fillText(t.name, sx, sy);
+      ctx.fillText(t.name, sx + CAMP_MARK_GAP, sy);
+      drawTribeMark(ctx, t.hue, sx - w / 2 - 1, sy + 7, 5);
+      ctx.strokeStyle = PAL.ink;
       if (second) {
         ctx.font = `400 11px ${FONT}`;
         ctx.lineWidth = 3;

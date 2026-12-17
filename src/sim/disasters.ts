@@ -508,6 +508,7 @@ function applyImmediate(sim: Simulation, d: Disaster, origin: DisasterOrigin): v
     }
     case 'plague': {
       const n = plagueOutbreak(sim, d);
+      d.infected = n;
       const v = Math.min(1, d.intensity * configVirulence(sim));
       const effect = n > 0 ? `${n} infected (virulence ${v.toFixed(2)}).` : 'It infects no one.';
       const where = areaText(sim, d);
@@ -524,6 +525,8 @@ function applyImmediate(sim: Simulation, d: Disaster, origin: DisasterOrigin): v
     case 'meteor': {
       const [killed, injured] = meteorImpact(sim, d);
       d.deaths = killed;
+      d.killed = killed;
+      d.injured = injured;
       const effect = `${killed} killed, ${injured} injured.`;
       const where = areaText(sim, d);
       const msg = scripted ? startText(sim, d, origin, 'meteor strike', effect) : origin === 'user' ? `You dropped a meteor${where}: ${effect}` : `Meteor strike${where}: ${effect}`;
@@ -777,3 +780,4 @@ export function activeDisasterAt(sim: Simulation, x: number, y: number): Disaste
 export function disasterProgress(sim: Simulation, d: Disaster): number {
   return d.duration > 0 ? Math.max(0, (sim.state.tick - d.startTick) / d.duration) : 1;
 }
+

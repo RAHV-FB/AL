@@ -10,7 +10,8 @@ import './analytics.css';
 import { forPointer } from './dom';
 import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type LineageRecord, type Relationship, type Traits } from '../sim/types';
-import { ACTION_LABELS, OPTION_LABELS, GENE_DESCRIPTIONS, GENE_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, plainText, tribeColor } from './analytics';
+import { ACTION_LABELS, OPTION_LABELS, GENE_DESCRIPTIONS, GENE_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, plainText } from './analytics';
+import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 import { REPRO, mateFoodThreshold, rangeFoodThreshold } from '../sim/genetics';
 import { localFoodFraction } from '../sim/ecology';
 
@@ -497,8 +498,8 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       setText(name, nm);
       badge.hidden = alive;
       const tribe = s2.getTribe(tribeId);
-      const swc = tribe ? tribeColor(tribe.hue) : tribeColor(hue);
-      if (sw.style.background !== swc) sw.style.background = swc;
+      if (tribe) paintTribeSwatch(sw, tribe.hue);
+      else paintLonerSwatch(sw, hue);
       setText(tribeName, tribe ? tribe.name + (tribe.extinctTick !== -1 ? ' (died out)' : '') : 'No tribe');
       tribeName.dataset.tip = tribe ? `${tribe.name}: ${tribe.members} members` : 'Not a member of any tribe';
       const role = a ? a.role : 'none';

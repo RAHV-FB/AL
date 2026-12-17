@@ -13,6 +13,7 @@ import { GENE_WORDS } from './evolution';
 import { GENES, type GeneName } from '../sim/types';
 import { PICK_PX, pickAgents, screenGapPx, zoomAnchor } from '../render/pick';
 import { createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
+import { lonerColor, tribeSwatchStyle } from '../render/colors';
 import { createInspector, describeAction, type Inspector, type InspectorHandlers } from './inspector';
 import { createEventLog, type EventLogPanel } from './eventlog';
 import { COMPACT_QUERY, SHEET_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
@@ -2092,7 +2093,7 @@ export class App {
       build = () =>
         fill(
           card,
-          h('div', { class: 'hc-name' }, h('span', { class: 'hc-dot', style: `background:${tribeColor(tribe ? tribe.hue : a.traits.hue)}` }), a.name),
+          h('div', { class: 'hc-name' }, h('span', { class: 'hc-dot', style: tribe ? tribeSwatchStyle(tribe.hue) : `background:${lonerColor(a.traits.hue)}` }), a.name),
           h('div', { class: 'hc-sub' }, `${tribe ? tribe.name : 'No tribe'}, ${age}, generation ${a.generation}`),
           h('div', { class: 'hc-doing' }, doing),
           geneLine ? h('div', { class: 'hc-sub' }, geneLine) : null,

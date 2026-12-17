@@ -19,6 +19,7 @@ import { SpatialHash } from './spatial';
 import { DEFAULT_CONFIG } from './config';
 import { LIMITS, SAVE_VERSION, TERRAIN_INFO } from './constants';
 import { agentName, tribeName } from './names';
+import { pickTribeHue } from './tribePalette';
 import {
   ACTIONS,
   DEATH_CAUSES,
@@ -453,13 +454,13 @@ export class Simulation {
     c.deaths++;
     c.deathsByCause[cause] = (c.deathsByCause[cause] ?? 0) + 1;
     this.state.stats.totals.deaths++;
+    noteDisasterDeath(this, agent, cause);
     const rec = this.lineageById.get(agent.id);
     if (rec) {
       rec.deathTick = this.state.tick;
       rec.deathCause = cause;
       rec.tribeId = agent.tribeId;
     }
-    noteDisasterDeath(this, agent, cause);
     if (!this.stepping) this.flush();
   }
 
@@ -489,10 +490,14 @@ export class Simulation {
   /** Create & register a tribe. */
   createTribe(founder: Agent | null, x: number, y: number, name?: string, hue?: number, parentTribeId: TribeId = NONE): Tribe {
     const s = this.state;
+    const tribeLabel = name ?? tribeName(this.rng);
+    // the RNG roll stays (same stream as before); the colour slot is then chosen apart from the living
+    // tribes (a split-off tribe always gets the most distinct one, never its parent's)
+    const wanted = hue ?? Math.floor(this.rng.next() * 360);
     const t: Tribe = {
       id: s.nextTribeId++,
-      name: name ?? tribeName(this.rng),
-      hue: hue ?? Math.floor(this.rng.next() * 360),
+      name: tribeLabel,
+      hue: pickTribeHue(s.tribes, wanted, parentTribeId !== NONE),
       foundedTick: s.tick,
       founderId: founder ? founder.id : NONE,
       homeX: x,
