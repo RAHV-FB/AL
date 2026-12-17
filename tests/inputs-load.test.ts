@@ -176,7 +176,8 @@ describe('paused edits do not advance time', () => {
     const sim = make(SC, SEED, T);
     const notes = sim.state.scheduled.filter((e) => e.tick === T && e.note).map((e) => e.note!);
     expect(notes.length).toBeGreaterThan(0);
-    const count = (msg: string) => sim.state.events.filter((e) => e.message === msg).length;
+    // a scripted disaster's note opens its start entry ("<note> …"), other notes are logged as they are
+    const count = (msg: string) => sim.state.events.filter((e) => e.message === msg || e.message.startsWith(msg + ' ')).length;
     const n0 = notes.map(count);
     sim.enqueue({ kind: 'addFood', x: 100, y: 100, radius: 20, amount: 1 } as Intervention);
     sim.applyPending();
