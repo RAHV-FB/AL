@@ -16,8 +16,8 @@
  *
  * Options: --url <url>, --file <html>, --wait <ms> (extra settle time after load, default 800),
  * --out <png>, --scale <n> (device pixel ratio of the screenshot, default 1), --no-screenshot.
- * Needs Playwright with Chromium (`npm i -D playwright && npx playwright install chromium`,
- * or a global install reachable through NODE_PATH).
+ * Needs Playwright (a devDependency) and its Chromium: run `npx playwright install chromium` once
+ * (CI adds --with-deps). A global install reachable through NODE_PATH also works.
  */
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -49,7 +49,7 @@ async function loadPlaywright() {
     try {
       return await import('playwright');
     } catch {
-      console.error('Playwright not found. Install it: npm i -D playwright && npx playwright install chromium');
+      console.error('Playwright not found. Run npm install, then npx playwright install chromium');
       process.exit(2);
     }
   }

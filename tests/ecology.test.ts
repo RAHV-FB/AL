@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuMs, timeBudget } from './timing';
 import { Simulation } from '../src/sim/simulation';
 import { DEFAULT_CONFIG } from '../src/sim/config';
 import { TERRAIN_INFO } from '../src/sim/constants';
@@ -500,8 +501,8 @@ describe('ecology: robustness & aggregates', () => {
   it('full-size world resource update is cheap (staggered, allocation-free)', () => {
     const sim = makeSim({ w: 200, h: 125 });
     advance(sim, 50);
-    const t0 = performance.now();
+    const t0 = cpuMs(); // CPU time, so parallel test files and busy CI runners do not fail it (tests/timing.ts)
     advance(sim, 1000);
-    expect(performance.now() - t0).toBeLessThan(1500); // ~0.2 ms/tick expected
+    expect(cpuMs() - t0).toBeLessThan(timeBudget(1500)); // ~0.2 ms/tick expected
   });
 });

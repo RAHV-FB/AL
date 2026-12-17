@@ -19,14 +19,14 @@ The app is written in TypeScript with Vite and Canvas 2D and has no runtime depe
 | Install dependencies | `npm install` (Node 22, the version CI uses) |
 | Dev server with hot reload | `npm run dev`, then open the printed URL |
 | Typecheck | `npm run typecheck` |
-| Run all tests (several minutes, including the long-run, perf and balance tests) | `npm test` |
+| Run the test suite (several minutes, including the long-run and perf tests; the balance report runs only through `npm run balance`) | `npm test` |
 | Production build (one file) | `npm run build`, which writes `dist/index.html` |
 | Update the committed offline file | `npm run release` (builds, then copies `dist/index.html` to `release/artificial-life.html`) |
 | Preview the production build | `npm run preview` |
 | Simulation benchmark | `npm run bench` |
 | Balance report (a per-day table for each preset) | `npm run balance` |
 | Browser smoke test and screenshot | `npm run build && npm run smoke:browser` |
-| Drive every UI control in a real browser | `npm run build && node scripts/ui-audit.mjs` |
+| Drive every UI control in a real browser | `npm run build && npm run audit:ui` |
 
 ## Controls
 
@@ -311,13 +311,14 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | `tests/preset-dynamics.test.ts` | experiments do what they promise: Civilization Collapse booms below its cap, starves after the day-8 drought and recovers; Garden of Eden reaches its cap with old age as the main cause of death |
 | `tests/determinism.test.ts` | the same seed gives the same hashes and a different seed different ones; the intervention log replays; save, load and continue matches; no `Math.random` |
 | `tests/invariants.test.ts` | 3,000 ticks per preset plus an intervention barrage, checked every 25 ticks: finite numbers, vitals in range, passable positions, unique ids, consistent indexes and tribe references, pruned relationships, world food and fertility ranges, the population cap and the log caps |
-| `tests/longrun.test.ts` | 20,000 ticks on two presets: population, state arrays and retained heap all stay bounded |
-| `tests/perf.bench.test.ts` | about 1,000 agents for 500 ticks; prints mean, p50 and p95 ms per tick and checks a generous budget |
-| `tests/balance.report.test.ts` | informational: a per-day table for each preset (population, births, deaths by cause, tribes, generation, hunger, food, gene means) |
+| `tests/longrun.test.ts`, `tests/longrun-2.test.ts` | 20,000 ticks on two presets, one per file so they run in parallel (shared checks in `tests/longrun-run.ts`): population, state arrays and retained heap all stay bounded |
+| `tests/perf.bench.test.ts` | about 1,000 agents for 500 ticks; prints mean, p50 and p95 ms per tick and checks a generous budget on the mean CPU time per tick, so a busy machine does not fail it (the budget doubles when `CI` is set) |
+| `tests/balance.report.test.ts` | informational: a per-day table for each preset (population, births, deaths by cause, tribes, generation, hunger, food, gene means). It takes several minutes and asserts almost nothing, so `npm test` skips it (`vitest.config.ts` excludes `*.report.test.ts`); run it with `npm run balance` |
 | `tests/disaster-stream.test.ts` | random disasters have their own random stream: Survival of the Fittest with seed 42 gets the same random disasters with and without a drought on day 3, the stream is saved, and old saves without it still load deterministically |
 | `tests/export.test.ts` | the time-series and creatures CSVs: named columns with units, one row per stats sample or living creature, values that match the simulation |
 | `tests/spec-requirements.test.ts` | the required features and presets exist, every intervention is explained, the offline build is self-contained, selection visibly shifts a gene, and this README matches the code |
 | `tests/spec-docs-drift.test.ts` | what this README says about loading save files (repairs are made, listed and shown to the user) still matches the code |
+| `tests/spec-doc-refs.test.ts` | `docs/REQUIREMENTS.md` cites code as a file plus symbol names, never line numbers, and every cited file and symbol still exists |
 | `tests/core-*.test.ts` | core audit regressions: population accounting at the cap, exact replay (also through a save file), hostile interventions and save files, full-state hash, world generation per preset |
 | `tests/behavior-*.test.ts` | behavior audit regressions: emergent conflict motives, raids, timid avoidance, reachability, deposit loops, grudges, diplomacy saturation, tribe sizes |
 | `tests/eco-*.test.ts` | ecology audit regressions: spatial cold snaps, regrowth from grazed land, the breeding range gate, seasonal stability, stats records |
@@ -333,23 +334,29 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 Vitest hides the console output of passing tests. Add `--silent=false` to see the reports:
 
 ```bash
-npx vitest run tests/balance.report.test.ts --silent=false                 # balancing table
-AL_BALANCE_DAYS=20 AL_BALANCE_SCENARIO=eden AL_SEED=7 npx vitest run tests/balance.report.test.ts --silent=false
+npm run balance                                                            # balancing table (already --silent=false)
+AL_BALANCE_DAYS=20 AL_BALANCE_SCENARIO=eden AL_SEED=7 npm run balance
 npm run bench                                                              # perf numbers (already --silent=false)
 AL_LONGRUN_TICKS=5000 npx vitest run tests/longrun.test.ts --silent=false  # quicker long run
 ```
 
-The environment knobs are `AL_INVARIANT_TICKS`, `AL_LONGRUN_TICKS`, `AL_LONGRUN_HEAP_MB`, `AL_PERF_BUDGET_MS`, `AL_BALANCE_DAYS`, `AL_BALANCE_SCENARIO` and `AL_SEED`.
+The environment knobs are `AL_INVARIANT_TICKS`, `AL_LONGRUN_TICKS`, `AL_LONGRUN_HEAP_MB`, `AL_PERF_BUDGET_MS`, `AL_TIME_SCALE` (the factor applied to time budgets; default 1, or 2 when `CI` is set), `AL_BALANCE_DAYS`, `AL_BALANCE_SCENARIO` and `AL_SEED`.
 
-The browser scripts need Playwright with Chromium (`npm i -D playwright && npx playwright install chromium`, or a global install reachable through `NODE_PATH`). The smoke test accepts `--url <url>`, `--file <html>`, `--wait <ms>`, `--out <png>`, `--scale <n>` and `--no-screenshot`. The UI audit accepts `--url`, `--file`, `--only <regex>`, `--groups <regex>`, `--shots <dir>` and `--no-perf`.
+The browser scripts use Playwright, a dev dependency pinned to an exact version. Install its Chromium once with `npx playwright install chromium`; a global install reachable through `NODE_PATH` also works. The smoke test accepts `--url <url>`, `--file <html>`, `--wait <ms>`, `--out <png>`, `--scale <n>` and `--no-screenshot`. The UI audit accepts `--url`, `--file`, `--only <regex>`, `--groups <regex>`, `--shots <dir>` and `--no-perf`.
 
 Recorded results are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 
 ### CI and deployment
 
-`.github/workflows/ci.yml` runs the typecheck, the full test suite and the build on every push and pull request, then uploads `dist/index.html` as a build artifact.
+`.github/workflows/ci.yml` runs three jobs in parallel:
 
-`.github/workflows/pages.yml` typechecks, builds and deploys `dist/` to GitHub Pages on every push to `main` (or when started manually). It does not run the tests; CI does.
+- `test`: `npm test`.
+- `build`: the typecheck and the build, then a check that `release/artificial-life.html` is byte-identical to the fresh `dist/index.html` (the build is reproducible, so run `npm run release` and commit the file whenever the app changes). It uploads `dist/index.html` as a build artifact.
+- `browser`: installs Chromium for Playwright (cached between runs), builds, and runs `npm run smoke:browser` and `npm run audit:ui -- --no-perf` against the build. The screenshots are uploaded as an artifact.
+
+CI runs on pushes to every branch except `main` and on pull requests from forks (a pull request from a branch of this repository is already checked by the push).
+
+`.github/workflows/pages.yml` runs on every push to `main` (or when started manually). Its `ci` job calls `ci.yml`, and its `deploy` job deploys `dist/` to GitHub Pages only after every CI job has passed. Only the `deploy` job gets the `pages` and `id-token` write permissions. Every action in both workflows is pinned to a full commit SHA, with the release in a comment.
 
 The `github-pages` environment only deploys from the default branch, so publish by pushing to `main`. If a deploy fails in its `deploy` job, check that the repository's Pages source is set to GitHub Actions, and check which branches the `github-pages` environment allows to deploy.
 

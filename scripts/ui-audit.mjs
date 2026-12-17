@@ -17,8 +17,9 @@
  *   node scripts/ui-audit.mjs --no-perf                        # skip the ~1000-agent FPS run
  *
  * Prints one PASS/FAIL line per check (plus INFO lines with measurements) and exits 1 when any
- * check fails, 2 on setup problems. Needs Playwright with Chromium (a global install reachable
- * through NODE_PATH works).
+ * check fails, 2 on setup problems. Also `npm run audit:ui -- <options>`. Needs Playwright (a
+ * devDependency) and its Chromium: run `npx playwright install chromium` once (a global install
+ * reachable through NODE_PATH also works).
  */
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -47,7 +48,7 @@ async function loadPlaywright() {
     try {
       return await import('playwright');
     } catch {
-      console.error('Playwright not found. Install it: npm i -D playwright && npx playwright install chromium');
+      console.error('Playwright not found. Run npm install, then npx playwright install chromium');
       process.exit(2);
     }
   }

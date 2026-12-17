@@ -277,7 +277,7 @@ describe('README matches the code', () => {
     expect(scripts.length).toBeGreaterThan(5);
     for (const s of scripts) expect(pkg.scripts, `npm run ${s}`).toHaveProperty(s);
     const knobs = [...new Set([...README.matchAll(/\bAL_[A-Z_]+/g)].map((m) => m[0]))];
-    const qa = ['tests/invariants.test.ts', 'tests/longrun.test.ts', 'tests/perf.bench.test.ts', 'tests/balance.report.test.ts'].map(read).join('\n');
+    const qa = ['tests/invariants.test.ts', 'tests/longrun.test.ts', 'tests/perf.bench.test.ts', 'tests/balance.report.test.ts', 'tests/timing.ts', 'tests/longrun-run.ts'].map(read).join('\n');
     for (const k of knobs) expect(qa, k).toContain(`'${k}'`);
   });
 
@@ -288,11 +288,18 @@ describe('README matches the code', () => {
     expect(ci).toContain('npm run typecheck');
     expect(ci).toContain('npm test');
     expect(ci).toContain('npm run build');
+    expect(ci).toContain('npm run smoke:browser');
+    expect(ci).toContain('npm run audit:ui');
+    expect(ci).toMatch(/^\s+workflow_call:/m);
     const pages = read('.github/workflows/pages.yml');
     expect(pages).toMatch(/^\s+branches: \[main\]$/m); // github-pages deploys from the default branch only
     expect(README).toContain('on every push to `main`');
-    expect(pages).not.toMatch(/npm (test|run test)\b/);
-    expect(README).toContain('It does not run the tests');
+    // deploy only after CI passes: pages.yml calls ci.yml and its deploy job needs it
+    expect(pages).toMatch(/^\s+uses: \.\/\.github\/workflows\/ci\.yml$/m);
+    expect(pages).toMatch(/^\s+needs: ci$/m);
+    expect(README).toContain('only after every CI job has passed');
+    // every action is pinned to a full commit SHA
+    for (const wf of [ci, pages]) for (const m of wf.matchAll(/^\s*-?\s*uses: ([^\s#]+)/gm)) if (!m[1].startsWith('./')) expect(m[1], m[1]).toMatch(/@[0-9a-f]{40}$/);
     const url = 'https://rahv-fb.github.io/AL/';
     expect(README).toContain(url);
     expect(pages).toContain(url);

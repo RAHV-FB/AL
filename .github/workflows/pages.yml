@@ -1,4 +1,6 @@
-# Build, test and deploy the single-file app (dist/index.html) to GitHub Pages.
+# Deploy the single-file app (dist/index.html) to GitHub Pages, but only after CI passes:
+# the ci job runs .github/workflows/ci.yml (typecheck, tests, build, release-file check, browser checks)
+# and uploads the Pages artifact; deploy runs only when every CI job succeeded.
 # Repo settings → Pages → Source must be "GitHub Actions".
 # Live URL: https://rahv-fb.github.io/AL/
 name: Deploy to GitHub Pages
@@ -9,10 +11,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Read-only by default; only the deploy job gets the Pages permissions.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # One deployment at a time; never cancel a deployment that is already running.
 concurrency:
@@ -20,36 +21,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install
-        run: npm ci
-
-      - name: Build (typecheck + vite single-file build)
-        run: npm run build
-
-      - uses: actions/configure-pages@v5
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+    with:
+      pages-artifact: true
 
   deploy:
-    needs: build
+    needs: ci
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
