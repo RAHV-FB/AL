@@ -148,7 +148,7 @@ function folded(parent: HTMLElement, title: string): HTMLElement {
 function phenotype(g: GeneName, t: Traits, dayLen: number): string {
   switch (g) {
     case 'speed':
-      return `${t.speed.toFixed(2)} units per tick`;
+      return `${t.speed.toFixed(2)} units/tick`;
     case 'size':
       return `${t.size.toFixed(2)}x`;
     case 'perception':
@@ -404,7 +404,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
 
     // ---------------------------------------------------------------- folded details
     const traitSec = folded(root, 'Genes');
-    traitSec.append(h('p', 'insp-explain', 'Gene values from 0 to 1, with what they mean for this body.'));
+    traitSec.append(h('p', 'insp-explain', 'Each gene is a value from 0 to 1 (the bar and the first number). The second number is what it gives this body.'));
     const traitTable = h('div', 'insp-traits');
     traitSec.append(traitTable);
     const traitRows = GENES.map((g) => {
@@ -414,10 +414,11 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       const track = h('span', 'insp-track insp-track-thin');
       const fill = h('span', 'insp-fill insp-fill-gene');
       track.append(fill);
+      const raw = h('span', 'insp-trait-raw');
       const val = h('span', 'insp-trait-val');
-      row.append(lab, track, val);
+      row.append(lab, track, raw, val);
       traitTable.append(row);
-      return { g, fill, val };
+      return { g, fill, raw, val };
     });
     const derived = h('p', 'insp-derived');
     traitSec.append(derived);
@@ -630,6 +631,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
         for (const r of traitRows) {
           const gv = a.genes[GENES.indexOf(r.g)] ?? 0;
           setWidth(r.fill, gv);
+          setText(r.raw, gv.toFixed(2));
           setText(r.val, phenotype(r.g, tr, dl));
         }
         setText(

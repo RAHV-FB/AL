@@ -16,7 +16,7 @@ import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effect
 import { PopulationDesigner } from './designer';
 import { OVERLAYS, VIEW_TOGGLES, applyConnections, buildLayersMenu, buildToolPanel, viewPrefs, type LayersMenu, type ToolPanel } from './controls';
 import { buildSettings, type SettingsDrawer } from './settings';
-import { buildStartScreen, defaultSeedOf, parseSeed, type StartScreen } from './start';
+import { buildStartScreen, defaultDisasterRateOf, defaultSeedOf, parseSeed, type StartScreen } from './start';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
@@ -115,6 +115,8 @@ export class App {
 
   /** World shown behind the start screen (null = the current run). */
   private preview: { sim: Simulation; sc: ScenarioDef } | null = null;
+  /** Settings chosen on the start screen for this run (the random-disasters switch); Restart and Replay keep them. */
+  private runConfig: Partial<SimConfig> = {};
   /** View used while the start screen is open (no selection, brush or minimap). */
   private startView: ViewOptions;
   /** Width of the start column in CSS px (measured when the start screen is laid out). */
@@ -235,7 +237,7 @@ export class App {
       onBoost: (id: number) => this.enqueue({ kind: 'boostAgent', id }),
       onShowOnMap: (id: number) => this.showAgent(id, true),
     };
-    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.flyTo(x, y, true) });
+    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.flyTo(x, y, true), onNotify: (m) => this.confirm(m) });
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
     this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => {
       this.flyTo(x, y, true);
@@ -488,7 +490,7 @@ export class App {
     this.el.hover.classList.remove('show');
     this.root.classList.add('start-open');
     const seed = this.sim.config.seed;
-    this.start.show(this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun);
+    this.start.show(this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun, this.hasRun ? this.sim.config.disasterRate : undefined);
     this.relayout();
     this.fitStart(this.shownSim);
   }
@@ -519,13 +521,17 @@ export class App {
   begin(): void {
     const sc = this.startOpen ? this.start.selected : this.scenario;
     const want = this.startOpen ? (this.start.seed ?? defaultSeedOf(sc)) : this.sim.config.seed;
+    // the random-disasters switch: a config override only when it differs from the experiment's own rate
+    const rate = this.startOpen ? this.start.disasterRate : (this.runConfig.disasterRate ?? defaultDisasterRateOf(sc));
+    const cfg: Partial<SimConfig> = rate === defaultDisasterRateOf(sc) ? {} : { disasterRate: rate };
+    const fits = (s: Simulation) => cfg.disasterRate === undefined || s.config.disasterRate === cfg.disasterRate;
     let sim: Simulation | null = null;
     const p = this.preview;
-    if (p && p.sc.id === sc.id && p.sim.config.seed === want && p.sim.tick === 0) sim = p.sim;
-    else if (!this.hasRun && this.sim.tick === 0 && this.scenario.id === sc.id && this.sim.config.seed === want) sim = this.sim;
+    if (p && p.sc.id === sc.id && p.sim.config.seed === want && p.sim.tick === 0 && fits(p.sim)) sim = p.sim;
+    else if (!this.hasRun && this.sim.tick === 0 && this.scenario.id === sc.id && this.sim.config.seed === want && fits(this.sim)) sim = this.sim;
     if (!sim) {
       try {
-        sim = Simulation.create({ scenario: sc, seed: want });
+        sim = Simulation.create({ scenario: sc, seed: want, config: cfg });
       } catch (err) {
         console.error(err);
         this.toaster.show(errMsg(err), { kind: 'error', title: `Could not start ${sc.name}.` });
@@ -539,6 +545,7 @@ export class App {
     this.relayout();
     if (sim !== this.sim) this.setSim(sim, sc);
     else this.fitWorld();
+    this.runConfig = cfg;
     this.hasRun = true;
     store.set('lastScenario', sc.id);
     this.setSpeed(2);
@@ -583,8 +590,10 @@ export class App {
   /** Start a scenario from tick 0 (optionally with a seed and interventions to replay). */
   startScenario(sc: ScenarioDef, opts: { seed?: number; replay?: InterventionRecord[]; quiet?: boolean } = {}): boolean {
     let sim: Simulation;
+    // the same experiment keeps the start screen's choices (random disasters on or off)
+    const cfg = sc.id === this.scenario.id ? this.runConfig : {};
     try {
-      sim = Simulation.create({ scenario: sc, seed: opts.seed, replay: opts.replay });
+      sim = Simulation.create({ scenario: sc, seed: opts.seed, replay: opts.replay, config: cfg });
     } catch (err) {
       console.error(err);
       this.toaster.show(errMsg(err), { kind: 'error', title: `Could not start ${sc.name}.` });
@@ -599,6 +608,7 @@ export class App {
       this.relayout();
     }
     this.setSim(sim, sc);
+    this.runConfig = cfg;
     this.hasRun = true;
     store.set('lastScenario', sc.id);
     if (fromStart) this.setPaused(false);
@@ -727,6 +737,7 @@ export class App {
       this.relayout();
     }
     this.setSim(sim, sc);
+    this.runConfig = {};
     this.hasRun = true;
     // restart and replay rebuild the world from the scenario definition, which this app does not have
     this.unknownScenario = !known;

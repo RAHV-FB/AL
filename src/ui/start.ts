@@ -3,7 +3,7 @@
 import { DEFAULT_CONFIG } from '../sim/config';
 import { SCENARIOS } from '../sim/presets';
 import type { ScenarioDef } from '../sim/types';
-import { fill, h, icon } from './dom';
+import { fill, h, icon, toggle } from './dom';
 import { plainText } from './analytics';
 
 export interface StartHandlers {
@@ -17,13 +17,18 @@ export interface StartHandlers {
 
 export interface StartScreen {
   el: HTMLElement;
-  /** Show the screen with `sc` selected and the seed box set (null = default seed). */
-  show(sc: ScenarioDef, seed: number | null, canGoBack: boolean): void;
+  /**
+   * Show the screen with `sc` selected and the seed box set (null = default seed); the random-disasters
+   * switch shows `disasterRate` (the current run's) or, when undefined, the experiment's own.
+   */
+  show(sc: ScenarioDef, seed: number | null, canGoBack: boolean, disasterRate?: number): void;
   readonly selected: ScenarioDef;
   /** Seed in the box, or undefined for the experiment's default seed. */
   readonly seed: number | undefined;
   /** The experiment's own seed (used when the box is empty). */
   defaultSeed(sc: ScenarioDef): number;
+  /** Random-disaster rate chosen with the "Random disasters" switch for the selected experiment. */
+  readonly disasterRate: number;
 }
 
 const MAX_SEED = 4294967295;
@@ -31,6 +36,18 @@ const MAX_SEED = 4294967295;
 export function defaultSeedOf(sc: ScenarioDef): number {
   const s = sc.config.seed ?? DEFAULT_CONFIG.seed;
   return Number.isFinite(s) ? s >>> 0 : 0;
+}
+
+/** The experiment's own random-disaster rate. */
+export function defaultDisasterRateOf(sc: ScenarioDef): number {
+  const r = sc.config.disasterRate ?? DEFAULT_CONFIG.disasterRate;
+  return Number.isFinite(r) && r > 0 ? r : 0;
+}
+
+/** Random-disaster rate for the switch: the experiment's own when it has one, else the default rate; 0 when off. */
+export function disasterRateFor(sc: ScenarioDef, on: boolean): number {
+  if (!on) return 0;
+  return defaultDisasterRateOf(sc) || DEFAULT_CONFIG.disasterRate;
 }
 
 /** Seed typed in the box (digits only, up to 2^32 - 1), or undefined when empty or not a number. */
@@ -64,6 +81,21 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
   const seedInput = h('input', { type: 'text', inputmode: 'numeric', class: 'text seed-input', maxlength: 10, 'aria-label': 'Seed', id: 'st-seed', autocomplete: 'off', spellcheck: 'false' });
   const seedNote = h('p', { class: 'st-note' });
   const startBtn = h('button', { type: 'button', class: 'btn primary st-start', onclick: () => handlers.onStart() }, icon('play', 16), h('span', null, 'Start'));
+  const disasterNote = h('p', { class: 'st-note' });
+  const disasters = toggle({
+    label: 'Random disasters',
+    value: true,
+    help: 'Droughts, blights, plagues, cold snaps, meteors and abundance that start on their own. Each seed has its own fixed schedule of them, and your interventions do not change it. Switch them off to keep a controlled experiment free of surprises.',
+    onChange: () => paintDisasterNote(),
+  });
+  const paintDisasterNote = () => {
+    const on = disasters.input.checked;
+    const own = defaultDisasterRateOf(selected) > 0;
+    const scripted = (selected.scheduled ?? []).length > 0 ? ' Events in the description still happen.' : '';
+    disasterNote.textContent = on
+      ? `On${own ? '' : ' (this experiment normally has none)'}: the same seed gives the same disasters, whatever you do.${scripted}`
+      : `Off${own ? ' (this experiment normally has them)' : ''}: only what you cause happens.${scripted}`;
+  };
   const backBtn = h('button', { type: 'button', class: 'btn st-back', onclick: () => handlers.onBack() }, 'Back to current run');
 
   let seedTimer = 0;
@@ -142,6 +174,8 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       entries.get(id)?.classList.toggle('on', on);
     }
     paintDetail();
+    disasters.set(defaultDisasterRateOf(sc) > 0);
+    paintDisasterNote();
     window.setTimeout(() => reveal(sc), 0);
     if (notify) {
       window.clearTimeout(seedTimer);
@@ -192,6 +226,8 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       { class: 'st-foot' },
       h('div', { class: 'seed-row' }, h('label', { class: 'ctl-label', for: 'st-seed' }, 'Seed'), seedInput, newSeed),
       seedNote,
+      h('div', { class: 'st-disasters' }, disasters.el),
+      disasterNote,
       h('div', { class: 'st-actions' }, startBtn, backBtn),
       h(
         'div',
@@ -204,12 +240,16 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
 
   return {
     el,
-    show(sc, seed, canGoBack) {
+    show(sc, seed, canGoBack, disasterRate) {
       window.clearTimeout(seedTimer);
       seedInput.value = seed === null ? '' : String(seed);
       lastSeed = seed === null ? undefined : seed;
       paintSeedNote();
       pick(sc, false);
+      if (disasterRate !== undefined) {
+        disasters.set(disasterRate > 0);
+        paintDisasterNote();
+      }
       backBtn.style.display = canGoBack ? '' : 'none';
     },
     get selected() {
@@ -219,5 +259,8 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       return readSeed();
     },
     defaultSeed: defaultSeedOf,
+    get disasterRate() {
+      return disasterRateFor(selected, disasters.input.checked);
+    },
   };
 }

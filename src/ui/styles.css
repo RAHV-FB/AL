@@ -654,6 +654,8 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .st-foot .seed-row { margin-top: 0; }
 .st-note { margin: 5px 0 0; color: var(--faint); font-size: 12px; }
 .st-actions { display: flex; gap: 8px; margin-top: 12px; }
+.st-disasters { margin-top: 8px; }
+.st-disasters .ctl-toggle { display: inline-flex; }
 .st-start { flex: 1 1 auto; height: 36px; font-size: 14px; }
 .st-back { height: 36px; }
 .st-links { display: flex; gap: 18px; margin-top: 12px; }
