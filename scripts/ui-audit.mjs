@@ -1693,8 +1693,8 @@ try {
       const n = await renderDiff();
       assert(n === 0, `${n} pixels differ between identical renders`);
     });
-    const OVERLAYS = ['None', 'Food', 'Fertility', 'Density', 'Territory', 'Disease', 'Climate'];
-    const OVAL = { None: 'none', Food: 'food', Fertility: 'fertility', Density: 'density', Territory: 'territory', Disease: 'disease', Climate: 'climate' };
+    const OVERLAYS = ['None', 'Food', 'Fertility', 'Density', 'Territory', 'Disease', 'Climate', 'Color by gene'];
+    const OVAL = { None: 'none', Food: 'food', Fertility: 'fertility', Density: 'density', Territory: 'territory', Disease: 'disease', Climate: 'climate', 'Color by gene': 'gene' };
     await openLayers();
     await chip('.layers-menu .rows.radio', 'None').click();
     await renderSnap();

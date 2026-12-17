@@ -7,6 +7,8 @@ import type { OverlayKind, ViewOptions } from '../render/renderer';
 import type { App } from './app';
 import { chips, h, icon, slider, toggle, type ToggleCtl } from './dom';
 import { TERRAIN_ORDER, choiceHelp, effectiveRadius, terrainColor, type ToolId } from './tools';
+import { GENES } from '../sim/types';
+import { EVOLVING_GENES, GENE_WORDS } from './evolution';
 
 export const OVERLAYS: { value: OverlayKind; label: string; tip: string }[] = [
   { value: 'none', label: 'None', tip: 'The plain map.' },
@@ -16,6 +18,7 @@ export const OVERLAYS: { value: OverlayKind; label: string; tip: string }[] = [
   { value: 'territory', label: 'Territory', tip: 'Land claimed by each tribe, in tribe colors.' },
   { value: 'disease', label: 'Disease', tip: 'Infected agents and where the disease spreads.' },
   { value: 'climate', label: 'Climate', tip: 'Where droughts, blights, abundance and cold snaps change plant growth.' },
+  { value: 'gene', label: 'Color by gene', tip: 'Every creature colored by one trait, from low (dark blue) to high (yellow). Watch the colors shift as the trait evolves.' },
 ];
 
 /** Map toggles in the Layers menu (view flags, remembered per viewer). */
@@ -192,6 +195,8 @@ export interface LayersMenu {
   button: HTMLButtonElement;
   menu: HTMLElement;
   setOverlay(k: OverlayKind): void;
+  /** Reflect the gene of the "Color by gene" layer (index into GENES). */
+  setGene(g: number): void;
   open(v: boolean): void;
   readonly isOpen: boolean;
 }
@@ -203,6 +208,16 @@ export function buildLayersMenu(app: App): LayersMenu {
     (k) => app.setOverlay(k),
     'rows radio',
   );
+  // the trait of the "Color by gene" layer: shown only while that layer is on
+  const genePick = chips(
+    EVOLVING_GENES.map((g) => ({ value: GENES.indexOf(g), label: GENE_WORDS[g].name, tip: `Color by ${GENE_WORDS[g].name.toLowerCase()}: ${GENE_WORDS[g].lo} (dark blue) to ${GENE_WORDS[g].hi} (yellow).` })),
+    app.view.geneLayer ?? 0,
+    (g) => app.setGeneLayer(g),
+    'rows two',
+  );
+  const geneBlock = h('div', { class: 'layers-gene' }, h('div', { class: 'sub-title' }, 'Trait'), genePick.el);
+  const showGene = (k: OverlayKind) => (geneBlock.style.display = k === 'gene' ? '' : 'none');
+  showGene(app.view.overlay);
   const rec = app.view as unknown as Record<string, unknown>;
   const toggles: ToggleCtl[] = [];
   const list = h('div', { class: 'toggles' });
@@ -226,6 +241,7 @@ export function buildLayersMenu(app: App): LayersMenu {
     { class: 'menu layers-menu', role: 'dialog', 'aria-label': 'Layers', 'data-tip-side': 'left' },
     h('div', { class: 'menu-title' }, 'Data on the map', h('kbd', { tip: 'Shortcut: next layer' }, 'O')),
     overlayPick.el,
+    geneBlock,
     h('div', { class: 'menu-title' }, 'Show'),
     list,
   );
@@ -245,7 +261,11 @@ export function buildLayersMenu(app: App): LayersMenu {
   return {
     button,
     menu,
-    setOverlay: (k) => overlayPick.set(k),
+    setOverlay: (k) => {
+      overlayPick.set(k);
+      showGene(k);
+    },
+    setGene: (g) => genePick.set(g),
     open: set,
     get isOpen() {
       return open;

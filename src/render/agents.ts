@@ -11,6 +11,7 @@
 import type { Simulation } from '../sim/simulation';
 import type { ActionKind, Agent } from '../sim/types';
 import { HUE_BUCKETS, PAL, bucketPalette, hueBucket, tribeColor, tribeShade } from './colors';
+import { GENE_RAMP, GENE_RAMP_LINE, GENE_STEPS, geneStep } from './geneLayer';
 
 const TAU = Math.PI * 2;
 const NO_DASH: number[] = [];
@@ -189,6 +190,51 @@ export class AgentPainter {
         if (s !== undefined) b = s;
       }
       if (b < 0) b = base + hueBucket(a.traits ? a.traits.hue : 0);
+      this.bucketOf[n] = b;
+      counts[b + 1]++;
+      n++;
+    }
+    this.visN = n;
+    this.onScreen = on;
+    for (let b = 0; b < nb; b++) counts[b + 1] += counts[b];
+    const pos = this.pos;
+    pos.set(counts);
+    for (let k = 0; k < n; k++) this.order[pos[this.bucketOf[k]]++] = k;
+  }
+
+  /**
+   * Like collect, for the "Colour by gene" layer: one bucket per colour step of gene `gene` on the scale
+   * [lo, hi] (see geneLayer.ts), whatever the tribe. The draw passes are the same.
+   */
+  collectGene(sim: Simulation, zoom: number, x0: number, y0: number, x1: number, y1: number, margin: number, gene: number, lo: number, hi: number): void {
+    const agents = sim.state.agents;
+    this.ensure(agents.length);
+    const nb = GENE_STEPS;
+    for (let i = 0; i < nb; i++) {
+      this.fills[i] = GENE_RAMP[i];
+      this.lines[i] = GENE_RAMP_LINE[i];
+    }
+    this.nb = nb;
+    if (this.counts.length < nb + 1) {
+      this.counts = new Int32Array(nb + 33);
+      this.pos = new Int32Array(nb + 33);
+    }
+    const counts = this.counts;
+    counts.fill(0);
+    const minR = 1.6 / zoom;
+    let n = 0;
+    let on = 0;
+    for (let i = 0; i < agents.length; i++) {
+      const a = agents[i];
+      if (!a.alive) continue;
+      const x = a.x;
+      const y = a.y;
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      if (x >= x0 + margin && x <= x1 - margin && y >= y0 + margin && y <= y1 - margin) on++;
+      const r = agentRadius(a);
+      this.vis[n] = i;
+      this.rad[n] = r < minR ? minR : r;
+      const b = geneStep(a.genes ? a.genes[gene] : 0.5, lo, hi);
       this.bucketOf[n] = b;
       counts[b + 1]++;
       n++;

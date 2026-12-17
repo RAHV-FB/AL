@@ -19,12 +19,17 @@ import { LEGEND_WIDTH, OverlayLayer } from './overlays';
 import { DisasterFx } from './effects';
 import { AgentPainter, DETAIL_ZOOM, agentRadius, type AgentColorMode } from './agents';
 import { Minimap } from './minimap';
+import { GENE_LEGEND_WIDTH, drawGeneLegend, drawGeneWash, geneLayerIndex, geneScale } from './geneLayer';
+import { GENE_WORDS } from '../ui/evolution';
+import { GENES } from '../sim/types';
 import { PAL, TIE, flatPanel, tribeColor, tribeShade } from './colors';
 
-export type OverlayKind = 'none' | 'food' | 'fertility' | 'density' | 'territory' | 'disease' | 'climate';
+export type OverlayKind = 'none' | 'food' | 'fertility' | 'density' | 'territory' | 'disease' | 'climate' | 'gene';
 
 export interface ViewOptions {
   overlay: OverlayKind;
+  /** Gene (index into GENES) the creatures are coloured by while `overlay` is 'gene' (default speed). */
+  geneLayer?: number;
   selectedId: number; // -1 none
   hoverId: number; // -1 none
   showVision: boolean; // draw selected agent's perception radius
@@ -224,7 +229,11 @@ export class Renderer {
     // ---- caches
     this.terrain.syncTerrain(world);
     if (this.frame % 8 === 0 || this.terrain.vegTick < 0) this.terrain.updateVegetation(world, env, state.config?.foodCapacity ?? 1, state.tick);
-    this.overlays.update(sim, view.overlay, this.frame);
+    // the gene layer colours the creatures, not the ground: no tile overlay under it
+    const geneOn = view.overlay === 'gene';
+    const ground: OverlayKind = geneOn ? 'none' : view.overlay;
+    const gene = geneLayerIndex(view.geneLayer);
+    this.overlays.update(sim, ground, this.frame);
     this.fx.sync(sim, time);
 
     // ---- background: flat, no pattern
@@ -257,7 +266,8 @@ export class Renderer {
     ctx.lineWidth = px;
     ctx.strokeRect(0, 0, WW, WH);
 
-    this.overlays.draw(ctx, sim, view.overlay, z);
+    this.overlays.draw(ctx, sim, ground, z);
+    if (geneOn) drawGeneWash(ctx, WW, WH);
     ctx.globalAlpha = 1;
     this.fx.drawWorld(ctx, time, z, b.x0, b.y0, b.x1, b.y1, WW, WH);
     const edges = view.showCamps && z >= DETAIL_ZOOM && view.overlay !== 'territory' && this.drawTerritoryEdges(ctx, sim, z);
@@ -266,7 +276,10 @@ export class Renderer {
     this.updateTrail(sel);
     if (sel) this.drawSelectionWorld(ctx, sel, view, z);
 
-    this.painter.collect(sim, z, b.x0, b.y0, b.x1, b.y1, 10, view.colorBy ?? 'tribe');
+    if (geneOn) {
+      const [glo, ghi] = geneScale(sim, gene);
+      this.painter.collectGene(sim, z, b.x0, b.y0, b.x1, b.y1, 10, gene, glo, ghi);
+    } else this.painter.collect(sim, z, b.x0, b.y0, b.x1, b.y1, 10, view.colorBy ?? 'tribe');
     // camps: on the ground under the agents up close, on top of the crowd from afar so they stay visible
     const campsUnder = z >= DETAIL_ZOOM;
     if (view.showCamps && campsUnder) this.drawCamps(ctx, sim, z);
@@ -299,8 +312,8 @@ export class Renderer {
     if (view.showLegend !== false && view.overlay !== 'none') {
       const right = vw - ins.right - 12;
       const bottom = vh - ins.bottom - 12;
-      lr.h = this.overlays.drawLegend(ctx, sim, view.overlay, right, bottom);
-      lr.w = LEGEND_WIDTH;
+      lr.h = geneOn ? drawGeneLegend(ctx, sim, gene, GENE_WORDS[GENES[gene]], right, bottom) : this.overlays.drawLegend(ctx, sim, ground, right, bottom);
+      lr.w = geneOn ? GENE_LEGEND_WIDTH : LEGEND_WIDTH;
       lr.x = right - lr.w;
       lr.y = bottom - lr.h;
       lr.visible = lr.h > 0;

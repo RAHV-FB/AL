@@ -86,11 +86,11 @@ Add agents, Disaster and the painting tools draw a circle that shows where they 
 
 The top bar shows the experiment name, play/pause, single step and the speed control (¼× to 64×, and Max), then the calendar and the population. Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
 
-On the map, Layers (top right) picks the data shown over the terrain (food, fertility, density, territory, disease or climate) and toggles tribe camps, names, connections, trails and routes, the vision radius and the minimap. The buttons at the bottom right zoom in, zoom out and show the whole map. Hovering over an agent shows a short card about it.
+On the map, Layers (top right) picks the data shown over the terrain (food, fertility, density, territory, disease or climate), or Color by gene, which colors every creature by one trait (speed, body size, eyesight and so on) on a color-blind-safe scale from dark blue (low) to yellow (high), with a legend that marks the average at the start and now. It also toggles tribe camps, names, connections, trails and routes, the vision radius and the minimap. The buttons at the bottom right zoom in, zoom out and show the whole map. Hovering over an agent shows a short card about it.
 
 The side panel has three tabs:
 
-- Overview: a few sentences about what is happening now, key numbers with trend lines, the population chart and the list of tribes. More charts open below it: births and deaths, health, energy and hunger, food and soil, tribe sizes, causes of death, gene distributions over time and behavior, over all days or the last 20, 5 or 1.
+- Overview: a few sentences about what is happening now; "How they're changing", a plain sentence comparing the creatures alive now with the founders (for example "Since day 1, creatures are 11% faster and more peaceful, and breed more often"), which names only changes clearly larger than chance, links each trait to its Genes chart and can color the map by it; key numbers with trend lines, the population chart and the list of tribes. More charts open below it: births and deaths, health, energy and hunger, food and soil, tribe sizes, causes of death, gene distributions over time and behavior, over all days or the last 20, 5 or 1.
 - Agent: the selected agent's current action and needs, the options it weighed, the agents it knows, its family, genes, skills and life story, with buttons to follow, bless or smite it.
 - Events: a chronicle you can filter by kind of event. Click an event to see where it happened.
 

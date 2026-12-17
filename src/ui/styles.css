@@ -490,6 +490,8 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .layers-btn.on { border-color: var(--accent); }
 .layers-menu { top: 36px; right: 0; width: 248px; padding: 6px 8px 8px; }
 .layers-menu .rows .chip { height: 28px; }
+/* long with the Color by gene traits: scrolls on short screens */
+.layers-menu { max-height: calc(100vh - 110px); overflow-y: auto; }
 
 .zoom {
   position: absolute;

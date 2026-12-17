@@ -8,6 +8,9 @@ import { deserializeState, serializeSim } from '../sim/persistence';
 import type { DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
+import { geneLayerIndex } from '../render/geneLayer';
+import { GENE_WORDS } from './evolution';
+import { GENES, type GeneName } from '../sim/types';
 import { createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { createInspector, describeAction, type Inspector, type InspectorHandlers } from './inspector';
 import { createEventLog, type EventLogPanel } from './eventlog';
@@ -187,6 +190,7 @@ export class App {
     for (const [k, v] of Object.entries(storedView)) if (allowed.has(k) && typeof v === 'boolean') view[k] = v;
     const ov = store.get('overlay');
     if (ov && OVERLAYS.some((o) => o.value === ov)) view.overlay = ov;
+    view.geneLayer = geneLayerIndex(GENES.indexOf(store.get('geneLayer') as GeneName));
     view.insets = { top: 0, right: ZOOM_COL, bottom: 0, left: 0 };
     this.view = view as unknown as ViewOptions;
     applyConnections(this.view, view.showConnections !== false);
@@ -235,7 +239,7 @@ export class App {
       onBoost: (id: number) => this.enqueue({ kind: 'boostAgent', id }),
       onShowOnMap: (id: number) => this.showAgent(id, true),
     };
-    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.flyTo(x, y, true) });
+    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.flyTo(x, y, true), onShowGene: (g) => this.setGeneLayer(g) });
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
     this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => {
       this.flyTo(x, y, true);
@@ -1054,6 +1058,15 @@ export class App {
     store.set('overlay', k);
   }
 
+  /** Color the creatures by gene g (index into GENES) and turn that layer on. */
+  setGeneLayer(g: number): void {
+    const gi = geneLayerIndex(g);
+    this.view.geneLayer = gi;
+    this.layers.setGene(gi);
+    store.set('geneLayer', GENES[gi]);
+    if (this.view.overlay !== 'gene') this.setOverlay('gene');
+  }
+
   saveView(): void {
     store.set('view', JSON.stringify(viewPrefs(this.view)));
   }
@@ -1610,13 +1623,17 @@ export class App {
       const doing = describeAction(sim, a);
       const said = a.thought ? plainText(a.thought) : '';
       const thought = said.length > 80 ? `${said.slice(0, 78).trimEnd()}...` : said;
-      key = `a|${a.id}|${doing}|${thought}|${age}|${tribe?.id ?? -1}`;
+      // while the creatures are colored by a gene, the hovered one's value of it
+      const gi = this.view.overlay === 'gene' ? geneLayerIndex(this.view.geneLayer) : -1;
+      const geneLine = gi >= 0 && a.genes ? `${GENE_WORDS[GENES[gi]].name}: ${Math.round((a.genes[gi] ?? 0) * 100)} out of 100` : '';
+      key = `a|${a.id}|${doing}|${thought}|${age}|${tribe?.id ?? -1}|${geneLine}`;
       build = () =>
         fill(
           card,
           h('div', { class: 'hc-name' }, h('span', { class: 'hc-dot', style: `background:${tribeColor(tribe ? tribe.hue : a.traits.hue)}` }), a.name),
           h('div', { class: 'hc-sub' }, `${tribe ? tribe.name : 'No tribe'}, ${age}, generation ${a.generation}`),
           h('div', { class: 'hc-doing' }, doing),
+          geneLine ? h('div', { class: 'hc-sub' }, geneLine) : null,
           thought ? h('div', { class: 'hc-thought' }, thought) : null,
         );
     } else if (this.view.overlay !== 'none') {
