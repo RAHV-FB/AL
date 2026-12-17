@@ -22,6 +22,8 @@ interface Tracked {
 const FADE_IN = 600;
 const FADE_OUT = 2000;
 const IMPACT_MS = 1100;
+/** prefers-reduced-motion (live): the meteor's expanding impact ring is skipped. */
+const calmQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 const TAU = Math.PI * 2;
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
@@ -162,7 +164,7 @@ export class DisasterFx {
       const col = DISASTER_COLOR[kind] ?? PAL.ochre;
       if (kind === 'blight') this.hatch(ctx, d.x, d.y, R, Math.max(10 * px, R / 9), col, A * 0.5, px);
       else if (kind === 'coldsnap') this.flakesInCircle(ctx, d, px, A);
-      else if (kind === 'meteor' && t.fresh) {
+      else if (kind === 'meteor' && t.fresh && !calmQuery?.matches) {
         const age = time - t.firstSeen;
         if (age < IMPACT_MS) {
           const u = age / IMPACT_MS;
