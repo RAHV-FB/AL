@@ -111,10 +111,10 @@ Each preset is a declarative `ScenarioDef` in `src/sim/presets.ts`. It sets the 
 | Garden of Eden (`eden`) | Twice the plant regrowth, 1.5× food capacity, cheap metabolism and no random disasters. Three gentle tribes. A bloom on day 4 | Growth with selection relaxed: how fast the bands fill the island, what finally limits them, and what happens when their territories meet |
 | Survival of the Fittest (`fittest`) | Scarce food, wide deserts, 1.6× harshness, 1.5× aggression and a raised mutation rate. Four groups of very diverse loners. Drought on day 3, frost on day 7, plague on day 10 | Selection under pressure. A short boom ends in a starvation crash (seed 42: a peak of 285 on day 4, then 78 by day 12), and the survivors are faster, leaner and more fertile (speed 0.48 to 0.64, metabolism 0.50 to 0.45, fertility 0.50 to 0.70). Also whether loners still band together into tribes |
 | Two Civilizations (`two-civs`) | A river with three fords splits the island. Gentle foragers who gather food well live in the west and big, aggressive raiders in the east, and the two peoples start at war as old rivals. A western harvest on day 5 and an eastern drought on day 9 | Raids across the river, with no intervention needed: raiding parties cross the fords, sleep out on the march, plunder the foragers' stockpile and carry the loot home. Also which people grows faster, the foragers who gather food or the raiders who take it |
-| Evolution Laboratory (`evolab`) | About 3× the mutation rate, strict mate compatibility (0.2) and a mountain range with passes. Four groups of loners. Every 2 days a drought, cold snap or bloom hits the next quadrant | Local adaptation and speciation: hue clusters separating by region, and gene histograms with two peaks |
-| Civilization Collapse (`collapse`) | A lush world with one big, fast-breeding tribe, overgrazing on and a cap of 1,400. Global drought plus a heartland blight on day 8, a global cold snap on day 10, and rain returning only in the north-east on day 14 | Overshoot, soil degradation (fertility overlay), starvation collapse and possible recovery |
-| Plague Island (`plague-island`) | An archipelago with five crowded, sociable tribes whose immunity is weak. 1.5× disease virulence. Plague on day 3, and a second strain on day 10 | Epidemic waves, water acting as quarantine, and immunity and virulence evolving |
-| Wolves Among Sheep (`predators`) | About 200 small, peaceful foragers and 12 giant, aggressive raiders who gather plants poorly. A second pack arrives on day 6 | Predator-prey dynamics: raids once food runs short, and prey fleeing or banding together |
+| Evolution Laboratory (`evolab`) | About 3× the mutation rate, strict mate compatibility (0.2), sparse plants and a mountain range with passes. Four groups of loners. Every 2 days a drought, cold snap or bloom hits the next quadrant | Local adaptation and speciation: hue clusters separating by region, and gene histograms with two peaks |
+| Civilization Collapse (`collapse`) | A lush world whose plants regrow at half speed, with one big, fast-breeding tribe, overgrazing on and a cap of 1,400. Global drought plus a heartland blight on day 8, a global cold snap on day 10, and rain returning only in the north-east on day 14 | Overshoot, soil degradation (fertility overlay), starvation collapse and recovery. The tribe lives off its stored-up plants and outgrows the land (seed 42: a peak of 1,065 on day 11), the famine after the drought kills nine in ten (108 left on day 15), and the survivors grow back once the rain returns |
+| Plague Island (`plague-island`) | An archipelago with five crowded, sociable tribes whose immunity is weak, on islands that feed only so many. 1.5× disease virulence. Plague on day 3, and a second strain on day 10 | Epidemic waves, water acting as quarantine, and immunity and virulence evolving |
+| Wolves Among Sheep (`predators`) | About 200 small, peaceful foragers and 12 giant, aggressive raiders who gather plants poorly, on land with less food than normal. A second pack arrives on day 6 | Predator-prey dynamics: raids once food runs short, and prey fleeing or banding together |
 
 ## How the simulation works
 
@@ -206,7 +206,7 @@ Disasters happen at random (`disasterRate`), on a preset's schedule or when you 
 - blight: food and soil fertility are destroyed
 - abundance: food blooms
 - plague: agents are infected
-- meteor: agents at the impact point die and the land is scorched
+- meteor: everyone in the middle of the impact circle dies and those around it are wounded (at 100% intensity the inner four fifths of the circle is deadly, at 30% a little under half), and the land is scorched into a crater
 - cold snap: the temperature plunges
 
 Disease spreads between nearby agents. Each infection has a virulence that mutates as it spreads, and infected agents lose health. Survivors gain temporary immunity, and the immunity gene lowers the risk. `diseaseVirulence` scales both how contagious and how lethal disease is.
@@ -284,6 +284,7 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | --- | --- |
 | `tests/<module>.test.ts` | unit tests for brain, genetics, lifecycle, ecology, social, disease, disasters, world, interventions, stats, persistence and presets |
 | `tests/smoke.test.ts` | every preset runs 1,500 ticks without throwing or producing NaN |
+| `tests/preset-dynamics.test.ts` | experiments do what they promise: Civilization Collapse booms below its cap, starves after the day-8 drought and recovers; Garden of Eden reaches its cap with old age as the main cause of death |
 | `tests/determinism.test.ts` | the same seed gives the same hashes and a different seed different ones; the intervention log replays; save, load and continue matches; no `Math.random` |
 | `tests/invariants.test.ts` | 3,000 ticks per preset plus an intervention barrage, checked every 25 ticks: finite numbers, vitals in range, passable positions, unique ids, consistent indexes and tribe references, pruned relationships, world food and fertility ranges, the population cap and the log caps |
 | `tests/longrun.test.ts` | 20,000 ticks on two presets: population, state arrays and retained heap all stay bounded |
@@ -334,6 +335,6 @@ The `github-pages` environment only deploys from the default branch, so publish 
 - The intervention log keeps only the latest 5,000 interventions. Drag-painting records a stamp about every 40 ms, so after a long editing session the earliest interventions are dropped and Replay my interventions is no longer exact. The app warns when you replay a log that has lost entries.
 - Routes are planned only to places, so agents do not chase moving adults across water. Searches are capped per tick, so in a pile-up an agent may wait a few ticks for its route, walking on while the way ahead is open (one long-refused agent per tick may overdraw the budget). A very large dead-end pocket, such as a cup of walls open only on the far side, can defeat the capped search; the agent then gives up on that goal for a while instead of searching forever. Agents do not avoid each other or queue at a crowded ford.
 - Wars between neighboring warlike tribes cool only slowly, and within a 12-day run they rarely end in a formal peace.
-- Garden of Eden is limited by the population cap on purpose, since its land could feed many times the cap. Births continue at the cap, replacing deaths.
+- Garden of Eden is limited by the population cap on purpose, since its land could feed many times the cap. Births continue at the cap, replacing deaths. The other experiments are limited by food, winters, disease and fighting, and stay below their caps (see the population table in `docs/VERIFICATION.md`).
 - A save file from a newer save-format version is rejected with a readable error.
 - Replays can drift slightly across browsers (see [Determinism, replays and save files](#determinism-replays-and-save-files)).

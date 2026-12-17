@@ -145,17 +145,17 @@ describe('disasters: climate effects', () => {
 });
 
 describe('disasters: agents', () => {
-  it('meteor kills inside 0.45·radius, injures the blast zone, craters terrain', () => {
+  it('meteor at 100% kills inside 0.8·radius, injures the blast zone out to 1.5·radius, craters terrain', () => {
     const sim = makeSim();
     const w = sim.state.world;
     const centre = addAgent(sim, 800, 500);
-    const close = addAgent(sim, 830, 500); // 30 < 45 → killed
-    const blast = addAgent(sim, 880, 500); // 80 → injured
+    const close = addAgent(sim, 875, 500); // 75 < 80 → killed
+    const blast = addAgent(sim, 920, 500); // 120 → injured
     const weak = addAgent(sim, 500, 800);
     weak.x = 800;
-    weak.y = 550; // 50 → injured, but too weak to survive
+    weak.y = 600; // 100 → injured, but too weak to survive
     weak.health = 5;
-    const watcher = addAgent(sim, 950, 500); // 150 → within 2r: remembers danger
+    const watcher = addAgent(sim, 980, 500); // 180 → within 2r: remembers danger
     const far = addAgent(sim, 1400, 500);
     const tv = w.terrainVersion;
 
@@ -181,6 +181,35 @@ describe('disasters: agents', () => {
     expect(w.food[idx(sim, 1000, 500)]).toBe(5);
     expect(w.terrainVersion).toBeGreaterThan(tv);
     expect(sim.state.events.some((e) => e.severity === 'major' && e.message.includes('3 killed'))).toBe(true);
+  });
+
+  it('meteor intensity sets the lethal core and the blast damage', () => {
+    // the same ring of agents hit by a mild and by a full-strength meteor of radius 60
+    const ring = (sim: ReturnType<typeof makeSim>) => {
+      const out: Agent[] = [];
+      for (let i = 0; i < 36; i++) {
+        const dist = 6 + (i % 12) * 7; // 6..83 units
+        const ang = (i / 36) * Math.PI * 2;
+        out.push(addAgent(sim, 800 + Math.cos(ang) * dist, 500 + Math.sin(ang) * dist));
+      }
+      return out;
+    };
+    const mildSim = makeSim();
+    const mild = ring(mildSim);
+    startDisaster(mildSim, 'meteor', 800, 500, 60, 0.2, 1);
+    const fullSim = makeSim();
+    const full = ring(fullSim);
+    startDisaster(fullSim, 'meteor', 800, 500, 60, 1, 1);
+    const dead = (l: Agent[]) => l.filter((a) => !a.alive).length;
+    // mild: core 0.4·60 = 24 units; full: core 0.8·60 = 48 units
+    expect(dead(mild)).toBeGreaterThan(0);
+    expect(dead(full)).toBeGreaterThanOrEqual(2 * dead(mild));
+    for (const a of full) if (Math.hypot(a.x - 800, a.y - 500) < 48) expect(a.alive).toBe(false);
+    // survivors of the full-strength strike lost more health than survivors at the same spots of the mild one
+    for (let i = 0; i < full.length; i++) {
+      if (full[i].alive && mild[i].alive) expect(full[i].health).toBeLessThan(mild[i].health);
+    }
+    expect(full.some((a) => a.alive && a.health < a.traits.maxHealth)).toBe(true);
   });
 
   it('local plague infects agents in the area only', () => {
