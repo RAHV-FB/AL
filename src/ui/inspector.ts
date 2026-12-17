@@ -39,7 +39,8 @@ export interface InspectorHandlers {
 }
 
 export interface Inspector {
-  update(sim: Simulation, selectedId: number): void;
+  /** `force`: refresh now even though the tick did not change (an edit applied while paused). */
+  update(sim: Simulation, selectedId: number, force?: boolean): void;
 }
 
 /** What the agent is doing, as one short sentence ("Fighting Ada Brook."). Pure; also used by the map's hover card. */
@@ -761,7 +762,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     return { id, root, refresh };
   }
 
-  function update(s: Simulation, selectedId: number): void {
+  function update(s: Simulation, selectedId: number, forceNow = false): void {
     const id = selectedId ?? NONE;
     if (s !== sim) {
       sim = s;
@@ -781,7 +782,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       return;
     }
     const live = s.getAgent(id) ?? null;
-    let force = false;
+    let force = forceNow;
     if (!view || view.id !== id) {
       if (view) view.root.remove();
       view = buildView(s, id);

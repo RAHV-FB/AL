@@ -608,14 +608,14 @@ try {
     await check('a typed seed regenerates the preview', async () => {
       await page.locator('#st-seed').fill('777');
       await waitFor(() => window.app.shownSim.config.seed === 777, null, 3000);
-      const note = await page.locator('.st-note').first().textContent();
+      const note = await page.locator('.st-foot .st-note').textContent();
       assert(note === "The world's recipe number: same seed, same world.", `note "${note}"`);
       assert((await tick()) === 0 && !(await ev(() => window.app.running)), 'the run moved');
     });
     await check('an invalid seed is marked and leaves the preview alone', async () => {
       await page.locator('#st-seed').fill('12ab');
       await sleep(500);
-      const st = await ev(() => ({ bad: document.querySelector('#st-seed').classList.contains('bad'), note: document.querySelector('.st-note').textContent, seed: window.app.shownSim.config.seed }));
+      const st = await ev(() => ({ bad: document.querySelector('#st-seed').classList.contains('bad'), note: document.querySelector('.st-foot .st-note').textContent, seed: window.app.shownSim.config.seed }));
       await page.locator('#st-seed').fill('777');
       assert(st.bad && /whole number from 0 to 4294967295/.test(st.note) && st.seed === 777, JSON.stringify(st));
     });
@@ -929,12 +929,14 @@ try {
       const r = await ev(() => {
         const a = window.app;
         const env = a.sim.state.env;
+        // the population is written with the panels (4 times a second), from the living agents: refresh, then compare
+        a.updatePanels(false);
         return {
           clock: document.querySelector('.clock-text').textContent,
           tip: document.querySelector('.clock').dataset.tip ?? '',
           icon: !!document.querySelector('.day-ic svg'),
           pop: document.querySelector('.pop-text').textContent,
-          n: a.sim.state.agents.length,
+          n: a.sim.state.agents.filter((g) => g.alive).length,
           day: Math.floor(env.day) + 1,
           year: env.year + 1,
           simTick: a.sim.tick,
@@ -1518,7 +1520,7 @@ try {
       await clickWorld(a.x, a.y, { zoom: 3, shift: true });
       await waitTick(a.t + 1);
       const r = await ev((id) => ({ alive: !!window.app.sim.getAgent(id), cause: window.app.sim.lineageById.get(id)?.deathCause }), a.id);
-      assert(!r.alive && r.cause === 'removed', JSON.stringify(r));
+      assert(!r.alive && r.cause === 'smitten', JSON.stringify(r));
     });
     await check('bless: a click on empty ground only shows a hint', async () => {
       const g = await ev(() => window.__ui.findTerrain(3, 2, undefined, undefined, 30));
@@ -2400,7 +2402,7 @@ try {
         }),
         id,
       );
-      assert(!st.alive && st.badge === 'Dead' && /^Removed by you/.test(st.banner ?? '') && st.disabled && !st.now, JSON.stringify(st));
+      assert(!st.alive && st.badge === 'Dead' && /^Smitten by you/.test(st.banner ?? '') && st.disabled && !st.now, JSON.stringify(st));
       return st.banner;
     });
     await check('genes, skills and life story fold and unfold', async () => {
@@ -2596,15 +2598,16 @@ try {
       return `${st.row}: ${st.msg.slice(0, 50)}`;
     });
     await check('a filter chip hides and shows its kind', async () => {
-      const c = page.locator('.ev-chip.ev-c-intervention');
+      // the whole-map Abundance above is filed under Disasters (your interventions that are not disasters go under You)
+      const c = page.locator('.ev-chip.ev-c-disaster');
       await c.click();
-      const hidden = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-intervention')].every((r) => getComputedStyle(r).display === 'none'));
-      const n = await page.locator('.ev-row.ev-c-intervention').count();
+      const hidden = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-disaster')].every((r) => getComputedStyle(r).display === 'none'));
+      const n = await page.locator('.ev-row.ev-c-disaster').count();
       const note = await page.locator('.ev-filter-note').textContent();
       assert(n > 0 && hidden && (await c.getAttribute('aria-pressed')) === 'false', `rows ${n}, hidden ${hidden}`);
-      assert(/^Showing .+\.$/.test(note) && !note.includes('interventions'), `note "${note}"`);
+      assert(/^Showing .+\.$/.test(note) && !note.includes('disasters'), `note "${note}"`);
       await c.click();
-      const shown = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-intervention')].some((r) => getComputedStyle(r).display !== 'none'));
+      const shown = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-disaster')].some((r) => getComputedStyle(r).display !== 'none'));
       assert(shown && !(await page.locator('.ev-filter-note').isVisible()), 'rows not shown again');
     });
     await check('every kind chip toggles its rows', async () => {
@@ -2636,12 +2639,12 @@ try {
       assert(vis1 === 0 && vis2 > 0 && note === 'All kinds of events are hidden.', `${vis1} / ${vis2}, note "${note}"`);
     });
     await check('a double-click on a chip shows only that kind', async () => {
-      await page.locator('.ev-chip.ev-c-intervention').dblclick();
-      const other = await ev(() => [...document.querySelectorAll('.ev-row:not(.ev-c-intervention)')].filter((r) => getComputedStyle(r).display !== 'none').length);
-      const mine = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-intervention')].filter((r) => getComputedStyle(r).display !== 'none').length);
+      await page.locator('.ev-chip.ev-c-disaster').dblclick();
+      const other = await ev(() => [...document.querySelectorAll('.ev-row:not(.ev-c-disaster)')].filter((r) => getComputedStyle(r).display !== 'none').length);
+      const mine = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-disaster')].filter((r) => getComputedStyle(r).display !== 'none').length);
       await page.locator('.ev-chip-all').click();
       if (await ev(() => document.querySelector('.ev-chip-all').getAttribute('aria-pressed') !== 'true')) await page.locator('.ev-chip-all').click();
-      assert(other === 0 && mine > 0, `${other} other rows visible, ${mine} intervention rows`);
+      assert(other === 0 && mine > 0, `${other} other rows visible, ${mine} disaster rows`);
     });
     await check('clicking an event moves the camera to its place', async () => {
       const e = await ev(() => {
@@ -2902,9 +2905,22 @@ try {
     }
     let savedPath = '';
     let saved = null;
-    const loadThroughChooser = async (trigger, path) => {
+    /** Answer "Load it" when the app asks before a load replaces the run; true when it asked. */
+    const acceptLoad = async (timeout = 3000) => {
+      const btn = page.locator('.modal.confirm button', { hasText: 'Load it' });
+      try {
+        await btn.waitFor({ state: 'visible', timeout });
+      } catch {
+        return false;
+      }
+      await btn.click();
+      return true;
+    };
+    let asked = false;
+    const loadThroughChooser = async (trigger, path, { replaces = true } = {}) => {
       const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), trigger()]);
       await fc.setFiles(path);
+      if (replaces) asked = await acceptLoad();
     };
     await check('Save this world downloads valid JSON', async () => {
       await openDrawer();
@@ -2926,6 +2942,7 @@ try {
       await stepN(25);
       await openDrawer();
       await loadThroughChooser(() => toolBtn('.drawer', 'Load a saved world').click(), savedPath);
+      assert(asked, 'no "Load it?" question before the load replaced the run');
       await waitFor((t) => window.app.sim.tick === t, saved.tick);
       const st = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash() }));
       assert(st.tick === saved.tick && st.hash === saved.hash, `loaded tick ${st.tick} hash ${st.hash}, saved ${saved.tick} ${saved.hash}`);
@@ -2954,7 +2971,7 @@ try {
       await loadThroughChooser(() => toolBtn('.drawer', 'Load a saved world').click(), bad);
       await page.locator('.toasts .toast-error').waitFor({ timeout: 3000 });
       const msg = await page.locator('.toasts .toast-error').textContent();
-      assert(msg.startsWith('broken.json is not an Artificial Life save.'), `error "${msg}"`);
+      assert(/^broken\.json is damaged and cannot be loaded\..*not valid JSON.*Your current run was not changed\./.test(msg), `error "${msg}"`);
       await ev(() => window.app.setPaused(false));
       await sleep(400);
       const t1 = await tick();
@@ -2979,6 +2996,7 @@ try {
         if (!shown) throw new Error('drop overlay not shown on dragenter');
         if (label !== 'Drop a saved world (.json) to load it') throw new Error(`drop overlay says "${label}"`);
       }, text);
+      await acceptLoad();
       await waitFor((t) => window.app.sim.tick === t, saved.tick);
       assert(!(await ev(() => document.querySelector('.drop').classList.contains('show'))), 'drop overlay stuck');
     });

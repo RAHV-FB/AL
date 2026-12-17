@@ -176,6 +176,8 @@ export class App {
   private ticksCounted = 0;
   private limitedUntil = 0;
   private needsApply = false;
+  /** An edit was applied while paused, so the panels (which refresh on tick changes) need a forced refresh. */
+  private panelsStale = false;
   /** Set when speed or pause changes so the next perf window is not judged. */
   private perfDirty = true;
   private simError = false;
@@ -1909,7 +1911,13 @@ export class App {
     this.updateBrush();
     this.renderSafe(now);
     this.updateTopbar(now);
-    if (now - this.lastPanel >= 250) {
+    if (this.panelsStale && now - this.lastPanel >= 120) {
+      // an edit applied while paused: redraw the panels at once (forced, as no tick passed), at most ~8 times a second
+      this.panelsStale = false;
+      this.lastPanel = now;
+      this.updatePanels(true);
+      this.layoutHud();
+    } else if (now - this.lastPanel >= 250) {
       this.lastPanel = now;
       this.updatePanels(false);
       this.layoutHud();
@@ -1969,6 +1977,8 @@ export class App {
       } else if (this.needsApply) {
         // paused: the edit takes effect now, and the clock stays where it is
         this.sim.applyPending();
+        // the panels refresh on tick changes, and the tick did not change: refresh them for the edit
+        this.panelsStale = true;
       }
     } catch (err) {
       this.onSimError(err);
@@ -2251,7 +2261,7 @@ export class App {
     const sim = this.sim;
     try {
       if (t === 'stats') this.analytics?.update(sim, force);
-      else if (t === 'inspector') this.inspector?.update(sim, this.view.selectedId);
+      else if (t === 'inspector') this.inspector?.update(sim, this.view.selectedId, force);
       else this.eventlog?.update(sim);
     } catch (err) {
       this.logPanelErr(err);
