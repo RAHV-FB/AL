@@ -10,7 +10,7 @@
  *
  * Time: dayLength 600 ticks (DEFAULT_CONFIG). Days are numbered like the top-bar clock: Day 1 is the
  * first day, so an event at tick 600·N falls on Day N+1 (at the clock's start time, 07:12), and its
- * note and the scenario text must say "day N+1" (tests/presets.test.ts checks the notes). Every config value stays
+ * note and the scenario text must say "day N+1" (tests/ui-numbers.test.ts checks them). Every config value stays
  * inside its PARAM_SPECS range so saves round-trip without clamping.
  */
 import type { GenomeTemplate, ScenarioDef } from './types';
