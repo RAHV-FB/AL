@@ -19,6 +19,7 @@ import { LEGEND_WIDTH, OverlayLayer } from './overlays';
 import { DisasterFx } from './effects';
 import { AgentPainter, DETAIL_ZOOM, agentRadius, type AgentColorMode } from './agents';
 import { Minimap } from './minimap';
+import { PICK_PX, pickAgentAt } from './pick';
 import { PAL, TIE, flatPanel, tribeColor, tribeShade } from './colors';
 
 export type OverlayKind = 'none' | 'food' | 'fertility' | 'density' | 'territory' | 'disease' | 'climate';
@@ -317,26 +318,9 @@ export class Renderer {
     this.stats.drawMs = this.stats.drawMs > 0 ? this.stats.drawMs * 0.9 + ms * 0.1 : ms;
   }
 
-  /** Agent under a screen point (CSS px), or null. Generous hit radius for small agents. */
-  pickAgent(sim: Simulation, sx: number, sy: number): Agent | null {
-    const w = this.camera.screenToWorld(sx, sy, this.tmp);
-    const hit = Math.max(2.5, 11 / this.camera.zoom);
-    let best: Agent | null = null;
-    let bestD = Infinity;
-    const agents = sim.state.agents;
-    for (let i = 0; i < agents.length; i++) {
-      const a = agents[i];
-      if (!a.alive) continue;
-      const dx = a.x - w.x;
-      const dy = a.y - w.y;
-      if (Math.abs(dx) > 40 || Math.abs(dy) > 40) continue;
-      const d = Math.sqrt(dx * dx + dy * dy) - agentRadius(a);
-      if (d < hit && d < bestD) {
-        bestD = d;
-        best = a;
-      }
-    }
-    return best;
+  /** Nearest agent within `maxPx` screen pixels of a point (CSS px) beyond its drawn dot, or null (see pick.ts). */
+  pickAgent(sim: Simulation, sx: number, sy: number, maxPx = PICK_PX): Agent | null {
+    return pickAgentAt(this.camera, sim.state.agents, sx, sy, maxPx);
   }
 
   // ------------------------------------------------------------ lighting

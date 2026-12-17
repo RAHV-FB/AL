@@ -5,9 +5,10 @@ import { SCENARIOS } from '../sim/presets';
 import { DEFAULT_CONFIG } from '../sim/config';
 import { SEASON_NAMES, TERRAIN_INFO } from '../sim/constants';
 import { deserializeState, serializeSim } from '../sim/persistence';
-import type { DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType } from '../sim/types';
+import type { Agent, DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
+import { PICK_PX, pickAgents, screenGapPx, zoomAnchor } from '../render/pick';
 import { createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { createInspector, describeAction, type Inspector, type InspectorHandlers } from './inspector';
 import { createEventLog, type EventLogPanel } from './eventlog';
@@ -150,6 +151,14 @@ export class App {
   private text: Record<string, string> = {};
   private hoverKey = '';
   private hudKey = '';
+  /** Pointer position when the hovered agent was chosen: it stays chosen while the pointer holds still. */
+  private hoverAt = { x: -1e9, y: -1e9 };
+  /** Agent ringed when the button went down (the ring hides during the press). */
+  private pressHoverId = -1;
+  /** Last Inspect click: a second click on the same spot (not a double-click) picks the next agent there. */
+  private lastPick = { x: -1e9, y: -1e9, t: -1e9 };
+  /** The "no creature here" hint is shown once per session. */
+  private missHinted = false;
 
   constructor(mount: HTMLElement) {
     installTooltips();
@@ -844,7 +853,11 @@ export class App {
     const sim = this.sim;
     switch (this.tool.id) {
       case 'inspect': {
-        const a = this.renderer.pickAgent(sim, sx, sy);
+        const a = this.agentAtClick(sx, sy, true);
+        if (!a && !this.missHinted) {
+          this.missHinted = true;
+          this.confirm(this.camera.zoom < 2 ? 'No creature here. Try zooming in (scroll or +) to make them bigger.' : 'No creature here. Click right on a dot.', { timeout: 3200 });
+        }
         this.select(a ? a.id : -1, true);
         break;
       }
@@ -870,7 +883,7 @@ export class App {
         break;
       }
       case 'bless': {
-        const a = this.renderer.pickAgent(sim, sx, sy);
+        const a = this.agentAtClick(sx, sy, false);
         if (!a) {
           this.confirm('Click on an agent to bless it, or Shift-click to smite it.', { timeout: 2500 });
           return;
@@ -887,6 +900,35 @@ export class App {
       default:
         break;
     }
+  }
+
+  /**
+   * Agent a click at (sx,sy) picks: the hovered (ringed) agent while the pointer has held still since it was
+   * ringed, so a creature that walks a little between aiming and clicking is still the one you get; else the
+   * nearest within PICK_PX. With `cycle`, a second click on the same spot (slower than a double-click) moves
+   * to the next agent there, so overlapping dots can all be reached.
+   */
+  private agentAtClick(sx: number, sy: number, cycle: boolean): Agent | null {
+    const cam = this.camera;
+    const list = pickAgents(cam, this.sim.state.agents, sx, sy);
+    const now = performance.now();
+    const last = this.lastPick;
+    const again = cycle && Math.hypot(sx - last.x, sy - last.y) <= 4 && now - last.t > 500;
+    this.lastPick = { x: sx, y: sy, t: now };
+    if (again && list.length > 1) {
+      const i = list.findIndex((a) => a.id === this.view.selectedId);
+      if (i >= 0) return list[(i + 1) % list.length];
+    }
+    const held = this.heldHover(sx, sy);
+    return held ?? list[0] ?? null;
+  }
+
+  /** The hovered agent if the pointer at (sx,sy) has not moved since it was ringed and it is still in reach. */
+  private heldHover(sx: number, sy: number): Agent | null {
+    const id = this.view.hoverId !== -1 ? this.view.hoverId : this.pressHoverId;
+    if (id === -1 || Math.hypot(sx - this.hoverAt.x, sy - this.hoverAt.y) > 3) return null;
+    const a = this.sim.getAgent(id);
+    return a && a.alive && screenGapPx(this.camera, a, sx, sy) <= PICK_PX + 6 ? a : null;
   }
 
   /** Expanding ring at a world position (visual confirmation of a click). */
@@ -1025,9 +1067,48 @@ export class App {
     this.camera.fit(this.sim.worldW, this.sim.worldH);
   }
 
-  /** Zoom around the centre of the map by `factor`. */
+  /**
+   * Zoom buttons and +/- keys: zoom by `factor` toward the creatures, never into empty ground. The anchor is
+   * the selected or followed agent when on screen, else the view centre when creatures are near it, else the
+   * densest group on screen. Zooming in glides that point to the middle; with no creature on screen it
+   * first flies to the nearest one.
+   * (The mouse wheel zooms around the cursor instead.)
+   */
   zoomBy(factor: number): void {
-    this.camera.zoomAt(this.camera.viewW / 2, this.camera.viewH / 2, factor);
+    const cam = this.camera;
+    const sim = this.shownSim;
+    if (this.startOpen) {
+      cam.zoomAt(cam.viewW / 2, cam.viewH / 2, factor);
+      return;
+    }
+    const focusId = this.followId !== -1 ? this.followId : this.view.selectedId;
+    const focus = focusId !== -1 ? sim.getAgent(focusId) : undefined;
+    const rect = { x0: 56, y0: 8, x1: Math.max(64, cam.viewW - ZOOM_COL), y1: Math.max(16, cam.viewH - 8) };
+    const p = zoomAnchor(cam, sim.state.agents, focus, rect);
+    if (p) {
+      if (factor > 1 && this.followId === -1 && Math.hypot(p.sx - cam.viewW / 2, p.sy - cam.viewH / 2) > 40) {
+        // glide the creatures to the middle while zooming in, so they stay in view press after press
+        const w = cam.screenToWorld(p.sx, p.sy);
+        this.flyTo(w.x, w.y, false);
+        cam.zoomAt(cam.viewW / 2, cam.viewH / 2, factor);
+      } else cam.zoomAt(p.sx, p.sy, factor);
+      return;
+    }
+    if (factor > 1) {
+      // nothing on screen: go to the creature nearest the view centre, then zoom there
+      let best: Agent | null = null;
+      let bestD = Infinity;
+      for (const a of sim.state.agents) {
+        if (!a.alive) continue;
+        const d = (a.x - cam.x) ** 2 + (a.y - cam.y) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = a;
+        }
+      }
+      if (best) this.flyTo(best.x, best.y, false);
+    }
+    cam.zoomAt(cam.viewW / 2, cam.viewH / 2, factor);
   }
 
   /** Smoothly move the camera centre to a world point. */
@@ -1171,6 +1252,7 @@ export class App {
   private onPointerDown(e: PointerEvent): void {
     const p = this.local(e);
     this.pointer = { x: p.x, y: p.y, inside: true };
+    this.pressHoverId = this.view.hoverId;
     if (document.activeElement instanceof HTMLElement && document.activeElement !== this.canvas) document.activeElement.blur();
     if (this.drag) return;
     try {
@@ -1257,6 +1339,7 @@ export class App {
     } else if (d.kind === 'click' && !d.moved && e.type === 'pointerup') {
       this.clickAt(p.x, p.y, e.shiftKey);
     }
+    this.pressHoverId = -1;
     this.updateCursor();
   }
 
@@ -1579,7 +1662,11 @@ export class App {
   /** Hovered agent: view.hoverId (the renderer rings it) and the hover card. */
   private updateHover(): void {
     const allow = !this.startOpen && this.pointer.inside && !this.drag && (this.tool.mode !== 'paint' || this.tool.id === 'remove') && !this.helpOpen && !this.minimapWorld(this.pointer.x, this.pointer.y);
-    const a = allow ? this.renderer.pickAgent(this.sim, this.pointer.x, this.pointer.y) : null;
+    let a = allow ? this.heldHover(this.pointer.x, this.pointer.y) : null;
+    if (allow && !a) {
+      a = this.renderer.pickAgent(this.sim, this.pointer.x, this.pointer.y);
+      this.hoverAt = { x: this.pointer.x, y: this.pointer.y };
+    }
     const id = a ? a.id : -1;
     if (id !== this.view.hoverId) {
       this.view.hoverId = id;
