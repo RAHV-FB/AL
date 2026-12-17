@@ -191,7 +191,7 @@ export function updateChronicle(sim: Simulation, cur: StatsSample): void {
     while (pop >= c.startPop * 2 ** (k + 1)) k++;
     c.doubled = k;
     budget--;
-    sim.log('population', 'good', `Population has ${grownText(k)} since the start: ${c.startPop} → ${pop} creatures.`);
+    sim.log('population', 'good', `Population has ${grownText(k)} since the start: from ${c.startPop} to ${pop} creatures.`);
   }
 
   // halving from a high (slow declines; fast ones are reported as crashes by stats)
@@ -218,7 +218,7 @@ export function updateChronicle(sim: Simulation, cur: StatsSample): void {
     }
     const why = top && c.dayDeaths > 0 ? `, mostly from ${CAUSE_TEXT[top] ?? top}` : '';
     const diff = pop - c.dayStartPop;
-    const change = diff === 0 ? `steady at ${pop}` : `${c.dayStartPop} → ${pop} (${diff > 0 ? '+' : ''}${diff})`;
+    const change = diff === 0 ? `steady at ${pop}` : `from ${c.dayStartPop} to ${pop} (${diff > 0 ? '+' : ''}${diff})`;
     return `${head}: ${c.dayBirths} born, ${c.dayDeaths} died${why}. Population ${change}.`;
   };
   const day = Math.floor(tick / dl);

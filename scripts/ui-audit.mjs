@@ -419,9 +419,13 @@ async function clickWorld(x, y, { zoom = 2, shift = false, settle = 2 } = {}) {
   return p;
 }
 
-/** Wait until the paused app applied queued interventions (one tick after the click). */
+/**
+ * Wait until the app applied queued interventions. A running world applies them on its next tick (t); a
+ * paused one applies them at once without advancing the clock, so there the queue being empty is the sign.
+ */
 async function waitTick(t, timeout = 5000) {
-  await waitFor((t) => window.app.sim.tick >= t, t, timeout);
+  await frames(2);
+  await waitFor((t) => window.app.sim.tick >= t || !window.app.sim.state.pendingQueue?.length, t, timeout);
 }
 
 /** Step n ticks through the app (the Step button path) and return the hash. */
@@ -604,7 +608,7 @@ try {
     await check('a typed seed regenerates the preview', async () => {
       await page.locator('#st-seed').fill('777');
       await waitFor(() => window.app.shownSim.config.seed === 777, null, 3000);
-      const note = await page.locator('.st-note').textContent();
+      const note = await page.locator('.st-note').first().textContent();
       assert(note === "The world's recipe number: same seed, same world.", `note "${note}"`);
       assert((await tick()) === 0 && !(await ev(() => window.app.running)), 'the run moved');
     });
@@ -2427,7 +2431,7 @@ try {
     });
     await check('key numbers: a label, a value and a trend line each', async () => {
       const st = await ev(() => [...document.querySelectorAll('.pane-stats .an-key')].map((k) => ({ l: k.querySelector('.an-key-label').textContent, v: k.querySelector('.an-key-value').textContent, spark: window.__ui.canvasStats(k.querySelector('canvas.an-spark')).opaque })));
-      const want = ['Population', 'Births per day', 'Deaths per day', 'Tribes', 'Highest generation', 'Infected', 'Food'];
+      const want = ['Population', 'Births, last day', 'Deaths, last day', 'Tribes', 'Highest generation', 'Infected', 'Food'];
       assert(st.map((k) => k.l).join('|') === want.join('|'), `labels ${st.map((k) => k.l).join(', ')}`);
       const n = await pop();
       const popRow = st[0];
@@ -3707,7 +3711,8 @@ function textAudit() {
   // dashes, minus, multiplication sign, ellipsis, curly quotes, arrows, bullets, middle dot, degree,
   // approximately, dagger, check marks, symbol and emoji ranges
   const bad = /[\u2012-\u2015\u2212\u00d7\u2026\u2018\u2019\u201c\u201d\u2190-\u21ff\u2022\u00b7\u00b0\u2248\u2020\u2021\u2600-\u27bf\u2b00-\u2bff\u{1f000}-\u{1faff}]/u;
-  const caps = /\b[A-Z]{3,}\b/;
+  // file-format acronyms (CSV, PNG, JSON) are names, not all-caps styling
+  const caps = /\b(?!(?:CSV|PNG|JSON)\b)[A-Z]{3,}\b/;
   const show = (s) => s.replace(/\s+/g, ' ').trim().slice(0, 60);
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {

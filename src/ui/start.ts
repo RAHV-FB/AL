@@ -88,18 +88,21 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
   const seedInput = h('input', { type: 'text', inputmode: 'numeric', class: 'text seed-input', maxlength: 10, 'aria-label': 'Seed', id: 'st-seed', autocomplete: 'off', spellcheck: 'false' });
   const seedNote = h('p', { class: 'st-note' });
   const startBtn = h('button', { type: 'button', class: 'btn primary st-start', onclick: () => handlers.onStart() }, icon('play', 16), h('span', null, 'Start'));
-  const disasterNote = h('p', { class: 'st-note' });
+  const disasterNote = h('span', { class: 'st-note st-dis-note' });
   const disasters = toggle({
     label: 'Random disasters',
     value: true,
     help: 'Droughts, blights, plagues, cold snaps, meteors and abundance that start on their own. Each seed has its own fixed schedule of them, and your interventions do not change it. Switch them off to keep a controlled experiment free of surprises.',
     onChange: () => paintDisasterNote(),
   });
+  const disasterRow = h('div', { class: 'st-disasters' }, disasters.el, disasterNote);
   const paintDisasterNote = () => {
     const on = disasters.input.checked;
     const own = defaultDisasterRateOf(selected) > 0;
     const scripted = (selected.scheduled ?? []).length > 0 ? ' Events in the description still happen.' : '';
-    disasterNote.textContent = on
+    // a short line beside the switch keeps every experiment in view on short screens; the full sentence is its tooltip
+    disasterNote.textContent = on ? (own ? 'Same seed, same disasters' : 'This experiment normally has none') : own ? 'This experiment normally has them' : 'Only what you cause happens';
+    disasterNote.dataset.tip = on
       ? `On${own ? '' : ' (this experiment normally has none)'}: the same seed gives the same disasters, whatever you do.${scripted}`
       : `Off${own ? ' (this experiment normally has them)' : ''}: only what you cause happens.${scripted}`;
   };
@@ -165,6 +168,8 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       detail,
       h('h2', { class: 'st-name' }, sc.name),
       sc.tagline ? h('p', { class: 'st-tagline' }, plainText(sc.tagline)) : null,
+      // a setting of this experiment, so it sits with its details (the footer stays short and every experiment in view)
+      disasterRow,
       sc.description ? h('p', { class: 'st-desc' }, plainText(sc.description)) : null,
       look.length ? h('h3', null, 'What to watch for') : null,
       look.length ? h('ul', { class: 'st-look' }, ...look.map((l) => h('li', null, plainText(l)))) : null,
@@ -247,8 +252,6 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       { class: 'st-foot' },
       h('div', { class: 'seed-row' }, h('label', { class: 'ctl-label', for: 'st-seed' }, 'Seed'), seedInput, newSeed),
       seedNote,
-      h('div', { class: 'st-disasters' }, disasters.el),
-      disasterNote,
       h('div', { class: 'st-actions' }, startBtn, backBtn),
       h(
         'div',
