@@ -32,6 +32,7 @@ import { ROLES, currentSummary } from '../sim/stats';
 import { DAY_START, estimateCarryingCapacity, tileCapacity } from '../sim/ecology';
 import { SOCIAL_TUNING } from '../sim/social';
 import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc, formatNum, formatPct } from './charts';
+import { GENE_WORDS, describeEvolution } from './evolution';
 
 export interface AnalyticsPanel {
   /** Refresh from the simulation (called a few times a second by the app; cheap when nothing changed). */
@@ -41,6 +42,8 @@ export interface AnalyticsPanel {
 export interface AnalyticsPanelOptions {
   /** Move the camera to a world position (a tribe row calls it with the tribe's camp position). */
   onJump?(x: number, y: number): void;
+  /** Colour the creatures on the map by a gene (index into GENES): the evolution headline's "Show on the map". */
+  onShowGene?(gene: number): void;
 }
 
 // ------------------------------------------------------------------ shared labels and colours
@@ -624,6 +627,70 @@ interface TribeRow {
   pos: { x: number; y: number };
 }
 
+// ------------------------------------------------------------------ evolution headline
+
+/** What "Highest generation" means, in plain words (the key number's tooltip). */
+const GENERATION_TIP =
+  'How far down the family tree the newest creatures alive are. The first creatures are generation 0, their babies generation 1, their grandchildren generation 2, and so on.';
+
+/**
+ * The "How they're changing" block: the evolution headline (each changed trait is a link that opens its Genes
+ * chart), what the newest generation is, and a button that colours the creatures on the map by the trait that
+ * changed most. The DOM is rebuilt only when the text changes.
+ */
+function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, onShowGene?: (gene: number) => void): { update(sim: Simulation): void } {
+  const head = h('p', 'an-evo-text');
+  head.setAttribute('aria-live', 'polite');
+  const gen = h('p', 'an-evo-gen');
+  const actions = h('div', 'an-evo-actions');
+  body.append(head, gen, actions);
+  let key = '';
+  return {
+    update(sim: Simulation): void {
+      let e: ReturnType<typeof describeEvolution>;
+      try {
+        e = describeEvolution(sim);
+      } catch {
+        return;
+      }
+      const top = e.changes[0];
+      const k = `${e.text}|${e.generation}|${top ? top.index : -1}`;
+      if (k === key) return;
+      key = k;
+      head.textContent = '';
+      for (const p of e.parts) {
+        if (!p.gene) {
+          head.append(p.text);
+          continue;
+        }
+        const gi = GENES.indexOf(p.gene);
+        const b = h('button', 'an-link an-evo-link', p.text);
+        b.type = 'button';
+        b.dataset.tip = `${GENE_WORDS[p.gene].name}: open its chart under More charts, Genes.`;
+        b.addEventListener('click', () => onGene(gi));
+        head.append(b);
+      }
+      setText(gen, e.generation);
+      actions.textContent = '';
+      const show = top ?? null;
+      if (onShowGene) {
+        const gi = show ? show.index : GENES.indexOf('speed');
+        const name = GENE_WORDS[GENES[gi]].name.toLowerCase();
+        const b = h('button', 'an-chip', `Color the map by ${name}`);
+        b.type = 'button';
+        b.dataset.tip = `Color every creature on the map by its ${name}, from low (dark blue) to high (yellow). Layers, Color by gene, picks another trait.`;
+        b.addEventListener('click', () => onShowGene(gi));
+        actions.append(b);
+      }
+      const all = h('button', 'an-link', 'See all genes');
+      all.type = 'button';
+      all.dataset.tip = 'Open the Genes chart under More charts.';
+      all.addEventListener('click', () => onGene(show ? show.index : 0));
+      actions.append(all);
+    },
+  };
+}
+
 // ------------------------------------------------------------------ panel
 
 export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPanelOptions = {}): AnalyticsPanel {
@@ -645,6 +712,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   nowB.body.append(nowText);
   let nowKey = '';
 
+  // --- how they're changing (evolution headline; each changed trait opens its Genes chart)
+  const evoB = block("How they're changing", 'an-evo');
+  const evo = createEvolutionView(evoB.body, (g) => openGene(g), opts.onShowGene);
+
   // --- key numbers
   const keyB = block('Key numbers');
   const keys = h('div', 'an-keys');
@@ -662,7 +733,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const kBirths = keyRow('Births, last day', 'Births over the last day.');
   const kDeaths = keyRow('Deaths, last day', 'Deaths over the last day.');
   const kTribes = keyRow('Tribes', 'Tribes with at least one living member.');
-  const kGen = keyRow('Highest generation', 'The highest generation among living agents. Founders are generation 0.');
+  const kGen = keyRow('Highest generation', GENERATION_TIP);
   const kInf = keyRow('Infected', 'Agents carrying a disease now.');
   const kFood = keyRow('Food', 'Plant food on the map, as a share of what the land can hold.');
 
@@ -799,7 +870,14 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   // genetics
   const secGen = section(
     'Genes',
-    'Pick a gene. The line is its average, with a band one standard deviation wide. The heat map shows how values spread over time: a band that moves means selection, a band that widens means more variety.',
+    'Pick a trait. The line is the average creature, and the shaded band around it shows how much creatures differ from each other. If the line moves, the trait is changing over the generations. If the band gets wider, the creatures are becoming more varied.',
+  );
+  secGen.append(
+    h(
+      'p',
+      'an-explain an-tech',
+      'For experts: gene values run from 0 to 1. The band is the mean plus and minus one standard deviation; "Who has which value" is a heat map of the gene distribution at each sample; "Who has which value now" is its latest histogram.',
+    ),
   );
   const geneChips = h('div', 'an-chips');
   secGen.append(geneChips);
@@ -817,14 +895,14 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const geneDesc = h('p', 'an-gene-desc');
   secGen.append(geneDesc);
   const geneLine = new LineChart(sub(secGen, 'Average and spread'), { height: 100, yMin: 0, yMax: 1, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Gene average over time' });
-  const geneHeat = new Heatmap(sub(secGen, 'Spread over time'), {
+  const geneHeat = new Heatmap(sub(secGen, 'Who has which value, over time (brighter means more creatures)'), {
     height: 110,
     xFormat: dayFmt,
     xHoverFormat: dayHover,
     yTicks: 2,
     ariaLabel: 'Gene values over time',
   });
-  const geneHist = new BarChart(sub(secGen, 'Values now, by gene value (0 to 1)'), {
+  const geneHist = new BarChart(sub(secGen, 'Who has which value now (number of creatures, by gene value 0 to 1)'), {
     height: 90,
     orientation: 'vertical',
     labelEvery: 2,
@@ -890,6 +968,18 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   }
   multis[0].cell.classList.add('an-on');
 
+  /** Open "More charts" and the Genes chart on gene i, and bring it into view (the headline's trait links). */
+  function openGene(i: number): void {
+    more.open = true;
+    const d = secGen.parentElement as HTMLDetailsElement | null;
+    if (d) d.open = true;
+    selectGene(i);
+    if (sim) update(sim, true);
+    const target = d ?? secGen;
+    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    chipEls[i]?.focus({ preventScroll: true });
+  }
+
   function refresh(force: boolean): void {
     if (sim) update(sim, force);
   }
@@ -931,7 +1021,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       : `Deaths over the last day, ${fmtInt(sum.totalDeaths)} since the start. The trend line is the death rate per day.`;
     setText(kTribes.value, fmtInt(sum.tribes));
     setText(kGen.value, fmtInt(sum.maxGeneration));
-    kGen.root.dataset.tip = `The highest generation among living agents (average ${sum.meanGeneration.toFixed(1)}). Founders are generation 0.`;
+    kGen.root.dataset.tip = `${GENERATION_TIP} The average creature alive is generation ${sum.meanGeneration.toFixed(1)}.`;
     setText(kInf.value, sum.population && sum.infected ? `${fmtInt(sum.infected)} (${formatPct(sum.infected / sum.population)})` : fmtInt(sum.infected));
     kInf.root.classList.toggle('an-alert', sum.infected > 0 && sum.infected >= sum.population * 0.1);
     setText(kFood.value, landShare);
@@ -1040,6 +1130,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     updateSlow(s);
     updateKeys(s);
     updateTribes(s);
+    evo.update(s);
     const st = s.state.stats;
     const all = st.samples;
     const n0 = all.length;

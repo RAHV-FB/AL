@@ -93,7 +93,7 @@ interface LegendSpec {
   note?: string;
 }
 
-const LEGENDS: Record<Exclude<OverlayKind, 'none' | 'territory'>, LegendSpec> = {
+const LEGENDS: Record<Exclude<OverlayKind, 'none' | 'territory' | 'gene'>, LegendSpec> = {
   food: { title: 'Food', ramp: RAMP.food, lo: 'bare', hi: 'abundant' },
   fertility: { title: 'Soil fertility', ramp: RAMP.fertility, lo: 'degraded', hi: 'fertile' },
   density: { title: 'Population density', ramp: RAMP.density, lo: 'empty', hi: 'crowded' },
@@ -415,7 +415,7 @@ export class OverlayLayer {
    * (ctx in CSS-pixel screen space). Returns the legend height.
    */
   drawLegend(ctx: CanvasRenderingContext2D, sim: Simulation, kind: OverlayKind, right: number, bottom: number): number {
-    if (kind === 'none') return 0;
+    if (kind === 'none' || kind === 'gene') return 0; // the gene layer draws its own legend (geneLayer.ts)
     const pad = 10;
     const w = LEGEND_WIDTH;
     ctx.textBaseline = 'alphabetic';
