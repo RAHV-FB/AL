@@ -24,7 +24,8 @@ export const EVENT_CATEGORIES: { id: EventCategory; label: string; icon: string 
   { id: 'disease', label: 'Disease', icon: 'virus' },
   { id: 'evolution', label: 'Evolution', icon: 'dna' },
   { id: 'environment', label: 'Environment', icon: 'sun' },
-  { id: 'intervention', label: 'Interventions', icon: 'hand' },
+  { id: 'intervention', label: 'You', icon: 'hand' },
+  { id: 'scenario', label: 'Scenario', icon: 'flask' },
   { id: 'record', label: 'Records', icon: 'star' },
 ];
 const CAT = new Map(EVENT_CATEGORIES.map((c) => [c.id, c]));
@@ -120,6 +121,26 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
   let sim: Simulation | null = null;
   let lastId = 0;
   let firstId = 0;
+  let seenEdits = 0;
+
+  /** Redraw recent rows whose event changed in place (a brush stroke's running total). */
+  function refreshEdited(s: Simulation): void {
+    const events = s.state.events;
+    for (let k = events.length - 1; k >= 0 && k >= events.length - 64; k--) {
+      const ev = events[k];
+      if (ev.id > lastId) continue;
+      const li = list.querySelector<HTMLElement>(`li[data-id="${ev.id}"]`);
+      const msg = li?.querySelector('.ev-msg');
+      if (!li || !msg) continue;
+      const text = plainText(ev.message);
+      if (msg.textContent !== text) msg.textContent = text;
+      const sev = `ev-s-${ev.severity}`;
+      if (!li.classList.contains(sev)) {
+        for (const c of [...li.classList]) if (c.startsWith('ev-s-')) li.classList.remove(c);
+        li.classList.add(sev);
+      }
+    }
+  }
 
   function reset(): void {
     list.textContent = '';
@@ -171,6 +192,10 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
     if (s !== sim || (events.length && events[0].id < firstId && lastId > 0) || (events.length && events[events.length - 1].id < lastId)) {
       sim = s;
       reset();
+    }
+    if (s.eventEdits !== seenEdits) {
+      seenEdits = s.eventEdits;
+      refreshEdited(s);
     }
     if (!events.length) {
       empty.hidden = list.childElementCount > 0;

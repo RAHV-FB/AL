@@ -42,7 +42,7 @@ import {
 } from './types';
 import { generateWorld } from './world';
 import { initEnvironment, updateEnvironment, updateResources } from './ecology';
-import { updateDisasters } from './disasters';
+import { noteDisasterDeath, updateDisasters } from './disasters';
 import { updateDisease } from './disease';
 import { think, act } from './brain';
 import { updateVitals } from './lifecycle';
@@ -80,6 +80,15 @@ export class Simulation {
   /** True while step() applies interventions (phase 1, before any agent is processed). */
   private intervening = false;
   private deadThisTick = 0;
+  /**
+   * True while experiment setup or a scheduled scenario event runs: the events it logs as 'intervention'
+   * are filed under 'scenario', so the user's own interventions ("You") stay apart.
+   */
+  scripted = false;
+  /** The running scheduled event's note; a disaster it starts uses it as the start entry (then clears it). */
+  scriptNote: string | null = null;
+  /** Bumped whenever an existing event's text changes (a brush stroke's running total), so views redraw it. */
+  eventEdits = 0;
 
   /** World size in world units. */
   readonly worldW: number;
@@ -128,9 +137,11 @@ export class Simulation {
       stats: createStatsState(),
     };
     const sim = new Simulation(state, rng);
+    sim.scripted = true;
     for (const pop of scenario.populations ?? []) {
       applyIntervention(sim, { kind: 'spawn', ...pop });
     }
+    sim.scripted = false;
     sim.flush();
     if (opts.replay) {
       // step() applies the queue head-first, so it must be in tick order (stable: same-tick entries keep
@@ -141,7 +152,7 @@ export class Simulation {
         .sort((p, q) => p.tick - q.tick);
       if (replay.length) state.pendingReplay = replay;
     }
-    sim.log('environment', 'info', `Experiment "${scenario.name}" started (seed ${config.seed}).`);
+    sim.log('scenario', 'info', `Experiment "${scenario.name}" started (seed ${config.seed}).`);
     // old rivalries between founding tribes (by name): a starting attitude whose enmity cools only slowly
     for (const rv of scenario.rivalries ?? []) {
       if (!rv || typeof rv.a !== 'string' || typeof rv.b !== 'string') continue;
@@ -264,8 +275,13 @@ export class Simulation {
     const s = this.state;
     for (const ev of s.scheduled) {
       if (ev.tick === s.tick) {
+        this.scripted = true;
+        this.scriptNote = ev.note || null;
         applyIntervention(this, structuredCloneSafe(ev.intervention));
-        if (ev.note) this.log('environment', 'major', ev.note);
+        this.scripted = false;
+        // a scheduled disaster takes the note as its start entry (and clears it): one entry, not three
+        if (this.scriptNote) this.log('environment', 'major', this.scriptNote);
+        this.scriptNote = null;
         if (ev.repeat && ev.repeat > 0) ev.tick += ev.repeat;
       }
     }
@@ -393,6 +409,7 @@ export class Simulation {
       rec.deathCause = cause;
       rec.tribeId = agent.tribeId;
     }
+    noteDisasterDeath(this, agent, cause);
     if (!this.stepping) this.flush();
   }
 
@@ -468,6 +485,7 @@ export class Simulation {
     extra?: { x?: number; y?: number; agentId?: AgentId; tribeId?: TribeId },
   ): void {
     const s = this.state;
+    if (category === 'intervention' && this.scripted) category = 'scenario';
     s.events.push({ id: s.nextEventId++, tick: s.tick, category, severity, message, ...(extra ?? {}) });
     if (s.events.length > LIMITS.events) s.events.splice(0, s.events.length - LIMITS.events);
   }

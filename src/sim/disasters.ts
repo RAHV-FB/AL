@@ -21,7 +21,7 @@ import type { Simulation } from './simulation';
 import { LIMITS, TERRAIN_INFO } from './constants';
 import { tileCapacity } from './ecology';
 import { infect } from './disease';
-import { DISASTER_KINDS, TERRAIN, type Agent, type Disaster, type DisasterKind, type TerrainType } from './types';
+import { DISASTER_KINDS, TERRAIN, type Agent, type DeathCause, type Disaster, type DisasterKind, type TerrainType } from './types';
 
 /** Human-readable explanations (shown in the UI). */
 export const DISASTER_INFO: Record<DisasterKind, { label: string; icon: string; help: string }> = {
@@ -447,61 +447,143 @@ function article(d: Disaster, noun: string): string {
   return `A ${adj}${noun}`;
 }
 
-function applyImmediate(sim: Simulation, d: Disaster): void {
+/** Who started a disaster: the user (an intervention), or the world (random, or a scenario script). */
+export type DisasterOrigin = 'user' | 'world';
+
+/** Rough compass name of a map position: "north-west", "east", "centre", … */
+function placeName(sim: Simulation, x: number, y: number): string {
+  const fx = sim.worldW > 0 ? x / sim.worldW : 0.5;
+  const fy = sim.worldH > 0 ? y / sim.worldH : 0.5;
+  const ns = fy < 1 / 3 ? 'north' : fy > 2 / 3 ? 'south' : '';
+  const ew = fx < 1 / 3 ? 'west' : fx > 2 / 3 ? 'east' : '';
+  return ns && ew ? `${ns}-${ew}` : ns || ew || 'centre';
+}
+
+/** Where a disaster is, for the event log: " across the whole world" or " in the north-west (radius 80 units)". */
+function areaText(sim: Simulation, d: Disaster): string {
+  return d.radius <= 0 ? ' across the whole world' : ` in the ${placeName(sim, d.x, d.y)} (radius ${Math.round(d.radius)} units)`;
+}
+
+/**
+ * The single start entry of a disaster: what happened, where (area), and its immediate effect. A scheduled
+ * scenario event's note replaces the generic opening (sim.scriptNote is consumed, so the scenario does not
+ * log it again); a disaster the user started says so.
+ */
+function startText(sim: Simulation, d: Disaster, origin: DisasterOrigin, noun: string, effect: string): string {
+  const where = areaText(sim, d);
+  const note = sim.scriptNote;
+  if (note) {
+    sim.scriptNote = null;
+    const n = note.trim();
+    const size = d.radius > 0 ? ` (radius ${Math.round(d.radius)} units)` : '';
+    const head = /[.!?]$/.test(n) ? `${n.slice(0, -1)}${size}${n.slice(-1)}` : `${n}${size}.`;
+    return `${head} ${effect}`;
+  }
+  if (origin === 'user') return `You started ${article(d, noun).replace(/^A /, 'a ')}${where}. ${effect}`;
+  return `${article(d, noun)} begins${where}. ${effect}`;
+}
+
+function applyImmediate(sim: Simulation, d: Disaster, origin: DisasterOrigin): void {
   const at = { x: d.x, y: d.y };
   const big = d.radius <= 0 || d.radius >= 250 || d.intensity >= 0.85;
-  const where = d.radius <= 0 ? ' across the whole world' : '';
-  const sev = big ? 'major' : 'bad';
+  const scripted = sim.scriptNote !== null;
+  const sev = big || scripted ? 'major' : 'bad';
   switch (d.kind) {
     case 'drought':
-      sim.log('disaster', sev, `${article(d, 'drought')} begins${where}. Plant regrowth is down ${Math.round(90 * d.intensity)}%.`, at);
+      sim.log('disaster', sev, startText(sim, d, origin, 'drought', `Plant regrowth is down ${Math.round(90 * d.intensity)}%.`), at);
       break;
     case 'blight':
       blightArea(sim, d);
-      sim.log('disaster', sev, `${article(d, 'blight')} begins${where}. It destroys standing food and damages the soil.`, at);
+      sim.log('disaster', sev, startText(sim, d, origin, 'blight', 'It destroys standing food and damages the soil.'), at);
       break;
-    case 'bloom':
+    case 'bloom': {
       bloomArea(sim, d);
-      sim.log('disaster', 'good', `Abundance begins${where}. The land fills with food and plants regrow faster.`, at);
+      const effect = 'The land fills with food and plants regrow faster.';
+      const where = areaText(sim, d);
+      const msg = scripted ? startText(sim, d, origin, 'abundance', effect) : origin === 'user' ? `You started an abundance${where}. ${effect}` : `Abundance begins${where}. ${effect}`;
+      sim.log('disaster', scripted ? 'major' : 'good', msg, at);
       break;
+    }
     case 'plague': {
       const n = plagueOutbreak(sim, d);
       const v = Math.min(1, d.intensity * configVirulence(sim));
-      if (n > 0) {
-        sim.log('disease', n >= 20 || d.radius <= 0 ? 'major' : 'bad', `Plague outbreak${where}: ${n} infected (virulence ${v.toFixed(2)}).`, at);
-      } else {
-        sim.log('disease', 'info', 'A plague outbreak infects no one.', at);
-      }
+      const effect = n > 0 ? `${n} infected (virulence ${v.toFixed(2)}).` : 'It infects no one.';
+      const where = areaText(sim, d);
+      const msg = scripted
+        ? startText(sim, d, origin, 'plague', effect)
+        : origin === 'user'
+          ? `You started a plague${where}: ${n > 0 ? effect : 'it infects no one.'}`
+          : n > 0
+            ? `Plague outbreak${where}: ${effect}`
+            : `A plague outbreak${where} infects no one.`;
+      sim.log('disease', scripted ? 'major' : n > 0 ? (n >= 20 || d.radius <= 0 ? 'major' : 'bad') : 'info', msg, at);
       break;
     }
     case 'meteor': {
       const [killed, injured] = meteorImpact(sim, d);
-      sim.log('disaster', 'major', `Meteor strike: ${killed} killed, ${injured} injured.`, at);
+      d.deaths = killed;
+      const effect = `${killed} killed, ${injured} injured.`;
+      const where = areaText(sim, d);
+      const msg = scripted ? startText(sim, d, origin, 'meteor strike', effect) : origin === 'user' ? `You dropped a meteor${where}: ${effect}` : `Meteor strike${where}: ${effect}`;
+      sim.log('disaster', 'major', msg, at);
       break;
     }
     case 'coldsnap':
-      sim.log('disaster', sev, `${article(d, 'cold snap')} begins${where}. Temperatures drop by ${Math.round(coldMagnitude(d) * d.intensity)}°C.`, at);
+      sim.log('disaster', sev, startText(sim, d, origin, 'cold snap', `Temperatures drop by ${Math.round(coldMagnitude(d) * d.intensity)}°C.`), at);
       break;
   }
 }
 
+/** Death causes a disaster is held to account for in its end entry (the meteor counts its own kills). */
+function deathCauseOf(kind: DisasterKind): DeathCause | null {
+  return kind === 'plague' ? 'disease' : kind === 'drought' || kind === 'blight' || kind === 'coldsnap' ? 'starvation' : null;
+}
+
+/**
+ * Called by Simulation.killAgent: count the death against every active disaster of the matching kind whose
+ * area holds the agent (starvation for droughts, blights and cold snaps; disease for plagues).
+ */
+export function noteDisasterDeath(sim: Simulation, a: Agent, cause: DeathCause): void {
+  const list = sim.state.disasters;
+  if (!Array.isArray(list) || list.length === 0) return;
+  for (const d of list) {
+    if (!d.active || deathCauseOf(d.kind) !== cause || !inside(d, a.x, a.y)) continue;
+    d.deaths = deathsOf(d) + 1;
+  }
+}
+
+/** A disaster's death count (0 when missing or invalid, e.g. from an older save). */
+function deathsOf(d: Disaster): number {
+  const n = d.deaths;
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** The single end entry: the disaster is over, and what it cost. */
 function logEnd(sim: Simulation, d: Disaster): void {
   const at = { x: d.x, y: d.y };
+  const n = deathsOf(d);
+  const where = d.radius <= 0 ? '' : ` in the ${placeName(sim, d.x, d.y)}`;
+  const span = d.radius <= 0 ? 'while it lasted' : 'in the area while it lasted';
+  const starved = n > 0 ? ` ${n === 1 ? '1 agent' : `${n} agents`} starved ${span}.` : ` No one starved ${span}.`;
+  const sev = n >= 10 ? 'bad' : 'good';
   switch (d.kind) {
     case 'drought':
-      sim.log('disaster', 'good', 'The drought is over. Plant regrowth is back to normal.', at);
+      sim.log('disaster', sev, `The drought${where} is over. Plant regrowth is back to normal.${starved}`, at);
       break;
     case 'blight':
-      sim.log('disaster', 'good', 'The blight is over. The soil starts to recover.', at);
+      sim.log('disaster', sev, `The blight${where} is over. The soil starts to recover.${starved}`, at);
       break;
     case 'bloom':
-      sim.log('disaster', 'info', 'The abundance is over.', at);
+      sim.log('disaster', 'info', `The abundance${where} is over.`, at);
       break;
     case 'coldsnap':
-      sim.log('disaster', 'good', 'The cold snap is over. Temperatures rise again.', at);
+      sim.log('disaster', sev, `The cold snap${where} is over. Temperatures rise again.${starved}`, at);
       break;
     case 'plague':
-      if (d.radius > 0) sim.log('disease', 'info', 'The plague area is no longer contagious.', at);
+      if (d.radius > 0) {
+        const died = n > 0 ? ` ${n === 1 ? '1 agent' : `${n} agents`} died of disease in the area while it lasted.` : ' No one died of disease in the area.';
+        sim.log('disease', n >= 10 ? 'bad' : 'info', `The plague area${where} is no longer contagious.${died}`, at);
+      }
       break;
     default:
       break;
@@ -532,6 +614,7 @@ export function startDisaster(
   radius: number,
   intensity: number,
   duration: number,
+  origin: DisasterOrigin = 'world',
 ): Disaster {
   const s = sim.state;
   if (!Array.isArray(s.disasters)) s.disasters = [];
@@ -550,7 +633,7 @@ export function startDisaster(
   const d: Disaster = { id: s.nextDisasterId++, kind, x: cx, y: cy, radius: r, startTick: s.tick, duration: dur, intensity: I, active: true };
   s.disasters.push(d);
   enforceCap(s.disasters);
-  applyImmediate(sim, d);
+  applyImmediate(sim, d, origin);
   refreshClimate(sim);
   s.env.tempOffset = coldOffset(sim, s.tick);
   return d;

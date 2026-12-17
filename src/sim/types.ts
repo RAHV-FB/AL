@@ -348,6 +348,8 @@ export interface Disaster {
   duration: number; // ticks
   intensity: number; // 0..1
   active: boolean;
+  /** Deaths of the kind it causes (starvation, or disease for a plague) inside its area while it was active. */
+  deaths?: number;
 }
 
 // ---------------------------------------------------------------- config
@@ -389,14 +391,15 @@ export interface SpawnSpec {
   tribeName?: string;
 }
 
+/** Brush kinds may carry `stroke`: the id of the drag that made them. The stamps of one stroke share one event-log entry. */
 export type Intervention =
   | ({ kind: 'spawn' } & SpawnSpec)
-  | { kind: 'remove'; x: number; y: number; radius: number }
+  | { kind: 'remove'; x: number; y: number; radius: number; stroke?: number }
   | { kind: 'killAgent'; id: AgentId }
-  | { kind: 'addFood'; x: number; y: number; radius: number; amount: number }
-  | { kind: 'removeFood'; x: number; y: number; radius: number }
-  | { kind: 'paintTerrain'; x: number; y: number; radius: number; terrain: TerrainType }
-  | { kind: 'fertilize'; x: number; y: number; radius: number; amount: number }
+  | { kind: 'addFood'; x: number; y: number; radius: number; amount: number; stroke?: number }
+  | { kind: 'removeFood'; x: number; y: number; radius: number; stroke?: number }
+  | { kind: 'paintTerrain'; x: number; y: number; radius: number; terrain: TerrainType; stroke?: number }
+  | { kind: 'fertilize'; x: number; y: number; radius: number; amount: number; stroke?: number }
   | { kind: 'disaster'; disaster: DisasterKind; x: number; y: number; radius: number; intensity: number; duration: number }
   | { kind: 'setConfig'; patch: Partial<SimConfig> }
   | { kind: 'boostAgent'; id: AgentId }; // heal + feed a single agent
@@ -423,7 +426,8 @@ export type EventCategory =
   | 'disease'
   | 'evolution'
   | 'environment'
-  | 'intervention'
+  | 'intervention' // the user's own interventions ("You" in the Events tab)
+  | 'scenario' // experiment setup and scripted scenario actions
   | 'record';
 
 export interface SimEvent {
@@ -478,11 +482,32 @@ export interface StatsCounters {
   shares: number;
 }
 
+/** Bookkeeping of the event-log chronicle (chronicle.ts): firsts, population milestones, daily summaries. */
+export interface ChronicleState {
+  /** Population at the first sample: the reference for "doubled since the start". */
+  startPop: number;
+  /** Doublings announced so far (the next is at startPop * 2^(doubled+1)). */
+  doubled: number;
+  /** Bit flags of the "first …" entries already logged. */
+  firsts: number;
+  /** Index of the day being summarized (floor(tick / dayLength)), its starting population and its flows. */
+  day: number;
+  dayStartPop: number;
+  dayBirths: number;
+  dayDeaths: number;
+  dayCauses: Partial<Record<DeathCause, number>>;
+  /** Highest population since the last halving entry, and that entry's tick. */
+  halfRef: number;
+  lastHalfTick: number;
+}
+
 export interface StatsState {
   sampleInterval: number; // ticks between samples
   samples: StatsSample[]; // capped ring (oldest dropped / downsampled)
   counters: StatsCounters; // accumulating since last sample
   totals: { births: number; deaths: number; peakPopulation: number; peakTick: number };
+  /** Event-log chronicle bookkeeping (created at the first sample; saved with the statistics). */
+  chronicle?: ChronicleState;
 }
 
 // ---------------------------------------------------------------- root state
