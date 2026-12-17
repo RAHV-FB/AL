@@ -20,7 +20,7 @@
  * is indistinguishable from `sim` — same hash() now and after any number of further ticks, including the
  * event log: the epidemic and diplomacy log bookkeeping lives in SimState (state.epidemic, state.diplomacy).
  * Floats are exact (typed arrays as raw bytes, JS numbers via shortest round-trip JSON).
- * The RNG state is captured from `sim.rng` directly, so saving right after Simulation.create()
+ * The RNG states are captured from `sim.rng` and `sim.disasterRng` directly, so saving right after Simulation.create()
  * (before any step) is also exact.
  * Also saved: interventions enqueue()d but not yet applied (state.pendingQueue) and the rest of a
  * "restart & replay" in progress (state.pendingReplay), so a save taken mid-replay continues it exactly.
@@ -34,7 +34,7 @@
  * allocated (≥ nextAgentId / nextTribeId, non-integers, …) are dropped.
  */
 import { Simulation } from './simulation';
-import { Rng } from './rng';
+import { DISASTER_RNG_SALT, Rng } from './rng';
 import { DEFAULT_CONFIG, PARAM_SPECS } from './config';
 import { LIMITS, SAVE_VERSION, TERRAIN_INFO } from './constants';
 import { findPassableInWorld } from './world';
@@ -370,7 +370,7 @@ export function serializeSim(sim: Simulation, opts: { savedAt?: string; pretty?:
   const s = sim.state;
   // state.rngState is only refreshed at the end of step(); take the live generator state so a save made
   // after RNG use outside a tick (e.g. right after Simulation.create spawned the founders) is exact.
-  const state: SimState = { ...s, version: SAVE_VERSION, rngState: sim.rng.getState() };
+  const state: SimState = { ...s, version: SAVE_VERSION, rngState: sim.rng.getState(), disasterRngState: sim.disasterRng.getState() };
   const file = {
     format: SAVE_FORMAT,
     version: SAVE_VERSION,
@@ -1159,7 +1159,7 @@ function sanitizeStats(raw: unknown, r: Repairs): StatsState {
 // ---------------------------------------------------------------- root
 
 const STATE_KEYS = new Set([
-  'version', 'scenarioId', 'config', 'tick', 'rngState', 'nextAgentId', 'nextTribeId', 'nextEventId', 'nextDisasterId',
+  'version', 'scenarioId', 'config', 'tick', 'rngState', 'disasterRngState', 'nextAgentId', 'nextTribeId', 'nextEventId', 'nextDisasterId',
   'world', 'env', 'agents', 'tribes', 'lineage', 'events', 'disasters', 'scheduled', 'interventionLog', 'stats',
   'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic',
 ]);
@@ -1198,6 +1198,16 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
   } else {
     rngState = new Rng((config.seed ^ tick) >>> 0, 7).getState();
     r.note('The random-number generator state was missing or corrupt and has been re-seeded. The run continues but no longer matches the original.');
+  }
+  // random-disaster stream (Simulation.disasterRng). Saves from before it existed have none: derive one
+  // from the seed and tick, so loading such a save is still deterministic.
+  let disasterRngState: number[];
+  const ds = raw.disasterRngState;
+  if (Array.isArray(ds) && ds.length === 4 && ds.every((v) => isInt(v) && v >= -(2 ** 31) && v < 2 ** 32)) {
+    disasterRngState = ds.map((v: number) => v >>> 0);
+  } else {
+    disasterRngState = new Rng((config.seed ^ tick) >>> 0, DISASTER_RNG_SALT).getState();
+    if (ds !== undefined) r.note('The random-disaster generator state was corrupt and has been re-seeded. The run continues but its random disasters no longer match the original.');
   }
 
   // --- pass 1: identities, then id counters (references are validated against them)
@@ -1292,6 +1302,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     config,
     tick,
     rngState,
+    disasterRngState,
     nextAgentId: refs.nextAgentId,
     nextTribeId: refs.nextTribeId,
     nextEventId: nextId(r, 'nextEventId', raw.nextEventId, maxEventId),
