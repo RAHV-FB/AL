@@ -39,7 +39,7 @@ import { DEFAULT_CONFIG, PARAM_SPECS } from './config';
 import { LIMITS, SAVE_VERSION, TERRAIN_INFO } from './constants';
 import { findPassableInWorld } from './world';
 import { expressTraits } from './genetics';
-import { initEnvironment } from './ecology';
+import { DAY_START, initEnvironment } from './ecology';
 import { createStatsState } from './stats';
 import { normalizeIntervention } from './interventions';
 import { NAV } from './pathfinding';
@@ -453,14 +453,15 @@ export function loadSim(json: string, options: LoadOptions = {}): Simulation {
   return Simulation.fromState(deserializeState(json, options));
 }
 
-/** Suggested download name, e.g. "artificial-life_two-civs_seed42_day3_t2100.json". */
+/** Suggested download name, e.g. "artificial-life_two-civs_seed42_day4_t2100.json" (the clock's day: Day 1 is the first). */
 export function saveFileName(sim: Simulation): string {
   const s = sim.state;
   const scen = String(s.scenarioId || 'custom')
     .replace(/[^a-z0-9-]+/gi, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 32) || 'custom';
-  const day = Math.floor(s.tick / Math.max(1, s.config.dayLength));
+  const dl = Math.max(1, s.config.dayLength);
+  const day = Math.floor((Math.max(0, s.tick) + Math.round(DAY_START * dl)) / dl) + 1;
   return `artificial-life_${scen}_seed${s.config.seed >>> 0}_day${day}_t${s.tick}.json`;
 }
 

@@ -8,7 +8,9 @@
  * around the edge (island). Populations are placed on likely-land coordinates away from the coast
  * (x 250–1350, y 200–800); the spawn intervention moves founders to the nearest passable tile.
  *
- * Time: dayLength 600 ticks (DEFAULT_CONFIG) → day N starts at tick 600·N. Every config value stays
+ * Time: dayLength 600 ticks (DEFAULT_CONFIG). Days are numbered like the top-bar clock: Day 1 is the
+ * first day, so an event at tick 600·N falls on Day N+1 (at the clock's start time, 07:12), and its
+ * note and the scenario text must say "day N+1" (tests/presets.test.ts checks the notes). Every config value stays
  * inside its PARAM_SPECS range so saves round-trip without clamping.
  */
 import type { GenomeTemplate, ScenarioDef } from './types';
@@ -99,7 +101,7 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 4 * DAY,
         intervention: { kind: 'disaster', disaster: 'bloom', x: 800, y: 500, radius: 450, intensity: 0.8, duration: 900 },
-        note: 'Day 4: plants bloom across the centre of the island.',
+        note: 'Day 5: plants bloom across the centre of the island.',
       },
     ],
   },
@@ -111,7 +113,7 @@ export const SCENARIOS: ScenarioDef[] = [
     tagline: 'Scarce food and a harsh climate put strong selection on varied loners',
     description:
       'Food is scarce and slow to regrow, deserts are widespread, metabolism is costly and agents fight readily. ' +
-      'Four groups of loners start with widely varied genomes and a raised mutation rate. A dry season comes on day 3, a frost on day 7 and a plague on day 10. ' +
+      'Four groups of loners start with widely varied genomes and a raised mutation rate. A dry season comes on day 4, a frost on day 8 and a plague on day 11. ' +
       'The run shows which trait combinations come through strong selection, and whether the loners still band together.',
     lookFor: [
       'A short boom, then a starvation crash that leaves a smaller population',
@@ -143,17 +145,17 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 3 * DAY,
         intervention: { kind: 'disaster', disaster: 'drought', x: 800, y: 500, radius: 0, intensity: 0.5, duration: 2 * DAY },
-        note: 'Day 3: a dry season slows plant growth everywhere. Efficient foragers cope best.',
+        note: 'Day 4: a dry season slows plant growth everywhere. Efficient foragers cope best.',
       },
       {
         tick: 7 * DAY,
         intervention: { kind: 'disaster', disaster: 'coldsnap', x: 800, y: 500, radius: 0, intensity: 0.6, duration: 1.5 * DAY },
-        note: 'Day 7: a hard frost. Large, well-fed bodies resist the cold best.',
+        note: 'Day 8: a hard frost. Large, well-fed bodies resist the cold best.',
       },
       {
         tick: 10 * DAY,
         intervention: { kind: 'disaster', disaster: 'plague', x: 800, y: 500, radius: 260, intensity: 0.6, duration: 400 },
-        note: 'Day 10: a plague breaks out in the crowded centre of the island.',
+        note: 'Day 11: a plague breaks out in the crowded centre of the island.',
       },
     ],
   },
@@ -166,7 +168,7 @@ export const SCENARIOS: ScenarioDef[] = [
     description:
       'A river with three fords splits the island. The Verdant Foragers in the west are gentle and gather food well; the Crimson Raiders in the east are big and aggressive. ' +
       'The two peoples start at war. Raiding parties cross the fords, sleep out on the march, plunder the foragers\' stockpile and carry the loot home. ' +
-      'A harvest ripens in the west on day 5 and a drought hits the east on day 9.',
+      'A harvest ripens in the west on day 6 and a drought hits the east on day 10.',
     lookFor: [
       'Raiding parties crossing the fords to the foragers\' camps and carrying the loot home',
       'Combat deaths where the raiders reach the foragers, and the war deepening with every raid',
@@ -194,12 +196,12 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 5 * DAY,
         intervention: { kind: 'disaster', disaster: 'bloom', x: 430, y: 500, radius: 260, intensity: 0.8, duration: 2 * DAY },
-        note: 'Day 5: a bumper harvest ripens in the western valleys.',
+        note: 'Day 6: a bumper harvest ripens in the western valleys.',
       },
       {
         tick: 9 * DAY,
         intervention: { kind: 'disaster', disaster: 'drought', x: 1180, y: 500, radius: 340, intensity: 0.75, duration: 4 * DAY },
-        note: 'Day 9: a drought hits the eastern plains, where the raiders live.',
+        note: 'Day 10: a drought hits the eastern plains, where the raiders live.',
       },
     ],
   },
@@ -273,12 +275,12 @@ export const SCENARIOS: ScenarioDef[] = [
     tagline: 'One big tribe outgrows its land, then a long drought starts',
     description:
       'One large, fast-breeding tribe starts on lush land with overgrazing on, so land grazed bare loses fertility. ' +
-      'On day 8 a long drought starts across the whole island and blight hits the heartland. A cold snap follows on day 10, and on day 14 rain returns, but only in the far north-east. ' +
+      'On day 9 a long drought starts across the whole island and blight hits the heartland. A cold snap follows on day 11, and on day 15 rain returns, but only in the far north-east. ' +
       'The run shows overshoot and collapse, and whether the survivors move and recover.',
     lookFor: [
       'Rapid growth while food is plentiful, then fewer births as the land around the camps is grazed down',
-      'Starvation deaths rising after day 8 as the stockpiles drain, and the tribe splitting up',
-      'Survivors gathering on the last fertile patches, and whether they recover after the rain returns on day 14',
+      'Starvation deaths rising after day 9 as the stockpiles drain, and the tribe splitting up',
+      'Survivors gathering on the last fertile patches, and whether they recover after the rain returns on day 15',
       'Which genomes come through the famine (compare the gene charts before and after)',
     ],
     config: {
@@ -299,7 +301,7 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 8 * DAY,
         intervention: { kind: 'disaster', disaster: 'drought', x: 800, y: 500, radius: 0, intensity: 0.85, duration: 6 * DAY },
-        note: 'Day 8: the rain fails across the whole island.',
+        note: 'Day 9: the rain fails across the whole island.',
       },
       {
         tick: 8 * DAY + 60,
@@ -309,12 +311,12 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 10 * DAY,
         intervention: { kind: 'disaster', disaster: 'coldsnap', x: 800, y: 500, radius: 0, intensity: 0.8, duration: 2.5 * DAY },
-        note: 'Day 10: a cold snap across the island.',
+        note: 'Day 11: a cold snap across the island.',
       },
       {
         tick: 14 * DAY,
         intervention: { kind: 'disaster', disaster: 'bloom', x: 1250, y: 280, radius: 300, intensity: 0.8, duration: 2 * DAY },
-        note: 'Day 14: rain returns, but only in the far north-east.',
+        note: 'Day 15: rain returns, but only in the far north-east.',
       },
     ],
   },
@@ -326,7 +328,7 @@ export const SCENARIOS: ScenarioDef[] = [
     tagline: 'Crowded islands with weak immune systems and two outbreaks of plague',
     description:
       'Five sociable tribes with weak immune systems live crowded together on an archipelago, and disease is 1.5 times as virulent as normal. ' +
-      'Plague breaks out in the central harbour on day 3, and a second strain appears in the south-east on day 10. ' +
+      'Plague breaks out in the central harbour on day 4, and a second strain appears in the south-east on day 11. ' +
       'The run shows how contact spreads disease, whether water works as a quarantine and how fast immunity evolves.',
     lookFor: [
       'The infected count rising and falling in waves; compare islands reached early with isolated ones',
@@ -358,12 +360,12 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 3 * DAY,
         intervention: { kind: 'disaster', disaster: 'plague', x: 800, y: 500, radius: 140, intensity: 0.9, duration: 300 },
-        note: 'Day 3: plague breaks out in the crowded central harbour.',
+        note: 'Day 4: plague breaks out in the crowded central harbour.',
       },
       {
         tick: 10 * DAY,
         intervention: { kind: 'disaster', disaster: 'plague', x: 1170, y: 690, radius: 140, intensity: 0.8, duration: 300 },
-        note: 'Day 10: a second plague strain appears in the south-east.',
+        note: 'Day 11: a second plague strain appears in the south-east.',
       },
     ],
   },
@@ -374,7 +376,7 @@ export const SCENARIOS: ScenarioDef[] = [
     name: 'Wolves Among Sheep',
     tagline: 'A dozen giant raiders among two hundred peaceful foragers',
     description:
-      'Two hundred small, peaceful foragers share the land with a pack of twelve giant, aggressive raiders who are poor at gathering plants. A second pack of ten appears on day 6. ' +
+      'Two hundred small, peaceful foragers share the land with a pack of twelve giant, aggressive raiders who are poor at gathering plants. A second pack of ten appears on day 7. ' +
       'Once food runs short, hungry raiders hunt the foragers, and the run shows whether numbers and speed keep the foragers alive.',
     lookFor: [
       'Attacks starting as plant food grows scarce, from around day 5',
@@ -403,7 +405,7 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 6 * DAY,
         intervention: { kind: 'spawn', x: 320, y: 760, count: 10, radius: 40, template: PREDATOR, tribe: 'new', tribeName: 'The Second Pack' },
-        note: 'Day 6: a second pack of ten raiders appears in the south-west.',
+        note: 'Day 7: a second pack of ten raiders appears in the south-west.',
       },
     ],
   },

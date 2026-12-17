@@ -159,9 +159,9 @@ describe('save → load round trip', () => {
 
   it('suggests a descriptive, filesystem-safe file name', () => {
     const sim = fresh('two-civs', 42, 10);
-    expect(saveFileName(sim)).toBe('artificial-life_two-civs_seed42_day0_t10.json');
+    expect(saveFileName(sim)).toBe('artificial-life_two-civs_seed42_day1_t10.json');
     sim.state.scenarioId = '../evil name!';
-    expect(saveFileName(sim)).toMatch(/^artificial-life_evil-name_seed42_day0_t10\.json$/);
+    expect(saveFileName(sim)).toMatch(/^artificial-life_evil-name_seed42_day1_t10\.json$/);
   });
 });
 
