@@ -32,7 +32,7 @@ function grassSim(config: Partial<SimConfig> = {}, w = 60, h = 40, fill = 1): Si
     baseFertility: new Float32Array(n).fill(1),
     elevation: new Float32Array(n).fill(0.5),
     climateMod: new Float32Array(n).fill(1),
-    territory: new Int16Array(n).fill(-1),
+    territory: new Int32Array(n).fill(-1),
     terrainVersion: 0,
   };
   const state: SimState = {

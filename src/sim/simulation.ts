@@ -120,10 +120,15 @@ export class Simulation {
       lineage: [],
       events: [],
       disasters: [],
-      // whole, non-negative ticks: processScheduled() fires an event when its tick equals the clock
+      // whole, non-negative ticks: processScheduled() fires an event when its tick equals the clock.
+      // A repeat must be a whole number of ticks too (as when loading a save), else it is dropped.
       scheduled: (scenario.scheduled ?? [])
         .filter((e) => e && Number.isFinite(e.tick))
-        .map((e) => ({ ...e, tick: Math.max(0, Math.round(e.tick)), intervention: structuredCloneSafe(e.intervention) })),
+        .map((e) => {
+          const ev = { ...e, tick: Math.max(0, Math.round(e.tick)), intervention: structuredCloneSafe(e.intervention) };
+          if (ev.repeat !== undefined && !(Number.isInteger(ev.repeat) && ev.repeat > 0)) delete ev.repeat;
+          return ev;
+        }),
       interventionLog: [],
       stats: createStatsState(),
     };
@@ -452,6 +457,16 @@ export class Simulation {
       }
     }
     return t;
+  }
+
+  /**
+   * Whether a new tribe may be founded: at most LIMITS.tribesKept living tribes, so the stored list
+   * (living plus recent extinct, trimmed in createTribe) never grows past that cap.
+   */
+  canFoundTribe(): boolean {
+    let living = 0;
+    for (const t of this.state.tribes) if (t.extinctTick === -1) living++;
+    return living < LIMITS.tribesKept;
   }
 
   getTribe(id: TribeId): Tribe | undefined {

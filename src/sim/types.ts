@@ -309,7 +309,7 @@ export interface WorldState {
   /** Per-tile multiplier on regrowth from active disasters (1 = normal). Written by disasters.ts. */
   climateMod: Float32Array;
   /** Owning tribe per tile (-1 none). Written by social.ts (periodically). */
-  territory: Int16Array;
+  territory: Int32Array;
   /** Incremented whenever terrain changes (renderer re-caches). */
   terrainVersion: number;
   /**
