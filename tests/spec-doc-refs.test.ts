@@ -114,7 +114,8 @@ describe('docs/REQUIREMENTS.md code references', () => {
   it('cite source files that exist', () => {
     const files = all.flatMap((r, i) => r.files.map((f) => ({ f, line: i + 1 })));
     expect(files.length).toBeGreaterThan(50);
-    const missing = files.filter(({ f }) => resolveFile(f) === null).map(({ f, line }) => `line ${line}: ${f}`);
+    // build output (dist/) exists only after a build, and CI runs the tests on a fresh checkout
+    const missing = files.filter(({ f }) => !f.startsWith('dist/') && resolveFile(f) === null).map(({ f, line }) => `line ${line}: ${f}`);
     expect(missing).toEqual([]);
   });
 
