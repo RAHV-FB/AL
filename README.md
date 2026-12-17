@@ -66,6 +66,10 @@ Hover over a control to see what it does, or press `H` for the list of controls.
 | Click or drag on the minimap | Move the view |
 | Drop a `.json` save on the window | Load it |
 
+### Touch
+
+On a phone or tablet, tap does what a click does and one finger drags the map. Pinch with two fingers to zoom; a second finger cancels the first finger's tap or brush stroke. To kill an agent without a `Shift` key, select it and press Smite in the Agent tab. Hints and tool descriptions say "tap" and "pinch" on touch screens, and buttons, tools and option controls are at least 44 px tall.
+
 ### Tools
 
 The tools sit on a rail at the left edge of the map, and keys `1` to `9` select them. The options of the selected tool open in a panel next to the rail.
@@ -85,6 +89,8 @@ Add agents, Disaster and the painting tools draw a circle that shows where they 
 ### Screen
 
 The top bar shows the experiment name, play/pause, single step and the speed control (¼× to 64×, and Max), then the calendar and the population. Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
+
+On a phone or a small window (narrower than 700 px or shorter than 500 px, which includes a desktop at 200% zoom), the side panel starts closed so the map gets the screen. On a narrow screen the top bar takes two rows and the side panel opens as a sheet under the map, with its own close button; picking a tool closes the sheet. Hiding or showing the panel, or turning the phone, keeps a whole-map view showing the whole map. When the map is too short for every tool, the tool rail wraps into more columns.
 
 On the map, Layers (top right) picks the data shown over the terrain (food, fertility, density, territory, disease or climate) and toggles tribe camps, names, connections, trails and routes, the vision radius and the minimap. The buttons at the bottom right zoom in, zoom out and show the whole map. Hovering over an agent shows a short card about it.
 

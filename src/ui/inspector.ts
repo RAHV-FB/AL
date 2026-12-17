@@ -7,6 +7,7 @@
  * knows and its family; genes, skills and its life story are folded.
  */
 import './analytics.css';
+import { forPointer } from './dom';
 import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type LineageRecord, type Relationship, type Traits } from '../sim/types';
 import { ACTION_LABELS, OPTION_LABELS, GENE_DESCRIPTIONS, GENE_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, plainText, tribeColor } from './analytics';
@@ -249,7 +250,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
   container.textContent = '';
   container.classList.add('insp-root');
   const empty = h('div', 'insp-empty');
-  empty.append(h('p', '', 'Click an agent on the map to see what it is doing and why.'));
+  empty.append(h('p', '', forPointer('Click an agent on the map to see what it is doing and why.')));
   container.append(empty);
 
   let sim: Simulation | null = null;

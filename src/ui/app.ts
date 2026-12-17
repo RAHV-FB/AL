@@ -11,7 +11,8 @@ import type { Camera } from '../render/camera';
 import { createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { createInspector, describeAction, type Inspector, type InspectorHandlers } from './inspector';
 import { createEventLog, type EventLogPanel } from './eventlog';
-import { fill, fmtInt, h, icon, installTooltips, plural, store, Toaster, type ToastOpts } from './dom';
+import { COMPACT_QUERY, SHEET_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
+import { pinchStep, type Pt } from './pinch';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
 import { PopulationDesigner } from './designer';
 import { OVERLAYS, VIEW_TOGGLES, applyConnections, buildLayersMenu, buildToolPanel, viewPrefs, type LayersMenu, type ToolPanel } from './controls';
@@ -124,6 +125,11 @@ export class App {
 
   private drag: DragState | null = null;
   private pointer = { x: 0, y: 0, inside: false };
+  /** Fingers on the map (touch pointers by id) and whether they are pinching. */
+  private touches = new Map<number, Pt>();
+  private pinching = false;
+  /** Map size (CSS px) at the last layout, to keep a whole-map view whole when it changes. */
+  private viewSize = { w: 0, h: 0 };
   private keys = new Set<string>();
   private flight: { fx: number; fy: number; tx: number; ty: number; t0: number } | null = null;
 
@@ -223,6 +229,7 @@ export class App {
     this.root.append(top, this.stage, side, this.drawer.el, this.start.el, this.buildHelp(), this.buildDrop());
     if (store.get('hideSide') === '1') this.root.classList.add('no-side');
     this.el.sideBtn.classList.toggle('on', !this.root.classList.contains('no-side'));
+    this.watchCompact();
 
     // ---------------------------------------------------------- panels
     const handlers: InspectorHandlers = {
@@ -354,7 +361,9 @@ export class App {
       this.panes.set(t.id, pane);
       panesEl.append(pane);
     }
-    const side = h('aside', { class: 'side', 'data-tip-side': 'left', 'aria-label': 'What is happening' }, bar, panesEl);
+    // on narrow screens the panel is a sheet under the map with its own close button
+    const close = h('button', { type: 'button', class: 'btn icon ghost side-x', 'aria-label': 'Close the panel', onclick: () => this.showSide(false) }, icon('x', 16));
+    const side = h('aside', { class: 'side', 'data-tip-side': 'left', 'aria-label': 'What is happening' }, bar, close, panesEl);
     this.applyTab();
     return side;
   }
@@ -386,7 +395,7 @@ export class App {
     el.hint = h(
       'div',
       { class: 'hint-box', role: 'note' },
-      h('span', null, 'Scroll to zoom, drag to move. Click an agent to see what it is doing.'),
+      h('span', null, forPointer('Scroll to zoom, drag to move. Click an agent to see what it is doing.')),
       h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Dismiss hint', onclick: () => this.dismissHint() }, icon('x', 14)),
     );
     // hover card near the cursor
@@ -823,6 +832,7 @@ export class App {
     if (store.get('hint') === 'done') return;
     this.el.hint.classList.add('show');
     this.stage.classList.add('hint-on');
+    this.hudKey = '';
   }
 
   private dismissHint(): void {
@@ -1070,11 +1080,14 @@ export class App {
     this.canvas.dataset.tool = id;
     this.updateCursor();
     if (id !== 'inspect') this.el.hover?.classList.remove('show');
+    // a tool needs the map: on a narrow screen the panel sheet makes way for it
+    if (id !== 'inspect' && mediaMatches(SHEET_QUERY) && !this.root.classList.contains('no-side')) this.showSide(false);
   }
 
   showSide(show: boolean): void {
     this.root.classList.toggle('no-side', !show);
-    store.set('hideSide', show ? '0' : '1');
+    // a phone or small window always starts with the panel closed: keep the desktop choice
+    if (!mediaMatches(COMPACT_QUERY)) store.set('hideSide', show ? '0' : '1');
     this.el.sideBtn.classList.toggle('on', show);
     this.relayout();
   }
@@ -1121,13 +1134,56 @@ export class App {
 
   /** Sizes changed (start screen, side panel): resize the canvas now and keep the view centre. */
   private relayout(): void {
+    this.resizeView();
+    this.hudKey = '';
+  }
+
+  /**
+   * Match the canvas to its box and keep the view centre. A view that showed the whole map
+   * (hiding the side panel, turning a phone) is scaled to show the whole map again instead of
+   * leaving it at its old size in an empty field.
+   */
+  private resizeView(): void {
     const cam = this.camera;
     const cx = cam.x;
     const cy = cam.y;
+    const ow = this.viewSize.w || cam.viewW;
+    const oh = this.viewSize.h || cam.viewH;
+    const sim = this.shownSim;
+    const oldFit = Math.min(ow / sim.worldW, oh / sim.worldH);
+    const whole = ow > 1 && oh > 1 && cam.targetZoom <= oldFit * 1.05;
     this.renderer.resize();
     cam.x = cx;
     cam.y = cy;
-    this.hudKey = '';
+    const nw = cam.viewW;
+    const nh = cam.viewH;
+    this.viewSize = { w: nw, h: nh };
+    if (whole && !this.startOpen && (nw !== ow || nh !== oh)) {
+      const newFit = Math.min(nw / sim.worldW, nh / sim.worldH);
+      cam.setZoom((cam.targetZoom * newFit) / oldFit, false);
+    }
+    this.placeToolPanel();
+  }
+
+  /** Tool options sit just right of the tool rail, which wraps into two columns on short maps. */
+  private placeToolPanel(): void {
+    const rail = this.stage.querySelector<HTMLElement>('.rail');
+    if (!rail || !rail.offsetWidth) return;
+    this.stage.style.setProperty('--rail-r', `${Math.round(rail.offsetLeft + rail.offsetWidth + 8)}px`);
+  }
+
+  /** Phones and small windows start with the side panel closed, and close it on turning small. */
+  private watchCompact(): void {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(COMPACT_QUERY);
+    const apply = (): void => {
+      const show = mq.matches ? false : store.get('hideSide') !== '1';
+      this.root.classList.toggle('no-side', !show);
+      this.el.sideBtn.classList.toggle('on', show);
+      this.relayout();
+    };
+    if (mq.matches) apply();
+    mq.addEventListener?.('change', apply);
   }
 
   // ============================================================== canvas input
@@ -1171,6 +1227,7 @@ export class App {
   private onPointerDown(e: PointerEvent): void {
     const p = this.local(e);
     this.pointer = { x: p.x, y: p.y, inside: true };
+    if (this.touchDown(e, p)) return;
     if (document.activeElement instanceof HTMLElement && document.activeElement !== this.canvas) document.activeElement.blur();
     if (this.drag) return;
     try {
@@ -1206,9 +1263,11 @@ export class App {
     this.pointer.x = p.x;
     this.pointer.y = p.y;
     this.pointer.inside = true;
+    if (this.touchMove(e, p)) return;
     const d = this.drag;
     if (d && d.id === e.pointerId) {
-      if (!d.moved && Math.hypot(p.x - d.sx, p.y - d.sy) > 4) {
+      // a fingertip wobbles more than a mouse: a tap stays a tap within a few more pixels
+      if (!d.moved && Math.hypot(p.x - d.sx, p.y - d.sy) > (e.pointerType === 'touch' ? 10 : 4)) {
         d.moved = true;
         if (d.kind === 'click') {
           d.kind = 'pan';
@@ -1242,6 +1301,7 @@ export class App {
   }
 
   private onPointerUp(e: PointerEvent): void {
+    this.touchUp(e);
     const d = this.drag;
     if (!d || d.id !== e.pointerId) return;
     this.drag = null;
@@ -1258,6 +1318,54 @@ export class App {
       this.clickAt(p.x, p.y, e.shiftKey);
     }
     this.updateCursor();
+  }
+
+  /**
+   * Fingers on the map. A second finger turns the gesture into a pinch: the first finger's tap,
+   * pan or brush stroke is dropped, and until every finger lifts the fingers zoom and pan the
+   * map. True when the event was used for the pinch.
+   */
+  private touchDown(e: PointerEvent, p: Pt): boolean {
+    if (e.pointerType !== 'touch') return false;
+    this.touches.set(e.pointerId, p);
+    if (this.touches.size < 2) return this.pinching;
+    try {
+      this.canvas.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    if (!this.pinching) {
+      this.pinching = true;
+      if (this.drag?.kind === 'paint') this.painter.end();
+      this.drag = null;
+      this.stopFollow();
+      this.flight = null;
+      this.updateCursor();
+    }
+    return true;
+  }
+
+  private touchMove(e: PointerEvent, p: Pt): boolean {
+    const prev = this.touches.get(e.pointerId);
+    if (!prev) return false;
+    if (!this.pinching) {
+      this.touches.set(e.pointerId, p);
+      return false;
+    }
+    const ids = [...this.touches.keys()];
+    if (ids.length >= 2 && ids.slice(0, 2).includes(e.pointerId)) {
+      const other = this.touches.get(ids[0] === e.pointerId ? ids[1] : ids[0])!;
+      const st = pinchStep(prev, other, p, other);
+      this.camera.panBy(st.dx, st.dy);
+      this.camera.zoomAt(st.cx, st.cy, st.factor, false);
+    }
+    this.touches.set(e.pointerId, p);
+    return true;
+  }
+
+  private touchUp(e: PointerEvent): void {
+    if (!this.touches.delete(e.pointerId)) return;
+    if (this.touches.size === 0) this.pinching = false;
   }
 
   private onWheel(e: WheelEvent): void {
@@ -1415,12 +1523,7 @@ export class App {
   }
 
   private onResize(): void {
-    const cam = this.camera;
-    const cx = cam.x;
-    const cy = cam.y;
-    this.renderer.resize();
-    cam.x = cx;
-    cam.y = cy;
+    this.resizeView();
     this.hudKey = '';
     if (this.startOpen) this.fitStart(this.shownSim);
     this.renderSafe(performance.now());
@@ -1688,10 +1791,32 @@ export class App {
     if (key === this.hudKey) return;
     this.hudKey = key;
     const onLeft = !!rect && rect.visible && rect.x < vw / 2;
-    const left = onLeft ? Math.round(rect!.x + rect!.w + 12) : 14;
-    this.el.hint.style.left = `${left}px`;
     const onRight = rect && rect.visible && rect.x >= vw / 2;
     this.el.zoom.style.right = onRight ? `${Math.round(vw - rect.x + 10)}px` : '';
+    // the hint sits right of a minimap on the left, or above it when that leaves too little room
+    // for a readable line (a phone, a small window); it never runs under the zoom buttons
+    // the tool rail stops above a minimap on the left, wrapping into more columns instead (set
+    // in px every time: a percentage max-height left a stale one-column width after a resize)
+    const rail = this.stage.querySelector<HTMLElement>('.rail');
+    if (rail) {
+      const room = onLeft ? Math.round(rect!.y - rail.offsetTop - 12) : 0;
+      rail.style.maxHeight = `${room >= 140 ? room : Math.max(48, Math.round(vh - rail.offsetTop - 10))}px`;
+      this.placeToolPanel();
+    }
+    const zoomW = onRight ? 0 : this.el.zoom.offsetWidth + 22;
+    let left = onLeft ? Math.round(rect!.x + rect!.w + 12) : 14;
+    const above = onLeft && vw - left - zoomW < 260;
+    if (above) left = 14;
+    const bottom = above ? Math.round(vh - rect!.y + 12) : 14;
+    // ... and right of a tool rail that reaches down to it
+    const hintH = this.el.hint.offsetHeight;
+    if (rail && hintH > 0 && rail.offsetTop + rail.offsetHeight > vh - bottom - hintH - 6) left = Math.max(left, rail.offsetLeft + rail.offsetWidth + 8);
+    this.el.hint.style.left = `${left}px`;
+    this.el.hint.style.bottom = above ? `${bottom}px` : '';
+    const hintW = Math.round(vw - left - zoomW - 4);
+    this.el.hint.style.maxWidth = `${Math.max(160, Math.min(380, hintW))}px`;
+    // a map too small for a readable hint (a phone with the panel sheet open) skips it for now
+    this.el.hint.classList.toggle('squeezed', hintW < 220);
     // the options panel stops above the minimap and the connections legend drawn just above it
     // (read from the style sheet: the panel is often hidden here, with no layout of its own)
     const panel = this.toolPanel.el;
@@ -1700,7 +1825,9 @@ export class App {
     const pTop = parseFloat(ps.top) || 0;
     if (onLeft && rect!.x < pLeft + (parseFloat(ps.width) || 0)) {
       const legendTop = !ties ? rect!.y : tall ? Math.min(tall, rect!.y - LEGEND_ZONE) : rect!.y - LEGEND_ZONE;
-      panel.style.maxHeight = `${Math.max(180, Math.round(legendTop - pTop - 10))}px`;
+      // on a short map (a phone on its side) the options matter more than the minimap: they may cover it
+      const room = Math.round(legendTop - pTop - 10);
+      panel.style.maxHeight = room >= 300 ? `${room}px` : '';
     } else panel.style.maxHeight = '';
   }
 

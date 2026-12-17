@@ -941,3 +941,14 @@ span.insp-person {
 .ev-hide-record .ev-c-record {
   display: none;
 }
+
+/* touch screens: buttons in the panels at least 44 px (Apple's minimum touch target) */
+@media (pointer: coarse) {
+  .insp-btn,
+  .an-seg,
+  .an-chip,
+  .ev-chip {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

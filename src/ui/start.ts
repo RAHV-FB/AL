@@ -3,7 +3,7 @@
 import { DEFAULT_CONFIG } from '../sim/config';
 import { SCENARIOS } from '../sim/presets';
 import type { ScenarioDef } from '../sim/types';
-import { fill, h, icon } from './dom';
+import { fill, h, icon, isCoarsePointer } from './dom';
 import { plainText } from './analytics';
 
 export interface StartHandlers {
@@ -197,7 +197,10 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
         'div',
         { class: 'st-links' },
         h('button', { type: 'button', class: 'link', onclick: () => handlers.onLoad() }, icon('load', 15), 'Load a saved world'),
-        h('button', { type: 'button', class: 'link', onclick: () => handlers.onHelp() }, icon('keyboard', 15), 'Keyboard shortcuts'),
+        // a phone has no keyboard: the same window is its help
+        isCoarsePointer()
+          ? h('button', { type: 'button', class: 'link', onclick: () => handlers.onHelp() }, icon('help', 15), 'Help')
+          : h('button', { type: 'button', class: 'link', onclick: () => handlers.onHelp() }, icon('keyboard', 15), 'Keyboard shortcuts'),
       ),
     ),
   );

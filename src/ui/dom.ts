@@ -411,3 +411,41 @@ export function chips<T extends string | number>(items: ChoiceItem<T>[], value: 
   set(value);
   return { el, set };
 }
+
+// ------------------------------------------------------------------ touch screens and small windows
+/** A touch-first device: the primary pointer is a finger, not a mouse. */
+export function isCoarsePointer(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+}
+
+/** Phones and small windows (also a desktop at 200% zoom): the side panel starts closed. */
+export const COMPACT_QUERY = '(max-width: 700px), (max-height: 500px)';
+/** Narrow windows, where the side panel is a sheet under the map instead of a column beside it. */
+export const SHEET_QUERY = '(max-width: 700px)';
+
+/** True when the media query matches (false where there is no window, as in tests). */
+export function mediaMatches(query: string): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
+}
+
+const TOUCH_WORDS: [RegExp, string][] = [
+  [/Scroll to zoom, drag to move\./g, 'Pinch to zoom, drag to move.'],
+  [/Scroll to zoom/g, 'Pinch to zoom'],
+  [/ Shift-click an agent to kill it\./g, ' To kill one, select it with Inspect and press Smite.'],
+  [/Hold the button still/g, 'Hold your finger still'],
+  [/\b([Dd])ouble-click/g, '$1ouble-tap'],
+  [/\bClick(s|ed|ing)?\b/g, 'Tap$1'],
+  [/\bclick(s|ed|ing)?\b/g, 'tap$1'],
+];
+
+/** Mouse wording rewritten for fingers ("Click" → "Tap", "Scroll to zoom" → "Pinch to zoom"). */
+export function touchWording(text: string): string {
+  let s = text;
+  for (const [re, to] of TOUCH_WORDS) s = s.replace(re, to);
+  return s.replace(/\bTaped\b/g, 'Tapped').replace(/\btaped\b/g, 'tapped').replace(/\bTaping\b/g, 'Tapping').replace(/\btaping\b/g, 'tapping');
+}
+
+/** `text` as written for the device in hand: touch wording on a touch screen, else unchanged. */
+export function forPointer(text: string): string {
+  return isCoarsePointer() ? touchWording(text) : text;
+}

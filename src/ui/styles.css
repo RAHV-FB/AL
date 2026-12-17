@@ -692,3 +692,93 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
 @media (max-width: 900px) {
   .pop-text { display: none; }
 }
+
+/* ================================================================ phones, tablets and small windows */
+/* the tool rail wraps into a second column when the map is too short for every tool, and the
+   options of the active tool sit right of it (--rail-r is measured by the app) */
+.rail { display: grid; grid-auto-flow: column; grid-template-rows: repeat(auto-fit, 36px); max-height: calc(100% - 20px); }
+.tool-panel { left: var(--rail-r, 62px); max-width: calc(100% - var(--rail-r, 62px) - 10px); }
+/* the side panel's own close button, shown when it is a sheet under the map */
+.side { position: relative; }
+.side-x { display: none; }
+.hint-box.show.squeezed { display: none; }
+
+/* narrow (a phone held upright, a desktop window at 200% zoom): the top bar takes two rows and
+   the side panel becomes a sheet under the map, closed at first */
+@media (max-width: 700px) {
+  :root { --top-h: 80px; }
+  .al { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--top-h) minmax(0, 1fr) minmax(0, 48%); grid-template-areas: 'top' 'stage' 'side'; }
+  .al.no-side { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--top-h) minmax(0, 1fr) 0; }
+  .al.start-open { grid-template-columns: minmax(0, 1fr); grid-template-rows: 0 minmax(0, 1fr) 0; }
+  .side { border-left: 0; border-top: 1px solid var(--border-2); }
+  .side .tabs { padding-right: 44px; }
+  .side-x { display: inline-flex; position: absolute; top: 4px; right: 4px; z-index: 1; }
+  .topbar { flex-wrap: wrap; align-content: center; column-gap: 6px; row-gap: 6px; padding: 6px 8px; }
+  .brand { order: 0; }
+  .exp-btn { order: 1; flex: 1 1 auto; min-width: 96px; max-width: none; }
+  .exp-btn .exp-name { flex: 1 1 auto; text-align: left; }
+  .topbar > .btn { order: 2; flex: none; }
+  /* the gap after the experiment name breaks the line; the second one is not needed */
+  .exp-btn + .tb-gap { order: 3; flex: 0 0 100%; min-width: 0; height: 0; }
+  .pop-text + .tb-gap { display: none; }
+  .transport { order: 4; }
+  .clock { order: 5; margin-left: auto; min-width: 0; }
+  .clock-text { overflow: hidden; text-overflow: ellipsis; }
+  .pop-text { order: 6; }
+  /* the speed label opens every speed; the slower and faster arrows make way for the clock */
+  .speed > .btn.icon { display: none; }
+  .stage.tool-open .pills { left: 50%; top: auto; bottom: 14px; }
+  .toasts { width: calc(100% - 28px); }
+}
+
+/* short (a phone on its side): the tool rail wraps (above), the start screen keeps several
+   experiments in view */
+@media (max-height: 500px) {
+  .st-lead { display: none; }
+  .st-head { padding: 12px 20px 8px; }
+}
+
+/* the start screen footer on phones and small windows: seed and Start share a row */
+@media (max-width: 700px), (max-height: 500px) {
+  .st-scroll { padding: 0 16px 8px; }
+  .st-head { padding-left: 16px; padding-right: 16px; }
+  .st-item { padding: 6px 10px 7px; }
+  .st-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 16px 6px; }
+  .st-foot .seed-row { order: 1; flex: 1 1 150px; min-width: 0; }
+  .st-foot .seed-row .btn { flex: none; width: 34px; padding: 0; gap: 0; font-size: 0; }
+  .st-actions { order: 2; flex: 1 1 150px; margin-top: 0; }
+  .st-note { order: 3; flex: 0 0 100%; margin: 0; }
+  .st-links { order: 4; flex: 0 0 100%; margin-top: 0; }
+}
+
+/* touch screens: every control at least 44 px (Apple's minimum touch target) */
+@media (pointer: coarse) {
+  .btn, .select, .text, .exp-btn, .pill { height: 44px; }
+  .btn.icon, .topbar .btn.ghost, .zoom .btn { width: 44px; }
+  .zoom .btn { height: 44px; }
+  .rail { grid-template-rows: repeat(auto-fit, 44px); }
+  .rail-btn { width: 44px; height: 44px; }
+  .speed-label { min-width: 56px; }
+  .chip, .rows .chip, .layers-menu .rows .chip { height: auto; min-height: 44px; }
+  .menu-item { min-height: 44px; align-items: center; }
+  .ctl-toggle { min-height: 44px; }
+  .tab { min-height: 44px; }
+  .fold-head { min-height: 44px; padding-top: 4px; }
+  .link { min-height: 44px; }
+  .st-item { min-height: 44px; }
+  .toast-x { width: 44px; height: 44px; }
+  input[type='range'] { height: 44px; }
+  input[type='range']::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -9.5px; }
+  input[type='range']::-moz-range-thumb { width: 22px; height: 22px; }
+  /* key hints mean nothing without a keyboard */
+  .tp-title kbd, .menu-title kbd { display: none; }
+  .tp-x { margin-right: -10px; }
+  .hint-box { padding-top: 0; padding-bottom: 0; }
+}
+@media (pointer: coarse) and (max-width: 700px) {
+  :root { --top-h: 106px; }
+  .st-foot .seed-row .btn { width: 44px; }
+}
+@media (pointer: coarse) and (min-width: 701px) {
+  :root { --top-h: 56px; }
+}
