@@ -19,6 +19,7 @@ import { LEGEND_WIDTH, OverlayLayer } from './overlays';
 import { DisasterFx } from './effects';
 import { AgentPainter, DETAIL_ZOOM, agentRadius, type AgentColorMode } from './agents';
 import { Minimap } from './minimap';
+import { Motion } from './motion';
 import { GENE_LEGEND_WIDTH, drawGeneLegend, drawGeneWash, geneLayerIndex, geneScale } from './geneLayer';
 import { GENE_WORDS } from '../ui/evolution';
 import { GENES } from '../sim/types';
@@ -102,11 +103,13 @@ export class Renderer {
   readonly stats: RenderStats = { fps: 0, drawMs: 0, agentsDrawn: 0, connections: 0, labels: 0 };
   /** Effective device pixel ratio (capped at 2). */
   dpr = 1;
+  /** Where creatures are drawn between two ticks: the app captures and poses it, everything here reads it. */
+  readonly motion = new Motion();
 
   private terrain = new TerrainLayer();
   private overlays = new OverlayLayer();
   private fx = new DisasterFx();
-  private painter = new AgentPainter();
+  private painter = new AgentPainter(this.motion);
   private minimap = new Minimap();
   private frame = 0;
   private lastTime = -1;
@@ -225,6 +228,7 @@ export class Renderer {
       this.trailId = -1;
       this.trailLen = 0;
     }
+    this.motion.sync(sim);
     const dt = this.lastTime < 0 ? 16 : Math.max(0, Math.min(250, time - this.lastTime));
     this.lastTime = time;
     if (dt > 0) {
@@ -355,7 +359,7 @@ export class Renderer {
 
   /** Nearest agent within `maxPx` screen pixels of a point (CSS px) beyond its drawn dot, or null (see pick.ts). */
   pickAgent(sim: Simulation, sx: number, sy: number, maxPx = PICK_PX): Agent | null {
-    return pickAgentAt(this.camera, sim.state.agents, sx, sy, maxPx);
+    return pickAgentAt(this.camera, sim.state.agents, sx, sy, maxPx, this.motion.sync(sim));
   }
 
   // ------------------------------------------------------------ lighting
@@ -565,6 +569,8 @@ export class Renderer {
       const b = this.bounds;
       const agents = sim.state.agents;
       const vis = this.painter.vis;
+      const { xs, ys } = this.painter;
+      const at = this.motion;
       const n = this.painter.visN;
       const fam = new Path2D();
       const fr = new Path2D();
@@ -575,13 +581,15 @@ export class Renderer {
       const L2 = MAX_LINE * MAX_LINE;
       for (let k = 0; k < n && count < MAX_LINES; k++) {
         const a = agents[vis[k]];
+        const ax = xs[k];
+        const ay = ys[k];
         // family lines link a mother to her children that are not yet grown (adult kin show for the selected agent)
         const mid = a.parents && !isAdult(a) ? a.parents[0] : -1;
         if (mid >= 0) {
           const m = sim.getAgent(mid);
           if (m && m.x >= b.x0 && m.x <= b.x1 && m.y >= b.y0 && m.y <= b.y1 && (m.x - a.x) ** 2 + (m.y - a.y) ** 2 <= L2) {
-            fam.moveTo(a.x, a.y);
-            fam.lineTo(m.x, m.y);
+            fam.moveTo(ax, ay);
+            fam.lineTo(at.x(m), at.y(m));
             nf++;
             count++;
           }
@@ -599,12 +607,12 @@ export class Renderer {
           // a pair both sides list is drawn once, from the lower id
           if (a.id > o.id && strongTie(o, a.id)) continue;
           if (enemy) {
-            en.moveTo(a.x, a.y);
-            en.lineTo(o.x, o.y);
+            en.moveTo(ax, ay);
+            en.lineTo(at.x(o), at.y(o));
             ne++;
           } else {
-            fr.moveTo(a.x, a.y);
-            fr.lineTo(o.x, o.y);
+            fr.moveTo(ax, ay);
+            fr.lineTo(at.x(o), at.y(o));
             nr++;
           }
           count++;
@@ -669,6 +677,9 @@ export class Renderer {
     if (!ta.length) return 0;
     const px = 1 / z;
     const vr = this.viewRect;
+    const at = this.motion;
+    const ax = at.x(a);
+    const ay = at.y(a);
     for (let pass = 0; pass < 2; pass++) {
       // pass 0: ties to agents off screen (flat, lower alpha); pass 1: ties on screen
       for (let kind = 0; kind < 3; kind++) {
@@ -676,11 +687,12 @@ export class Renderer {
         let any = false;
         for (let i = 0; i < ta.length; i++) {
           if (tk[i] !== kind) continue;
-          const o = ta[i];
-          const on = o.x >= vr.x0 && o.x <= vr.x1 && o.y >= vr.y0 && o.y <= vr.y1;
+          const ox = at.x(ta[i]);
+          const oy = at.y(ta[i]);
+          const on = ox >= vr.x0 && ox <= vr.x1 && oy >= vr.y0 && oy <= vr.y1;
           if ((pass === 1) !== on) continue;
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(o.x, o.y);
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(ox, oy);
           any = true;
         }
         if (!any) continue;
@@ -717,10 +729,12 @@ export class Renderer {
       for (let i = 0; i < ta.length; i++) {
         if (tk[i] !== kind) continue;
         const o = ta[i];
-        if (o.x < vr.x0 || o.x > vr.x1 || o.y < vr.y0 || o.y > vr.y1) continue;
+        const ox = this.motion.x(o);
+        const oy = this.motion.y(o);
+        if (ox < vr.x0 || ox > vr.x1 || oy < vr.y0 || oy > vr.y1) continue;
         const r = Math.max(agentRadius(o), 1.6 * px) * 1.1 + 3 * px;
-        ctx.moveTo(o.x + r, o.y);
-        ctx.arc(o.x, o.y, r, 0, TAU);
+        ctx.moveTo(ox + r, oy);
+        ctx.arc(ox, oy, r, 0, TAU);
         any = true;
       }
       if (!any) continue;
@@ -735,8 +749,8 @@ export class Renderer {
 
   /** Small dots at the edge of the map area where a tie of the selected agent leaves the view (screen space). */
   private drawTieMarkers(ctx: CanvasRenderingContext2D, a: Agent, vw: number, vh: number, ins: { top: number; right: number; bottom: number; left: number }): void {
-    const ax = this.toSX(a.x);
-    const ay = this.toSY(a.y);
+    const ax = this.toSX(this.motion.x(a));
+    const ay = this.toSY(this.motion.y(a));
     const m = 8;
     const L = ins.left + m;
     const T = ins.top + m;
@@ -747,8 +761,8 @@ export class Renderer {
     const tk = this.tieKinds;
     for (let i = 0; i < ta.length; i++) {
       const o = ta[i];
-      const ox = this.toSX(o.x);
-      const oy = this.toSY(o.y);
+      const ox = this.toSX(this.motion.x(o));
+      const oy = this.toSY(this.motion.y(o));
       if (ox >= L && oy >= T && ox <= R && oy <= B) continue;
       // clip the segment a→o to the inset map area
       const dx = ox - ax;
@@ -863,6 +877,8 @@ export class Renderer {
       return;
     }
     const tr = this.trail;
+    const x = this.motion.x(sel);
+    const y = this.motion.y(sel);
     if (sel.id !== this.trailId) {
       this.trailId = sel.id;
       this.trailLen = 0;
@@ -870,14 +886,14 @@ export class Renderer {
     }
     if (this.trailLen > 0) {
       const li = ((this.trailHead - 1 + TRAIL_N) % TRAIL_N) * 2;
-      const dx = sel.x - tr[li];
-      const dy = sel.y - tr[li + 1];
+      const dx = x - tr[li];
+      const dy = y - tr[li + 1];
       const d2 = dx * dx + dy * dy;
       if (d2 > 80 * 80) this.trailLen = 0; // teleported
       else if (d2 < 1.5 * 1.5) return;
     }
-    tr[this.trailHead * 2] = sel.x;
-    tr[this.trailHead * 2 + 1] = sel.y;
+    tr[this.trailHead * 2] = x;
+    tr[this.trailHead * 2 + 1] = y;
     this.trailHead = (this.trailHead + 1) % TRAIL_N;
     if (this.trailLen < TRAIL_N) this.trailLen++;
   }
@@ -885,10 +901,12 @@ export class Renderer {
   /** Vision radius, trail and planned route of the selected agent (world space, under the agents). */
   private drawSelectionWorld(ctx: CanvasRenderingContext2D, a: Agent, view: ViewOptions, z: number): void {
     const px = 1 / z;
+    const ax = this.motion.x(a);
+    const ay = this.motion.y(a);
     if (view.showVision && a.traits && a.traits.perception > 0) {
       const R = a.traits.perception;
       ctx.beginPath();
-      ctx.arc(a.x, a.y, R, 0, TAU);
+      ctx.arc(ax, ay, R, 0, TAU);
       ctx.globalAlpha = 0.05;
       ctx.fillStyle = PAL.text;
       ctx.fill();
@@ -923,7 +941,7 @@ export class Renderer {
           if (i === i0) ctx.moveTo(tr[k], tr[k + 1]);
           else ctx.lineTo(tr[k], tr[k + 1]);
         }
-        if (c === chunks - 1) ctx.lineTo(a.x, a.y);
+        if (c === chunks - 1) ctx.lineTo(ax, ay);
         ctx.stroke();
       }
       ctx.globalAlpha = 1;
@@ -935,7 +953,7 @@ export class Renderer {
       ctx.lineJoin = 'round';
       ctx.lineCap = 'butt';
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
+      ctx.moveTo(ax, ay);
       for (let k = rt.i; k + 1 < rt.pts.length; k += 2) ctx.lineTo(rt.pts[k], rt.pts[k + 1]);
       ctx.lineTo(rt.gx, rt.gy);
       ctx.strokeStyle = PAL.ink;
@@ -967,8 +985,8 @@ export class Renderer {
 
   /** Ring around the hovered (light) or selected (ochre) agent (screen space). */
   private drawRing(ctx: CanvasRenderingContext2D, a: Agent, selected: boolean): void {
-    const sx = this.toSX(a.x);
-    const sy = this.toSY(a.y);
+    const sx = this.toSX(this.motion.x(a));
+    const sy = this.toSY(this.motion.y(a));
     const vw = this.camera.viewW;
     const vh = this.camera.viewH;
     if (sx < -40 || sy < -40 || sx > vw + 40 || sy > vh + 40) return;

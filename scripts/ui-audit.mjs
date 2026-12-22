@@ -1902,6 +1902,39 @@ try {
       assert(n > 0, 'no creature on screen after zooming in');
       return `${n} creatures in view`;
     });
+    await check('creatures glide between two ticks, and stand where they are once paused', async () => {
+      const r = await ev(async () => {
+        const app = window.app;
+        const at = app.renderer.motion;
+        const was = { paused: !app.running, speed: app.speedIdx };
+        app.setSpeed(0);
+        app.setPaused(false);
+        const t0 = performance.now();
+        let last = null;
+        let glided = 0;
+        let ticks = 0;
+        while ((glided < 60 || ticks < 2) && performance.now() - t0 < 6000) {
+          await new Promise((done) => requestAnimationFrame(done));
+          const tick = app.sim.tick;
+          const now = new Map(app.sim.state.agents.map((a) => [a.id, [at.x(a), at.y(a)]]));
+          // moved on the map although no tick passed since the last frame
+          if (last && last.tick === tick) for (const [id, p] of now) glided += last.now.has(id) && Math.hypot(p[0] - last.now.get(id)[0], p[1] - last.now.get(id)[1]) > 0.001 ? 1 : 0;
+          else ticks++;
+          last = { tick, now };
+        }
+        app.setPaused(true);
+        const t1 = performance.now();
+        const off = () => app.sim.state.agents.filter((a) => at.x(a) !== a.x || at.y(a) !== a.y).length;
+        while (off() && performance.now() - t1 < 1500) await new Promise((done) => requestAnimationFrame(done));
+        const left = off();
+        app.setSpeed(was.speed);
+        app.setPaused(was.paused);
+        return { glided, left };
+      });
+      assert(r.glided >= 60, `only ${r.glided} moves seen between ticks`);
+      assert(r.left === 0, `${r.left} creatures are drawn away from their place while paused`);
+      return `${r.glided} moves between ticks`;
+    });
     await check('the Fit button shows the whole map', async () => {
       await ev(() => window.__ui.centre(50, 50, 5));
       await page.getByRole('button', { name: 'Show the whole map' }).click();
