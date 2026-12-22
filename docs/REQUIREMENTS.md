@@ -117,7 +117,7 @@ Summary: 75 requirements traced. 73 are Done, 2 are Partial and none are Missing
 | U8 | Trait distributions over time | Done | `ui/analytics.ts` (`createAnalyticsPanel`) | |
 | U9 | Population growth chart | Done | `ui/analytics.ts` (`createAnalyticsPanel`) | |
 | U10 | Tribe populations | Done | `ui/analytics.ts` (`tribeSummaries`, `createAnalyticsPanel`) | |
-| U11 | Event log | Done | `ui/eventlog.ts` (`createEventLog`) | Category filters. Click an event to jump there. |
+| U11 | Event log | Done | `ui/eventlog.ts` (`createEventLog`) | One kind of event at a time, and a search for names. Click an event to jump there. |
 | U12 | Agent inspector: characteristics, behavior, relationships, lineage | Done | `ui/inspector.ts` (`createInspector`) | Covers condition, genes, last decision, skills, relationships, family (grandparents, children, descendants), life story and lifetime stats. |
 | U13 | Follow agents | Done | `app.ts` (`follow`; `bindCanvas`: double-click), `F` key, inspector button | |
 
