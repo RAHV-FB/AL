@@ -3,9 +3,10 @@
 import { DEFAULT_CONFIG } from '../sim/config';
 import { SCENARIOS } from '../sim/presets';
 import type { ScenarioDef } from '../sim/types';
-import { fill, h, icon, isCoarsePointer, toggle } from './dom';
+import { fill, h, icon, isCoarsePointer, plural, toggle } from './dom';
 import { plainText } from './analytics';
 import { rovingIndex } from './a11y';
+import { agoText, type KeptMeta } from './keep';
 
 export interface StartHandlers {
   /** The selection or seed changed: regenerate the preview (seed undefined = experiment default). */
@@ -14,6 +15,10 @@ export interface StartHandlers {
   onBack(): void;
   onLoad(): void;
   onHelp(): void;
+  /** Continue a world kept on this device. */
+  onContinue(id: string): void;
+  /** Remove a kept world from this device. */
+  onForget(id: string): void;
 }
 
 export interface StartScreen {
@@ -34,6 +39,8 @@ export interface StartScreen {
   defaultSeed(sc: ScenarioDef): number;
   /** Random-disaster rate chosen with the "Random disasters" switch for the selected experiment. */
   readonly disasterRate: number;
+  /** Worlds kept on this device that can be continued, newest first (none: the section is hidden). */
+  setKept(worlds: readonly KeptMeta[]): void;
 }
 
 const MAX_SEED = 4294967295;
@@ -198,8 +205,52 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     }
   };
 
+  // worlds kept on this device from an earlier visit (or another run): one press continues them
+  const kept = h('section', { class: 'st-kept', 'aria-label': 'Continue a world', style: 'display:none' });
+  let showAllKept = false;
+  const paintKept = (worlds: readonly KeptMeta[]) => {
+    kept.style.display = worlds.length ? '' : 'none';
+    // the newest one, the rest on request: the experiments stay in view
+    const shown = showAllKept ? worlds : worlds.slice(0, 1);
+    const rest = worlds.length - shown.length;
+    fill(
+      kept,
+      h('h3', { class: 'st-label' }, 'Continue where you left off'),
+      ...shown.map((w) => {
+        const what = `${w.name}, day ${w.day}`;
+        return h(
+          'div',
+          { class: 'st-kept-row' },
+          h(
+            'button',
+            { type: 'button', class: 'st-kept-go', onclick: () => handlers.onContinue(w.id) },
+            icon('play', 15),
+            h('span', { class: 'st-item-name' }, what),
+            h('span', { class: 'st-item-tag' }, `${w.creatures ? plural(w.creatures, 'creature') : 'nobody left'}, ${agoText(w.at)}`),
+          ),
+          h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': `Remove ${what} from this device`, tip: 'Remove this world from this device', onclick: () => handlers.onForget(w.id) }, icon('x', 14)),
+        );
+      }),
+      rest > 0
+        ? h(
+            'button',
+            {
+              type: 'button',
+              class: 'link',
+              onclick: () => {
+                showAllKept = true;
+                paintKept(worlds);
+                kept.querySelectorAll<HTMLElement>('.st-kept-go')[1]?.focus();
+              },
+            },
+            `Show ${rest} more`,
+          )
+        : null,
+    );
+  };
+
   // keep the selected row in view; the first one scrolls to the top so the heading shows
-  const scroll = h('div', { class: 'st-scroll' }, h('h3', { class: 'st-label' }, 'Experiments'), list, detail);
+  const scroll = h('div', { class: 'st-scroll' }, kept, h('h3', { class: 'st-label' }, 'Experiments'), list, detail);
   const reveal = (sc: ScenarioDef) => {
     const entry = entries.get(sc.id);
     if (!entry || !scroll.isConnected) return;
@@ -296,5 +347,6 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     get disasterRate() {
       return disasterRateFor(selected, disasters.input.checked);
     },
+    setKept: paintKept,
   };
 }

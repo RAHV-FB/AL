@@ -499,6 +499,16 @@ export function loadSim(json: string, options: LoadOptions = {}): Simulation {
 }
 
 /** Suggested download name, e.g. "artificial-life_two-civs_seed42_day4_t2100.json" (the clock's day: Day 1 is the first). */
+/**
+ * A simulation that goes on from a structured clone of a state (an in-memory copy, IndexedDB, postMessage).
+ * Cloned agents have other V8 hidden classes than live ones, which makes every tick markedly slower
+ * (tests/agent-shape.test.ts), so the state is rebuilt through the save format. That also checks a state that
+ * another version of the app stored. `state` itself is only read and can be used again.
+ */
+export function simFromClone(state: SimState): Simulation {
+  return loadSim(serializeSim(Simulation.fromState(state)));
+}
+
 export function saveFileName(sim: Simulation): string {
   const s = sim.state;
   const scen = String(s.scenarioId || 'custom')
