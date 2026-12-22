@@ -4,7 +4,7 @@ Artificial Life is an offline, deterministic civilization simulator that runs in
 
 The app is online at <https://rahv-fb.github.io/AL/>, deployed from the `main` branch by `.github/workflows/pages.yml` (see [CI and deployment](#testing-and-verification)). If that page does not load, use the offline file: download [`release/artificial-life.html`](release/artificial-life.html) and open it in any modern browser. It is one self-contained file that needs no server, no install and no network access.
 
-The app is written in TypeScript with Vite and Canvas 2D and has no runtime dependencies. It makes no network requests and sends no telemetry. The only things it keeps in `localStorage` are interface settings: the data layer and map toggles, which sections are folded, whether the side panel and pop-up notices are on, whether you dismissed the first-run hint, and the last experiment you ran.
+The app is written in TypeScript with Vite and Canvas 2D and has no runtime dependencies. It makes no network requests and sends no telemetry. The only things it keeps in `localStorage` are interface settings: the data layer and map toggles, which sections are folded, whether the side panel and pop-up notices are on, whether you dismissed the first-run hint, and the last experiment you ran. Your last eight worlds are kept in the browser's own database (IndexedDB) on your device, so that you can continue them (see [Undo, going back and continuing](#undo-going-back-and-continuing)).
 
 [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) traces each requirement to the code, and [`docs/VERIFICATION.md`](docs/VERIFICATION.md) records measured results.
 
@@ -30,7 +30,7 @@ The app is written in TypeScript with Vite and Canvas 2D and has no runtime depe
 
 ## Controls
 
-The app opens on a start screen. It lists the experiments, shows the description of the selected one and what to watch for, and previews its world, paused, on the map behind the list. Type a seed (a whole number from 0 to 4294967295) or leave the box empty for the experiment's own seed, switch random disasters on or off (it starts at the experiment's own setting, and Restart and Replay keep your choice), then press Start. Start refuses a seed that is not valid instead of quietly using another one; the seed box in Settings works the same way. A run starts at 1× (30 ticks per second). The start screen can also load a saved world and show the keyboard shortcuts, and the Experiments button with the experiment name, at the top left, brings it back. A link ending in `#run` skips it and starts the experiment you ran last (Garden of Eden the first time), and `#run=<id>&seed=<n>` starts a given experiment and seed. If the link names an experiment this version does not have, or a seed that is not valid, a notice says what was used instead. Changing the link while the app is open starts that experiment and seed, after asking if a run would be replaced.
+The app opens on a start screen. It lists the experiments, shows the description of the selected one and what to watch for, and previews its world, paused, on the map behind the list. Type a seed (a whole number from 0 to 4294967295) or leave the box empty for the experiment's own seed, switch random disasters on or off (it starts at the experiment's own setting, and Restart and Replay keep your choice), then press Start. Start refuses a seed that is not valid instead of quietly using another one; the seed box in Settings works the same way. A run starts at 1× (30 ticks per second). When worlds you ran before are kept on this device, the start screen lists them under "Continue where you left off", with their day, creatures and age. The start screen can also load a saved world and show the keyboard shortcuts, and the Experiments button with the experiment name, at the top left, brings it back. A link ending in `#run` skips it and starts the experiment you ran last (Garden of Eden the first time), and `#run=<id>&seed=<n>` starts a given experiment and seed. If the link names an experiment this version does not have, or a seed that is not valid, a notice says what was used instead. Changing the link while the app is open starts that experiment and seed; the run it replaces is kept. Once another world is on screen, the link is dropped from the address, so a reload does not start it again.
 
 Hover over a control to see what it does, or press `H` for Help: what the map shows, things to try and the list of controls.
 
@@ -54,6 +54,7 @@ Wording: the app calls the simulated individuals **creatures** and their groups 
 | `O`, `Shift`+`O` | Next or previous data layer |
 | `Esc` | Close the open menu or Settings; otherwise deselect the creature, stop following and go back to Inspect |
 | `H` or `?` | Open Help |
+| `Ctrl`+`Z` (`⌘` on macOS) | Undo what you did last |
 | `Ctrl`+`S`, `Ctrl`+`O` (`⌘` on macOS) | Save the world, or load a saved one |
 
 Everything works from the keyboard. `Tab` moves between controls, and `Space` or `Enter` presses the one with keyboard focus; on the map, or after a mouse click, `Space` pauses as usual. The other shortcuts work everywhere except in text boxes. The arrow keys move between the side panel tabs, the options of a choice and the experiments on the start screen, where `Enter` starts the highlighted experiment. The start screen and the list of controls keep focus inside them until closed, and focus goes back to where it was. Screen readers hear a short summary of new events at most every 10 seconds, the charts describe their latest values and trend, and with the system's reduce-motion setting the camera jumps instead of gliding and animations stop.
@@ -92,9 +93,18 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 
 Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.
 
+### Undo, going back and continuing
+
+- **Undo** (the curved arrow in the top bar, `Ctrl`+`Z`, or the button in the notice) takes back the last thing you did to the world: a disaster, a kill, a brush stroke, a changed setting. The world returns to the moment just before it, creatures and random numbers included, and goes on as if you had never done it.
+- **Go back in time** (the clock next to it) lists the start of each of the last days and each of your last actions. Pick one to continue from there. The world you left is in the list too, so going back loses nothing.
+- **Compare with a world without it** (in the Overview, after you did something) runs a second copy of the world, from the moment before your action, in the background. A card then shows both side by side: a plain sentence, a chart, and the creatures, births, deaths, tribes and genes that differ.
+- **Continue where you left off:** the app keeps your last eight worlds on your device. It stores the current one every 20 seconds while it runs, when you leave the page, and before another run replaces it. The start screen lists them, and after Restart, New seed, Replay or loading a file a notice offers "Back to my run". Only when the browser cannot store the world (private windows, a full disk) does the app ask before a run is replaced, and offers to save it as a file first.
+
+How far back you can go depends on the device: up to 12 actions and 10 days on a computer, 6 and 5 on a touch screen, and fewer when the world holds many creatures, so that memory stays small.
+
 ### Screen
 
-The top bar shows the Experiments button with the experiment name, play/pause, single step and the speed control (¼× to 64×, and Max), then the calendar and the population. Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
+The top bar shows the Experiments button with the experiment name, play/pause, single step, the speed control (¼× to 64×, and Max), Undo and Go back in time, then the calendar and the population. Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
 
 Creatures move in steps, one per tick, and the map draws them gliding from each step to the next, at every speed except Max. Clicks, the rings and the follow view go by the place where a creature is drawn.
 
@@ -106,7 +116,7 @@ The side panel has three tabs:
 
 - Overview: a few sentences about what is happening now; "How they're changing", a plain sentence comparing the creatures alive now with the founders (for example "Since day 1, creatures are 11% faster and more peaceful, and breed more often"), which names only changes clearly larger than chance, links each trait to its Genes chart and can color the map by it; key numbers with trend lines, the population chart with export buttons under it, and the list of tribes. More charts open below it: births and deaths, health, energy and hunger, food and soil, tribe sizes, causes of death, gene distributions over time and behavior, over all days or the last 20, 5 or 1.
 - Creature: the selected creature's current action and needs, the options it weighed (as bars, with words from strongest to faint), the creatures it knows, its family, genes (each raw value from 0 to 1 next to the trait it gives), skills and life story, with buttons to follow, heal or kill it.
-- Events: a chronicle you can filter by kind of event. Click an event to see where it happened. Your own interventions are filed under You, and the experiment's setup and scripted events under Scenario. A brush drag is one entry with its totals, and actions with no effect (such as removing food from bare ground) are not logged. Each disaster has one entry when it starts, with its area, and one when it ends, with the deaths of its kind in its area. From the first minute the log also notes firsts (the first birth, the first grandchildren, the first deaths from hunger, fights and disease), population doublings and halvings, and a short summary of each day.
+- Events: a chronicle, newest first, of the latest 400 events. Click a kind (Fights, Tribes, Births and deaths, Disasters, Disease, Evolution, World, You) to see only that kind, and click it again to see all; the number on a kind is the number of events it shows. The search box finds a name or a word. Click an event to see where it happened. Everything you did is under You, and a disaster you started is under Disasters as well. The seasons and the experiment's own setup and scheduled events are under World. A brush drag is one entry with its totals, and actions with no effect (such as removing food from bare ground) are not logged. Each disaster has one entry when it starts, with its area, and one when it ends, with the deaths of its kind in its area. From the first minute the log also notes firsts (the first birth, the first grandchildren, the first deaths from hunger, fights and disease), population doublings and halvings, and a short summary of each day.
 
 The Settings drawer holds:
 
@@ -265,7 +275,8 @@ src/
     persistence.ts   save files: serialize, validate, repair
     spatial.ts       uniform-grid spatial hash; names.ts generates names
   render/          Canvas 2D: camera, cached terrain and vegetation layer, overlays, agents and their motion between ticks, disaster effects, minimap
-  ui/              app shell and frame loop, start screen, top bar, tools and their options, Layers menu, Settings, side panel (Overview, Agent, Events), population designer, charts
+  ui/              app shell and frame loop, start screen, top bar, tools and their options, Layers menu, Settings, side panel (Overview, Creature, Events), population designer, charts;
+                   history.ts (undo and restore points), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker)
 tests/             vitest (node): a unit test per module plus smoke, determinism, invariants, long-run, perf, balance and spec tests
 scripts/           QA helpers and the Playwright browser smoke test
 release/           committed single-file build (artificial-life.html)
@@ -298,7 +309,9 @@ Your interventions, parameter changes included, are recorded with their ticks in
 
 A save file is a JSON snapshot of `SimState`, tagged with `"format": "artificial-life-save"` and a `version` (`SAVE_VERSION`). Typed arrays are base64-encoded, and NaN and ±Infinity are tagged.
 
-Loading treats the file as untrusted. The loader enforces a size limit, checks the format and version, then validates every field. Damaged values are repaired, and unusable files are rejected with a message that says why: not a save file, made by a newer version, too large (checked before the file is read), or damaged. A save whose agent list cannot be read is refused rather than loaded as an empty world, and a save with more living agents than its population cap loads only the first ones up to the cap, with a notice. Before a load replaces a run in progress, the app asks, and offers to save the current world first. The loader lists each repair (`deserializeState(json, { warnings })`), and the app shows them in a warning toast, with the full list in the browser console, so a damaged file never loads silently.
+Loading treats the file as untrusted. The loader enforces a size limit, checks the format and version, then validates every field. Damaged values are repaired, and unusable files are rejected with a message that says why: not a save file, made by a newer version, too large (checked before the file is read), or damaged. A save whose agent list cannot be read is refused rather than loaded as an empty world, and a save with more living agents than its population cap loads only the first ones up to the cap, with a notice. Before a load replaces a run in progress, the app keeps that run on the device; only when it cannot, it asks, and offers to save the current world first. The loader lists each repair (`deserializeState(json, { warnings })`), and the app shows them in a warning toast, with the full list in the browser console, so a damaged file never loads silently.
+
+Undo, going back in time and the comparison use restore points: exact copies of `SimState`, both random streams included, taken before each of your actions and at the start of each day (`src/ui/history.ts`). A restored copy goes through the same validation as a save file (`simFromClone` in `src/sim/persistence.ts`).
 
 Saving, loading and continuing gives the same simulation as never saving, event log included. The save holds the epidemic and diplomacy bookkeeping, the interventions not yet applied and an unfinished "replay my interventions". `tests/determinism.test.ts`, `tests/persistence.test.ts` and `tests/lead-*.test.ts` cover this.
 
