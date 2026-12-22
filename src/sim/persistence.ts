@@ -1234,7 +1234,7 @@ function sanitizeStats(raw: unknown, r: Repairs): StatsState {
 const STATE_KEYS = new Set([
   'version', 'scenarioId', 'config', 'tick', 'rngState', 'disasterRngState', 'nextAgentId', 'nextTribeId', 'nextEventId', 'nextDisasterId',
   'world', 'env', 'agents', 'tribes', 'lineage', 'events', 'disasters', 'scheduled', 'interventionLog', 'stats',
-  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic',
+  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'startConfig',
 ]);
 
 /** Next free id: the saved counter when it is sane, but always above every id in use. */
@@ -1391,6 +1391,12 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     interventionLog: interventionLog as unknown as SimState['interventionLog'],
     stats: sanitizeStats(raw.stats, r),
   };
+  // optional: the settings this run was started with, checked like the settings in force
+  if (isObj(raw.startConfig)) {
+    const own = Object.keys(raw.startConfig).filter((k) => k in config);
+    const checked = sanitizeConfig({ ...config, ...raw.startConfig }, r) as unknown as Obj;
+    if (own.length) state.startConfig = Object.fromEntries(own.map((k) => [k, checked[k]]));
+  } else if (raw.startConfig !== undefined) r.fix('startConfig');
   // optional: how many log entries were dropped at the cap (replays are inexact once it is non-zero)
   const dropped = raw.interventionLogDropped;
   if (dropped !== undefined) state.interventionLogDropped = int(r, 'interventionLogDropped', dropped, 0, 0, Number.MAX_SAFE_INTEGER);

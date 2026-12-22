@@ -541,6 +541,11 @@ export interface SimState {
   interventionLog: InterventionRecord[];
   stats: StatsState;
   /**
+   * Settings chosen for this run that differ from the experiment's own (such as random disasters switched off):
+   * restart, replay and "reset to experiment defaults" need them again after a load. Absent = none.
+   */
+  startConfig?: Partial<SimConfig>;
+  /**
    * Oldest interventionLog entries dropped because the log reached LIMITS.interventionLog (absent = none).
    * Once non-zero, "restart & replay" can no longer reproduce the run exactly.
    */

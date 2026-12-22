@@ -114,6 +114,7 @@ const ICONS: Record<string, string> = {
   restart: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/>',
   replay: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/><path d="M10.5 9.3v5.4l4.3-2.7z"/>',
   undo: '<path d="M8.5 5L4 9.5 8.5 14"/><path d="M4 9.5h10a5.5 5.5 0 0 1 0 11H9.5"/>',
+  compare: '<path d="M4 17.5c3 0 4-10 8-10s5 4 8 4"/><path d="M4 17.5c4 0 5-3 8-3s5 3.5 8 3.5" stroke-dasharray="2.4 2.4"/>',
   history: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/><path d="M12 8v4.4l3 1.8"/>',
   dice: `<rect x="4" y="4" width="16" height="16" rx="2.5"/>${dot(8.5, 8.5, 1.2)}${dot(12, 12, 1.2)}${dot(15.5, 15.5, 1.2)}`,
   save: '<path d="M12 4v10.5M7.5 10L12 14.5 16.5 10"/><path d="M4.5 16v3.5h15V16"/>',

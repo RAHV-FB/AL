@@ -661,6 +661,19 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .st-lead { margin: 8px 0 0; color: var(--muted); font-size: 0.8125rem; line-height: 1.55; }
 .st-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 24px 8px; }
 .st-label { margin: 4px 0 6px; color: var(--muted); font-size: 0.78125rem; font-weight: 500; }
+/* the comparison with a world without the user's action (twin.ts) */
+.twin-head { display: flex; align-items: center; justify-content: space-between; margin: -6px -6px 0 0; }
+.twin-head .an-h { margin: 0; }
+.twin-verdict { margin: 4px 0 8px; font-size: 0.875rem; line-height: 1.45; }
+.twin-note { margin: 0 0 8px; color: var(--muted); font-size: 0.78125rem; line-height: 1.45; }
+.twin-go { width: 100%; justify-content: center; }
+.twin-chart { margin: 0 0 8px; }
+.twin-table { width: 100%; border-collapse: collapse; margin: 0 0 10px; font-size: 0.8125rem; }
+.twin-table th { padding: 4px 0; border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 400; text-align: left; }
+.twin-table thead th { font-size: 0.75rem; }
+.twin-table thead th + th, .twin-table td { padding: 4px 0 4px 12px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.twin-table .twin-a { color: var(--accent); }
+.twin-table .twin-b { color: var(--sand, var(--text)); }
 /* worlds kept on this device */
 .st-kept { margin-bottom: 14px; }
 .st-kept-row { display: flex; align-items: center; gap: 2px; margin-bottom: 4px; border: 1px solid var(--border-2); border-radius: var(--r); background: var(--panel-2); }

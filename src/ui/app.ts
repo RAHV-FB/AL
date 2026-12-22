@@ -28,6 +28,7 @@ import { DialogFocus, liveRegion, ownsActivationKeys, ownsArrowKeys, reducedMoti
 import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, type RestorePoint } from './history';
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
+import { createTwinCard, type TwinCard } from './twin';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
@@ -145,6 +146,7 @@ export class App {
   private readonly layers: LayersMenu;
   private readonly drawer: SettingsDrawer;
   private readonly analytics: AnalyticsPanel;
+  private twin: TwinCard | null = null;
   private readonly inspector: Inspector;
   private readonly eventlog: EventLogPanel;
   private readonly painter: Painter;
@@ -162,7 +164,7 @@ export class App {
   /** Width of the start column in CSS px (measured when the start screen is laid out). */
   private startColW = 420;
   /** Camera and run state to restore with "Back to current run". */
-  private resumeState: { x: number; y: number; zoom: number; running: boolean } | null = null;
+  private resumeState: { x: number; y: number; zoom: number; running: boolean; followId: number } | null = null;
 
   private drag: DragState | null = null;
   private pointer = { x: 0, y: 0, inside: false };
@@ -309,6 +311,9 @@ export class App {
       onShowOnMap: (id: number) => this.showAgent(id, true),
     };
     this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.flyTo(x, y, true), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m) });
+    // "Did it matter?": this world next to one where the user's latest action never happened
+    this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
+    this.panes.get('stats')!.firstElementChild?.after(this.twin.el);
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
     this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => {
       this.flyTo(x, y, true);
@@ -357,6 +362,7 @@ export class App {
       this.hasRun = true;
       this.setPaused(false);
       this.maybeShowHint();
+      void this.offerSameRun();
     } else {
       this.openStart();
     }
@@ -367,6 +373,13 @@ export class App {
 
   get camera(): Camera {
     return this.renderer.camera;
+  }
+
+  /** The page opened on a link to a run that is also kept on this device (a reload, or an old bookmark): offer to go on with it. */
+  private async offerSameRun(): Promise<void> {
+    const { scenarioId, config } = this.sim.state;
+    const mine = (await keptWorlds()).find((m) => m.scenarioId === scenarioId && m.seed === config.seed && m.id !== this.runId);
+    if (mine && !this.startOpen) this.confirm(`You have been in this world before: day ${fmtInt(mine.day)}, ${plural(mine.creatures, 'creature')}.`, { timeout: 12000, action: { label: 'Continue it', run: () => void this.continueKept(mine.id) } });
   }
 
   /** Say what was used instead when the link at load named an unknown experiment or an invalid seed. */
@@ -410,8 +423,7 @@ export class App {
       cancel: 'Keep my run',
     });
     if (choice === 'cancel') return false;
-    if (choice === 'alt') this.save();
-    return true;
+    return choice !== 'alt' || this.save(); // never drop a run whose save failed
   }
 
   /** The world on screen: the start screen preview while it is open, else the current run. */
@@ -629,7 +641,7 @@ export class App {
   openStart(): void {
     if (this.startOpen) return;
     const cam = this.camera;
-    this.resumeState = { x: cam.x, y: cam.y, zoom: cam.zoom, running: this.running };
+    this.resumeState = { x: cam.x, y: cam.y, zoom: cam.zoom, running: this.running, followId: this.followId };
     if (this.running) this.togglePause();
     this.painter.end();
     this.drag = null;
@@ -643,7 +655,8 @@ export class App {
     this.el.hover.classList.remove('show');
     this.root.classList.add('start-open');
     const seed = this.sim.config.seed;
-    this.start.show(this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun, this.hasRun ? this.sim.config.disasterRate : undefined);
+    // a loaded world from an experiment this version does not have: nothing in the list matches it
+    this.start.show(this.unknownScenario ? SCENARIOS[0] : this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun, this.hasRun ? this.sim.config.disasterRate : undefined);
     this.keepNow();
     void this.refreshKept();
     this.canvas.tabIndex = -1; // the map behind the start screen is not part of the dialog
@@ -683,6 +696,7 @@ export class App {
       cam.x = r.x;
       cam.y = r.y;
       this.setPaused(!r.running);
+      if (r.followId !== -1 && this.sim.getAgent(r.followId)) this.follow(r.followId);
     }
   }
 
@@ -723,6 +737,7 @@ export class App {
     else this.fitWorld();
     this.runConfig = cfg;
     this.hasRun = true;
+    this.forgetLink();
     store.set('lastScenario', sc.id);
     this.setSpeed(2);
     this.setPaused(false);
@@ -787,10 +802,16 @@ export class App {
     this.setSim(sim, sc);
     this.runConfig = cfg;
     this.hasRun = true;
+    this.forgetLink();
     store.set('lastScenario', sc.id);
     if (fromStart) this.setPaused(false);
     if (!opts.quiet) this.confirm(`Started ${sc.name} with seed ${sim.config.seed}.`, { action: this.backToLeftRun(), timeout: 5000 });
     return true;
+  }
+
+  /** Another world than the one in the address is on screen: drop #run=… so that a reload does not bring that one back. */
+  private forgetLink(): void {
+    if (/[#&]run=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   }
 
   /** True when the loaded save names an experiment this app does not know (restart and replay cannot rebuild it). */
@@ -837,6 +858,7 @@ export class App {
     if (!sameRun) {
       // the run being left stays on this device, under "Continue" on the start screen
       this.leftRun = null;
+      this.twin?.stop();
       if (sim !== this.sim) {
         void this.keepNow();
         if (this.keptTick !== -1) this.leftRun = this.runId;
@@ -871,17 +893,18 @@ export class App {
 
   /** The current experiment's starting configuration (for "reset to experiment defaults"). */
   scenarioConfig(): SimConfig {
-    return { ...DEFAULT_CONFIG, ...this.scenario.config, seed: this.sim.config.seed };
+    return { ...DEFAULT_CONFIG, ...this.scenario.config, ...this.runConfig, seed: this.sim.config.seed };
   }
 
-  save(): void {
+  /** Download the current world as a file. False when that failed (a notice says why). */
+  save(): boolean {
     let json: string;
     try {
       json = serializeSim(this.sim);
     } catch (err) {
       console.error(err);
       this.toaster.show(errMsg(err), { kind: 'error', title: 'Could not save the world.' });
-      return;
+      return false;
     }
     const name = `artificial-life_${this.sim.state.scenarioId || 'experiment'}_seed${this.sim.config.seed}_t${this.sim.tick}.json`;
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
@@ -891,6 +914,7 @@ export class App {
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 4000);
     this.confirm(`Saved ${name} (${(json.length / 1048576).toFixed(json.length > 1048576 ? 1 : 2)} MB).`);
+    return true;
   }
 
   openLoadDialog(): void {
@@ -984,8 +1008,9 @@ export class App {
       this.relayout();
     }
     this.setSim(sim, sc);
-    this.runConfig = {};
+    this.runConfig = { ...sim.state.startConfig };
     this.hasRun = true;
+    this.forgetLink();
     // restart and replay rebuild the world from the scenario definition, which this app does not have
     this.unknownScenario = !known;
     if (fromStart) this.setPaused(false);
@@ -1021,6 +1046,8 @@ export class App {
   private travel(p: RestorePoint): void {
     const cam = this.camera;
     const { x, y, targetZoom } = cam;
+    // back to before the compared action: both worlds are the same again
+    if (this.twin && p.tick <= this.twin.from) this.twin.stop();
     const selected = this.view.selectedId;
     const followed = this.followId;
     const unknown = this.unknownScenario;
@@ -1046,6 +1073,7 @@ export class App {
 
   private updateUndo(): void {
     const p = this.history.undoPoint;
+    this.twin?.offer(p);
     const label = p ? `Undo: ${p.label.toLowerCase()} (Ctrl+Z)` : 'Nothing to undo yet';
     if (this.text.undo === label) return;
     this.text.undo = label;
@@ -1350,6 +1378,8 @@ export class App {
     if (this.startOpen && !this.running) return; // nothing runs behind the start screen
     this.running = !this.running;
     if (this.running) this.simError = false;
+    // an edit made just before the pause has not been applied yet: show it now, not at the next play
+    else if (this.sim.state.pendingQueue?.length) this.needsApply = true;
     this.tickAcc = 0;
     this.perfDirty = true;
     this.limitedUntil = 0;
@@ -2479,7 +2509,10 @@ export class App {
   private updatePanel(t: Tab, force: boolean): void {
     const sim = this.sim;
     try {
-      if (t === 'stats') this.analytics?.update(sim, force);
+      if (t === 'stats') {
+        this.analytics?.update(sim, force);
+        this.twin?.update(sim);
+      }
       else if (t === 'inspector') this.inspector?.update(sim, this.view.selectedId, force);
       else this.eventlog?.update(sim);
     } catch (err) {

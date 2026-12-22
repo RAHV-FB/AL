@@ -4,6 +4,7 @@
  * by age and by crowding, and the world left behind can be returned to.
  */
 import { describe, expect, it } from 'vitest';
+import { deserializeState, serializeSim, simFromClone } from '../src/sim/persistence';
 import { Simulation } from '../src/sim/simulation';
 import { findScenario } from '../src/sim/presets';
 import type { Intervention } from '../src/sim/types';
@@ -132,5 +133,24 @@ describe('worlds kept on this device', () => {
     expect(agoText(now - 61 * min, now)).toBe('an hour ago');
     expect(agoText(now - 26 * 60 * min, now)).toBe('yesterday');
     expect(agoText(now - 75 * 60 * min, now)).toBe('3 days ago');
+  });
+});
+
+describe('settings chosen for a run', () => {
+  it('survive a save, a restore point and a kept world, so a replay is the same run', () => {
+    const sim = Simulation.create({ scenario: findScenario('fittest')!, seed: 3, config: { disasterRate: 0 } });
+    expect(sim.state.startConfig).toEqual({ disasterRate: 0 });
+    sim.enqueue({ kind: 'setConfig', patch: { disasterRate: 1 } });
+    sim.run(5);
+    expect(simFromClone(copyState(sim)).state.startConfig).toEqual({ disasterRate: 0 }); // not the setting in force
+    const warnings: string[] = [];
+    const file = JSON.parse(serializeSim(sim));
+    file.state.startConfig = { disasterRate: 'lots', nonsense: 4 };
+    const odd = deserializeState(JSON.stringify(file), { warnings });
+    expect(Object.keys(odd.startConfig!)).toEqual(['disasterRate']);
+    expect(Number.isFinite(odd.startConfig!.disasterRate)).toBe(true);
+    expect(warnings.length).toBeGreaterThan(0);
+    // a run without own settings stays as it was before this field existed
+    expect(Simulation.create({ scenario: findScenario('eden')! }).state.startConfig).toBeUndefined();
   });
 });

@@ -151,6 +151,7 @@ export class Simulation {
       interventionLog: [],
       stats: createStatsState(),
     };
+    if (opts.config && Object.keys(opts.config).length) state.startConfig = { ...opts.config };
     const sim = new Simulation(state, rng);
     sim.scripted = true;
     for (const pop of scenario.populations ?? []) {

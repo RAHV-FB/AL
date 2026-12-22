@@ -2956,11 +2956,12 @@ try {
     await check('the go-back list holds each day and each action; the world that was left can be returned to', async () => {
       await fresh('eden', 12345, 0);
       await ev(() => {
-        window.app.setSpeed(9);
-        window.app.setPaused(false);
+        const a = window.app;
+        while (a.sim.state.env.day < 2.1) {
+          a.sim.step();
+          a.history.tick(a.sim); // the app does this after every frame that ran the world
+        }
       });
-      await waitFor(() => window.app.sim.state.env.day >= 2, null, 60_000);
-      await ev(() => window.app.setPaused(true));
       await meteor();
       const now = await look();
       await page.getByRole('button', { name: 'Go back in time', exact: true }).click();
@@ -2975,8 +2976,38 @@ try {
       await frames(3);
       const again = await look();
       assert(again.hash === now.hash && again.tick === now.tick, `returned to tick ${again.tick}, left at ${now.tick}`);
-      await ev(() => window.app.setSpeed(2));
       return `${rows.length} moments to choose from`;
+    });
+
+    await check('"Compare with a world without it" shows what a meteor changed, against a copy that never had it', async () => {
+      await fresh('eden', 12345, 100);
+      await setTab('Overview');
+      await meteor();
+      const go = page.locator('.twin-go');
+      await go.waitFor({ timeout: 3000 });
+      await go.click();
+      await ev(() => {
+        const a = window.app;
+        for (let i = 0; i < 200; i++) a.sim.step();
+        a.updatePanels(false);
+      });
+      // the copy runs in a background thread: wait until it has caught up
+      await waitFor(
+        () => {
+          window.app.updatePanels(false);
+          return document.querySelectorAll('.twin-table tbody tr').length > 0 && !document.querySelector('.twin [role=status]').textContent;
+        },
+        null,
+        40_000,
+      );
+      const r = await ev(() => {
+        const row = [...document.querySelectorAll('.twin-table tbody tr')].find((t) => t.cells[0].textContent === 'Creatures');
+        return { says: document.querySelector('.twin-verdict').textContent, here: Number(row.cells[1].textContent), there: Number(row.cells[2].textContent), title: document.querySelector('.twin .an-h').textContent };
+      });
+      assert(r.title === 'Without your meteor' && r.here < r.there && r.says.startsWith(`${r.there - r.here} fewer creatures live here`), JSON.stringify(r));
+      await page.locator('.twin').getByRole('button', { name: 'Stop comparing' }).click();
+      await go.waitFor({ timeout: 3000 });
+      return r.says;
     });
 
     await check('Restart keeps the run: "Back to my run" in the notice brings it back', async () => {
