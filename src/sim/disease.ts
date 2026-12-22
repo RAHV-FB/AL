@@ -112,6 +112,9 @@ interface EpidemicState {
   pandemic: boolean;
   deaths: number;
   peak: number;
+  /** Who caught it and who got over it since nobody was ill (undefined: it began before these were counted). */
+  cases?: number;
+  recovered?: number;
 }
 
 /**
@@ -121,7 +124,7 @@ interface EpidemicState {
 function epidemicState(sim: Simulation): EpidemicState {
   let st = sim.state.epidemic;
   if (!st) {
-    st = { fresh: true, active: false, pandemic: false, deaths: 0, peak: 0 };
+    st = { fresh: true, active: false, pandemic: false, deaths: 0, peak: 0, cases: 0, recovered: 0 };
     sim.state.epidemic = st;
   }
   return st;
@@ -131,6 +134,8 @@ function trackEpidemic(sim: Simulation, st: EpidemicState, infected: number): vo
   const threshold = DISEASE.epidemicThreshold;
   if (st.fresh) {
     st.fresh = false;
+    // someone was ill already when the counting began: the totals of this epidemic are not known
+    if (sim.state.tick > 0 && infected > 0) st.cases = st.recovered = undefined;
     // Loaded mid-run with an epidemic under way: adopt it silently (no duplicate log).
     if (sim.state.tick > 0 && infected > threshold) {
       st.active = true;
@@ -159,6 +164,8 @@ function trackEpidemic(sim: Simulation, st: EpidemicState, infected: number): vo
     st.pandemic = false;
     st.deaths = 0;
     st.peak = 0;
+    st.cases = 0;
+    st.recovered = 0;
   }
 }
 
@@ -179,6 +186,11 @@ export function infect(sim: Simulation, agent: Agent, virulence: number): boolea
   agent.virulence = v;
   agent.diseaseHp = undefined;
   pushHistory(sim, agent, `Fell ill (strain virulence ${v.toFixed(2)})`);
+  // the books of the statistics (per sample) and of this epidemic
+  const c = sim.state.stats.counters;
+  c.infections = (c.infections ?? 0) + 1;
+  const ep = epidemicState(sim);
+  if (ep.cases !== undefined) ep.cases++;
   return true;
 }
 
@@ -221,12 +233,17 @@ function spread(sim: Simulation, src: Agent, cfgV: number): number {
   return n;
 }
 
-function recover(sim: Simulation, a: Agent): void {
+/** End an infection as the body itself does: healed of it, immune for a while, and counted as recovered. */
+export function recover(sim: Simulation, a: Agent): void {
   a.infection = 0;
   a.virulence = 0;
   a.diseaseHp = undefined;
   a.immuneTicks = Math.round(DISEASE.immuneMin + sim.rng.next() * (DISEASE.immuneMax - DISEASE.immuneMin));
   pushHistory(sim, a, 'Recovered from illness (immune for a while)');
+  const c = sim.state.stats.counters;
+  c.recoveries = (c.recoveries ?? 0) + 1;
+  const ep = epidemicState(sim);
+  if (ep.recovered !== undefined) ep.recovered++;
 }
 
 /** Transmission, progression, recovery, immunity, disease deaths. */
