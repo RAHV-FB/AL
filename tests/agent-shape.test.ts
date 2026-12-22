@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import { getScenario } from '../src/sim/presets';
-import { deserializeState, serializeSim } from '../src/sim/persistence';
+import { deserializeState, serializeSim, simFromClone } from '../src/sim/persistence';
 import { createAgent } from '../src/sim/lifecycle';
 import { randomGenes } from '../src/sim/genetics';
 
@@ -35,6 +35,11 @@ describe.skipIf(!hasFast)('agent object shapes (V8)', () => {
     for (const a of loaded.state.agents) {
       expect(hasFast!(a), 'loaded agent has fast properties').toBe(true);
       expect(sameMap!(a, ref), 'loaded agent shares the live map').toBe(true);
+    }
+    // undo, "go back in time" and worlds kept on this device start from a structured clone
+    for (const a of simFromClone(structuredClone(sim.state)).state.agents) {
+      expect(hasFast!(a), 'restored agent has fast properties').toBe(true);
+      expect(sameMap!(a, ref), 'restored agent shares the live map').toBe(true);
     }
   }, 120_000);
 });

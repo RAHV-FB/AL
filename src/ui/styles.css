@@ -318,6 +318,13 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
 }
 .menu.show { display: block; }
 .speed-menu { top: 36px; left: 0; min-width: 210px; }
+/* undo and the "go back in time" list */
+.time-travel { position: relative; display: flex; align-items: center; margin-left: 2px; }
+.back-menu { top: 36px; left: 0; width: 290px; max-height: min(460px, calc(100vh - 70px)); overflow-y: auto; }
+.back-menu .menu-item > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.back-menu .menu-sub { flex: none; }
+.back-left > span:first-child { color: var(--accent); }
+.back-note { margin: 4px 8px 4px; color: var(--faint); font-size: 0.75rem; line-height: 1.45; }
 .menu-item {
   appearance: none;
   display: flex;
@@ -610,6 +617,7 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .toast-bad .toast-title, .toast-error .toast-title { color: var(--rust-text); }
 .toast-x { appearance: none; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: var(--r); background: transparent; color: var(--muted); cursor: pointer; }
 .toast-x:hover { color: var(--text); background: var(--panel-2); }
+.toast-act { flex: none; height: 26px; margin: -1px 0; padding: 0 10px; border-color: var(--accent); color: var(--accent); background: transparent; }
 
 /* tooltips */
 .tip {
@@ -653,6 +661,41 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .st-lead { margin: 8px 0 0; color: var(--muted); font-size: 0.8125rem; line-height: 1.55; }
 .st-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 24px 8px; }
 .st-label { margin: 4px 0 6px; color: var(--muted); font-size: 0.78125rem; font-weight: 500; }
+/* the comparison with a world without the user's action (twin.ts) */
+.twin-head { display: flex; align-items: center; justify-content: space-between; margin: -6px -6px 0 0; }
+.twin-head .an-h { margin: 0; }
+.twin-verdict { margin: 4px 0 8px; font-size: 0.875rem; line-height: 1.45; }
+.twin-note { margin: 0 0 8px; color: var(--muted); font-size: 0.78125rem; line-height: 1.45; }
+.twin-go { width: 100%; justify-content: center; }
+.twin-chart { margin: 0 0 8px; }
+.twin-table { width: 100%; border-collapse: collapse; margin: 0 0 10px; font-size: 0.8125rem; }
+.twin-table th { padding: 4px 0; border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 400; text-align: left; }
+.twin-table thead th { font-size: 0.75rem; }
+.twin-table thead th + th, .twin-table td { padding: 4px 0 4px 12px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.twin-table .twin-a { color: var(--accent); }
+.twin-table .twin-b { color: var(--sand, var(--text)); }
+/* worlds kept on this device */
+.st-kept { margin-bottom: 14px; }
+.st-kept-row { display: flex; align-items: center; gap: 2px; margin-bottom: 4px; border: 1px solid var(--border-2); border-radius: var(--r); background: var(--panel-2); }
+.st-kept-go {
+  appearance: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 4px 7px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.st-kept-go svg { grid-row: 1 / span 2; color: var(--accent); }
+.st-kept-go .st-item-tag { grid-column: 2; }
+.st-kept-row:hover { background: var(--raised); }
+.st-kept-go:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
 .st-list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
 .st-entry { border-bottom: 1px solid var(--border); }
 .st-entry.on { background: var(--panel-2); }
@@ -775,8 +818,10 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
   .clock { order: 5; margin-left: auto; min-width: 0; }
   .clock-text { overflow: hidden; text-overflow: ellipsis; }
   .pop-text { order: 6; }
-  /* the speed label opens every speed; the slower and faster arrows make way for the clock */
-  .speed > .btn.icon { display: none; }
+  /* the speed label opens every speed; the slower and faster arrows and the single step make way for the
+     clock, Undo and "go back in time" */
+  .speed > .btn.icon, .step-btn { display: none; }
+  .back-menu { left: auto; right: -120px; width: min(290px, calc(100vw - 20px)); }
   .stage.tool-open .pills { left: 50%; top: auto; bottom: 14px; }
   /* the options are wider than the room left of Layers: they cover it until the tool closes */
   .tool-panel { z-index: 6; }

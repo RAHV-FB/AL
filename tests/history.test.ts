@@ -1,0 +1,156 @@
+/**
+ * Time machine: a restore point is an exact copy, so Undo gives back the world as it was and the run that
+ * goes on from it is the one that would have been without the action; points are grouped per action, thinned
+ * by age and by crowding, and the world left behind can be returned to.
+ */
+import { describe, expect, it } from 'vitest';
+import { deserializeState, serializeSim, simFromClone } from '../src/sim/persistence';
+import { Simulation } from '../src/sim/simulation';
+import { findScenario } from '../src/sim/presets';
+import type { Intervention } from '../src/sim/types';
+import { actionLabel, copyState, History } from '../src/ui/history';
+import { agoText } from '../src/ui/keep';
+
+const make = (id: string, ticks: number, seed = 7): Simulation => {
+  const sim = Simulation.create({ scenario: findScenario(id)!, seed });
+  sim.run(ticks);
+  return sim;
+};
+const meteor = (sim: Simulation): Intervention => ({ kind: 'disaster', disaster: 'meteor', x: sim.worldW / 2, y: sim.worldH / 2, radius: 200, intensity: 1, duration: 60 });
+const food = (stroke: number, x = 400): Intervention => ({ kind: 'addFood', x, y: 300, radius: 40, amount: 5, stroke });
+
+describe('Undo', () => {
+  it('gives back the exact world, and it goes on as if the action had never happened', () => {
+    const sim = make('two-civs', 120);
+    const untouched = Simulation.fromState(copyState(sim));
+    const before = sim.hash();
+    const h = new History();
+    expect(h.undoPoint).toBeNull();
+    const iv = meteor(sim);
+    expect(h.before(sim, iv, 0)).toBe(true);
+    sim.enqueue(iv);
+    sim.run(40);
+    expect(sim.hash()).not.toBe(before);
+
+    const p = h.undoPoint!;
+    expect(p.label).toBe('Meteor');
+    const back = h.goTo(p, sim);
+    expect(back.tick).toBe(120);
+    expect(back.hash()).toBe(before);
+    back.run(60);
+    untouched.run(60);
+    expect(back.hash()).toBe(untouched.hash());
+    expect(h.undoPoint).toBeNull(); // used up
+  });
+
+  it('the world that was left can be returned to, exactly', () => {
+    const sim = make('eden', 30);
+    const h = new History();
+    const iv = food(1);
+    h.before(sim, iv, 0);
+    sim.enqueue(iv);
+    sim.run(20);
+    const left = sim.hash();
+    const back = h.goTo(h.undoPoint!, sim);
+    back.run(5);
+    const l = h.points.find((q) => q.kind === 'left')!;
+    expect(l.tick).toBe(50);
+    expect(h.goTo(l, back).hash()).toBe(left);
+  });
+
+  it('a point is a copy: neither the running world nor a second use changes it', () => {
+    const sim = make('eden', 10);
+    const h = new History();
+    h.tick(sim); // takes note of the day only: this world is not new
+    sim.state.env.day = Math.floor(sim.state.env.day) + 1;
+    h.tick(sim);
+    const p = h.points[0];
+    expect(p.kind).toBe('day');
+    const a = h.goTo(p, sim);
+    const first = a.hash();
+    a.run(15);
+    expect(h.goTo(p, a).hash()).toBe(first);
+  });
+});
+
+describe('restore points', () => {
+  const sim = make('eden', 5);
+
+  it('one per brush stroke and per slider drag, else one per action', () => {
+    const h = new History();
+    expect(h.before(sim, food(1), 0)).toBe(true);
+    expect(h.before(sim, food(1, 420), 40)).toBe(false);
+    expect(h.before(sim, food(2), 900)).toBe(true);
+    const cfg = (v: number): Intervention => ({ kind: 'setConfig', patch: { foodRegen: v } });
+    expect(h.before(sim, cfg(1.1), 2000)).toBe(true);
+    expect(h.before(sim, cfg(1.3), 2200)).toBe(false);
+    expect(h.before(sim, cfg(2), 9000)).toBe(true); // later: a change of its own
+    const id = sim.state.agents[0].id;
+    expect(h.before(sim, { kind: 'boostAgent', id }, 9100)).toBe(true);
+    expect(h.before(sim, { kind: 'boostAgent', id }, 9200)).toBe(true);
+    expect(h.points.map((p) => p.kind)).toEqual(Array(6).fill('action'));
+  });
+
+  it('keeps the newest within the limits, and fewer in a crowded world', () => {
+    const h = new History({ actions: 3, days: 2, creatures: 1e9 });
+    for (let i = 1; i <= 5; i++) h.before(sim, food(i), i);
+    expect(h.points.length).toBe(3);
+    const crowded = new History({ actions: 10, days: 10, creatures: sim.population * 2 });
+    for (let i = 1; i <= 5; i++) crowded.before(sim, food(i), i);
+    expect(crowded.points.length).toBe(2);
+    const tiny = new History({ actions: 10, days: 10, creatures: 1 });
+    tiny.before(sim, food(1), 0);
+    expect(tiny.points.length).toBe(1); // the newest always stays
+  });
+
+  it('going back to a day forgets the points after it but keeps that day', () => {
+    const w = make('eden', 0);
+    const h = new History();
+    h.tick(w); // a brand new world: day 1 is a point
+    h.before(w, food(1), 0);
+    const day1 = h.points.find((p) => p.kind === 'day')!;
+    h.goTo(day1, w);
+    expect(h.points.map((p) => p.kind)).toEqual(['left', 'day']);
+  });
+
+  it('says in plain words what each action was', () => {
+    const a = sim.state.agents[0];
+    expect(actionLabel({ kind: 'killAgent', id: a.id }, sim)).toBe(`Killed ${a.name}`);
+    expect(actionLabel({ kind: 'boostAgent', id: 999999 }, sim)).toBe('Healed a creature');
+    expect(actionLabel(meteor(sim), sim)).toBe('Meteor');
+    expect(actionLabel({ kind: 'paintTerrain', x: 1, y: 1, radius: 9, terrain: 0 }, sim)).toMatch(/^Painted [a-z ]+$/);
+    expect(actionLabel({ kind: 'setConfig', patch: { foodRegen: 2 } }, sim)).toBe('Changed plant regrowth');
+    expect(actionLabel({ kind: 'setConfig', patch: { seasons: false } }, sim)).toBe('Changed a world rule');
+  });
+});
+
+describe('worlds kept on this device', () => {
+  it('says how long ago in words', () => {
+    const now = 1_800_000_000_000;
+    const min = 60_000;
+    expect(agoText(now - 20_000, now)).toBe('just now');
+    expect(agoText(now - 5 * min, now)).toBe('5 minutes ago');
+    expect(agoText(now - 61 * min, now)).toBe('an hour ago');
+    expect(agoText(now - 26 * 60 * min, now)).toBe('yesterday');
+    expect(agoText(now - 75 * 60 * min, now)).toBe('3 days ago');
+  });
+});
+
+describe('settings chosen for a run', () => {
+  it('survive a save, a restore point and a kept world, so a replay is the same run', () => {
+    const sim = Simulation.create({ scenario: findScenario('fittest')!, seed: 3, config: { disasterRate: 0 } });
+    expect(sim.state.startConfig).toEqual({ disasterRate: 0 });
+    sim.enqueue({ kind: 'setConfig', patch: { disasterRate: 1 } });
+    sim.run(5);
+    expect(simFromClone(copyState(sim)).state.startConfig).toEqual({ disasterRate: 0 }); // not the setting in force
+    const warnings: string[] = [];
+    const file = JSON.parse(serializeSim(sim));
+    file.state.startConfig = { disasterRate: 'lots', nonsense: 4 };
+    const odd = deserializeState(JSON.stringify(file), { warnings });
+    expect(Object.keys(odd.startConfig!)).toEqual(['disasterRate']);
+    expect(Number.isFinite(odd.startConfig!.disasterRate)).toBe(true);
+    expect(warnings.length).toBeGreaterThan(0);
+    // a run without own settings stays as it was before this field existed
+    expect(Simulation.create({ scenario: findScenario('eden')! }).state.startConfig).toBeUndefined();
+  });
+});

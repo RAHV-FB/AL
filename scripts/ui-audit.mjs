@@ -2885,6 +2885,173 @@ try {
   });
 
   // =================================================================== save / load
+  // ================================================================ time machine: undo, go back, continue
+  await section('time machine', async () => {
+    const look = () =>
+      ev(() => {
+        const a = window.app;
+        const b = document.querySelector('.undo-btn');
+        return { hash: a.sim.hash(), tick: a.sim.tick, pop: a.sim.population, off: b.disabled, label: b.getAttribute('aria-label'), notice: document.querySelector('.toast')?.textContent ?? '', acts: a.sim.state.interventionLog.length };
+      });
+    const meteor = async () => {
+      await ev(() => {
+        const a = window.app;
+        const t = a.sim.state.tribes[0];
+        a.enqueue({ kind: 'disaster', disaster: 'meteor', x: t.homeX, y: t.homeY, radius: 120, intensity: 1, duration: 60 });
+      });
+      await frames(3);
+    };
+
+    await check('Undo in the notice brings back everyone a meteor killed, in the exact same world', async () => {
+      await fresh('eden', 12345, 40);
+      const before = await look();
+      assert(before.off, 'Undo is enabled although nothing was done');
+      await meteor();
+      const hit = await look();
+      assert(hit.pop < before.pop, `the meteor killed nobody (${before.pop} -> ${hit.pop})`);
+      assert(!hit.off && hit.label === 'Undo: meteor', `button "${hit.label}", disabled ${hit.off}`);
+      await page.locator('.toast-act', { hasText: 'Undo' }).click();
+      await frames(3);
+      const back = await look();
+      assert(back.hash === before.hash && back.pop === before.pop && back.acts === 0, `after Undo: ${back.pop} creatures, tick ${back.tick}, ${back.acts} interventions; before: ${before.pop}, tick ${before.tick}`);
+      assert(back.off && /^Undone: meteor/.test(back.notice), `button disabled ${back.off}, notice "${back.notice}"`);
+      return `${before.pop} -> ${hit.pop} -> ${back.pop} creatures`;
+    });
+
+    await check('Ctrl+Z takes back a whole brush stroke at once; the view, tool and selection stay', async () => {
+      await fresh('eden', 12345, 40);
+      const t = await ev(() => {
+        const a = window.app;
+        a.view.selectedId = a.sim.state.agents[0].id;
+        const g = a.sim.state.tribes[0];
+        return { x: g.homeX, y: g.homeY };
+      });
+      const before = await look();
+      await page.keyboard.press('4');
+      await ev((t) => window.__ui.centre(t.x, t.y, 1.5), t);
+      await frames(2);
+      const p = await ev((t) => window.__ui.screenOf(t.x, t.y), t);
+      await page.mouse.move(p.x - 60, p.y);
+      await page.mouse.down();
+      for (let i = 1; i <= 8; i++) {
+        await page.mouse.move(p.x - 60 + i * 15, p.y + (i % 3) * 8);
+        await frames(1);
+      }
+      await page.mouse.up();
+      await frames(3);
+      const fed = await look();
+      assert(fed.acts > 1 && fed.hash !== before.hash, `the stroke made ${fed.acts} stamps`);
+      const cam = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y, z: window.app.camera.zoom, tool: window.app.tool.id, sel: window.app.view.selectedId }));
+      await page.keyboard.press('Control+z');
+      await frames(3);
+      const back = await look();
+      const cam2 = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y, z: window.app.camera.zoom, tool: window.app.tool.id, sel: window.app.view.selectedId }));
+      assert(back.hash === before.hash && back.off, `after one Ctrl+Z ${back.acts} stamps are left, Undo disabled ${back.off}`);
+      assert(JSON.stringify(cam) === JSON.stringify(cam2), `view ${JSON.stringify(cam)} became ${JSON.stringify(cam2)}`);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      return `${fed.acts} stamps, one Undo`;
+    });
+
+    await check('the go-back list holds each day and each action; the world that was left can be returned to', async () => {
+      await fresh('eden', 12345, 0);
+      await ev(() => {
+        const a = window.app;
+        while (a.sim.state.env.day < 2.1) {
+          a.sim.step();
+          a.history.tick(a.sim); // the app does this after every frame that ran the world
+        }
+      });
+      await meteor();
+      const now = await look();
+      await page.getByRole('button', { name: 'Go back in time', exact: true }).click();
+      const rows = await page.locator('.back-menu.show .menu-item').allTextContents();
+      assert(rows.some((r) => /^Before: Meteor/.test(r)) && rows.some((r) => /^Start of day 3/.test(r)) && rows.some((r) => /^Start of day 2/.test(r)), `rows: ${rows.join(' | ')}`);
+      await page.locator('.back-menu.show .menu-item', { hasText: 'Start of day 2' }).click();
+      await frames(3);
+      const back = await look();
+      assert(back.tick < now.tick && (await ev(() => Math.floor(window.app.sim.state.env.day) + 1)) === 2, `went to tick ${back.tick}`);
+      await page.getByRole('button', { name: 'Go back in time', exact: true }).click();
+      await page.locator('.back-menu.show .menu-item', { hasText: /^Return to/ }).click();
+      await frames(3);
+      const again = await look();
+      assert(again.hash === now.hash && again.tick === now.tick, `returned to tick ${again.tick}, left at ${now.tick}`);
+      return `${rows.length} moments to choose from`;
+    });
+
+    await check('"Compare with a world without it" shows what a meteor changed, against a copy that never had it', async () => {
+      await fresh('eden', 12345, 100);
+      await setTab('Overview');
+      await meteor();
+      const go = page.locator('.twin-go');
+      await go.waitFor({ timeout: 3000 });
+      await go.click();
+      await ev(() => {
+        const a = window.app;
+        for (let i = 0; i < 200; i++) a.sim.step();
+        a.updatePanels(false);
+      });
+      // the copy runs in a background thread: wait until it has caught up
+      await waitFor(
+        () => {
+          window.app.updatePanels(false);
+          return document.querySelectorAll('.twin-table tbody tr').length > 0 && !document.querySelector('.twin [role=status]').textContent;
+        },
+        null,
+        40_000,
+      );
+      const r = await ev(() => {
+        const row = [...document.querySelectorAll('.twin-table tbody tr')].find((t) => t.cells[0].textContent === 'Creatures');
+        return { says: document.querySelector('.twin-verdict').textContent, here: Number(row.cells[1].textContent), there: Number(row.cells[2].textContent), title: document.querySelector('.twin .an-h').textContent };
+      });
+      assert(r.title === 'Without your meteor' && r.here < r.there && r.says.startsWith(`${r.there - r.here} fewer creatures live here`), JSON.stringify(r));
+      await page.locator('.twin').getByRole('button', { name: 'Stop comparing' }).click();
+      await go.waitFor({ timeout: 3000 });
+      return r.says;
+    });
+
+    await check('Restart keeps the run: "Back to my run" in the notice brings it back', async () => {
+      await fresh('two-civs', 12345, 200);
+      const mine = await look();
+      await ev(() => window.app.restart());
+      await frames(3);
+      assert((await tick()) === 0, 'the world did not restart');
+      await page.locator('.toast-act', { hasText: 'Back to my run' }).click();
+      await waitFor((t) => window.app.sim.tick === t, mine.tick, 10_000);
+      assert((await look()).hash === mine.hash, 'another world came back');
+    });
+
+    await check('a reload loses nothing: the start screen offers to continue the world', async () => {
+      const { ctx, p } = await openPage(1280, 800, 'keep', '#run=eden&seed=12345');
+      try {
+        await p.evaluate(async () => {
+          const a = window.app;
+          a.setPaused(true);
+          for (let i = 0; i < 700; i++) a.sim.step();
+          await a.keepNow();
+        });
+        const left = await p.evaluate(() => ({ hash: window.app.sim.hash(), tick: window.app.sim.tick }));
+        await p.goto(`${url}#`);
+        await p.reload();
+        const go = p.locator('.st-kept-go').first();
+        await go.waitFor({ timeout: 15_000 });
+        const text = await go.innerText();
+        assert(/Garden of Eden, day 2/.test(text) && /creatures/.test(text), `row "${text}"`);
+        await p.evaluate(() => {
+          const run = window.app.setPaused.bind(window.app);
+          window.app.setPaused = () => run(true); // hold it still to compare
+        });
+        await go.click();
+        await p.waitForFunction(() => !window.app.startOpen, null, { timeout: 15_000 });
+        const back = await p.evaluate(() => ({ hash: window.app.sim.hash(), tick: window.app.sim.tick }));
+        assert(back.hash === left.hash && back.tick === left.tick, `continued at tick ${back.tick}, left at ${left.tick}`);
+        return text.replace(/\s+/g, ' ');
+      } finally {
+        await ctx.close();
+      }
+    });
+  });
+
   await section('save and load', async () => {
     await fresh('eden', 12345, 0);
     // a run with a few interventions, so the save carries an intervention log
