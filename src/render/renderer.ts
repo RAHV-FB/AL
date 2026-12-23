@@ -316,6 +316,7 @@ export class Renderer {
     this.updateTrail(sel);
     if (sel) this.drawSelectionWorld(ctx, sel, view, z);
 
+    this.painter.minDot = view.overlay === 'density' ? 1.2 : MIN_DOT_PX;
     if (geneOn) {
       const [glo, ghi] = geneScale(sim, gene);
       this.painter.collectGene(sim, z, b.x0, b.y0, b.x1, b.y1, 10, gene, glo, ghi);

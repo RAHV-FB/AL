@@ -92,6 +92,8 @@ export class AgentPainter {
   ys = new Float64Array(1024);
   hs = new Float64Array(1024);
   visN = 0;
+  /** Smallest drawn radius (CSS px): less while the density layer shows, or the dots would hide it. */
+  minDot = MIN_DOT_PX;
   /** Visible agents inside the viewport itself (`vis` also holds a margin around it). */
   onScreen = 0;
   /** Labels written last frame. */
@@ -181,7 +183,7 @@ export class AgentPainter {
     }
     const counts = this.counts;
     counts.fill(0);
-    const minR = MIN_DOT_PX / zoom;
+    const minR = this.minDot / zoom;
     const at = this.motion.sync(sim);
     const ix0 = x0 + margin;
     const iy0 = y0 + margin;
@@ -240,7 +242,7 @@ export class AgentPainter {
     }
     const counts = this.counts;
     counts.fill(0);
-    const minR = MIN_DOT_PX / zoom;
+    const minR = this.minDot / zoom;
     const at = this.motion.sync(sim);
     let n = 0;
     let on = 0;
@@ -283,7 +285,7 @@ export class AgentPainter {
 
     if (!detail) {
       // far and mid zoom: per bucket, an outline disc then the body
-      const ow = 1.1 * px;
+      const ow = (this.minDot < MIN_DOT_PX ? 0.6 : 1.1) * px;
       for (let b = 0; b < this.nb; b++) {
         const s = counts[b];
         const e = counts[b + 1];
