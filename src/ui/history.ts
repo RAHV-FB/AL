@@ -13,7 +13,7 @@ import { simFromClone } from '../sim/persistence';
 import type { Simulation } from '../sim/simulation';
 import type { Intervention, InterventionRecord, SimState } from '../sim/types';
 import { deedsOf } from './replay';
-import { isOwn } from './sender';
+import { isSent } from './sender';
 
 export interface RestorePoint {
   readonly id: number;
@@ -133,7 +133,7 @@ function lastDeed(pts: readonly RestorePoint[]): string {
 
 /** The same of a world that was opened again: from the record of what the user did. */
 function lastOf(sim: Simulation): string {
-  const last = deedsOf(sim.state.interventionLog).reverse().find((r) => isOwn(sim, r.tick));
+  const last = deedsOf(sim.state.interventionLog).reverse().find((r) => !isSent(sim, r));
   return last ? actionLabel(last.intervention, sim, last.tick) : '';
 }
 
@@ -355,9 +355,10 @@ export class History {
     if (most <= 0 || !past.length) return [];
     const near = new Set(past.filter((p) => p.kind === 'action').map((p) => p.tick));
     const list: { tick: number; label: string; more: number }[] = [];
-    for (const { tick, intervention } of deedsOf(sim.state.interventionLog).reverse()) {
+    for (const r of deedsOf(sim.state.interventionLog).reverse()) {
+      const { tick, intervention } = r;
       if (!isBefore(past[0], tick) || (list.length === most && list[most - 1].tick !== tick)) break;
-      if (near.has(tick) || !isOwn(sim, tick)) continue;
+      if (near.has(tick) || isSent(sim, r)) continue;
       const label = actionLabel(intervention, sim, tick);
       const last = list[list.length - 1];
       if (last?.tick === tick) Object.assign(last, { label, more: last.more + 1 });
@@ -366,8 +367,12 @@ export class History {
     return list.map(({ tick, label, more }) => ({ tick, label: more ? `${label} and ${more} more` : label }));
   }
 
-  /** The world has run again to just before something the user did (`label`): a point to take it back from, as if it had been kept. */
-  beforeDeed(there: Simulation, label: string): RestorePoint {
+  /**
+   * The world has run again to just before something the user did (`label`): a point to take it back from, as if it had
+   * been kept. What the maker of a link did after it in `sim`, the world on screen, still happens then.
+   */
+  beforeDeed({ sim: there, route }: Trip, label: string, sim: Simulation): RestorePoint {
+    setReplay(there, route.later.filter((r) => isSent(sim, r)));
     const p = { ...this.make('action', label, there), watched: 0 }; // it was done in this run, whatever is watched now
     this.add(p);
     return p;

@@ -16,12 +16,12 @@ import { fmtInt, plural } from './dom';
 import { describeEvolution } from './evolution';
 import { worldRecords } from './find';
 import { goalOf } from './goals';
-import { changesMade, plainLink, type RunLink } from './link';
+import { changesMade, changesOf, plainLink, type RunLink } from './link';
 import { myTribe, ordinal, standing } from './mytribe';
 import { linkNames, type Line } from './namelinks';
 import { samplesNow } from './samples';
-import { bySender, whoDid } from './sender';
-import { aliveOf, cap, count, dayLength, deathsBy, deepestFall, DIED, DIED_MANY, firstSentence, flowsOf, lastOnes, listOf, livingDescendants, members, numberIn, populationAt, readWorld, spanText, timesAsMany, tribeEnd, type Point, type Reading } from './story-base';
+import { bySender, isSent, ownDeeds } from './sender';
+import { aliveOf, cap, count, dayLength, deathsBy, deepestFall, DIED_MANY, doer, firstSentence, flowsOf, hands, howDied, howMany, lastOnes, listOf, livingDescendants, members, numberIn, populationAt, readWorld, spanText, timesAsMany, tribeEnd, type Point, type Reading } from './story-base';
 import { chooseBeats, disasterBeats, epidemicBeats, tollWeight, worldBeats, type Beat } from './story-events';
 
 export interface StoryEvent {
@@ -71,13 +71,18 @@ export interface WorldStory {
   people: StoryPerson[];
   /** How the creatures changed, or null when it cannot be told. */
   changed: string | null;
+  /** What the maker of the link did, when the world came as one (empty: it did not, or nothing yet). */
+  sender: string[];
+  /** What the user did (empty: nothing, while `sender` tells of something). */
   you: string[];
   /** The population over time, oldest first; the last point is now. */
   series: Point[];
   /** Settings of the start that differ from the experiment's own ("random disasters off"), or null. */
   startedWith: string | null;
-  /** Address that starts the same world from its first day, without what the user did. */
+  /** Address that starts the same world from its first day, without what was done in it. */
   link: string;
+  /** Who did that, or is still to do it: "you", "the sender", both, or nobody (empty). */
+  doers: string;
 }
 
 // ------------------------------------------------------------------ settings in words
@@ -130,18 +135,24 @@ function aliveJustBefore(r: Reading, blow: Beat, all: readonly Beat[]): number |
   return Math.max(k, blow.dead ?? 0);
 }
 
-/** What the user did, in order of time, each with what came of it as far as the records tell. */
-function yourActs(r: Reading): string[] {
+/**
+ * What was done by hand, in order of time, each with what came of it as far as the records tell: by the user, or
+ * (`sender`) by the maker of the link that the world came as.
+ */
+function actsOf(r: Reading, sender: boolean): string[] {
   const { sim, n, family } = r;
-  const log = sim.state.interventionLog;
-  if (!log.length && !sim.state.interventionLogDropped) return ['You changed nothing. All of this happened by itself.'];
+  const log = sim.state.interventionLog.filter((x) => isSent(sim, x) === sender);
+  /** Both did something: what the statistics count together is then taken from the entries of the log. */
+  const both = log.length > 0 && log.length < sim.state.interventionLog.length;
+  const you = doer(sender);
+  const You = cap(you);
   const dl = dayLength(sim);
   const samples = sim.state.stats.samples;
   const acts: Act[] = [];
   const day = (t: number) => `day ${dayOfTick(sim, t)}`;
   type Rec<K extends Intervention['kind']> = { tick: number; intervention: Extract<Intervention, { kind: K }> };
   const of = <K extends Intervention['kind']>(kind: K): Rec<K>[] => log.filter((x): x is Rec<K> => x.intervention.kind === kind);
-  const entries = r.events.filter((e) => e.category === 'intervention');
+  const entries = r.events.filter((e) => e.category === 'intervention' && bySender(sim, e) === sender);
   /** "on day 3", or "between day 2 and day 5". */
   const when = (list: readonly { tick: number }[]): string => {
     const [a, b] = [day(list[0].tick), day(list[list.length - 1].tick)];
@@ -150,7 +161,7 @@ function yourActs(r: Reading): string[] {
   /** The population just before something and a day later, once that day has passed. */
   const dayLater = (tick: number, blow?: Beat): string => {
     if (tick + dl > sim.state.tick) return '';
-    const before = blow ? aliveJustBefore(r, blow, beats) : (populationAt(n.series, tick - 1) ?? populationAt(n.series, tick));
+    const before = blow ? aliveJustBefore(r, blow, blows) : (populationAt(n.series, tick - 1) ?? populationAt(n.series, tick));
     const after = populationAt(n.series, tick + dl);
     return before === null || after === null ? '' : ` There were ${plural(before, 'creature')} just before, and ${fmtInt(after)} a day later.`;
   };
@@ -163,7 +174,8 @@ function yourActs(r: Reading): string[] {
   // disasters: the same reading of the log as in "What happened", plus what came after
   const drops = of('disaster');
   const again = { ...r, used: new Set<SimEvent>() };
-  const beats = [...epidemicBeats(again), ...disasterBeats(again)].filter((b) => b.you).sort((a, b) => b.weight - a.weight || a.tick - b.tick);
+  const blows = [...epidemicBeats(again), ...disasterBeats(again)];
+  const beats = blows.filter((b) => b.you && !!b.sender === sender).sort((a, b) => b.weight - a.weight || a.tick - b.tick);
   const shown = beats.slice(0, 3);
   for (const b of shown) {
     const before = populationAt(n.series, b.tick);
@@ -172,14 +184,14 @@ function yourActs(r: Reading): string[] {
     acts.push({ tick: b.tick, weight: 30 + b.weight, text: `On ${day(b.tick)} ${b.text.charAt(0).toLowerCase()}${b.text.slice(1)}${b.away ? ` ${b.away}` : ''}${then}` });
   }
   const more = drops.length - shown.reduce((a, b) => a + b.times, 0);
-  if (more > 0) acts.push({ tick: drops[drops.length - 1].tick, weight: 9, text: beats.length ? `You started ${count(more)} more ${more === 1 ? 'disaster' : 'disasters'}.` : `You started ${count(more)} ${more === 1 ? 'disaster' : 'disasters'} ${when(drops)}.` });
+  if (more > 0) acts.push({ tick: drops[drops.length - 1].tick, weight: 9, text: beats.length ? `${You} started ${count(more)} more ${more === 1 ? 'disaster' : 'disasters'}.` : `${You} started ${count(more)} ${more === 1 ? 'disaster' : 'disasters'} ${when(drops)}.` });
 
   // creatures removed and killed: the statistics count them exactly, however long ago
-  const removed = deathsBy(sim, 'removed');
+  const list = of('remove');
+  const removed = !both ? deathsBy(sim, 'removed') : list.length ? numbersIn(entries, /^(?:You )?removed (\d[\d,]*) creature/i) : 0;
   if (removed > 0) {
-    const list = of('remove');
     const share = n.died > 0 ? Math.round((100 * removed) / n.died) : 0;
-    acts.push({ tick: list[0]?.tick ?? 0, weight: 30 + tollWeight(removed, Math.max(n.peak, removed)), text: `You removed ${plural(removed, 'creature')}${list.length ? ` ${when(list)}` : ''}.${removed === n.died ? (n.now === 0 ? ' That was everybody who ever lived in this world.' : ' Nobody has died in any other way.') : share >= 5 ? ` That is ${share}% of all who ever died in this world.` : ''}` });
+    acts.push({ tick: list[0]?.tick ?? 0, weight: 30 + tollWeight(removed, Math.max(n.peak, removed)), text: `${You} removed ${plural(removed, 'creature')}${list.length ? ` ${when(list)}` : ''}.${removed === n.died ? (n.now === 0 ? ' That was everybody who ever lived in this world.' : ' Nobody has died in any other way.') : share >= 5 ? ` That is ${share}% of all who ever died in this world.` : ''}` });
   }
   // the statistics count two things as killed by the user: those killed by hand, and those that painted land left nowhere to go
   const whole = !sim.state.interventionLogDropped;
@@ -187,16 +199,16 @@ function yourActs(r: Reading): string[] {
   const smitten = deathsBy(sim, 'smitten');
   const lost = numbersIn(entries, /(\d[\d,]*) (?:creatures? )?(?:had nowhere to go|trapped and killed)/i);
   const killed = whole ? Math.min(smitten, [...hand].filter((id) => (family.byId.get(id)?.deathCause ?? 'smitten') === 'smitten').length) : Math.max(0, smitten - lost);
-  const trapped = whole ? smitten - killed : Math.min(smitten, lost);
+  const trapped = whole && !both ? smitten - killed : Math.min(smitten, lost);
   if (killed > 0) {
     const known = sim.state.lineage.filter((x) => x.deathCause === 'smitten' && (hand.has(x.id) || !whole)).sort((a, b) => a.deathTick - b.deathTick);
     if (killed <= 3 && known.length === killed) {
       for (const k of known) {
         const kids = family.children.get(k.id) ?? [];
         const alive = kids.filter((x) => x.deathTick === -1).length;
-        acts.push({ tick: k.deathTick, weight: 28, text: `On ${day(k.deathTick)} you killed ${k.name}, who was ${ageDays(k.deathTick - k.birthTick, dl)} old${kids.length ? ` and had ${kids.length === 1 ? 'one child' : `${count(kids.length)} children`}${aliveOf(kids.length, alive)}` : ''}.` });
+        acts.push({ tick: k.deathTick, weight: 28, text: `On ${day(k.deathTick)} ${you} killed ${k.name}, who was ${ageDays(k.deathTick - k.birthTick, dl)} old${kids.length ? ` and had ${kids.length === 1 ? 'one child' : `${count(kids.length)} children`}${aliveOf(kids.length, alive)}` : ''}.` });
       }
-    } else acts.push({ tick: known[0]?.deathTick ?? 0, weight: 28 + Math.min(20, killed), text: `You killed ${plural(killed, 'creature')} by hand${known.length ? ` ${when(known.map((x) => ({ tick: x.deathTick })))}` : ''}.` });
+    } else acts.push({ tick: known[0]?.deathTick ?? 0, weight: 28 + Math.min(20, killed), text: `${You} killed ${plural(killed, 'creature')} by hand${known.length ? ` ${when(known.map((x) => ({ tick: x.deathTick })))}` : ''}.` });
   }
 
   // creatures healed: how long they lived on, and the children they had after it
@@ -214,16 +226,16 @@ function yourActs(r: Reading): string[] {
     const span = rec.deathTick - tick;
     const text =
       rec.deathTick === -1
-        ? `On ${day(tick)} you ${did}, who is still alive${since ? ` and has had ${since} since` : ''}.`
+        ? `On ${day(tick)} ${you} ${did}, who is still alive${since ? ` and has had ${since} since` : ''}.`
         : spanText(sim, span).startsWith('less')
-          ? `On ${day(tick)} you ${did}, who ${rec.deathCause ? DIED[rec.deathCause] : 'died'} less than an hour later.`
-          : `On ${day(tick)} you ${did}, who lived for another ${spanText(sim, span).replace(/^an? /, '')}${since ? `, had ${since} in that time` : ''} and ${rec.deathCause ? DIED[rec.deathCause] : 'died'} on ${day(rec.deathTick)}.`;
+          ? `On ${day(tick)} ${you} ${did}, who ${howDied(sim, rec)} less than an hour later.`
+          : `On ${day(tick)} ${you} ${did}, who lived for another ${spanText(sim, span).replace(/^an? /, '')}${since ? `, had ${since} in that time` : ''} and ${howDied(sim, rec)} on ${day(rec.deathTick)}.`;
     acts.push({ tick, weight: 24 + Math.min(14, 4 * kids), text });
   }
   if (healed.length > 3) {
     const rest = healed.slice(3);
     const alive = rest.filter((x) => x.rec.deathTick === -1).length;
-    acts.push({ tick: rest[0].tick, weight: 12, text: `You helped ${count(rest.length)} other ${rest.length === 1 ? 'creature' : 'creatures'}, ${alive ? `${count(alive)} of them still alive` : 'none of them alive now'}.` });
+    acts.push({ tick: rest[0].tick, weight: 12, text: `${You} helped ${count(rest.length)} other ${rest.length === 1 ? 'creature' : 'creatures'}, ${alive ? `${count(alive)} of them still alive` : 'none of them alive now'}.` });
   }
 
   // creatures added
@@ -235,7 +247,7 @@ function yourActs(r: Reading): string[] {
   if (spawned.length && (sum > 0 || older)) {
     const founded = [...new Set(added.filter((e) => /\bfounding the /i.test(e.message)).map((e) => (e.tribeId === undefined ? undefined : sim.getTribe(e.tribeId))))].filter((t): t is Tribe => t !== undefined && t.foundedTick > 0);
     const fate = (t: Tribe): string => (t.extinctTick === -1 ? `${theTribe(t)}, who have ${members(r.members(t.id))} today` : `${theTribe(t)}, who were gone by ${day(t.extinctTick)}`);
-    acts.push({ tick: spawned[0].tick, weight: 24 + Math.min(30, (100 * sum) / Math.max(1, n.peak)), text: `You added ${sum === 0 ? 'creatures' : `${older ? 'at least ' : ''}${plural(sum, 'creature')}`} ${when(spawned)}.${founded.length && founded.length <= 3 ? ` They founded ${listOf(founded.map(fate))}.` : ''}` });
+    acts.push({ tick: spawned[0].tick, weight: 24 + Math.min(30, (100 * sum) / Math.max(1, n.peak)), text: `${You} added ${sum === 0 ? 'creatures' : `${older ? 'at least ' : ''}${plural(sum, 'creature')}`} ${when(spawned)}.${founded.length && founded.length <= 3 ? ` They founded ${listOf(founded.map(fate))}.` : ''}` });
   }
 
   // food, soil and land
@@ -244,30 +256,36 @@ function yourActs(r: Reading): string[] {
     const later = food[0].tick + dl <= sim.state.tick ? flowsOf(samples, food[0].tick, food[0].tick + dl) : null;
     const starved = later?.causes.find((c) => c[0] === 'starvation')?.[1] ?? 0;
     const twice = changesMade(food).length > 1;
-    acts.push({ tick: food[0].tick, weight: 20 + Math.min(8, changesMade(food).length), text: `You put out food${often(food)} ${when(food)}.${later ? ` In the day after${twice ? ' the first time' : ''}, ${later.births ? plural(later.births, 'creature') : 'no creature'} ${later.births > 1 ? 'were' : 'was'} born and ${starved ? `${fmtInt(starved)} starved` : 'none starved'}.` : ''}` });
+    acts.push({ tick: food[0].tick, weight: 20 + Math.min(8, changesMade(food).length), text: `${You} put out food${often(food)} ${when(food)}.${later ? ` In the day after${twice ? ' the first time' : ''}, ${later.births ? plural(later.births, 'creature') : 'no creature'} ${later.births > 1 ? 'were' : 'was'} born and ${starved ? `${fmtInt(starved)} starved` : 'none starved'}.` : ''}` });
   }
   const noFood = of('removeFood');
-  if (noFood.length) acts.push({ tick: noFood[0].tick, weight: 18, text: `You destroyed food${often(noFood)} ${when(noFood)}.${dayLater(noFood[0].tick)}` });
+  if (noFood.length) acts.push({ tick: noFood[0].tick, weight: 18, text: `${You} destroyed food${often(noFood)} ${when(noFood)}.${dayLater(noFood[0].tick)}` });
   const soil = of('fertilize');
   if (soil.length) {
     const signs = new Set(soil.map((x) => x.intervention.amount > 0));
-    acts.push({ tick: soil[0].tick, weight: 14, text: `You ${signs.size > 1 ? 'changed' : signs.has(true) ? 'enriched' : 'drained'} the soil${often(soil)} ${when(soil)}.` });
+    acts.push({ tick: soil[0].tick, weight: 14, text: `${You} ${signs.size > 1 ? 'changed' : signs.has(true) ? 'enriched' : 'drained'} the soil${often(soil)} ${when(soil)}.` });
   }
   const land = of('paintTerrain');
   if (land.length) {
-    acts.push({ tick: land[0].tick, weight: 18 + tollWeight(trapped, n.peak), text: `You ${landDone(land.map((x) => x.intervention.terrain))} ${when(land)}${trapped ? `, and ${plural(trapped, 'creature')} died because of it` : ''}.` });
+    acts.push({ tick: land[0].tick, weight: 18 + tollWeight(trapped, n.peak), text: `${You} ${landDone(land.map((x) => x.intervention.terrain))} ${when(land)}${trapped ? `, and ${plural(trapped, 'creature')} died because of it` : ''}.` });
   }
 
-  // settings: from the value at the start to the last one chosen
+  // settings: from the value they had before to the last one chosen
   const sc = findScenario(sim.state.scenarioId);
   const base = { ...DEFAULT_CONFIG, ...sc?.config, ...sim.state.startConfig } as SimConfig;
   const known = sc !== undefined && !sim.state.interventionLogDropped;
   const changes = new Map<keyof SimConfig, { from: unknown; to: unknown; tick: number }>();
-  for (const x of of('setConfig')) {
-    for (const k of Object.keys(x.intervention.patch) as (keyof SimConfig)[]) {
+  const own = new Set<InterventionRecord>(log);
+  const now: Partial<Record<keyof SimConfig, unknown>> = { ...base };
+  for (const x of sim.state.interventionLog) {
+    if (x.intervention.kind !== 'setConfig') continue;
+    for (const [k, to] of Object.entries(x.intervention.patch) as [keyof SimConfig, unknown][]) {
       const c = changes.get(k);
-      if (c) c.to = x.intervention.patch[k];
-      else changes.set(k, { from: base[k], to: x.intervention.patch[k], tick: x.tick });
+      if (own.has(x)) {
+        if (c) c.to = to;
+        else changes.set(k, { from: now[k], to, tick: x.tick });
+      }
+      now[k] = to;
     }
   }
   const settings = [...changes].filter(([, c]) => !known || c.from !== c.to).sort((a, b) => a[1].tick - b[1].tick);
@@ -282,18 +300,18 @@ function yourActs(r: Reading): string[] {
     acts.push({
       tick: at,
       weight: 26,
-      text: `${cap(when([{ tick: at }, { tick: span }]))} you ${listOf([...few.map(say), ...(rest ? [`changed ${count(rest)} more ${rest === 1 ? 'setting' : 'settings'}`] : [])])}.${before !== null && sim.state.tick - at > dl / 2 ? ` Since then the population has gone from ${fmtInt(before)} to ${fmtInt(n.now)}.` : ''}`,
+      text: `${cap(when([{ tick: at }, { tick: span }]))} ${you} ${listOf([...few.map(say), ...(rest ? [`changed ${count(rest)} more ${rest === 1 ? 'setting' : 'settings'}`] : [])])}.${before !== null && sim.state.tick - at > dl / 2 ? ` Since then the population has gone from ${fmtInt(before)} to ${fmtInt(n.now)}.` : ''}`,
     });
   }
 
-  if (!acts.length) return ['What you did left no lasting mark on this world.'];
+  if (!acts.length) return [`What ${you} did left no lasting mark on this world.`];
   const all = acts.length <= ACTS_MAX;
   const told = acts
     .sort((a, b) => b.weight - a.weight || a.tick - b.tick)
     .slice(0, ACTS_MAX)
     .sort((a, b) => a.tick - b.tick || b.weight - a.weight)
     .map((a) => a.text);
-  return all ? told : [...told, 'You did more than this. Only what mattered most is listed.'];
+  return all ? told : [...told, `${You} did more than this. Only what mattered most is listed.`];
 }
 
 // ------------------------------------------------------------------ who is worth remembering
@@ -328,12 +346,12 @@ function rememberedPeople(r: Reading): StoryPerson[] {
     const { deathCause: cause, deathTick } = last[0];
     const age = `${aged(last[0])}.`;
     // how and when it died stands in the headline, unless the user took it
-    add(last[0], 'The last one alive', cause && cause !== 'removed' && cause !== 'smitten' ? `Lived to be ${age}` : `${cause ? cap(DIED[cause]) : 'Died'} on day ${day(deathTick)}, ${age}`);
+    add(last[0], 'The last one alive', cause && cause !== 'removed' && cause !== 'smitten' ? `Lived to be ${age}` : `${cap(howDied(sim, last[0]))} on day ${day(deathTick)}, ${age}`);
   }
 
   const old = family.byId.get(records.find((x) => x.kind === 'life')?.id ?? NONE) ?? lin[0];
   const grown = old.birthTick < 0 ? ' Was already grown when the world began.' : '';
-  add(old, `The oldest${ever}`, (old.deathTick === -1 ? `${cap(aged(old))} and still alive.` : old === last[0] && last.length === 1 ? 'Nobody else grew that old.' : `Lived to be ${aged(old)} and ${old.deathCause ? DIED[old.deathCause] : 'died'} on day ${day(old.deathTick)}.`) + grown);
+  add(old, `The oldest${ever}`, (old.deathTick === -1 ? `${cap(aged(old))} and still alive.` : old === last[0] && last.length === 1 ? 'Nobody else grew that old.' : `Lived to be ${aged(old)} and ${howDied(sim, old)} on day ${day(old.deathTick)}.`) + grown);
 
   // many with as many children: it was nothing special
   const parents = records.find((x) => x.kind === 'children');
@@ -471,6 +489,7 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
   const start = n.start ?? n.series[0].population;
   const samples = s.stats.samples;
   const byYou = deathsBy(sim, 'removed') + deathsBy(sim, 'smitten');
+  const who = byYou ? hands(sim, 'removed', 'smitten') : '';
   const nowAlive = `On day ${today}, ${n.now === 1 ? 'one creature is' : `${fmtInt(n.now)} creatures are`} alive.`;
   const leads: Lead[] = [];
 
@@ -479,10 +498,10 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
     const end = day(last.tick >= 0 ? last.tick : s.tick);
     const [x] = last.records;
     if (byYou > n.died / 2 && (x?.deathCause === 'removed' || x?.deathCause === 'smitten')) {
-      return { weight: 1000, title: 'The world you emptied', headline: byYou === n.died ? `All ${fmtInt(n.died)} creatures that ever lived here were taken by you, the last of them on day ${end}.` : `Of the ${fmtInt(n.died)} creatures that ever lived here, you took ${fmtInt(byYou)}, the last of them on day ${end}.` };
+      return { weight: 1000, title: `The world ${who} emptied`, headline: byYou === n.died ? `All ${fmtInt(n.died)} creatures that ever lived here were taken by ${who}, the last of them on day ${end}.` : `Of the ${fmtInt(n.died)} creatures that ever lived here, ${who} took ${fmtInt(byYou)}, the last of them on day ${end}.` };
     }
-    const who = last.records.length === 1 && x.deathCause ? `${x.name}, the last creature of this world, ${DIED[x.deathCause]} on day ${end}.` : `The last creatures of this world died on day ${end}.`;
-    return { weight: 1000, title: `The world that ended on day ${end}`, headline: `${who} ${plural(start, 'creature')} had begun it, and ${n.born ? `${fmtInt(n.born)} more ${n.born === 1 ? 'was' : 'were'} born` : 'none was ever born'}.` };
+    const gone = last.records.length === 1 && x.deathCause ? `${x.name}, the last creature of this world, ${howDied(sim, x)} on day ${end}.` : `The last creatures of this world died on day ${end}.`;
+    return { weight: 1000, title: `The world that ended on day ${end}`, headline: `${gone} ${plural(start, 'creature')} had begun it, and ${n.born ? `${fmtInt(n.born)} more ${n.born === 1 ? 'was' : 'were'} born` : 'none was ever born'}.` };
   }
 
   const fall = deepestFall(n.series);
@@ -496,8 +515,8 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
     const share = Math.min(1, b.dead / Math.max(1, pop, n.now));
     const great = share >= 0.25;
     const title =
-      b.kind === 'meteor' ? (b.you ? 'The day you dropped a meteor' : 'The day the meteor fell')
-      : b.kind === 'plague' ? (b.you ? 'The plague you started' : 'The plague')
+      b.kind === 'meteor' ? (b.you ? `The day ${doer(b.sender)} dropped a meteor` : 'The day the meteor fell')
+      : b.kind === 'plague' ? (b.you ? `The plague ${doer(b.sender)} started` : 'The plague')
       : b.kind === 'coldsnap' ? (great ? 'The great cold snap' : 'The cold snap')
       : b.kind === 'blight' ? 'The blight'
       : great ? 'The great drought' : 'The drought';
@@ -512,7 +531,7 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
         : `${plural(b.dead, 'creature')} ${b.kind === 'plague' ? `died of ${/\bplagues\b/.test(began) ? 'them' : 'it'}` : 'starved while it lasted'}. ${nowAlive}`;
     leads.push({ weight: 34 + 130 * share + (b.you ? 8 : 0), title, headline: `${began} ${cost}` });
   }
-  if (byYou >= 10 && byYou >= 0.1 * n.peak) leads.push({ weight: 34 + (130 * byYou) / Math.max(n.peak, n.died), title: 'A world under your thumb', headline: `You took ${fmtInt(byYou)} of the ${fmtInt(n.died)} lives that ended here. ${nowAlive}` });
+  if (byYou >= 10 && byYou >= 0.1 * n.peak) leads.push({ weight: 34 + (130 * byYou) / Math.max(n.peak, n.died), title: who === doer() ? 'A world under your thumb' : who === doer(true) ? "A world under the sender's thumb" : 'A world taken apart by hand', headline: `${cap(who)} took ${fmtInt(byYou)} of the ${fmtInt(n.died)} lives that ended here. ${nowAlive}` });
 
   // a long fall
   if (fall && fell && fall.from.population >= 20 && lost >= Math.max(10, 0.35 * fall.from.population)) {
@@ -528,7 +547,7 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
       : cause === 'combat' ? 'The days of fighting'
       : cause === 'old_age' ? 'A world growing old'
       : 'The great decline';
-    const why = founders ? ' Most of those who died were old, and most of the old had been here from the start.' : cause ? ` Most of those who died ${DIED_MANY[cause]}.` : '';
+    const why = founders ? ' Most of those who died were old, and most of the old had been here from the start.' : cause ? ` Most of those who died ${howMany(sim, DIED_MANY, cause)}.` : '';
     const back = n.now >= 1.25 * fall.to.population && n.now - fall.to.population >= 5 ? ` By day ${today} there were ${fmtInt(n.now)}.` : '';
     leads.push({ weight: 30 + 62 * share, title, headline: `There were ${fmtInt(fall.from.population)} creatures on day ${day(fall.from.tick)}. On day ${day(fall.to.tick)}, only ${fmtInt(fall.to.population)} were left.${why}${back}` });
   }
@@ -625,7 +644,7 @@ export function headlineNow(sim: Simulation): string {
   const past = (b: Beat): boolean => b.group === 'start' || b.group === 'peak' || (!b.news && (b.group === 'fall' || b.group === 'recovery' || b.group === 'tribes'));
   const beats = worldBeats(sim, r);
   // a meteor of the user's own is the news, also when the log has said since what became of those it hit
-  const blows = beats.filter((b) => b.you && !bySender(sim, b.tick) && b.kind === 'meteor' && (b.dead ?? 0) > 0 && b.tick >= sim.state.tick - day / 2);
+  const blows = beats.filter((b) => b.you && !b.sender && b.kind === 'meteor' && (b.dead ?? 0) > 0 && b.tick >= sim.state.tick - day / 2);
   const last = blows[blows.length - 1];
   const over = r.n.now === 0;
   // unless the others died of something else, or the user did something greater since
@@ -633,7 +652,7 @@ export function headlineNow(sim: Simulation): string {
   const news = beats
     .filter((b) => !past(b) && b.tick >= sim.state.tick - (/^The first child\b/.test(b.text) ? 0.5 : b.weight >= 40 ? 3 : 1) * day && (b.you || b.weight >= 24))
     .sort((a, b) => b.tick - a.tick || b.weight - a.weight)[0];
-  if (news) return firstPerson(sim, whoDid(sim, news, news.news ?? news.text));
+  if (news) return firstPerson(sim, news.news ?? news.text);
   if (r.n.now === 0) return 'Nobody is alive here.';
   const sizes = sim.state.tribes.map((t) => (t.extinctTick === -1 ? r.members(t.id) : 0)).filter((k) => k > 0);
   const members = sizes.reduce((a, k) => a + k, 0);
@@ -683,6 +702,11 @@ export function buildStory(sim: Simulation, page?: string): WorldStory {
   const lead = chooseLead(r, beats);
   const fates = tribeFates(r);
   const first = s.events[0];
+  const goals = goalLines(sim);
+  const own = ownDeeds(sim);
+  const theirs = s.interventionLog.some((x) => isSent(sim, x));
+  const all = changesOf(sim);
+  const sent = all.filter((x) => isSent(sim, x)).length;
   return {
     experiment: scenarioName(sim),
     seed: sim.config.seed,
@@ -704,22 +728,28 @@ export function buildStory(sim: Simulation, page?: string): WorldStory {
     people: rememberedPeople(r),
     // with too few alive or too little time there is no trend to speak of, and the sentence would only say so
     changed: n.now >= 10 && s.tick >= dayLength(sim) ? describeEvolution(sim, samplesNow(sim)).text : null, // as the Overview says it at this moment
-    you: [...goalLines(sim), ...yourActs(r)],
+    sender: theirs ? actsOf(r, true) : [],
+    you: own ? [...goals, ...actsOf(r, false)] : !theirs ? [...goals, 'You changed nothing. All of this happened by itself.'] : goals.length ? [...goals, 'You changed nothing yourself.'] : [],
     series: n.series,
     startedWith: startedWith(sim),
     link: plainLink(sim, page),
+    doers: !all.length ? '' : !sent ? doer() : sent === all.length ? doer(true) : `${doer()} and ${doer(true)}`,
   };
 }
 
+/** Below what the sender did: who that is, and whether the user did anything at all. */
+export const senderNote = (s: WorldStory): string => `This world came as a link. The sender is whoever made it.${s.you.length ? '' : ' You have not changed anything in it.'}`;
+
 /** What the address at the foot of the page brings, after "the same world from its first day". `link`: the full link, once it is ready. */
 export function linkNote(s: WorldStory, link: RunLink | null): string {
-  const did = s.you.some((t) => !/^(You changed nothing|Your goal was to)\b/.test(t));
   const own = s.startedWith !== null;
   if (link && !link.short) {
-    const what = [...(own ? ['its settings'] : []), ...(link.changes ? [link.changes === 1 ? 'your change' : `your ${fmtInt(link.changes)} changes`] : [])];
+    const n = link.changes === 1 ? 'change' : `${fmtInt(link.changes)} changes`;
+    const whose = s.doers === doer() ? `your ${n}` : s.doers === doer(true) ? `the sender's ${n}` : `the ${n} made in it`;
+    const what = [...(own ? ['its settings'] : []), ...(link.changes ? [whose] : [])];
     return what.length ? `, with ${listOf(what)}` : '';
   }
-  const without = [...(own ? ['its settings'] : []), ...(did ? ['what you did'] : [])];
+  const without = [...(own ? ['its settings'] : []), ...(s.doers ? [`what ${s.doers} did`] : [])];
   return without.length ? `, without ${listOf(without)}${link?.short === 'too-long' ? ' (too much for a link: send the saved world)' : ''}` : '';
 }
 /** Who made it and what it is, at the foot. */
@@ -732,7 +762,8 @@ export function storyText(s: WorldStory, link: RunLink | null = null): string {
   if (s.tribes.length || s.tribesNote) out.push('The tribes and what became of them', ...s.tribes.map((t) => `${t.name}: ${t.text}`), ...(s.tribesNote ? [s.tribesNote] : []), '');
   if (s.people.length) out.push('Worth remembering', ...s.people.map((p) => `${p.title}: ${p.name}. ${p.text}`), '');
   if (s.changed) out.push('How they changed', s.changed, '');
-  out.push('What you did', ...s.you, '');
+  if (s.sender.length) out.push('What the sender did', ...s.sender, senderNote(s), '');
+  if (s.you.length) out.push('What you did', ...s.you, '');
   out.push(`${madeWith(s.experiment, s.seed, s.startedWith)} Told on ${s.clock.replace(/^Day/, 'day')}.`);
   out.push(link && !link.short ? link.url : s.link);
   return out.join('\n');

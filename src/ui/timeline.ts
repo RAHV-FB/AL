@@ -32,6 +32,9 @@ export interface TimeHost {
   goBackTo(id: number): void;
   /** Take back what the user did at this tick, for which no point is kept: the world first runs to just before it. */
   takeBack(tick: number, label: string): void;
+  /** The world that this one replaced (Restart, another experiment), while there is a way back to it: `about` says which and when. */
+  readonly leftRun: { readonly about: string } | null;
+  backToLeft(): void;
   /** Time stops at the start of this day (0: on none). */
   readonly stopDay: number;
   setStopDay(day: number): void;
@@ -435,13 +438,16 @@ export function createTimePanel(host: TimeHost): TimePanel {
     const left = history.left;
     const acts = history.points.filter((p) => p.kind === 'action').slice(0, 6);
     const older = history.olderDeeds(sim, 6 - acts.length);
-    const id = `${[...left, ...acts].map((p) => p.id).join()}|${older.map((d) => d.tick).join()}|${history.end?.id ?? 0}|${history.end ? momentWords(sim, sim.tick) : ''}`;
+    const before = host.leftRun;
+    const id = `${[...left, ...acts].map((p) => p.id).join()}|${older.map((d) => d.tick).join()}|${history.end?.id ?? 0}|${history.end ? momentWords(sim, sim.tick) : ''}|${before?.about}`;
     if (id === listed) return;
     listed = id;
     fill(
       runs,
-      left.length ? h('div', { class: 'menu-title' }, left.length > 1 ? 'Worlds you left' : 'The world you left') : null,
+      left.length ? h('div', { class: 'menu-title' }, left.length > 1 || before ? 'Worlds you left' : 'The world you left') : null,
       ...left.map((p) => row(() => host.goBackTo(p.id), `Back to ${scenarioName(sim)}, ${momentWords(sim, p.tick)}`, `${plural(p.population, 'creature')}${p.label && `, last action: ${inSentence(p.label)}`}`, 'back-left')),
+      // (another world, before this one began)
+      before && h('div', { class: 'tl-before' }, h('span', { id: 'tl-before' }, `${before.about} `), h('button', { type: 'button', class: 'btn', 'aria-describedby': 'tl-before', onclick: () => host.backToLeft() }, 'Back to it')),
     );
     undo.el.style.display = acts.length || older.length ? '' : 'none';
     fill(

@@ -2,6 +2,7 @@
 // pieces, and a piece that is a name carries the id it stands for. The first half has no DOM, so it runs in Node.
 import type { Simulation } from '../sim/simulation';
 import { NONE, type AgentId, type SimEvent, type Tribe, type TribeId } from '../sim/types';
+import { linkWords } from './dom';
 
 /** A part of a sentence. With an id it is the name of that tribe or creature. */
 export interface Piece {
@@ -170,13 +171,14 @@ export function writeLine(el: HTMLElement, line: Line, open: NameOpener): void {
       b.dataset.who = who;
       b.dataset.tip = p.tribe !== undefined ? 'Read about this tribe' : 'Read about this creature';
       b.addEventListener('click', () => (p.tribe !== undefined ? open.onTribe(p.tribe) : open.onAgent(p.agent!)));
+      b.append(linkWords(''));
       word = document.createElement('span');
       word.className = 'name-word';
       word.append(b, document.createTextNode(''));
       el.insertBefore(word, at ?? null);
     }
     const [name, rest] = word!.childNodes;
-    if (name.textContent !== p.text) name.textContent = p.text;
+    if (name.textContent !== p.text) name.firstChild!.textContent = p.text;
     if (rest.nodeValue !== end) rest.nodeValue = end;
   });
   while (el.childNodes.length > i) el.lastChild!.remove();

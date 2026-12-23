@@ -10,7 +10,8 @@ import type { Simulation } from '../sim/simulation';
 import { theTribe } from '../sim/social';
 import { dayOfTick } from './analytics';
 import { fmtInt, plural } from './dom';
-import { cap, cleanLog, count, dayLength, deadIn, deathsBy, deepestFall, DIED, firstSentence, flowsOf, HAD_DIED, lastOnes, listOf, members, numberIn, populationAt, readWorld, spanText, timesAsMany, tribeEnd, type Flows, type Reading } from './story-base';
+import { bySender, whoDid } from './sender';
+import { cap, cleanLog, count, dayLength, deadIn, deathsBy, deepestFall, doer, firstSentence, flowsOf, HAD_DIED, howDied, howMany, lastOnes, listOf, members, numberIn, populationAt, readWorld, spanText, timesAsMany, tribeEnd, type Flows, type Reading } from './story-base';
 
 /** One thing that happened, before the choice. */
 export interface Beat {
@@ -29,10 +30,12 @@ export interface Beat {
   bare?: { gone: TribeId; text: string };
   /** Disasters: the entry of the log it begins with, which says what came first of several in one moment. */
   entry?: number;
-  /** Disasters and diseases: what it was, how many it cost (null: not known), and whether the user started it. */
+  /** Disasters and diseases: what it was, and how many it cost (null: not known). */
   kind?: DisasterKind;
   dead?: number | null;
+  /** Somebody did it: the user, or (`sender`) the maker of the link this world came as. */
   you?: boolean;
+  sender?: boolean;
 }
 
 /** Weight of losing `dead` of `pop` creatures: 3 for each percent. */
@@ -60,14 +63,15 @@ function openingBeat(r: Reading): Beat[] {
 // ------------------------------------------------------------------ rise and fall
 
 /** What the dead of a period died of: "Of the 256 who had died since day 4, most had starved." `now`: "who have died ..., most have starved". */
-function causeText(f: Flows, since: string, now = false): string {
+function causeText(sim: Simulation, f: Flows, since: string, now = false): string {
+  const died = (c: DeathCause): string => howMany(sim, HAD_DIED, c);
   const [first, second] = f.causes;
   if (!first || f.deaths < 3) return '';
   const had = now ? 'have' : 'had';
   const who = `${fmtInt(f.deaths)} who ${had} died ${since}`;
-  if (first[1] === f.deaths) return `All ${who} ${had} ${HAD_DIED[first[0]]}.`;
-  if (first[1] > f.deaths / 2) return `Of the ${who}, most ${had} ${HAD_DIED[first[0]]}.`;
-  return second ? `Of the ${who}, ${fmtInt(first[1])} ${had} ${HAD_DIED[first[0]]} and ${fmtInt(second[1])} ${had} ${HAD_DIED[second[0]]}.` : '';
+  if (first[1] === f.deaths) return `All ${who} ${had} ${died(first[0])}.`;
+  if (first[1] > f.deaths / 2) return `Of the ${who}, most ${had} ${died(first[0])}.`;
+  return second ? `Of the ${who}, ${fmtInt(first[1])} ${had} ${died(first[0])} and ${fmtInt(second[1])} ${had} ${died(second[0])}.` : '';
 }
 
 function populationBeats(r: Reading): Beat[] {
@@ -109,9 +113,9 @@ function populationBeats(r: Reading): Beat[] {
       tick: fall.to.tick,
       group: 'fall',
       weight: 24 + (70 * (from - to) * Math.min(1, from / Math.max(1, n.peak))) / from,
-      text: `${left}, down from ${fmtInt(from)} on day ${day(fall.from.tick)}. ${causeText(f, 'since then')}`.trim(),
-      afterPeak: from === n.peak && f.deaths >= 3 ? `${left}. ${causeText(f, `since day ${day(fall.from.tick)}`)}` : undefined,
-      news: n.now > 0 && n.now <= 1.1 * to ? `Only ${plural(n.now, 'creature')} ${n.now === 1 ? 'is' : 'are'} left, down from ${fmtInt(from)} on day ${day(fall.from.tick)}. ${causeText(flowsOf([...sim.state.stats.samples, { ...sim.state.stats.counters, tick: sim.state.tick } as StatsSample], fall.from.tick, sim.state.tick), 'since then', true)}`.trim() : undefined,
+      text: `${left}, down from ${fmtInt(from)} on day ${day(fall.from.tick)}. ${causeText(sim, f, 'since then')}`.trim(),
+      afterPeak: from === n.peak && f.deaths >= 3 ? `${left}. ${causeText(sim, f, `since day ${day(fall.from.tick)}`)}` : undefined,
+      news: n.now > 0 && n.now <= 1.1 * to ? `Only ${plural(n.now, 'creature')} ${n.now === 1 ? 'is' : 'are'} left, down from ${fmtInt(from)} on day ${day(fall.from.tick)}. ${causeText(sim, flowsOf([...sim.state.stats.samples, { ...sim.state.stats.counters, tick: sim.state.tick } as StatsSample], fall.from.tick, sim.state.tick), 'since then', true)}`.trim() : undefined,
     });
     // the way back up
     let top = fall.to;
@@ -138,9 +142,9 @@ function lastBeat(r: Reading): Beat {
   const last = lastOnes(r);
   const [one] = last.records;
   const by = new Set(last.records.map((x) => x.deathCause));
-  const who = last.records.length === 1 ? `${one.name}, the last creature, ${one.deathCause ? DIED[one.deathCause] : 'died'}` : last.records.length > 1 ? (by.size === 1 && by.has('removed') ? `You removed the last ${count(last.records.length)} creatures` : `The last ${count(last.records.length)} creatures died`) : 'The last creature died';
+  const who = last.records.length === 1 ? `${one.name}, the last creature, ${howDied(sim, one)}` : last.records.length > 1 ? (by.size === 1 && by.has('removed') ? `${cap(doer(bySender(sim, last, 'remove')))} removed the last ${count(last.records.length)} creatures` : `The last ${count(last.records.length)} creatures died`) : 'The last creature died';
   const [top] = flowsOf([...sim.state.stats.samples, { ...sim.state.stats.counters, tick: sim.state.tick } as StatsSample], -1, Infinity).causes;
-  const why = top && n.died > last.records.length + 2 && top[1] > n.died / 2 ? ` Of all ${fmtInt(n.died)} who died in this world, most had ${HAD_DIED[top[0]]}.` : '';
+  const why = top && n.died > last.records.length + 2 && top[1] > n.died / 2 ? ` Of all ${fmtInt(n.died)} who died in this world, most had ${howMany(sim, HAD_DIED, top[0])}.` : '';
   return { tick: last.tick >= 0 ? last.tick : sim.state.tick, group: 'end', weight: 200, text: `${who}. Nobody was left.${why}` };
 }
 
@@ -434,6 +438,8 @@ export function disasterBeats(r: Reading): DisasterBeat[] {
     if (end) used.add(end);
     const active = d?.active === true && !end;
     const you = byUser(sim, e, kind);
+    const sender = you && bySender(sim, e, 'disaster');
+    const You = cap(doer(sender));
     const whole = d ? d.radius <= 0 : !AREA.test(e.message);
     const place = whole ? 'the whole world' : placeOf(sim, x, y);
     const there = whole ? '' : ' there';
@@ -447,11 +453,11 @@ export function disasterBeats(r: Reading): DisasterBeat[] {
       const hurt = d?.injured ?? numberIn(/(\d[\d,]*) injured/i.exec(e.message)?.[1]);
       const whom = /\bkilled \((.+)\), \d/i.exec(e.message)?.[1];
       const cost = dead === null ? '' : dead > 0 ? ` It killed ${plural(dead, 'creature')}${whom ? ` (${whom})` : ''}${hurt > 0 ? ` and injured ${fmtInt(hurt)}` : ''}.` : hurt > 0 ? ` It killed nobody, but it injured ${fmtInt(hurt)}.` : ' It hurt nobody.';
-      text = `${you ? 'You dropped a meteor in' : 'A meteor struck'} ${place}.${cost}`;
+      text = `${you ? `${You} dropped a meteor in` : 'A meteor struck'} ${place}.${cost}`;
     } else {
       const until = end ? `it ended on day ${dayOfTick(sim, end.tick)}` : '';
-      if (kind === 'bloom') text = you ? `You started an abundance in ${place}: food grew in plenty.` : `Abundance came to ${place}: food grew in plenty.`;
-      else text = you ? `You started a ${strength}${noun} in ${place}.` : `A ${strength}${noun} came over ${place}.`;
+      if (kind === 'bloom') text = you ? `${You} started an abundance in ${place}: food grew in plenty.` : `Abundance came to ${place}: food grew in plenty.`;
+      else text = you ? `${You} started a ${strength}${noun} in ${place}.` : `A ${strength}${noun} came over ${place}.`;
       const beside = toll.beside ? `, besides ${fmtInt(toll.beside)} in ${toll.others}` : '';
       if (dead) text += until ? ` ${plural(dead, 'creature')} starved${there} before ${until}${beside}.` : active ? ` It is not over yet, and ${plural(dead, 'creature')} ${dead === 1 ? 'has' : 'have'} starved${there} so far.` : ` ${plural(dead, 'creature')} starved${there}${beside}.`;
       else if (toll.beside) text += ` It came on top of ${toll.others}${until ? ` and ${until.slice(3)}` : ''}.`;
@@ -460,7 +466,7 @@ export function disasterBeats(r: Reading): DisasterBeat[] {
     }
     const weight = dead || toll.beside ? (e.severity === 'major' ? 20 : 14) + tollWeight(dead, pop) + 0.6 * tollWeight(toll.beside, pop) : kind === 'bloom' ? 9 : you ? 12 : whole ? (active ? WORTH : 14) : active ? 12 : 8;
     const away = /(?:^|, and |\. )((?:all \d[\d,]*|\d[\d,]* of the \d[\d,]*) creatures there moved away)/i.exec(end?.message ?? '')?.[1];
-    out.push({ tick: e.tick, group: 'disaster', weight, text, kind, dead, you, times: 1, entry: e.id, end: end?.tick ?? null, ...(away ? { away: `${cap(away)}.` } : {}) });
+    out.push({ tick: e.tick, group: 'disaster', weight, text, kind, dead, you, sender, times: 1, entry: e.id, end: end?.tick ?? null, ...(away ? { away: `${cap(away)}.` } : {}) });
   }
   // an end whose beginning the log no longer holds is told when it cost lives
   for (const e of list) {
@@ -470,9 +476,10 @@ export function disasterBeats(r: Reading): DisasterBeat[] {
     const dead = deadIn(e.message);
     if (!kind || !dead) continue;
     const you = /^Your\b/.test(e.message);
+    const sender = you && whoDid(sim, e, e.message) !== e.message;
     const local = / in the [a-z-]+ (?:is|are) over\b/i.test(e.message);
-    const text = `${you ? `The ${DISASTER_NOUN[kind]} you started` : `A ${DISASTER_NOUN[kind]}`}${local ? ` in ${placeOf(sim, e.x!, e.y!)}` : ''} ended. ${plural(dead, 'creature')} had starved${local ? ' there' : ''} while it lasted.`;
-    out.push({ tick: e.tick, group: 'disaster', weight: 14 + tollWeight(dead, populationAt(n.series, e.tick)), text, kind, dead, you, times: 1, end: e.tick });
+    const text = `${you ? `The ${DISASTER_NOUN[kind]} ${doer(sender)} started` : `A ${DISASTER_NOUN[kind]}`}${local ? ` in ${placeOf(sim, e.x!, e.y!)}` : ''} ended. ${plural(dead, 'creature')} had starved${local ? ' there' : ''} while it lasted.`;
+    out.push({ tick: e.tick, group: 'disaster', weight: 14 + tollWeight(dead, populationAt(n.series, e.tick)), text, kind, dead, you, sender, times: 1, end: e.tick });
   }
   return out;
 }
@@ -503,13 +510,17 @@ export function epidemicBeats(r: Reading): DisasterBeat[] {
     if (end) used.add(end);
     const starts = list.filter((e) => !spreads(e) && !OVER.test(e.message) && !/infects no one/i.test(e.message) && e.x !== undefined && e.y !== undefined);
     const mine = starts.filter((e) => byUser(sim, e, 'plague'));
-    const you = starts.length > 0 && mine.length === starts.length;
+    const theirs = mine.filter((e) => bySender(sim, e, 'disaster')).length;
+    // all of them by one and the same
+    const you = starts.length > 0 && mine.length === starts.length && (!theirs || theirs === mine.length);
+    const sender = you && theirs > 0;
+    const You = cap(doer(sender));
     const tick = starts[0]?.tick ?? list[0]?.tick ?? end!.tick;
     const place = (e: SimEvent): string => (AREA.test(e.message) ? placeOf(sim, e.x!, e.y!) : 'the whole world');
     const places = [...new Set(starts.map(place))];
     const from = /that broke out in the ([a-z-]+)/i.exec(end?.message ?? '')?.[1];
     const where = places.length && places.length <= 3 ? ` in ${listOf(places)}` : '';
-    const head = starts.length > 1 ? (you ? `You started ${count(starts.length)} plagues${where}.` : `${cap(count(starts.length))} plagues broke out${where}.`) : starts.length ? (you ? `You started a plague${where}.` : `A plague broke out${where}.`) : from ? `A plague broke out in the ${from}${from === 'center' ? ' of the map' : ''}.` : 'A plague spread.';
+    const head = starts.length > 1 ? (you ? `${You} started ${count(starts.length)} plagues${where}.` : `${cap(count(starts.length))} plagues broke out${where}.`) : starts.length ? (you ? `${You} started a plague${where}.` : `A plague broke out${where}.`) : from ? `A plague broke out in the ${from}${from === 'center' ? ' of the map' : ''}.` : 'A plague spread.';
     const { cases, dead, worst } = toll;
     const until = end ? `it was over on day ${dayOfTick(sim, end.tick)}` : '';
     const pop = populationAt(n.series, tick);
@@ -521,7 +532,7 @@ export function epidemicBeats(r: Reading): DisasterBeat[] {
     else if (cases === 1) cost = ` One creature fell ill${dead ? ' and died of it' : ', and it did not die of it'}.`;
     else cost = ` ${plural(cases, 'creature')} fell ill${worst > 1 && worst < cases ? `, up to ${fmtInt(worst)} at the same time` : ''}, ${dead === cases ? `and all of them died` : dead ? `and ${fmtInt(dead)} died of it before ${until}` : 'but nobody died of it'}.`;
     if (starts.length > 1) cost = cost.replace(/\b(of|before) it( was)?\b/g, (_, w: string, was?: string) => `${w} ${was ? 'they were' : 'them'}`).replace(/\bit is not over\b/, 'they are not over').replace(/\bIt is not over\b/, 'They are not over');
-    out.push({ tick, group: 'disease', weight: (worst > 20 || dead ? 22 : you ? 12 : 8) + tollWeight(dead, pop) + Math.min(14, (40 * worst) / Math.max(1, pop ?? worst)), text: `${head}${cost}`, kind: 'plague', dead, you, times: starts.length, end: end?.tick ?? null });
+    out.push({ tick, group: 'disease', weight: (worst > 20 || dead ? 22 : you ? 12 : 8) + tollWeight(dead, pop) + Math.min(14, (40 * worst) / Math.max(1, pop ?? worst)), text: `${head}${cost}`, kind: 'plague', dead, you, sender, times: starts.length, end: end?.tick ?? null });
   };
   let open: SimEvent[] = [];
   for (const e of about) {
@@ -555,15 +566,17 @@ function userBeats(r: Reading): Beat[] {
   for (const e of events) {
     if (e.category !== 'intervention' || used.has(e) || e.tick === 0 || e.tick >= end) continue; // the end itself is told by lastBeat
     const pop = populationAt(n.series, e.tick - 1) ?? populationAt(n.series, e.tick) ?? n.peak;
-    const add = (weight: number, text: string) => out.push({ tick: e.tick, group: 'you', weight, text, you: true });
+    const sender = bySender(sim, e);
+    const You = cap(doer(sender));
+    const add = (weight: number, text: string) => out.push({ tick: e.tick, group: 'you', weight, text, you: true, sender });
     const num = (re: RegExp) => numberIn(re.exec(e.message)?.[1]);
     const gone = num(/^(?:You )?removed (\d[\d,]*) creature/i);
     const came = num(/^(?:You )?(?:spawned|added) (\d[\d,]*) creature/i);
     const trapped = num(/(\d[\d,]*) (?:creatures? )?(?:had nowhere to go|trapped and killed)/i);
-    if (gone > 0) add(12 + tollWeight(gone, pop), `You removed ${plural(gone, 'creature')}.`);
+    if (gone > 0) add(12 + tollWeight(gone, pop), `${You} removed ${plural(gone, 'creature')}.`);
     else if (came > 0) {
       const t = / founding the /i.test(e.message) && e.tribeId !== undefined ? sim.getTribe(e.tribeId) : undefined;
-      if (!group || dayOfTick(sim, group.tick) !== dayOfTick(sim, e.tick)) {
+      if (!group || dayOfTick(sim, group.tick) !== dayOfTick(sim, e.tick) || group.beat.sender !== sender) {
         add(0, '');
         group = { tick: e.tick, beat: out[out.length - 1], came: 0, times: 0, tribes: [] };
       }
@@ -572,9 +585,9 @@ function userBeats(r: Reading): Beat[] {
       if (t && !group.tribes.includes(theTribe(t))) group.tribes.push(theTribe(t));
       const { beat, times, tribes } = group;
       beat.weight = Math.max(beat.weight, 12 + Math.min(60, (150 * group.came) / Math.max(1, pop)));
-      beat.text = `You added ${plural(group.came, 'creature')}${times > 1 ? ` in ${count(times)} groups` : ''}${tribes.length && tribes.length <= 3 ? `, and they founded ${listOf(tribes)}` : ''}.`;
-    } else if (trapped > 0) add(12 + tollWeight(trapped, pop), `You changed the land, and ${plural(trapped, 'creature')} died because of it.`);
-    else if (/ was (?:smitten|killed by you)/i.test(e.message)) add(13, `You killed ${/^(.+) was (?:smitten|killed by you)/i.exec(e.message)![1]}.`);
+      beat.text = `${You} added ${plural(group.came, 'creature')}${times > 1 ? ` in ${count(times)} groups` : ''}${tribes.length && tribes.length <= 3 ? `, and they founded ${listOf(tribes)}` : ''}.`;
+    } else if (trapped > 0) add(12 + tollWeight(trapped, pop), `${You} changed the land, and ${plural(trapped, 'creature')} died because of it.`);
+    else if (/ was (?:smitten|killed by you)/i.test(e.message)) add(13, `${You} killed ${/^(.+) was (?:smitten|killed by you)/i.exec(e.message)![1]}.`);
   }
   return out;
 }
@@ -671,7 +684,7 @@ function otherBeats(r: Reading): Beat[] {
       out.push({ tick: e.tick, group, weight: (young ? early : (late ?? early)) + more, text: say(re.exec(e.message)!, e) });
       continue;
     }
-    const text = inPast(cleanLog(e.message));
+    const text = inPast(cleanLog(whoDid(sim, e, e.message)));
     if (!/^[A-Z0-9].*[a-z]/.test(text)) continue; // no sentence
     const base = e.severity === 'major' ? 26 : e.severity === 'bad' ? 15 : e.severity === 'good' ? 13 : 8;
     // entries that begin alike are of one kind and compete with each other
