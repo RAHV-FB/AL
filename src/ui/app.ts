@@ -224,8 +224,6 @@ export class App {
   private runConfig: Partial<SimConfig> = {};
   /** View used while the start screen is open (no selection, brush or minimap). */
   private startView: ViewOptions;
-  /** Width of the start column in CSS px (measured when the start screen is laid out). */
-  private startColW = 420;
   /** Camera and run state to restore with "Back to current run". */
   private resumeState: { x: number; y: number; zoom: number; running: boolean; followId: number } | null = null;
 
@@ -381,7 +379,7 @@ export class App {
       onStart: () => this.begin(),
       onBack: () => this.closeStart(),
       onLoad: () => this.openLoadDialog(),
-      onHelp: () => this.showHelp(true),
+      onHelp: (part) => this.showHelp(true, part),
       onContinue: (id) => void this.continueKept(id),
       onForget: (id) => void forgetKept(id).then(() => this.refreshKept()),
     });
@@ -914,6 +912,7 @@ export class App {
   }
 
   private previewPick(sc: ScenarioDef, seed: number | undefined): void {
+    if (!this.startOpen) return;
     const want = seed ?? defaultSeedOf(sc);
     const p = this.preview;
     if (p && p.sc.id === sc.id && p.sim.config.seed === want && p.sim.tick === 0) return;
@@ -930,20 +929,24 @@ export class App {
     this.fitStart(this.preview.sim);
   }
 
-  /** Fit a world into the part of the map right of the start column. */
+  /** Fit a world into the part of the map the start screen leaves free. */
   private fitStart(sim: Simulation): void {
     const cam = this.camera;
-    const col = this.start.el.getBoundingClientRect().width;
-    this.startColW = col;
-    const pad = 28;
-    const w = Math.max(80, cam.viewW - col - pad * 2);
-    const hh = Math.max(80, cam.viewH - pad * 2);
+    const room = this.start.room();
+    const ins = this.startView.insets!;
+    ins.left = room.left;
+    ins.top = room.top;
+    ins.right = Math.max(0, cam.viewW - room.right);
+    ins.bottom = Math.max(0, cam.viewH - room.bottom);
+    const pad = Math.min(24, (room.right - room.left) * 0.03);
+    const w = Math.max(80, room.right - room.left - pad * 2);
+    const hh = Math.max(50, room.bottom - room.top - pad * 2);
     const z = Math.min(w / sim.worldW, hh / sim.worldH);
     this.flight = null;
     this.followId = -1;
     cam.zoom = z > 0 && Number.isFinite(z) ? z : 1;
-    cam.x = sim.worldW / 2 - col / 2 / cam.zoom;
-    cam.y = sim.worldH / 2;
+    cam.x = sim.worldW / 2 + (cam.viewW - room.left - room.right) / 2 / cam.zoom;
+    cam.y = sim.worldH / 2 + (cam.viewH - room.top - room.bottom) / 2 / cam.zoom;
   }
 
   // ============================================================== experiment lifecycle
@@ -2018,7 +2021,8 @@ export class App {
     }
   }
 
-  showHelp(show: boolean): void {
+  /** Open Help (at its top, or at the keyboard shortcuts) or close it. */
+  showHelp(show: boolean, part?: 'keys'): void {
     if (show === this.helpOpen) return;
     const modal = this.el.help.firstElementChild as HTMLElement;
     if (!show) this.helpFocus.closed(modal, this.startOpen ? this.startFocusTarget() : null);
@@ -2027,6 +2031,7 @@ export class App {
     if (!show) return;
     modal.scrollTop = 0; // it opens at its title, where the focus goes, however far down it was read last time
     this.helpFocus.opened(modal.querySelector<HTMLElement>('.modal-head button'));
+    if (part === 'keys') modal.querySelector('.help-controls')?.scrollIntoView();
   }
 
   // ============================================================== where keyboard focus goes
@@ -3133,14 +3138,13 @@ export class App {
   }
 
   private renderSafe(now: number): void {
+    this.camera.free = this.startOpen;
     try {
       if (this.startOpen) {
         const sv = this.startView as unknown as Record<string, unknown>;
         const v = this.view as unknown as Record<string, unknown>;
         for (const t of VIEW_TOGGLES) if (t.key !== 'showMinimap') sv[t.key] = v[t.key];
         sv.showRelations = v.showRelations;
-        const ins = this.startView.insets!;
-        ins.left = this.startColW;
         this.renderer.render(this.shownSim, this.startView, now);
       } else this.renderer.render(this.sim, this.view, now);
     } catch (err) {

@@ -37,7 +37,7 @@ export const CONFIG_TOGGLES: { key: 'overgrazing' | 'seasons' | 'dayNight' | 'tr
   { key: 'overgrazing', label: 'Overgrazing', tip: 'Land grazed bare loses fertility and slowly turns barren. When off, land always recovers.' },
   { key: 'seasons', label: 'Seasons', tip: 'Plant growth and temperature change through spring, summer, autumn and winter. When off, it is always a mild spring.' },
   { key: 'dayNight', label: 'Day / night', tip: 'At night creatures see less and tend to rest.' },
-  { key: 'tribesEnabled', label: 'Tribes', tip: 'Creatures can found, join and split tribes with camps, shared food stores, territory and wars.' },
+  { key: 'tribesEnabled', label: 'Tribes', tip: 'Creatures can found, join and split tribes with camps, shared food stores, territory and wars. When off, no new tribes form, and the members of those there are act on their own.' },
 ];
 
 /** View flags persisted per viewer (overlay excluded). */
