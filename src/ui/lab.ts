@@ -9,7 +9,7 @@ import { clockOfDayPos, dayOfTick, dayPosOfTick, dayTickLabel, dayTicks as dayAx
 import { COLORS, LineChart } from './charts';
 import { fill, fmtInt, fold, h, icon } from './dom';
 import { downloadCsv } from './export';
-import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneReading, geneRows, geneText, labCsv, labSeeds, labVerdict, pairsOf, pointsOf, steered } from './lab-data';
+import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneReading, geneRest, geneRows, geneText, labCsv, labSeeds, labVerdict, pairsOf, pointsOf, steered } from './lab-data';
 import { LAB_EVERY, type LabJob } from './lab-run';
 import { NO_THREAD } from './twin';
 import TwinWorker from './twin.worker?worker&inline';
@@ -299,7 +299,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
     const genes = !done()
       ? ''
       : rows.length > 1
-        ? `${geneReading(rows)}${rows.some((r) => r.edge) ? ' * began near the end of its scale, where mutation alone pushes it inward.' : ''}`
+        ? `${geneReading(rows)} ${geneRest(rows)}${rows.some((r) => r.edge) ? ' * began near the end of its scale, where mutation alone pushes it inward.' : ''}`
         : survivors < GENE_WORLDS
           ? `Too few worlds with survivors to judge single traits: that takes at least ${GENE_WORLDS}.`
           : 'No trait changed the same way in nearly every world: so far that is chance, not selection.';

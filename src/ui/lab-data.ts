@@ -167,7 +167,7 @@ export function labVerdict(runs: readonly LabRun[], outcome: LabOutcome, here: n
   if (!v.length) return { text: '', test: '' };
   const lo = Math.min(...v);
   const hi = Math.max(...v);
-  const others = `${fmtInt(v.length)} other worlds with the same start had ${range(v)}, typically ${fmtInt(Math.round(median(v)))}`;
+  const others = `${fmtInt(v.length)} other islands with the same rules had ${range(v)}, typically ${fmtInt(Math.round(median(v)))}`;
   if (here === null) return { text: `${others[0].toUpperCase()}${others.slice(1)} ${outcome.many} ${at}.`, test: '' };
   const place = here < lo ? 'fewer than in any of the others' : here > hi ? 'more than in any of the others' : '';
   const gone = outcome.id === 'alive' ? v.filter((x) => x === 0).length : 0;
@@ -222,7 +222,7 @@ export const GENE_WORLDS = (() => {
  * The genes whose average moved the same way in nearly every world (that is selection), strongest first, and the
  * neutral color gene last: nothing selects for it, so it shows what chance alone does.
  */
-export function geneRows(runs: readonly LabRun[], max = 6): GeneRow[] {
+export function geneRows(runs: readonly LabRun[]): GeneRow[] {
   const plain = runs.filter((r) => r.group === 'plain');
   const mine = runs.filter((r) => r.group === 'mine');
   const pairs = pairsOf(runs);
@@ -244,7 +244,7 @@ export function geneRows(runs: readonly LabRun[], max = 6): GeneRow[] {
   const weight = (r: GeneRow) => Math.max(...[r.plain, r.mine, r.diff].map((c) => (c?.clear ? Math.abs(c.change) : 0)));
   const clear = all.filter((r) => r.gene !== NEUTRAL && weight(r) > 0).sort((a, b) => weight(b) - weight(a));
   const neutral = all.find((r) => r.gene === NEUTRAL && (r.plain || r.mine));
-  return [...clear.slice(0, max), ...(neutral ? [neutral] : [])];
+  return [...clear, ...(neutral ? [neutral] : [])];
 }
 
 const signed = (x: number): string => {
@@ -270,6 +270,14 @@ export function geneReading(rows: readonly GeneRow[]): string {
   const name = `the ${GENE_LABELS[NEUTRAL].toLowerCase()} gene`;
   if (plain || mine) return `Even ${name} moved the same way nearly everywhere${plain ? '' : ' with your changes'}, although nothing selects for it. So a whole group gained or lost ground, and all its traits with it; single traits were not picked out.`;
   return `What moves the same way in nearly every world is natural selection at work. Nothing selects for ${name}, so its range shows what chance alone can do.`;
+}
+
+/** How many genes the table leaves out, and where their numbers are: "" when it shows them all. */
+export function geneRest(rows: readonly GeneRow[]): string {
+  const rest = GENE_TESTS - rows.filter((r) => r.gene !== NEUTRAL).length;
+  if (rest <= 0) return '';
+  const which = rest === 1 ? 'The other gene' : `The other ${fmtInt(rest)} genes`;
+  return `${which} showed no clear change; ${rest === 1 ? 'its' : 'their'} averages are under "Numbers (CSV)".`;
 }
 
 /** What the changes did to the average creature, when that is clear: "" otherwise. */

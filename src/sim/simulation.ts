@@ -246,6 +246,8 @@ export class Simulation {
     //    as they do when the interventions were applied while paused (applyPending).
     this.applyDue();
     if (this.deadThisTick) this.flush();
+    // the first row of the statistics is the world before anything has happened in it
+    if (s.tick === 0) updateStats(this);
 
     // 2-4. environment
     updateEnvironment(this);
