@@ -2576,15 +2576,18 @@ try {
       return `${r.glided} moves between ticks`;
     });
     await check('zooming out stops when the whole world fits, with a small margin', async () => {
+      await ev(() => window.__ui.centre(40, 40, 2)); // from a corner, where most of the world is out of view
       await page.mouse.move(640, 400);
       for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 400);
-      await waitFor(() => !window.app.camera.animating, null, 5000);
-      const part = await ev(() => {
-        const { app } = window;
-        return Math.max((app.sim.worldW * app.camera.zoom) / app.camera.viewW, (app.sim.worldH * app.camera.zoom) / app.camera.viewH);
+      await waitFor(() => window.app.camera.zoom < 1 && !window.app.camera.animating, null, 5000);
+      const r = await ev(() => {
+        const { sim, camera: c } = window.app;
+        const a = c.worldToScreen(0, 0);
+        const b = c.worldToScreen(sim.worldW, sim.worldH);
+        return { part: Math.max((b.x - a.x) / c.viewW, (b.y - a.y) / c.viewH), margin: Math.round(Math.min(a.x, a.y, c.viewW - b.x, c.viewH - b.y)) };
       });
-      assert(part > 0.85 && part < 0.95, `the world takes ${Math.round(part * 100)}% of the map`);
-      return `${Math.round(part * 100)}% of the map`;
+      assert(r.part > 0.85 && r.part < 0.95 && r.margin >= 0, `the world takes ${Math.round(r.part * 100)}% of the map, its nearest edge is ${r.margin} px inside`);
+      return `${Math.round(r.part * 100)}% of the map`;
     });
     await check('going to a place at the edge of the world leaves no wide empty strip beside the world', async () => {
       const r = await ev(async () => {

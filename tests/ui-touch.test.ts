@@ -190,6 +190,34 @@ describe('how far the map goes', () => {
     }
   });
 
+  it('zooming out from a corner ends with the whole world in view, and gets there without a jump', () => {
+    for (const [w, h] of [[390, 664], [844, 390], [1366, 768]]) {
+      const c = camera(w, h);
+      c.setZoom(3, false);
+      c.centerOn(20, 980);
+      let jump = 0;
+      while (c.zoom > c.minZoom) {
+        const was = { x: c.x, y: c.y };
+        c.zoomAt(w * 0.2, h * 0.9, 0.97, false);
+        jump = Math.max(jump, Math.hypot(c.x - was.x, c.y - was.y) * c.zoom);
+      }
+      const a = c.worldToScreen(0, 0);
+      const b = c.worldToScreen(1600, 1000);
+      expect(Math.min(a.x, a.y, w - b.x, h - b.y)).toBeGreaterThan(0);
+      expect(jump).toBeLessThan(0.1 * Math.max(w, h));
+    }
+  });
+
+  it('zooming out far from that leaves the point under the fingers where it is', () => {
+    const c = camera(1366, 768);
+    c.setZoom(4, false);
+    c.centerOn(100, 100);
+    const p = c.screenToWorld(300, 200);
+    c.zoomAt(300, 200, 0.5, false);
+    const q = c.screenToWorld(300, 200);
+    expect(Math.hypot(q.x - p.x, q.y - p.y)).toBeLessThan(1e-6);
+  });
+
   it('a place at the edge is shown with the world still filling the view', () => {
     const c = camera(400, 600);
     c.setZoom(2, false);

@@ -180,10 +180,27 @@ export class Camera {
     const ay = this.anchorY - this.viewH / 2;
     const bx = ax / this.zoom + this.x;
     const by = ay / this.zoom + this.y;
+    const out = z < this.zoom;
     this.zoom = z;
     this.x = bx - ax / z;
     this.y = by - ay / z;
     this.appliedZoom = z;
+    if (out && !this.free) this.gather();
+  }
+
+  /** Zooming out draws a world that hangs out of the view back into it, little by little, so that all of it is there at the end. */
+  private gather(): void {
+    const { viewW, viewH, worldW, worldH, zoom } = this;
+    if (!(worldW > 0 && worldH > 0)) return;
+    // 0 where the whole world fits, 1 (only the centre has to stay inside the world) from 1.5 times that zoom on
+    const k = Math.max(0, Math.min(1, (2 * zoom) / Math.min(viewW / worldW, viewH / worldH) - 2));
+    const within = (v: number, view: number, world: number): number => {
+      const whole = Math.max(0, Math.min(world / 2, ((view / zoom) * 0.9 - world) / 2));
+      const off = whole + (world / 2 - whole) * k;
+      return Math.max(world / 2 - off, Math.min(world / 2 + off, v));
+    };
+    this.x = within(this.x, viewW, worldW);
+    this.y = within(this.y, viewH, worldH);
   }
 
   /** If someone wrote `zoom` directly, adopt it and cancel the animation. */
