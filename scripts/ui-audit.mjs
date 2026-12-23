@@ -1540,7 +1540,7 @@ try {
       const st = await ev(() => ({ next: window.app.sim.state.nextAgentId, t: document.querySelector('.toasts .toast')?.textContent ?? '' }));
       await ev((c) => window.app.enqueue({ kind: 'setConfig', patch: { maxAgents: c } }), cap0);
       await frames(3);
-      assert(st.next === n0 && /population cap of 50 is reached/.test(st.t), JSON.stringify(st));
+      assert(st.next === n0 && /population limit of 50 is reached/.test(st.t), JSON.stringify(st));
       return st.t;
     });
 
@@ -4522,11 +4522,11 @@ try {
       'Food capacity': 'foodCapacity',
       'Environmental harshness': 'difficulty',
       'Random disasters': 'disasterRate',
-      'Disease virulence': 'diseaseVirulence',
-      'Aggression bias': 'aggressionBias',
-      'Cooperation bias': 'cooperationBias',
+      'Disease strength': 'diseaseVirulence',
+      Aggression: 'aggressionBias',
+      Generosity: 'cooperationBias',
       'Mate compatibility': 'mateCompatibility',
-      'Population cap': 'maxAgents',
+      'Population limit': 'maxAgents',
     };
     await check('the drawer: world rules, this run, save and load, notices, performance', async () => {
       const st = await ev(() => ({ heads: [...document.querySelectorAll('.drawer .dsec h3')].map((x) => x.textContent), title: document.querySelector('.drawer h2').textContent, fold: document.querySelector('.drawer details.fold summary').textContent }));

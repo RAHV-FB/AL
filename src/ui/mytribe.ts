@@ -171,10 +171,13 @@ function latestText(l: Losses, lost = ''): string {
   return `of the last ${n}${lost}, ${lossText(l)}`;
 }
 
-/** ", most of them against the Crimson Raiders": the tribe that killed most of the `n` who fell in fights, when it killed a good part of them. */
-function foeText(foe: { name: string; n: number } | undefined, n: number): string {
+/**
+ * ", most of them against the Crimson Raiders": the tribe that killed most of the `n` who fell in fights, when it killed
+ * a good part of them. `all`: the sentence says already that all died so ("all 9 died in fights against the ...").
+ */
+function foeText(foe: { name: string; n: number } | undefined, n: number, all = false): string {
   if (!foe || foe.n * 4 < n) return '';
-  if (n === 1) return ` against ${theTribe(foe)}`;
+  if (n === 1 || (all && foe.n >= n)) return ` against ${theTribe(foe)}`;
   return `, ${foe.n >= n ? 'all of them ' : foe.n * 2 > n ? 'most of them ' : `${foe.n} of them `}against ${theTribe(foe)}`;
 }
 
@@ -201,7 +204,7 @@ export function endCause(t: Tribe): string {
   if (same && n * 2 > life.dead && latest.left <= 0) {
     if (n === life.dead) text = `${life.left ? n : n === 1 ? 'their only member' : `all ${n}`} ${died(cause, n)}`;
     else text = life.left ? `of their ${life.dead} dead, ${n} ${died(cause, n)}` : `${n} of ${life.dead} ${died(cause, n)}`;
-    if (cause === 'combat') text += foeText(end.killer, n);
+    if (cause === 'combat') text += foeText(end.killer, n, n === life.dead && !life.left);
   }
   return away ? `${text}, and ${away}` : text;
 }

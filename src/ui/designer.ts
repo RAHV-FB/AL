@@ -5,6 +5,7 @@ import { expressTraits } from '../sim/genetics';
 import { GENES, type GeneName, type GenomeTemplate, type SpawnSpec } from '../sim/types';
 import { TRIBE_SLOT_COUNT, pickTribeHue, tribeSlot } from '../sim/tribePalette';
 import { GENE_WORDS } from '../sim/words';
+import { speedText, tilesText } from './analytics';
 import { chips, fold, h, slider, type SliderCtl } from './dom';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 
@@ -65,7 +66,7 @@ export class PopulationDesigner {
 
   constructor(private getSim: () => Simulation) {
     for (const g of GENES) this.genes[g] = 0.5;
-    const countSlider = slider({ label: 'Group size', min: 1, max: 100, step: 1, value: this.count, help: 'Creatures placed per click, spread over the circle. Nothing is added once the population cap is reached.', onInput: (v) => (this.count = v) });
+    const countSlider = slider({ label: 'Group size', min: 1, max: 100, step: 1, value: this.count, help: 'Creatures placed per click, spread over the circle. Nothing is added once the population limit is reached.', onInput: (v) => (this.count = v) });
     this.presetChips = chips(
       PRESETS.map((p) => ({ value: p.id, label: p.name, tip: p.tip })),
       'balanced',
@@ -98,7 +99,7 @@ export class PopulationDesigner {
     this.nameInput = h('input', { type: 'text', class: 'text', placeholder: 'Tribe name (optional)', maxlength: 24, 'aria-label': 'New tribe name', oninput: () => (this.tribeName = this.nameInput.value.trim()) });
     this.swatch = h('span', { class: 'designer-swatch', 'aria-hidden': 'true' });
     this.color = h('span', { class: 'ctl-val' }, 'color on the map ', this.swatch);
-    this.preview = h('div', { class: 'designer-preview', tip: 'Traits of an average creature from this group: speed in world units per tick, how far it sees in world units, maximum health, and the greatest age it can reach.' });
+    this.preview = h('div', { class: 'designer-preview', tip: 'What an average creature of this group is like: how fast it is and how far it sees, in tiles of the map, its health when unhurt, and the greatest age it can reach.' });
     const genes = fold('Customize genes', 'genes');
     genes.body.append(grid, this.spreadSlider.el);
     this.el = h(
@@ -191,11 +192,12 @@ export class PopulationDesigner {
   private refreshPreview(): void {
     try {
       this.refreshColor();
-      const day = Math.max(1, this.getSim().config.dayLength);
+      const { config } = this.getSim();
+      const day = Math.max(1, config.dayLength);
       const t = expressTraits(GENES.map((g) => this.genes[g]));
       const items: [string, string][] = [
-        [GENE_WORDS.speed.name, t.speed.toFixed(2)],
-        [GENE_WORDS.perception.name, t.perception.toFixed(0)],
+        [GENE_WORDS.speed.name, speedText(t.speed, config)],
+        [GENE_WORDS.perception.name, tilesText(t.perception, config)],
         ['Health', t.maxHealth.toFixed(0)],
         [GENE_WORDS.longevity.name, `${(t.longevity / day).toFixed(1)} days`],
       ];

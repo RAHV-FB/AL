@@ -1923,7 +1923,7 @@ export class App {
           return;
         }
         if (sim.population >= sim.config.maxAgents) {
-          this.confirm(`The population cap of ${fmtInt(sim.config.maxAgents)} is reached. Raise it under Settings, More settings.`, { kind: 'bad', timeout: 4500 });
+          this.confirm(`The population limit of ${fmtInt(sim.config.maxAgents)} is reached. Raise it under Settings, More settings.`, { kind: 'bad', timeout: 4500 });
           return;
         }
         const spec = this.designer.spec(w.x, w.y, this.settings.radius);

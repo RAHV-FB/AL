@@ -98,7 +98,7 @@ describe('spawn', () => {
     const p = landPoint(sim);
     applyIntervention(sim, { kind: 'spawn', x: p.x, y: p.y, count: 80, radius: 50 });
     expect(sim.state.agents.length).toBe(50);
-    expect(lastEvent(sim).message).toContain('population cap');
+    expect(lastEvent(sim).message).toContain('population limit');
     applyIntervention(sim, { kind: 'spawn', x: p.x, y: p.y, count: 5, radius: 50 });
     expect(sim.state.agents.length).toBe(50);
     expect(lastEvent(sim).severity).toBe('bad');

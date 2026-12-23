@@ -43,9 +43,9 @@ export const PARAM_SPECS: ParamSpec[] = [
   { key: 'foodCapacity', label: 'Food capacity', min: 0.2, max: 3, step: 0.05, help: 'Multiplier on the most food each tile can hold.' },
   { key: 'difficulty', label: 'Environmental harshness', min: 0.3, max: 3, step: 0.05, help: 'Multiplier on how much food bodies burn, on cold stress and on the harm done by hunger.' },
   { key: 'disasterRate', label: 'Random disasters', min: 0, max: 3, step: 0.05, help: 'How often disasters start on their own: droughts, blights, plagues, cold snaps, meteors and abundance. 0 turns them off.' },
-  { key: 'diseaseVirulence', label: 'Disease virulence', min: 0, max: 2, step: 0.05, help: 'How contagious and deadly plagues are.' },
-  { key: 'aggressionBias', label: 'Aggression bias', min: 0, max: 3, step: 0.05, help: 'Multiplier on every creature\'s willingness to fight and steal, on top of its aggression gene.' },
-  { key: 'cooperationBias', label: 'Cooperation bias', min: 0, max: 3, step: 0.05, help: 'Multiplier on every creature\'s willingness to share food and help others, on top of its generosity gene.' },
+  { key: 'diseaseVirulence', label: 'Disease strength', min: 0, max: 2, step: 0.05, help: 'How contagious and deadly plagues are.' },
+  { key: 'aggressionBias', label: 'Aggression', min: 0, max: 3, step: 0.05, help: 'Multiplier on every creature\'s willingness to fight and steal, on top of its own gene for aggression.' },
+  { key: 'cooperationBias', label: 'Generosity', min: 0, max: 3, step: 0.05, help: 'Multiplier on every creature\'s willingness to share food and help others, on top of its own gene for generosity.' },
   { key: 'mateCompatibility', label: 'Mate compatibility', min: 0.05, max: 1, step: 0.01, help: 'Largest genetic distance at which two creatures can still mate. Low values isolate lineages and lead to separate species.' },
-  { key: 'maxAgents', label: 'Population cap', min: 50, max: 2000, step: 50, help: 'Maximum number of living creatures, to keep the simulation fast. Nothing is born or spawned at the cap.' },
+  { key: 'maxAgents', label: 'Population limit', min: 50, max: 2000, step: 50, help: 'The most creatures that can live at once, to keep the simulation fast. At the limit nobody is born or added until another one dies.' },
 ];
