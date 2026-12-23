@@ -19,6 +19,7 @@ import { goalOf } from './goals';
 import { changesMade, plainLink, type RunLink } from './link';
 import { myTribe, ordinal, standing } from './mytribe';
 import { linkNames, type Line } from './namelinks';
+import { samplesNow } from './samples';
 import { aliveOf, cap, count, dayLength, deathsBy, deepestFall, DIED, DIED_MANY, firstSentence, flowsOf, lastOnes, listOf, livingDescendants, members, numberIn, populationAt, readWorld, spanText, timesAsMany, tribeEnd, type Point, type Reading } from './story-base';
 import { chooseBeats, disasterBeats, epidemicBeats, tollWeight, worldBeats, type Beat } from './story-events';
 
@@ -700,7 +701,7 @@ export function buildStory(sim: Simulation, page?: string): WorldStory {
     tribesNote: fates.note,
     people: rememberedPeople(r),
     // with too few alive or too little time there is no trend to speak of, and the sentence would only say so
-    changed: n.now >= 10 && s.tick >= dayLength(sim) ? describeEvolution(sim).text : null,
+    changed: n.now >= 10 && s.tick >= dayLength(sim) ? describeEvolution(sim, samplesNow(sim)).text : null, // as the Overview says it at this moment
     you: [...goalLines(sim), ...yourActs(r)],
     series: n.series,
     startedWith: startedWith(sim),

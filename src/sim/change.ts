@@ -270,8 +270,6 @@ export interface TribeMix {
   /** Change that came from inside the groups, and from the groups growing and shrinking (gene units; they add up). */
   inside: number;
   mix: number;
-  /** How far the groups themselves are apart (variance of their averages, over both moments). */
-  apart: number;
   /** The group whose growing or shrinking moved the average most in the direction of the change (NONE: loners). */
   tribe: TribeId;
   /** Tribes that split from it (founded by loners: from NONE) are counted in that group now. */
@@ -322,7 +320,7 @@ export function tribeMix(tribes: readonly Pick<Tribe, 'id' | 'parentTribeId'>[],
     from += e.g0 / n0;
     to += e.g1 / n1;
   }
-  const out: TribeMix = { groups: groups.size, inside: 0, mix: 0, apart: 0, tribe: NONE, split: false, part: 0, shareFrom: 0, shareTo: 0 };
+  const out: TribeMix = { groups: groups.size, inside: 0, mix: 0, tribe: NONE, split: false, part: 0, shareFrom: 0, shareTo: 0 };
   const middle = (from + to) / 2;
   const sign = Math.sign(to - from);
   let best = 0;
@@ -333,7 +331,6 @@ export function tribeMix(tribes: readonly Pick<Tribe, 'id' | 'parentTribeId'>[],
     const m0 = e.n0 > 0 ? e.g0 / e.n0 : e.g1 / e.n1;
     const m1 = e.n1 > 0 ? e.g1 / e.n1 : m0;
     out.inside += ((p0 + p1) / 2) * (m1 - m0);
-    out.apart += (p0 * sq(m0 - from) + p1 * sq(m1 - to)) / 2;
     const part = (p1 - p0) * ((m0 + m1) / 2 - middle);
     out.mix += part;
     if (part * sign > best) {
