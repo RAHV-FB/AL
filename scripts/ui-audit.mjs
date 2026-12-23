@@ -2931,7 +2931,7 @@ try {
       await frames(4);
       const p = await ev(({ x, y }) => window.__ui.screenOf(x, y), g);
       await page.mouse.move(p.x + 3, p.y + 3, { steps: 3 });
-      await frames(4);
+      await waitFor(() => document.querySelector('.hover-card .hc-name')?.textContent === 'Grassland', null, 3000).catch(() => {}); // (first it tells of the ground on the way there)
       const st = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.hover-card')), name: document.querySelector('.hover-card .hc-name')?.textContent, sub: document.querySelector('.hover-card .hc-sub')?.textContent }));
       await ev(() => window.app.setOverlay('none'));
       await page.mouse.move(700, 20);
@@ -4710,6 +4710,7 @@ try {
       await page.locator(on ? '.st-goal-go' : '.st-start').click();
       await waitFor(() => !window.app.startOpen, null, 15_000);
       await ev(() => { window.app.setPaused(true); window.app.updatePanels(true); });
+      await frames(3); // (the label finds its place on the map with the next picture)
       return goal();
     };
     /** Move the clock to the last tick before a day begins, then let time run in the app. */
@@ -5400,7 +5401,10 @@ try {
           window.__stepEar?.disconnect();
           window.__stepEar = new MutationObserver((list) => {
             // (what is taken away is not read out: old notices that go must not count)
-            for (const m of list) if (m.type === 'characterData' || m.addedNodes.length) window.__steps.push((m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('[aria-live="polite"], [role=status]')?.textContent.trim());
+            for (const m of list) {
+              const at = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+              if ((m.type === 'characterData' || m.addedNodes.length) && !at?.closest('.toasts')) window.__steps.push(at?.closest('[aria-live="polite"], [role=status]')?.textContent.trim()); // (nor news that happens to come now)
+            }
           });
           window.__stepEar.observe(document.body, { subtree: true, childList: true, characterData: true });
         });
@@ -6196,6 +6200,17 @@ try {
         const ids = [await p.evaluate(() => window.app.runId), await q.evaluate(() => window.app.runId)];
         const said = await q.locator('.toasts .toast').textContent();
         assert(ids[0] !== ids[1] && /open in another tab too/.test(said), `slots ${ids.join(' and ')}, notice "${said}"`);
+        // the second tab goes on and keeps its world later: a reload of the first one still offers what was on screen there
+        await q.evaluate(async () => {
+          const a = window.app;
+          a.setPaused(true);
+          for (let i = 0; i < 700; i++) a.sim.step();
+          await a.keepNow();
+        });
+        await p.goto(url);
+        await go.waitFor({ timeout: 15_000 });
+        const own = await go.innerText();
+        assert(/, day 2\b/.test(own), `after a reload with a second tab open: ${own}`);
         return text.replace(/\s+/g, ' ');
       } finally {
         await ctx.close();
@@ -7290,7 +7305,7 @@ try {
             n++;
             el.scrollIntoView({ block: 'center', inline: 'nearest' });
             const name = (el.getAttribute('aria-label') || el.textContent).trim().slice(0, 24);
-            const r = el.getClientRects()[0];
+            const r = [...el.getClientRects()].sort((a, b) => b.width - a.width)[0]; // (of a link that goes on in the next line, the longer part)
             for (const [dx, dy] of [[0, 1], [1, 0]]) {
               // how many px from its middle one way still press it, up to `most`, and whether another control takes the next one
               const reach = (way, most) => {
@@ -7518,7 +7533,10 @@ try {
           });
         const before = await look();
         assert(before.done > 0 && before.sender > 0 && before.you === 0 && before.back === 0, `before: ${JSON.stringify(before)}`);
+        // (nothing can be kept before the browser has opened its storage: this waits behind the page's own request)
+        const wait = await ev(() => new Promise((ok) => { const t = performance.now(); const q = indexedDB.open('artificial-life', 1); q.onsuccess = () => (q.result.close(), ok(Math.round(performance.now() - t))); }));
         await page.goto(url); // (without the link in the address)
+        await waitFor(() => document.querySelector('.st-kept .st-kept-go')).catch(() => { throw new Error(`the world was not kept, although the storage was open (answered after ${wait} ms)`); });
         await page.locator('.st-kept .st-kept-go').first().click();
         await waitFor(() => !window.app.startOpen);
         const after = await look();

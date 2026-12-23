@@ -397,7 +397,9 @@ export function createTimePanel(host: TimeHost): TimePanel {
       const m = marks[g.lead];
       const more = g.all.length - 1;
       const name = `${clockOfTick(host.sim, m.tick)}. ${plainText(shortText(m.text, 110))}.${more ? ` And ${plural(more, 'other event')} close by.` : ''}`;
-      const b = h('button', { type: 'button', class: 'tl-mark', tabindex: '-1', 'aria-label': `${name} Go to just before it.`, tip: name, onclick: () => jump(lead(m), m) }, markIcon(m.kind));
+      // what the shape at this place stands for besides: the weightiest of the other kinds, small above it
+      const under = MARK_KINDS.find((k) => k !== m.kind && g.all.some((i) => marks[i].kind === k));
+      const b = h('button', { type: 'button', class: `tl-mark${under ? ' two' : ''}`, tabindex: '-1', 'aria-label': `${name} Go to just before it.`, tip: name, onclick: () => jump(lead(m), m) }, under && markIcon(under), markIcon(m.kind));
       return { b, tick: m.tick };
     });
     fill(shapes, ...buttons.map((x) => x.b));
