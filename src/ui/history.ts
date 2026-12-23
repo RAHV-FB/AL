@@ -1,26 +1,37 @@
 // OWNER: UI shell (time machine). Restore points kept in memory: one just before each thing the user does to
 // the world (Undo) and one at each new day (go back in time). A point is an exact copy of the simulation
 // state, both random streams included, so the world that goes on from it is the one that would have been.
+// Any moment between two points can be reached as well: from the nearest earlier point the world runs forward,
+// with everything the user did at the same ticks (Route, Trip), and it is the same world again to the last bit.
 // No DOM in here, so it is tested in Node.
 import { PARAM_SPECS } from '../sim/config';
 import { TERRAIN_INFO } from '../sim/constants';
 import { DISASTER_INFO } from '../sim/disasters';
 import { simFromClone } from '../sim/persistence';
 import type { Simulation } from '../sim/simulation';
-import type { Intervention, SimState } from '../sim/types';
+import type { Intervention, InterventionRecord, SimState } from '../sim/types';
 
 export interface RestorePoint {
   readonly id: number;
   /**
-   * 'action': taken just before the user did `label`. 'day': the start of a day.
-   * 'left': the world as it was when the user went back in time, so going back is not a loss either.
+   * 'action': taken just before the user did `label`. 'day': the start of a day. 'moment': any other (where a
+   * loaded world goes on, a moment the user went to).
+   * 'left': the end of a run, as it was when the user went to an earlier moment or to another run, so going back
+   * is not a loss either.
    */
-  readonly kind: 'action' | 'day' | 'left';
+  readonly kind: 'action' | 'day' | 'moment' | 'left';
   /** What the user did just after an 'action' point ("Meteor", "Added food"); empty for the others. */
   readonly label: string;
   readonly tick: number;
   readonly population: number;
   readonly state: SimState;
+  /** What it takes in memory, counted in creatures (see HistoryLimits). */
+  readonly size: number;
+  /**
+   * For an action done at an earlier moment of a run that was watched again: that run (-1: it is no longer kept).
+   * 0: an ordinary action at the end of a run.
+   */
+  readonly watched: number;
 }
 
 /** An exact, independent copy of a simulation's state (between ticks); simFromClone() makes it run again. */
@@ -93,111 +104,384 @@ function actionKey(iv: Intervention): string | null {
 const SAME_SETTING_MS = 4000;
 
 export interface HistoryLimits {
-  /** Points kept before the user's actions. */
-  actions: number;
-  /** Points kept at the start of days. */
-  days: number;
+  /** Points just before the user's latest actions that stay for Undo, however crowded the world is. */
+  undo: number;
+  /** Runs kept besides the one on screen. */
+  runs: number;
   /**
-   * Creatures over all points together: a crowded world keeps fewer points. A creature with its memories and
-   * ties takes about 4.5 kB, so this bounds the memory used. The newest point is always kept.
+   * Memory for all points together, counted in creatures: one with its memories and ties takes about 5 kB, the
+   * land and the statistics of a point as much as a few hundred of them. A crowded world keeps fewer points.
    */
   creatures: number;
 }
 
-export const HISTORY_LIMITS: HistoryLimits = { actions: 12, days: 10, creatures: 16_000 };
-/** Phones and tablets have less memory for a web page. */
-export const HISTORY_LIMITS_TOUCH: HistoryLimits = { actions: 6, days: 5, creatures: 7_000 };
+/** About 120 MB. */
+export const HISTORY_LIMITS: HistoryLimits = { undo: 6, runs: 3, creatures: 24_000 };
+/** Phones and tablets have less memory for a web page: about 45 MB. */
+export const HISTORY_LIMITS_TOUCH: HistoryLimits = { undo: 3, runs: 2, creatures: 9_000 };
+
+const sizeOf = (s: SimState): number => s.agents.length + 100 + Math.round(s.stats.samples.length / 4 + s.lineage.length / 40);
+
+/** One course of events: the points on it and, unless it is on screen at its end, its latest moment. */
+interface Run {
+  readonly id: number;
+  /** Oldest first. Runs that branched off from each other share the points before the branch. */
+  pts: RestorePoint[];
+  /** Null while the run goes on, on screen. */
+  end: RestorePoint | null;
+  /** The tick it began or branched off at, and whether the user did anything in it since. */
+  since: number;
+  acted: boolean;
+  /** The app's own name for it: where it is kept on this device. */
+  slot?: string;
+}
+
+/** The way to a moment of the run on screen: from the nearest point before it, with what the user did meanwhile. */
+export interface Route {
+  readonly base: RestorePoint;
+  readonly tick: number;
+  /** What the user did between the two, to be done again at the same ticks. */
+  readonly again: InterventionRecord[];
+  /** What the user did from that moment on. It happens again too, until the user does something else. */
+  readonly later: InterventionRecord[];
+}
+
+function setReplay(sim: Simulation, list: readonly InterventionRecord[]): void {
+  if (list.length) sim.state.pendingReplay = structuredClone(list) as InterventionRecord[];
+  else delete sim.state.pendingReplay;
+}
+
+/** On the way to a moment: the world runs forward from a restore point, a slice at a time, so the page stays alive. */
+export class Trip {
+  readonly sim: Simulation;
+
+  constructor(readonly route: Route) {
+    this.sim = simFromClone(route.base.state);
+    delete this.sim.state.pendingQueue; // what waited there was done one tick later, so it is in route.again
+    setReplay(this.sim, route.again);
+  }
+
+  /** How much of the way is behind (0 to 1). */
+  get part(): number {
+    const { base, tick } = this.route;
+    return tick > base.tick ? (this.sim.tick - base.tick) / (tick - base.tick) : 1;
+  }
+
+  /** Go on for about `ms`. True once the moment is reached. */
+  run(ms: number): boolean {
+    const end = performance.now() + ms;
+    while (this.sim.tick < this.route.tick && performance.now() < end) this.sim.step();
+    return this.sim.tick >= this.route.tick;
+  }
+}
 
 export class History {
-  /** Oldest first. */
-  private pts: RestorePoint[] = [];
-  private nextId = 1;
+  /** The run on screen: at its end, or (when `run.end` is set) at an earlier moment of it that is watched again. */
+  private run: Run = { id: 1, pts: [], end: null, since: 0, acted: false };
+  /** Runs left behind, the latest first. */
+  private others: Run[] = [];
+  private nextId = 2;
+  /** The world on screen waits to do again what the user did later in this run (state.pendingReplay). */
+  private repeats = false;
+  private sim: Simulation | null = null;
   private lastKey: string | null = null;
   private lastKeyAt = -Infinity;
   private dayMark = -1;
 
   constructor(private readonly limits: HistoryLimits = HISTORY_LIMITS) {}
 
-  /** Every point, newest first. */
+  /** Every point of the run on screen up to the moment on screen, newest first, after the ends of runs that were left. */
   get points(): readonly RestorePoint[] {
-    return [...this.pts].reverse();
+    const ends = [this.run, ...this.others].flatMap((r) => (r.end ? [r.end] : []));
+    return [...ends, ...this.past().reverse()];
+  }
+
+  /** The whole run on screen, oldest first, also what lies ahead of an earlier moment that is watched again. */
+  get path(): readonly RestorePoint[] {
+    return this.run.end ? [...this.run.pts, this.run.end] : this.run.pts;
+  }
+
+  /** The end of the run on screen while an earlier moment of it is watched again (null: the world is at the end). */
+  get end(): RestorePoint | null {
+    return this.run.end;
+  }
+
+  /** The ends of other runs that can be returned to, the latest first. */
+  get left(): readonly RestorePoint[] {
+    return this.others.flatMap((r) => (r.end ? [r.end] : []));
+  }
+
+  get slot(): string | undefined {
+    return this.run.slot;
+  }
+  set slot(name: string | undefined) {
+    this.run.slot = name;
   }
 
   /** The point Undo goes back to: just before the user's latest action (null: nothing to undo). */
   get undoPoint(): RestorePoint | null {
-    for (let i = this.pts.length - 1; i >= 0; i--) if (this.pts[i].kind === 'action') return this.pts[i];
+    const past = this.past();
+    for (let i = past.length - 1; i >= 0; i--) if (past[i].kind === 'action') return past[i];
     return null;
   }
 
-  point(id: number): RestorePoint | null {
-    return this.pts.find((p) => p.id === id) ?? null;
+  /**
+   * The action that made the run on screen a branch of another one (null: it is none, or that is not kept). Its
+   * state waits to do again what the user did later in the other run: continued, it is that run as it was.
+   */
+  get branchPoint(): RestorePoint | null {
+    return this.past().reverse().find((p) => p.watched !== 0) ?? null;
   }
 
-  /** Forget everything (another world was started or loaded). */
+  point(id: number): RestorePoint | null {
+    return this.points.find((p) => p.id === id) ?? null;
+  }
+
+  /** Another world is on screen: forget everything, and keep its first moment. */
+  start(sim: Simulation): void {
+    this.clear();
+    this.sim = sim;
+    this.run.since = sim.tick;
+    this.dayMark = Math.floor(sim.state.env.day);
+    this.add(this.make(sim.tick ? 'moment' : 'day', '', sim));
+  }
+
+  /** Forget everything. */
   clear(): void {
-    this.pts = [];
+    this.run = { id: this.nextId++, pts: [], end: null, since: 0, acted: false };
+    this.others = [];
+    this.repeats = false;
     this.lastKey = null;
     this.dayMark = -1;
   }
 
   /** Call just before `iv` is queued on `sim`. True when a new point was made (false: part of the same action). */
   before(sim: Simulation, iv: Intervention, now: number): boolean {
+    this.sim = sim;
     const key = actionKey(iv);
     const same = key !== null && key === this.lastKey && (iv.kind !== 'setConfig' || now - this.lastKeyAt < SAME_SETTING_MS);
     this.lastKey = key;
     this.lastKeyAt = now;
     if (same) return false;
-    this.add('action', actionLabel(iv, sim), sim);
+    const p = this.make('action', actionLabel(iv, sim), sim);
+    if (this.run.end) {
+      // the first new thing at an earlier moment: from here on it is another run, and the old one stays complete
+      this.others.unshift(this.run);
+      this.run = { id: this.nextId++, pts: this.past(), end: null, since: sim.tick, acted: true };
+    }
+    // what the user did later in the old run belongs to that one
+    if (this.repeats) delete sim.state.pendingReplay;
+    this.repeats = false;
+    this.run.acted = true;
+    this.add(p);
     return true;
   }
 
   /** The latest action turned out to change nothing: forget its point, there is nothing to undo. */
   dropAction(): void {
     const p = this.undoPoint;
-    if (p) this.pts.splice(this.pts.indexOf(p), 1);
+    if (p) this.run.pts = this.run.pts.filter((q) => q !== p);
   }
 
-  /** Call after ticks ran: makes a point when a new day has begun since the last call. */
+  /** Call after every tick, or after a few: makes a point when a new day has begun since the last call. */
   tick(sim: Simulation): void {
+    this.sim = sim;
+    const r = this.run;
+    if (r.end && sim.tick > r.end.tick) {
+      // watched again to its end, and on: this is the run itself once more
+      r.pts.push({ ...r.end, kind: 'moment' });
+      r.end = null;
+      this.repeats = false;
+    }
     const day = Math.floor(sim.state.env.day);
     if (day === this.dayMark) return;
     const first = this.dayMark === -1;
     this.dayMark = day;
     // the first call only takes note of the day, unless the world is brand new: day 1 is a point too
     if (first && sim.tick > 1) return;
-    this.add('day', '', sim);
+    // watched again: most of its days are kept already
+    if (r.end && r.pts.some((p) => Math.abs(p.tick - sim.tick) < sim.config.dayLength / 2)) return;
+    this.add(this.make('day', '', sim));
   }
 
   /**
-   * Go back to `p`: gives the world to continue with and forgets the points after it, whose future is gone.
-   * The world being left is kept as one 'left' point, so the user can return to it.
-   * An 'action' point is used up (its action no longer happened).
+   * Go to a kept point at once: to just before an action, which is then taken back (Undo), to the end of a run
+   * that was left, or to another moment of the run on screen. Gives the world to continue with.
    */
   goTo(p: RestorePoint, leaving: Simulation): Simulation {
-    const i = this.pts.indexOf(p);
-    const kept = this.pts.slice(0, i < 0 ? 0 : p.kind === 'day' ? i + 1 : i).filter((q) => q.kind !== 'left');
-    this.pts = kept;
-    this.lastKey = null;
-    if (p.kind !== 'left') this.add('left', '', leaving);
-    this.dayMark = Math.floor(p.state.env.day);
-    return simFromClone(p.state); // the point itself stays as it is and may be used again
+    const home = [this.run, ...this.others].find((r) => r.end === p);
+    if (home) {
+      if (home !== this.run) {
+        this.leave(leaving);
+        this.others = this.others.filter((r) => r !== home);
+        this.run = home;
+      }
+      home.end = null;
+      this.repeats = false;
+      return this.show(simFromClone(p.state));
+    }
+    if (p.kind !== 'action') {
+      const { log, waiting, after } = this.record(leaving);
+      return this.arrive(new Trip({ base: p, tick: p.tick, again: [], later: [...log.slice(Math.max(0, after(p))), ...waiting] }), leaving);
+    }
+    const past = this.run.pts.slice(0, Math.max(0, this.run.pts.indexOf(p)));
+    this.leave(leaving);
+    const watched = this.others.find((r) => r.id === p.watched);
+    if (watched) {
+      // the action was the first new thing at an earlier moment of that run: back to watching it
+      this.others = this.others.filter((r) => r !== watched);
+      this.run = watched;
+    } else this.run = { id: this.nextId++, pts: past, end: null, since: p.tick, acted: false };
+    this.repeats = p.watched !== 0;
+    return this.show(simFromClone(p.state));
   }
 
-  private add(kind: RestorePoint['kind'], label: string, sim: Simulation): void {
-    this.pts.push({ id: this.nextId++, kind, label, tick: sim.tick, population: sim.population, state: copyState(sim) });
-    this.trim();
+  /** The first and the last moment of the run on screen that can be gone to, and the moment on screen. */
+  span(sim: Simulation): { from: number; to: number; now: number } {
+    return { from: this.run.pts[0]?.tick ?? sim.tick, to: this.run.end?.tick ?? sim.tick, now: sim.tick };
   }
 
-  private trim(): void {
-    const dropOldest = (kind: RestorePoint['kind'], keep: number) => {
-      let n = this.pts.filter((p) => p.kind === kind).length;
-      while (n-- > keep) this.pts.splice(this.pts.findIndex((p) => p.kind === kind), 1);
+  /**
+   * The way to the moment just before tick `tick` of the run on screen runs, and before whatever the user did at
+   * that very tick. Where the record of the user's actions no longer reaches back far enough (it keeps the newest
+   * LIMITS.interventionLog), only the kept points themselves can be gone to, so `tick` of the result may be
+   * earlier. Null: nothing earlier is kept.
+   */
+  route(tick: number, sim: Simulation): Route | null {
+    const { pts, end } = this.run;
+    const { log, waiting, after } = this.record(sim);
+    const to = Math.min(Math.max(Math.round(tick), pts[0]?.tick ?? sim.tick), end?.tick ?? sim.tick);
+    // a point made after the first of several actions at one tick comes after "just before that tick"
+    const early = (p: RestorePoint): boolean => p.tick < to || (p.tick === to && (p.state.interventionLog.at(-1)?.tick ?? -1) < to);
+    const before = pts.filter(early);
+    let base = before.filter((p) => after(p) >= 0).at(-1);
+    // the world on screen is a moment of this run too, and perhaps nearer
+    if (end && sim.tick <= to && sim.tick > (base?.tick ?? -1)) base = this.make('moment', '', sim);
+    let at = to;
+    if (!base) {
+      base = before.at(-1);
+      if (!base) return null;
+      at = base.tick;
+    }
+    const i = Math.max(0, after(base));
+    let j = i;
+    while (j < log.length && log[j].tick < at) j++;
+    return { base, tick: at, again: log.slice(i, j), later: [...log.slice(j), ...waiting] };
+  }
+
+  /** What the user did in the run on screen, up to its end, and what still waits there to be done again. */
+  private record(sim: Simulation): { log: InterventionRecord[]; waiting: InterventionRecord[]; after: (p: RestorePoint) => number } {
+    const s = this.run.end?.state ?? sim.state;
+    const dropped = s.interventionLogDropped ?? 0;
+    return {
+      log: s.interventionLog,
+      waiting: s.pendingReplay ?? [],
+      // index in `log` of the first thing the user did after the point (below 0: it is no longer in there)
+      after: (p) => (p.state.interventionLogDropped ?? 0) + p.state.interventionLog.length - dropped,
     };
-    dropOldest('action', this.limits.actions);
-    dropOldest('day', this.limits.days);
-    dropOldest('left', 1);
-    let total = 0;
-    for (const p of this.pts) total += p.population;
-    while (total > this.limits.creatures && this.pts.length > 1) total -= this.pts.shift()!.population;
+  }
+
+  /**
+   * The trip has reached its moment: an earlier (or later) one of the run on screen, which is kept to its end.
+   * The world goes on from there as it did, with everything the user did, until the user does something new.
+   */
+  arrive(trip: Trip, leaving: Simulation): Simulation {
+    const { route, sim } = trip;
+    leaving.applyPending(); // what the user did just now belongs to the run being left
+    this.run.end ??= this.make('left', '', leaving);
+    setReplay(sim, route.later);
+    this.repeats = true;
+    this.show(sim);
+    // a long way: keep the moment, so that it is near next time
+    if (route.tick - route.base.tick > sim.config.dayLength / 4) this.add(this.make('moment', '', sim));
+    else this.trim();
+    return sim;
+  }
+
+  // ------------------------------------------------------------------ keeping
+
+  /** The points of the run on screen up to the moment on screen, oldest first. */
+  private past(): RestorePoint[] {
+    const { pts, end } = this.run;
+    if (!end || !this.sim) return [...pts];
+    const now = this.sim.tick;
+    return pts.filter((p) => p.tick < now || (p.tick === now && p.kind !== 'action'));
+  }
+
+  private show(sim: Simulation): Simulation {
+    this.sim = sim;
+    this.lastKey = null;
+    this.dayMark = Math.floor(sim.state.env.day);
+    return sim;
+  }
+
+  /** Another run comes on screen: this one is kept with its end, unless nothing of its own has happened in it. */
+  private leave(sim: Simulation): void {
+    const r = this.run;
+    if (!r.end) {
+      if (!r.acted && sim.tick - r.since < sim.config.dayLength / 2) return;
+      sim.applyPending();
+      r.end = this.make('left', '', sim);
+    }
+    this.others.unshift(r);
+  }
+
+  private make(kind: RestorePoint['kind'], label: string, sim: Simulation): RestorePoint {
+    const watched = kind === 'action' && this.repeats ? (this.run.end ? this.run.id : -1) : 0;
+    return { id: this.nextId++, kind, label, tick: sim.tick, population: sim.population, state: copyState(sim), size: sizeOf(sim.state), watched };
+  }
+
+  private add(p: RestorePoint): void {
+    const pts = this.run.pts;
+    let i = pts.length;
+    while (i > 0 && pts[i - 1].tick > p.tick) i--;
+    pts.splice(i, 0, p);
+    this.trim(p);
+  }
+
+  /** Stay within the limits: drop what is missed least, a point or a whole run. `fresh`: just made, never dropped. */
+  private trim(fresh?: RestorePoint): void {
+    this.others.length = Math.min(this.others.length, this.limits.runs);
+    for (;;) {
+      const runs = [this.run, ...this.others];
+      const all = new Set(runs.flatMap((r) => (r.end ? [...r.pts, r.end] : r.pts)));
+      let total = 0;
+      for (const p of all) total += p.size;
+      if (total <= this.limits.creatures) return;
+      const undo = this.run.pts.filter((p) => p.kind === 'action').slice(-this.limits.undo);
+      const stay = new Set([fresh, this.run.pts[0], ...undo]);
+      let p = this.leastMissed(runs, stay);
+      if (!p && this.others.length) {
+        this.others.pop();
+        continue;
+      }
+      // only what should stay is left: the oldest goes, the newest never
+      p ??= this.run.pts.find((q) => q !== fresh) ?? null;
+      if (!p) return;
+      for (const r of runs) r.pts = r.pts.filter((q) => q !== p);
+    }
+  }
+
+  /**
+   * The point whose loss makes the ways longest least. A moment between it and the next point would be reached
+   * from the point before it: that is (gap before) x (gap after) more ticks in all. Moments long ago are wanted
+   * less often, those of runs that were left less still, so the gaps grow with age but stay in proportion.
+   */
+  private leastMissed(runs: Run[], stay: ReadonlySet<RestorePoint | undefined>): RestorePoint | null {
+    const day = this.sim?.config.dayLength ?? 600;
+    const loss = new Map<RestorePoint, number>();
+    runs.forEach((r, k) => {
+      const now = r.end?.tick ?? this.sim?.tick ?? 0;
+      r.pts.forEach((p, i) => {
+        if (stay.has(p)) return;
+        const before = i ? p.tick - r.pts[i - 1].tick : 4 * day;
+        const after = (r.pts[i + 1]?.tick ?? now) - p.tick;
+        const l = (((before + 1) * (after + 1)) / (Math.max(0, now - p.tick) + 2 * day)) * (k ? 0.25 : 1);
+        loss.set(p, Math.max(l, loss.get(p) ?? 0));
+      });
+    });
+    let least: RestorePoint | null = null;
+    for (const [p, l] of loss) if (!least || l < loss.get(least)!) least = p;
+    return least;
   }
 }

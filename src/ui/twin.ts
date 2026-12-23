@@ -16,8 +16,11 @@ export interface TwinCard {
   readonly el: HTMLElement;
   /** The tick the running comparison parted at (-1: none is running). */
   readonly from: number;
-  /** Offer to compare the user's latest action (null: nothing to offer). */
-  offer(p: RestorePoint | null): void;
+  /**
+   * Offer to compare the user's latest action (null: nothing to offer), and, when the world on screen is a branch
+   * of a run (History.branchPoint), that run as it was: its state does again what the user did later in it.
+   */
+  offer(p: RestorePoint | null, branch: RestorePoint | null): void;
   /** Call now and then while the Overview shows: keeps the twin going and repaints the numbers. */
   update(sim: Simulation): void;
   stop(): void;
@@ -34,6 +37,7 @@ function whatText(p: RestorePoint, more: boolean): string {
 export function createTwinCard(onError: (message: string) => void): TwinCard {
   const el = h('section', { class: 'an-block twin', style: 'display:none', 'aria-label': 'Compare with a world without your action' });
   let offered: RestorePoint | null = null;
+  let branch: RestorePoint | null = null;
   let point: RestorePoint | null = null;
   let worker: Worker | null = null;
   let samples: StatsSample[] = [];
@@ -64,11 +68,15 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     show(Boolean(offered));
     if (!offered) return;
     const p = offered;
+    const b = branch;
+    const go = (q: RestorePoint, text: string) => h('button', { type: 'button', class: 'btn twin-go', onclick: () => start(q) }, icon('compare', 15), text);
     fill(
       el,
       h('h3', { class: 'an-h' }, 'Did it matter?'),
-      h('p', { class: 'twin-note' }, `Your latest change: ${inSentence(p.label)}. A second copy of this world can go on without it, so you see what it changed.`),
-      h('button', { type: 'button', class: 'btn twin-go', onclick: () => start(p) }, icon('compare', 15), 'Compare with a world without it'),
+      b ? h('p', { class: 'twin-note' }, 'You are in a new branch of your run. The run as it was can go on beside it, so you see where they part.') : null,
+      b ? go(b, 'Compare with my run as it was') : null,
+      p !== b ? h('p', { class: 'twin-note' }, `Your latest change: ${inSentence(p.label)}. A second copy of this world can go on without it, so you see what it changed.`) : null,
+      p !== b ? go(p, 'Compare with a world without it') : null,
     );
   };
 
@@ -122,7 +130,7 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
       genes,
       about,
     );
-    chart = new LineChart(chartBox, { height: 110, xFormat: dayTickLabel, xHoverFormat: clockOfDayPos, ariaLabel: 'Creatures in this world and in the world without your action' });
+    chart = new LineChart(chartBox, { height: 110, xFormat: dayTickLabel, xHoverFormat: clockOfDayPos, ariaLabel: p.watched ? 'Creatures in this branch and in your run as it was' : 'Creatures in this world and in the world without your action' });
     if (latest) update(latest);
     // the button just pressed is gone: keep keyboard focus in the card
     if (!usingPointer()) el.querySelector<HTMLElement>('.twin-head .btn')?.focus({ preventScroll: true });
@@ -134,14 +142,17 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     // did anything else after the action? then the twin is a world without all of it
     const later = sim.state.interventionLog.filter((r) => r.tick >= from);
     const more = new Set(later.map((r) => ('stroke' in r.intervention && r.intervention.stroke ? `s${r.intervention.stroke}` : `${r.intervention.kind}:${r.tick}`))).size > 1;
-    const what = whatText(point, more);
+    const run = point.watched !== 0; // the other world is the user's own run
+    const what = run ? '' : whatText(point, more);
+    const [here, there] = run ? ['This branch', 'Your run'] : ['This world', 'Without'];
     const c = compareRuns(sim.state.stats.samples, samples, from);
     const lag = sim.tick - twinTick;
     const key = `${c?.tick ?? -1}:${twinTick}:${more}`;
     if (key === painted) return;
     painted = key;
-    title.textContent = what === 'that' ? 'Without your change' : `Without ${what}`;
-    about.textContent = `The other world is the same up to ${clockOfTick(sim, from).replace(/^Day/, 'day')}, and nobody touches it after that. Chance plays a part too: the longer both run, the more small things differ.`;
+    title.textContent = run ? 'Your run as it was' : what === 'that' ? 'Without your change' : `Without ${what}`;
+    const at = clockOfTick(sim, Math.max(0, from - 1)).replace(/^Day/, 'day');
+    about.textContent = `${run ? `Both are the same up to ${at}. In your run, what you did after that happens as it did` : `The other world is the same up to ${at}, and nobody touches it after that`}. Chance plays a part too: the longer both run, the more small things differ.`;
     const behind = c !== null && lag > 90;
     const text = !c ? 'The other world is being set up. Let time run to see the difference.' : behind ? 'The other world is catching up.' : '';
     if (stateText.textContent !== text) stateText.textContent = text;
@@ -159,7 +170,7 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     const tribe = (id: number) => sim.state.tribes.find((t) => t.id === id)?.name ?? names.get(id) ?? 'Another tribe';
     fill(
       table,
-      h('thead', null, h('tr', null, h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'What')), h('th', { scope: 'col', class: 'twin-a' }, 'This world'), h('th', { scope: 'col', class: 'twin-b' }, 'Without'))),
+      h('thead', null, h('tr', null, h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'What')), h('th', { scope: 'col', class: 'twin-a' }, here), h('th', { scope: 'col', class: 'twin-b' }, there))),
       h(
         'tbody',
         null,
@@ -170,8 +181,8 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
       {
         x: c.ticks.map((t) => dayPosOfTick(sim, t)),
         series: [
-          { name: 'Without', color: COLORS.sand, values: c.popWithout, dash: [4, 3] },
-          { name: 'This world', color: COLORS.sage, values: c.popWith, width: 2 },
+          { name: there, color: COLORS.sand, values: c.popWithout, dash: [4, 3] },
+          { name: here, color: COLORS.sage, values: c.popWith, width: 2 },
         ],
       },
       `${c.tick}`,
@@ -193,9 +204,10 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     get from() {
       return worker && point ? point.tick : -1;
     },
-    offer(p) {
-      if (p?.id === offered?.id) return;
+    offer(p, b) {
+      if (p?.id === offered?.id && b?.id === branch?.id) return;
       offered = p;
+      branch = b;
       paintOffer();
     },
     update,
