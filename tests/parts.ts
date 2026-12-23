@@ -4,11 +4,15 @@
  * Used by vitest.config.ts and checked by tests/ci-parts.test.ts.
  */
 
-/** Seconds a file took in CI on 2026-12-17 (four cores, several files at a time). Update them when they are far off. */
+/**
+ * Seconds a file took in CI on 2026-12-17 (four cores, several files at a time); for the files added since, an estimate
+ * from how long they took next to those. Update them when they are far off.
+ */
 export const SLOW: Readonly<Record<string, number>> = {
   'longrun.test.ts': 84,
+  'preset-dynamics.test.ts': 80,
   'invariants.test.ts': 76,
-  'preset-dynamics.test.ts': 61,
+  'preset-promises.test.ts': 60,
   'longrun-2.test.ts': 53,
   'determinism.test.ts': 45,
   'raid-two-civs.test.ts': 43,
@@ -20,6 +24,7 @@ export const SLOW: Readonly<Record<string, number>> = {
   'core-audit.test.ts': 23,
   'inputs-load.test.ts': 19,
   'persistence.test.ts': 17,
+  'timeline.test.ts': 17,
   'core-verify.test.ts': 16,
   'behavior-invariants.test.ts': 15,
   'spec-requirements.test.ts': 13,
@@ -28,9 +33,19 @@ export const SLOW: Readonly<Record<string, number>> = {
   'brain.test.ts': 11,
   'presets.test.ts': 10,
   'eco-seasons.test.ts': 10,
+  'find.test.ts': 10,
   'agent-shape.test.ts': 9,
+  'save-state.test.ts': 9,
+  'lifelog.test.ts': 9,
+  'story-data.test.ts': 9,
+  'story-tribes.test.ts': 8,
   'eco-verify.test.ts': 8,
   'core-presets-world.test.ts': 8,
+  'save-hostile.test.ts': 7,
+  'stats.test.ts': 7,
+  'creature-nights.test.ts': 6,
+  'events-signal.test.ts': 6,
+  'tribe-books.test.ts': 6,
 };
 const QUICK = 4;
 

@@ -103,7 +103,12 @@ export function scrollByKey(e: KeyboardEvent): void {
   const t = e.target;
   if (!step || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !isEl(t)) return;
   if (t.matches('input:not([type=checkbox]), select, textarea') || t.closest(ARROW_WIDGETS)) return;
-  for (let el: HTMLElement | null = t; el; el = el.parentElement) {
+  const boxes: HTMLElement[] = [];
+  for (let el: HTMLElement | null = t; el; el = el.parentElement) boxes.push(el);
+  // Settings opens with the focus in its head, above the part that scrolls
+  const below = t.closest('.drawer')?.querySelector<HTMLElement>('.drawer-body');
+  if (below && !below.contains(t)) boxes.unshift(below);
+  for (const el of boxes) {
     if (el.scrollHeight <= el.clientHeight || !/auto|scroll/.test(getComputedStyle(el).overflowY)) continue;
     const from = el.scrollTop;
     el.scrollTop += step(el.clientHeight);
