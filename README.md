@@ -90,10 +90,10 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 - `5` Remove food: strip all standing food from the tiles under the circle. Plants grow back over time.
 - `6` Fertilize: make the soil richer, so tiles hold more food and regrow faster. This also repairs overgrazed land.
 - `7` Paint terrain: change the land under the circle to the chosen terrain, including impassable walls and deep water.
-- `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. A button in the options starts it on the whole map instead; a meteor always strikes one spot.
+- `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. The options say in numbers what to expect at that strength and size. A button starts it on the whole map instead; a meteor always strikes one spot.
 - `9` Heal or kill: click a creature to fully heal, feed and rest it (bless), or `Shift`+click it to kill it (smite). Its death is recorded as "Smitten by you", apart from creatures taken away with Remove creatures ("Removed by you").
 
-Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.
+Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Each tool remembers a size of its own: the brushes start small, a disaster starts with a circle that covers a whole camp and its surroundings, and the meteor keeps a separate, smaller size. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.
 
 ### Undo, going back and continuing
 
@@ -239,12 +239,14 @@ A day lasts `dayLength` ticks (default 600) and a season lasts `daysPerSeason` d
 
 Disasters happen at random (`disasterRate`, switched on or off on the start screen), on a preset's schedule or when you trigger one, and there are six kinds:
 
-- drought: regrowth collapses
-- blight: food and soil fertility are destroyed
-- abundance: food blooms
-- plague: agents are infected
-- meteor: everyone in the middle of the impact circle dies and those around it are wounded (at 100% intensity the inner four fifths of the circle is deadly, at 30% a little under half), and the land is scorched into a crater. The map shows a flash, a shockwave and a crater that cools to a scorch mark, with the number killed and injured over it
-- cold snap: the temperature plunges
+- drought: plants grow far slower, the standing ones wither, and thirsty agents need more food. Most agents leave the area within a day; the hungriest may starve
+- blight: nearly all standing plants rot at once, regrowth slows, and the soil loses part of its fertility, a little of it for good
+- abundance: the area fills with food, plants grow up to three times as fast, and the pause between two births is shorter, so a crowd gathers and grows
+- plague: a share of the agents inside falls ill at once, and the area stays contagious as long as it lasts. The weak and the old die first, and the others end up immune for a few days
+- meteor: everyone in the middle of the impact circle dies and those around it are wounded (at 100% intensity the inner four fifths of the circle is deadly, at 30% a little under half), and the land is scorched into a crater. A camp it hits loses half to all of its stored food. The map shows a flash, a shockwave and a crater that cools to a scorch mark, with the number killed and injured over it
+- cold snap: the temperature plunges, so agents burn more food to keep warm, and plants freeze
+
+Intensity decides how much. Up to 40% a drought, a blight or a cold snap only slows growth; above that it also withers the plants that stand there, and from 80% on hardly any are left after a day. On the whole map, where nobody can walk away, these three wither half as much, and a plague starts with a quarter of the share that falls ill in a circle. The world's own droughts, blights and cold snaps stay between 40% and 70%.
 
 On the map each local disaster is a tinted, outlined circle with a texture for its kind, and its label counts the deaths in the area that are credited to it ("Drought: 12 starved"; where disasters overlap, to the strongest one). The label stays for a few seconds after the disaster is over.
 

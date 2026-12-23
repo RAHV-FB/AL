@@ -10,9 +10,10 @@ function pct(share: number): string {
   return `${share < 0.095 ? Math.round(share * 100) : Math.round(share * 20) * 5}%`;
 }
 
-/** "2.4 times as fast", or the same speed when nothing changes. */
+/** "2.4 times as fast". */
 function times(factor: number): string {
-  return `${factor.toFixed(1).replace(/\.0$/, '')} times as fast`;
+  const n = factor.toFixed(1).replace(/\.0$/, '');
+  return n === '2' ? 'twice as fast' : `${n} times as fast`;
 }
 
 /** How creatures take a drought, blight or cold snap that costs this share of the plants per day. */
@@ -35,7 +36,7 @@ export function disasterOutlook(kind: DisasterKind, intensity: number, radius: n
     case 'blight':
       return `Nearly all plants rot at once and grow back ${slower}. The soil loses ${pct(f.soil)} of its fertility, ${pct(f.soilForGood)} for good. ${response(Math.max(f.lostPerDay, 0.1))}`;
     case 'bloom':
-      return `The circle fills with food. Plants grow ${times(f.growth)}, and parents are ready for another child ${times(f.births)}. Expect a crowd.`;
+      return `The circle fills with food. Plants grow ${times(f.growth)}, and parents can have their next child in ${pct(1 / f.births)} of the usual time. Expect a crowd.`;
     case 'plague':
       return `About ${pct(f.caught)} of the creatures there fall ill at once, and the ground stays contagious. Many flee. The weak and the old die first; the others end up immune for about 5 days.`;
     case 'meteor':

@@ -67,11 +67,12 @@ describe('preset populations and tribes', () => {
           if (pop.tribe === 'new') {
             const t = sim.getTribe(tid)!;
             expect(t.name).toBe(pop.tribeName);
-            expect(t.members).toBe(n);
+            // (some experiments add members of another build to a tribe that was just founded)
+            expect(t.members).toBe(n + sc.populations.reduce((sum, p) => sum + (p.tribe === tid ? p.count : 0), 0));
             expect(t.founderId).toBe(group[0].id);
             expect(sim.passableAt(t.homeX, t.homeY)).toBe(true);
             expect(Math.hypot(t.homeX - pop.x, t.homeY - pop.y)).toBeLessThan(pop.radius + 3 * ts);
-          } else expect(tid).toBe(NONE);
+          } else expect(tid).toBe(typeof pop.tribe === 'number' ? pop.tribe : NONE);
         }
         expect(agents.length).toBe(k);
         expect(sim.state.tribes.length).toBe(sc.populations.filter((p) => p.tribe === 'new').length);
@@ -189,6 +190,28 @@ describe('preset worlds', () => {
         if (rock >= 4) ridgeRows++;
       }
       expect(ridgeRows / w.height, `seed ${seed}`).toBeGreaterThan(0.4);
+    }
+  });
+
+  it('plague-island: five tribes on five islands that only shallow crossings join (10 seeds)', () => {
+    const sc = getScenario('plague-island');
+    const cfg = { ...DEFAULT_CONFIG, ...sc.config };
+    const camps = sc.populations.filter((p) => p.tribe === 'new');
+    expect(camps).toHaveLength(5);
+    for (let seed = 1; seed <= 10; seed++) {
+      const w = generateWorld({ ...cfg, seed }, new Rng(seed, 1), sc.world);
+      const dry = (i: number) => passable(w, i) && w.terrain[i] !== TERRAIN.Water;
+      const homes = camps.map((c) => {
+        const q = findPassableInWorld(w, c.x, c.y, 4000, true)!;
+        return Math.floor(q.y / w.tileSize) * w.width + Math.floor(q.x / w.tileSize);
+      });
+      homes.forEach((home, k) => {
+        const island = flood(w, [home], dry);
+        expect(island.reduce((n, v) => n + v, 0), `seed ${seed}: island ${k + 1} is big enough to live on`).toBeGreaterThan(800);
+        expect(homes.filter((h) => island[h]), `seed ${seed}: dry land between two camps`).toEqual([home]);
+      });
+      const onFoot = flood(w, [homes[0]], (i) => passable(w, i));
+      expect(homes.every((h) => onFoot[h]), `seed ${seed}: an island without a crossing`).toBe(true);
     }
   });
 
