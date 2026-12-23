@@ -182,7 +182,9 @@ button.tri-row:focus-visible {
     position: absolute;
     inset: 0;
   }
+  /* taller to the finger, without pushing the lines of the sentence apart */
   .name-link {
-    padding: 5px 0;
+    margin: -6px 0;
+    padding: 6px 0;
   }
 }

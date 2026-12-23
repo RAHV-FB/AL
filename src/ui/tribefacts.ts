@@ -15,7 +15,7 @@ import { dayOfTick, dayPosOfTick, landShare, shareText, tribeRelations } from '.
 import { geneChanges } from './evolution';
 import type { ChartMark } from './marks';
 import { endCause } from './mytribe';
-import { agentName, linkNames, listed, say, tribeName, type Line, type Piece } from './namelinks';
+import { agentName, lineText, linkNames, listed, say, tribeName, type Line, type Piece } from './namelinks';
 import { storyPerson, wholeDays } from './story';
 
 /** Another tribe (NONE: creatures without a tribe) and what there was between the two. */
@@ -40,6 +40,7 @@ export interface TribeFacts {
   tiesNote: string;
   /** The tribe it split from, then those that split from it. */
   family: TieRow[];
+  /** Notable members: "Founder", the name, and what follows it (", 9 days old", " died of old age on day 8"). */
   people: { what: string; who: Piece; more: string }[];
   /** Food and land. Empty once they are gone. */
   food: Line[];
@@ -240,14 +241,20 @@ function relationsLine(sim: Simulation, t: Tribe): Line {
   return say`They are ${listed(parts, parts.length > 1 ? ', and ' : '')}.`;
 }
 
-/** Why a tribe that is gone ended (empty when its books do not say): the sentence of "My tribe", with its names as links. */
+/** Why a tribe that is gone ended (empty when its books do not say): the words of "My tribe", with the names as links. */
 function endLine(sim: Simulation, t: Tribe): Line {
   const why = endCause(t);
   const end = tribeEnd(t);
   if (!why || !end) return [];
-  const named = [end.killer?.id, end.last.to?.id].filter((id): id is TribeId => id !== undefined && id !== NONE);
-  return cap(linkNames(sim, `${why}.`, [], named));
+  const { killer, last } = end;
+  const line = cap(linkNames(sim, `${why}.`, [], [killer?.id ?? NONE, last.to?.id ?? NONE]));
+  // who killed many of them belongs here, even when the last ones died of something else
+  if (!killer || killer.id === NONE || why.includes(killer.name) || killer.n * 4 < deathsOf(t.books!)) return line;
+  return say`${line} ${cap(tribeName(sim, killer.id, killer.name))} killed ${fmt(killer.n)} of them in all.`;
 }
+
+/** Why it ended in plain text, for a list: "Of the last 6, 5 died in fights, 1 left." */
+export const endText = (sim: Simulation, t: Tribe): string => lineText(endLine(sim, t));
 
 function sizeLines(sim: Simulation, t: Tribe, own: readonly Agent[]): Line[] {
   const dl = dayLength(sim);
@@ -398,7 +405,7 @@ function notable(sim: Simulation, t: Tribe, own: readonly Agent[], records: read
     const p = storyPerson(sim, t.founderId);
     const now = p.alive ? sim.getAgent(t.founderId)?.tribeId : undefined;
     const left = now !== undefined && now !== t.id ? (now === NONE ? ', now without a tribe' : `, now with the ${(sim.getTribe(now)?.name ?? '').replace(/^the\s+/i, '')}`) : '';
-    out.push({ what: 'Founder', who: agentName(sim, t.founderId), more: `${p.fate}${left}` });
+    out.push({ what: 'Founder', who: agentName(sim, t.founderId), more: `${p.alive ? ',' : ''} ${p.fate}${left}` });
   }
   const best = <T>(list: readonly T[], value: (x: T) => number): T | undefined => {
     let top: T | undefined;
@@ -409,16 +416,16 @@ function notable(sim: Simulation, t: Tribe, own: readonly Agent[], records: read
   const age = (l: LineageRecord): number => (l.deathTick === -1 ? sim.tick : l.deathTick) - l.birthTick;
   if (own.length) {
     const a = best(own, (x) => x.age)!;
-    out.push({ what: 'Oldest', who: agentName(sim, a.id, a.name), more: `${wholeDays(a.age, dl)} old` });
+    out.push({ what: 'Oldest', who: agentName(sim, a.id, a.name), more: `, ${wholeDays(a.age, dl)} old` });
   } else {
     const l = best(records, age);
-    if (l) out.push({ what: 'Longest life', who: agentName(sim, l.id), more: wholeDays(age(l), dl) });
+    if (l) out.push({ what: 'Longest life', who: agentName(sim, l.id), more: `, ${wholeDays(age(l), dl)}` });
   }
   const parent = best(records, (l) => l.offspring);
-  if (parent && parent.offspring > 1) out.push({ what: 'Most children', who: agentName(sim, parent.id), more: `${count(parent.offspring, 'child', 'children')}${own.length ? dead(parent.id) : ''}` });
+  if (parent && parent.offspring > 1) out.push({ what: 'Most children', who: agentName(sim, parent.id), more: `, ${count(parent.offspring, 'child', 'children')}${own.length ? dead(parent.id) : ''}` });
   const kills = (l: LineageRecord): number => sim.getAgent(l.id)?.stats.kills ?? l.story?.stats.kills ?? 0;
   const fighter = best(records, kills);
-  if (fighter && kills(fighter) > 1) out.push({ what: 'Most kills', who: agentName(sim, fighter.id), more: `${fmt(kills(fighter))} killed${own.length ? dead(fighter.id) : ''}` });
+  if (fighter && kills(fighter) > 1) out.push({ what: 'Most kills', who: agentName(sim, fighter.id), more: `, ${fmt(kills(fighter))} killed${own.length ? dead(fighter.id) : ''}` });
   return out;
 }
 

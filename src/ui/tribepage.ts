@@ -11,14 +11,14 @@ import { COLORS, LineChart } from './charts';
 import { fmtInt, h, icon, plural, store } from './dom';
 import { renderMarkKey, type EventMark } from './marklist';
 import { writeLine, type Line, type NameOpener } from './namelinks';
-import { flowSeries, sizeSeries, tribeFacts, tribeMarks, type TieRow, type TribeFacts } from './tribefacts';
+import { endText, flowSeries, sizeSeries, tribeFacts, tribeMarks, type TieRow, type TribeFacts } from './tribefacts';
 
 export interface TribePageOptions extends NameOpener {
   /** Show a tribe's camp on the map (where it was, for a tribe that is gone). */
   onCamp(t: Tribe): void;
   /** Leave the page of one tribe for the list of all. */
   onAll(): void;
-  /** One more button beside "Show the camp on the map". */
+  /** One more button beside "Show their camp". */
   extra?(): { el: HTMLElement; update(t: Tribe): void };
 }
 
@@ -120,7 +120,7 @@ export function createTribePage(root: HTMLElement, o: TribePageOptions): TribePa
     const old = sim.state.tribes.filter((t) => t.extinctTick !== -1).sort((a, b) => b.extinctTick - a.extinctTick || b.id - a.id);
     setText(indexNote, now.length || old.length ? 'Choose a tribe to read about it.' : sim.config.tribesEnabled ? 'There are no tribes yet.' : 'Tribes are turned off in this run.');
     place(living, now.map((s) => item(sim.getTribe(s.id)!, `${plural(s.members, 'member')}, founded on day ${dayOfTick(sim, sim.getTribe(s.id)!.foundedTick)}.`)));
-    place(gone, old.map((t) => item(t, `Gone since day ${dayOfTick(sim, t.extinctTick)}. Founded on day ${dayOfTick(sim, t.foundedTick)}, ${fmtInt(t.peakMembers)} at their largest.`)));
+    place(gone, old.map((t) => item(t, `Day ${dayOfTick(sim, t.foundedTick)} to day ${dayOfTick(sim, t.extinctTick)}, ${plural(t.peakMembers, 'member')} at most. ${endText(sim, t)}`.trim())));
     goneTitle.hidden = gone.hidden = !old.length;
     for (const [id, it] of items) if (!it.li.isConnected) items.delete(id);
   };
@@ -214,7 +214,7 @@ export function createTribePage(root: HTMLElement, o: TribePageOptions): TribePa
     setText(name, t.name);
     badge.hidden = !f.gone;
     lines(lead, f.lead, o);
-    setText(camp, f.gone ? 'Show where their camp was' : 'Show the camp on the map');
+    setText(camp, f.gone ? 'Show where their camp was' : 'Show their camp');
     extra?.update(t);
 
     setText(doing.title, f.gone ? 'How they fared' : 'How they are doing');
@@ -243,7 +243,7 @@ export function createTribePage(root: HTMLElement, o: TribePageOptions): TribePa
       people,
       f.people.map((p) => {
         const row = keyed(people, p.what, () => h('div', { class: 'insp-row tri-person' }, h('span', { class: 'insp-row-label' }, p.what), h('span', { class: 'tri-who' })));
-        writeLine(row.lastElementChild as HTMLElement, [p.who, { text: `, ${p.more}` }], o);
+        writeLine(row.lastElementChild as HTMLElement, [p.who, { text: p.more }], o);
         return row;
       }),
     );

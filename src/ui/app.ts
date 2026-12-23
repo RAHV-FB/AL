@@ -2769,8 +2769,10 @@ export class App {
         );
     } else if (this.hoverTribe !== NONE && sim.getTribe(this.hoverTribe)) {
       const t = sim.getTribe(this.hoverTribe)!;
-      key = `n|${t.id}|${t.members}`;
-      build = () => fill(card, h('div', { class: 'hc-name' }, h('span', { class: 'hc-dot', style: tribeSwatchStyle(t.hue) }), t.name), h('div', { class: 'hc-sub' }, `${plural(t.members, 'member')}. Click to read about them.`));
+      let n = 0;
+      for (const m of sim.state.agents) if (m.alive && m.tribeId === t.id) n++;
+      key = `n|${t.id}|${n}`;
+      build = () => fill(card, h('div', { class: 'hc-name' }, h('span', { class: 'hc-dot', style: tribeSwatchStyle(t.hue) }), t.name), h('div', { class: 'hc-sub' }, `${plural(n, 'member')}. Click to read about them.`));
     } else if (this.view.overlay !== 'none') {
       const w = this.camera.screenToWorld(this.pointer.x, this.pointer.y);
       const i = sim.tileIndex(w.x, w.y);
