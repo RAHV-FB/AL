@@ -235,6 +235,9 @@ export function infect(sim: Simulation, agent: Agent, virulence: number): boolea
   agent.virulence = v;
   agent.diseaseHp = undefined;
   pushHistory(sim, agent, `Fell ill (strain virulence ${v.toFixed(2)})`);
+  // the books of the statistics (per sample) and of this epidemic
+  const c = sim.state.stats.counters;
+  c.infections = (c.infections ?? 0) + 1;
   if (ep.cases !== undefined) ep.cases++;
   return true;
 }
@@ -278,12 +281,15 @@ function spread(sim: Simulation, src: Agent, cfgV: number): number {
   return n;
 }
 
-function recover(sim: Simulation, a: Agent): void {
+/** End an infection as the body itself does: healed of it, immune for a while, and counted as recovered. */
+export function recover(sim: Simulation, a: Agent): void {
   a.infection = 0;
   a.virulence = 0;
   a.diseaseHp = undefined;
   a.immuneTicks = Math.round(DISEASE.immuneMin + sim.rng.next() * (DISEASE.immuneMax - DISEASE.immuneMin));
   pushHistory(sim, a, 'Recovered from illness (immune for a while)');
+  const c = sim.state.stats.counters;
+  c.recoveries = (c.recoveries ?? 0) + 1;
   const ep = epidemicState(sim);
   if (ep.recovered !== undefined) ep.recovered++;
 }

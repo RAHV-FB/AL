@@ -40,7 +40,7 @@ import { LIMITS, SAVE_VERSION, TERRAIN_INFO } from './constants';
 import { findPassableInWorld } from './world';
 import { expressTraits } from './genetics';
 import { DAY_START, initEnvironment } from './ecology';
-import { createStatsState } from './stats';
+import { createStatsState, deriveAdded } from './stats';
 import { normalizeIntervention } from './interventions';
 import { NAV } from './pathfinding';
 import { ROUTE } from './steering';
@@ -1193,17 +1193,29 @@ const SAMPLE_NUM_KEYS = [
   'tick', 'population', 'births', 'deaths', 'avgHealth', 'avgEnergy', 'avgHunger', 'avgAge', 'totalFood',
   'avgFertility', 'infected', 'tribeCount', 'meanGeneration', 'maxGeneration', 'fights', 'shares',
 ] as const;
+/** Averages over the living creatures: missing (NaN) in a sample with nobody alive; older saves stored 0. */
+const SAMPLE_AVERAGES = new Set<string>(['avgHealth', 'avgEnergy', 'avgHunger', 'avgAge', 'meanGeneration']);
+/** Counts that older saves do not have (absent stays absent). */
+const SAMPLE_NEW_COUNTS = ['added', 'infections', 'recoveries', 'immune'] as const;
 
 function sanitizeSample(e: unknown, r: Repairs): Obj | null {
   if (!isObj(e)) return null;
-  for (const k of SAMPLE_NUM_KEYS) e[k] = num(r, 'stats.samples', e[k] ?? 0, 0, -1e15, 1e15);
+  const missing = (v: unknown) => e.population === 0 && (v === 0 || v === undefined || Number.isNaN(v));
+  for (const k of SAMPLE_NUM_KEYS) e[k] = SAMPLE_AVERAGES.has(k) && missing(e[k]) ? NaN : num(r, 'stats.samples', e[k] ?? 0, 0, -1e15, 1e15);
+  for (const k of SAMPLE_NEW_COUNTS) if (e[k] !== undefined) e[k] = num(r, 'stats.samples', e[k], 0, 0, BIG);
   e.deathsByCause = causeRecord(r, 'stats.samples', e.deathsByCause);
-  e.geneMeans = fixedNumArray(r, 'stats.samples', e.geneMeans, GENE_COUNT, 0, -1e15, 1e15);
-  e.geneStd = fixedNumArray(r, 'stats.samples', e.geneStd, GENE_COUNT, 0, -1e15, 1e15);
+  const perGene = (v: unknown) =>
+    Array.isArray(v) && v.length === GENE_COUNT && v.every(missing) ? new Array<number>(GENE_COUNT).fill(NaN) : fixedNumArray(r, 'stats.samples', v, GENE_COUNT, 0, -1e15, 1e15);
+  e.geneMeans = perGene(e.geneMeans);
+  e.geneStd = perGene(e.geneStd);
   e.geneHist = fixedNumArray(r, 'stats.samples', e.geneHist, GENE_COUNT * HIST_BINS, 0, -1e15, 1e15);
   e.tribePops = list(r, 'stats.samples', e.tribePops ?? [], 10_000, false, (p) =>
     Array.isArray(p) && p.length === 2 && isInt(p[0]) && isFiniteNum(p[1]) ? p : null,
   );
+  if (e.byTribe !== undefined)
+    e.byTribe = list(r, 'stats.samples', e.byTribe, 10_000, false, (g) =>
+      Array.isArray(g) && g.length === 3 && isInt(g[0]) && isFiniteNum(g[1]) && Array.isArray(g[2]) && g[2].length === GENE_COUNT && g[2].every(isFiniteNum) ? g : null,
+    );
   e.roles = roleRecord(r, 'stats.samples', e.roles ?? {});
   e.actions = actionRecord(r, 'stats.samples', e.actions ?? {});
   return e;
@@ -1219,8 +1231,9 @@ function sanitizeStats(raw: unknown, r: Repairs): StatsState {
   for (const [k, v] of Object.entries(def)) if (!has(raw, k)) raw[k] = v;
   raw.sampleInterval = int(r, 'stats.sampleInterval', raw.sampleInterval, def.sampleInterval, 1, 1_000_000);
   raw.samples = list(r, 'stats.samples', raw.samples, LIMITS.statSamples, true, (e) => sanitizeSample(e, r));
+  deriveAdded(raw.samples as StatsState['samples'], raw.sampleInterval as number);
   const c = isObj(raw.counters) ? raw.counters : (r.fix('stats.counters'), { ...def.counters } as unknown as Obj);
-  for (const k of ['births', 'deaths', 'fights', 'shares']) c[k] = num(r, 'stats.counters', c[k] ?? 0, 0, 0, BIG);
+  for (const k of ['births', 'deaths', 'added', 'infections', 'recoveries', 'fights', 'shares']) c[k] = num(r, 'stats.counters', c[k] ?? 0, 0, 0, BIG);
   c.deathsByCause = causeRecord(r, 'stats.counters', c.deathsByCause);
   raw.counters = c;
   const t = isObj(raw.totals) ? raw.totals : (r.fix('stats.totals'), { ...def.totals } as unknown as Obj);

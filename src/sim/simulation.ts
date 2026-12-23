@@ -435,6 +435,10 @@ export class Simulation {
         const pr = this.lineageById.get(pid);
         if (pr) pr.offspring++;
       }
+    } else if (this.state.stats.samples.length > 0) {
+      // not born here: added by the user or by the experiment's script (the founders come before the first sample)
+      const c = this.state.stats.counters;
+      c.added = (c.added ?? 0) + 1;
     }
     if (this.stepping && !this.intervening) this.pendingBirths.push(agent);
     else {
