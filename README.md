@@ -112,6 +112,15 @@ One tribe can be yours. Click the flag beside it in the list of tribes, or "Make
 - You are told when it goes to war or makes peace, splits, loses a third of its members within a day, becomes the largest tribe, is down to fewer than five, dies out, or is the last tribe left, each time with the cause: "The Wolf Pack are gone: 61 of 62 died in fights". Settings, Pop-up notices turns this off. When your tribe splits, the larger part stays yours.
 - The choice belongs to the world: it is saved with it and survives Undo and going back in time. It never affects the simulation, and another world starts without one.
 
+### Somebody to care about
+
+The Creature tab tells a life. Under what the creature is doing now comes its story from birth, day by day, with the names in it to click, then its family. Why it does what it does, its friends and enemies, its genes and its skills are folded. The dead keep their story: the 1,500 who died last, those with many children longer, and favorites with their parents and children for good.
+
+- Find a creature: with nobody selected, or after "Find another", the tab lists all creatures. Search by name (this also finds the dead), choose a tribe, who (hungry, ill, hurt, old, favorites, dead) and an order (age, children, living descendants, kills, food shared). Above the list stand your favorites and the records of this world. The arrow keys move through it, and `Enter` opens a creature.
+- The star makes a creature a favorite. It has a small gold star on the map, a notice tells what happens to it (a child, a fight, hunger, an illness, its death), and when it dies you can go on with one of its living children. Favorites belong to their world and are saved with it. They change nothing in the simulation.
+- Feeding and healing are answered: "You brought food to 23 of the Simlyiarari. 10 of them were starving.", "Kru is healed and fed. Before: health 48%, hunger 75%." The food shows on the map where it falls and a healed creature glows for a moment. Both stay in the life story, with what came of them.
+- "Who needs help", the last line of Now in the Overview, counts the starving, the ill and the badly hurt. A click goes to the one worst off.
+
 ### Undo, going back and continuing
 
 - **Undo** (the curved arrow in the top bar, `Ctrl`+`Z`, or the button in a notice) takes back the last thing you did to the world: a disaster, a kill, a brush stroke, a changed setting. The world returns to the moment just before it, creatures and random numbers included, and goes on as if you had never done it. Where the map itself shows what you did (a meteor, new creatures, painted land), the arrow lights up for a moment instead of a notice that would cover the place.

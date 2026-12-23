@@ -34,6 +34,7 @@ import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touche
 import { openedWords } from './loadnote';
 import { carryFavorites, isFavorite, setFavorite } from './favorites';
 import { FavoriteDesk } from './favnews';
+import type { Query } from './find';
 import { creatureStory, deathPhrase } from './story';
 import { createNeedsCard, type NeedsCard } from './needs';
 import { carryMyTribe } from './mytribe';
@@ -1833,11 +1834,19 @@ export class App {
   /** Select an agent (-1 clears). `fromMap`: a click on the map, which also opens the side panel. */
   select(id: number, fromMap = false): void {
     this.view.selectedId = id;
+    this.inspector.showSelected();
     if (this.followId !== -1 && this.followId !== id) this.stopFollow();
     // not over the place a tool is being aimed at: on a phone the panel takes half of the map
     if (id !== -1 && fromMap && (this.tool.id === 'inspect' || !mediaMatches(SHEET_QUERY))) this.revealSide();
     if (id !== -1 && this.tab !== 'inspector') this.setTab('inspector');
     else this.updatePanel('inspector', true);
+  }
+
+  /** Open the list of creatures in the Creature tab, with this asked for: `{ tribe: 3 }`, `{ who: 'ill' }` (find.ts). */
+  findCreatures(q: Partial<Query> = {}): void {
+    this.revealSide();
+    this.inspector.openList(q);
+    this.setTab('inspector');
   }
 
   /** Select an agent and move the camera to it (zooming in when far out), without following. */
@@ -2879,6 +2888,7 @@ export class App {
       return;
     }
     this.revealSide();
+    this.inspector.showSelected(); // the list of creatures may be open
     this.setTab('inspector');
     this.updatePanel('inspector', true);
     const pane = this.panes.get('inspector')!;

@@ -89,8 +89,8 @@ export interface CreatureStory {
   grandchildren: StoryPerson[];
   /** How many children it ever had (more than are listed once very old records were let go). */
   childCount: number;
-  /** Children, grandchildren and so on. `later` are those alive who come after its children, the nearest first. */
-  descendants: { living: number; total: number; later: AgentId[] };
+  /** Children, grandchildren and so on: how many ever, and those alive, the nearest first. */
+  descendants: { living: number; total: number; ids: AgentId[] };
   /** Who its story goes on with: its youngest living child, or else a living one of the next generation that has any. */
   heir: StoryPerson | null;
   friends: StoryPerson[];
@@ -196,10 +196,9 @@ export function childrenOf(sim: Simulation, id: AgentId): readonly LineageRecord
 export function descendantsOf(sim: Simulation, id: AgentId): CreatureStory['descendants'] {
   const { children } = registryOf(sim);
   const seen = new Set<AgentId>([id]);
-  const later: AgentId[] = [];
-  let living = 0;
+  const ids: AgentId[] = [];
   let next = [id];
-  for (let depth = 1; next.length; depth++) {
+  while (next.length) {
     const now = next;
     next = [];
     for (const p of now) {
@@ -207,13 +206,11 @@ export function descendantsOf(sim: Simulation, id: AgentId): CreatureStory['desc
         if (seen.has(c.id)) continue;
         seen.add(c.id);
         next.push(c.id);
-        if (c.deathTick !== -1) continue;
-        living++;
-        if (depth > 1) later.push(c.id);
+        if (c.deathTick === -1) ids.push(c.id);
       }
     }
   }
-  return { living, total: seen.size - 1, later };
+  return { living: ids.length, total: seen.size - 1, ids };
 }
 
 export function storyPerson(sim: Simulation, id: AgentId): StoryPerson {
@@ -432,7 +429,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
 
   const descendants = descendantsOf(sim, id);
   const living = kids.filter((c) => c.deathTick === -1);
-  const heir = living.length ? living.reduce((p, c) => (c.birthTick >= p.birthTick ? c : p)).id : descendants.later[0];
+  const heir = living.length ? living.reduce((p, c) => (c.birthTick >= p.birthTick ? c : p)).id : descendants.ids[0];
   const tribe = sim.getTribe(a ? a.tribeId : rec.tribeId);
   const genes = a ? a.genes : (kept?.genes ?? null);
   const ties = (sign: 1 | -1): AgentId[] =>
