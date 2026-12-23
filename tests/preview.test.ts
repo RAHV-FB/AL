@@ -80,6 +80,18 @@ describe('LivingPreview', () => {
     expect(p.living.sim).toBeNull();
   });
 
+  it('stands still for a world that was changed before its first step: a twin would not have the change', () => {
+    const shown = world();
+    shown.enqueue({ kind: 'disaster', disaster: 'plague', x: 100, y: 100, radius: 100, intensity: 1, duration: 100 });
+    const p = page();
+    p.run(shown, SETTLED * 2);
+    expect(p.made).not.toHaveBeenCalled();
+    shown.applyPending();
+    expect(shown.tick).toBe(0);
+    p.run(shown, SETTLED * 2);
+    expect(p.made).not.toHaveBeenCalled();
+  });
+
   it('never moves with reduced motion', () => {
     const p = page();
     p.run(world(), SETTLED * 3, true);
