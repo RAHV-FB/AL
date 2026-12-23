@@ -110,6 +110,9 @@ const KEEP_EVERY_MS = 20_000;
 const KEEP_SOON_MS = 5_000;
 /** But a copy holds the picture for a moment, longer in a crowded world: this many times as long goes by before the next. */
 const KEEP_REST = 200;
+/** While time stands still there is nothing to hold up. */
+const KEEP_PAUSED_MS = 1_000;
+const KEEP_PAUSED_REST = 20;
 /** Runs shorter than this (ticks) that nobody touched are not worth keeping. */
 const KEEP_MIN_TICKS = 150;
 /** Least time between two notices about simulation events (ms). */
@@ -1726,7 +1729,7 @@ export class App {
       return;
     }
     if (this.tripUndo) {
-      this.goBackTo(this.history.beforeDeed(trip.sim, this.tripUndo).id);
+      this.goBackTo(this.history.beforeDeed(trip, this.tripUndo, this.sim).id);
       return;
     }
     const mark = this.tripMark;
@@ -1926,13 +1929,16 @@ export class App {
     };
   }
 
-  /** Is it time for the next copy? Leaving the page makes one of its own: these are for a browser that ends without a word. */
+  /**
+   * Is it time for the next copy? Leaving the page makes one of its own: these are for a browser that ends without a
+   * word, or closes the page while it is busy (Chrome waits for half a second, then the page never hears of it).
+   */
   private keepDue(now: number): boolean {
     const since = now - this.lastKept;
     if (since >= KEEP_EVERY_MS) return true;
-    if (since < Math.max(KEEP_SOON_MS, this.keepCost * KEEP_REST)) return false;
-    const { sim } = this;
-    return this.keptTick === -1 || Math.abs(sim.tick - this.keptTick) >= sim.config.dayLength || userKey(sim.state) !== this.keptKey;
+    const { sim, running } = this;
+    if (since < (running ? Math.max(KEEP_SOON_MS, this.keepCost * KEEP_REST) : Math.max(KEEP_PAUSED_MS, this.keepCost * KEEP_PAUSED_REST))) return false;
+    return this.keptTick === -1 || Math.abs(sim.tick - this.keptTick) >= (running ? sim.config.dayLength : 1) || userKey(sim.state) !== this.keptKey;
   }
 
   /** A "Back to my world" button for the notice about a world that just replaced it (none: there was no run worth keeping). */

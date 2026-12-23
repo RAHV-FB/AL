@@ -7484,6 +7484,41 @@ try {
       assert(/They dropped a meteor on it on day 1\. Watch what happens\./.test(box) && !/12345/.test(box), box);
       assert(/The sender dropped a meteor here(: \d+ killed|\. Nobody was killed)\./.test(got.text) && got.x > 0.2 && got.x < 0.8 && got.y > 0.2 && got.y < 0.8, JSON.stringify(got));
     });
+    await check('a world from a link that is opened again still knows what its sender did: the log says so, and it is nothing to take back', async () => {
+      const { ctx, p } = await openPage(1280, 800, 'url', '#run=eden&seed=7&rules=2&log=zq1YqU7Iy1FHKUbKKjlZKUdIxNzDQMdExsTDQMTEw0DEz0DHUMYyNrQUA');
+      page = p;
+      try {
+        await waitFor(() => document.querySelector('.modal.confirm'));
+        await page.locator('.modal.confirm .btn.primary').click();
+        await ev(() => {
+          const a = window.app;
+          a.setPaused(true);
+          for (let i = 0; i < 3000 && a.sim.state.pendingReplay?.length; i++) a.sim.step();
+          a.safeStep(20);
+        });
+        const look = () =>
+          ev(() => {
+            const a = window.app;
+            a.setPaused(true);
+            a.setTab('events');
+            a.toggleBackMenu(true);
+            const log = document.querySelector('.pane.on, .pane.active, .side').textContent;
+            const got = { done: a.sim.state.interventionLog.length, sender: (log.match(/The sender (?!of)/g) ?? []).length, you: (log.match(/\bYou (?:added|dropped|built|started|placed)/g) ?? []).length, back: document.querySelectorAll('.back-menu .back-action').length };
+            a.toggleBackMenu(false);
+            return got;
+          });
+        const before = await look();
+        assert(before.done > 0 && before.sender > 0 && before.you === 0 && before.back === 0, `before: ${JSON.stringify(before)}`);
+        await page.goto(url); // (without the link in the address)
+        await page.locator('.st-kept .st-kept-go').first().click();
+        await waitFor(() => !window.app.startOpen);
+        const after = await look();
+        assert(JSON.stringify(after) === JSON.stringify(before), `opened again: ${JSON.stringify(after)}, before: ${JSON.stringify(before)}`);
+        return JSON.stringify(after);
+      } finally {
+        await ctx.close();
+      }
+    });
     await check('on a phone, Back closes the question of a link as Esc does: with its changes; a single step on the quick way ends it', async () => {
       const { ctx, p } = await openPage(390, 664, 'url', '#run=eden&seed=7&rules=2&log=zq1YqU7Iy1FHKUbKKjlZKUdIxNzDQMdExsTDQMTEw0DEz0DHUMYyNrQUA', { hasTouch: true, isMobile: true });
       page = p;

@@ -103,6 +103,7 @@ let letGo: (() => void) | null = null;
 
 /** This tab now runs the world in slot `id`, and no longer the one before: see openElsewhere(). */
 export function holdSlot(id: string): void {
+  void db(); // open from now on: a page that came with a link and is left soon could not wait for it
   letGo?.();
   current = id;
   const over = new Promise<void>((resolve) => (letGo = resolve));

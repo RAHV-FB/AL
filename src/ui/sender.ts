@@ -62,9 +62,6 @@ export function whoDid(sim: Simulation, ev: Told, text: string): string {
   return text.replace(/(^|[.!?] )Your (plague|meteor|drought|blight|abundance|cold snap)\b/, (was, before: string, noun: string) => (sentDisaster(sim, ev, noun) ? `${before}The sender's ${noun}` : was));
 }
 
-/** Did whoever watches this world do what was done at this tick (and not the maker of its link)? */
-export const isOwn = (sim: Simulation, tick: number): boolean => !sent.get(sim)?.keys.has(tick);
-
 /** Did whoever watches this world do something in it (and not only the maker of its link)? */
 export function ownDeeds(sim: Simulation): boolean {
   const { interventionLog, interventionLogDropped } = sim.state;
