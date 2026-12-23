@@ -116,12 +116,14 @@ export function compareRows(c: Comparison, tribeName: (id: TribeId) => string): 
 /** One sentence that says what the user's action has changed so far, for `what` such as "your meteor". */
 export function verdict(c: Comparison, what: string): string {
   const d = c.with.population - c.without.population;
-  if (!c.with.population && c.without.population) return `Nobody is left here. Without ${what}, ${plural(c.without.population, 'creature')} would be alive.`;
-  if (c.with.population && !c.without.population) return `Without ${what}, nobody would be left. Here ${plural(c.with.population, 'creature')} ${c.with.population === 1 ? 'is' : 'are'} alive.`;
+  const run = !what; // the other world is the user's own run, before it was branched
+  if (!c.with.population && c.without.population) return run ? `Nobody is left here. In your run as it was, ${plural(c.without.population, 'creature')} ${c.without.population === 1 ? 'is' : 'are'} alive at this moment.` : `Nobody is left here. Without ${what}, ${plural(c.without.population, 'creature')} would be alive.`;
+  if (c.with.population && !c.without.population) return `${run ? 'In your run as it was, nobody is left at this moment' : `Without ${what}, nobody would be left`}. Here ${plural(c.with.population, 'creature')} ${c.with.population === 1 ? 'is' : 'are'} alive.`;
   // a handful of creatures either way is chance, not an effect
   const small = Math.max(3, Math.round(0.03 * Math.max(c.with.population, c.without.population)));
-  if (Math.abs(d) <= small) return `About as many creatures live here as would without ${what}.`;
-  return `${fmtInt(Math.abs(d))} ${d < 0 ? 'fewer' : 'more'} creatures live here than would without ${what}.`;
+  const other = run ? 'in your run as it was' : `would without ${what}`;
+  if (Math.abs(d) <= small) return `About as many creatures live here as ${other}.`;
+  return `${fmtInt(Math.abs(d))} ${d < 0 ? 'fewer' : 'more'} creatures live here than ${other}.`;
 }
 
 /** Genes whose average differs by at least this much (of the 0 to 100 scale) are worth a word. */
