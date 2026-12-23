@@ -1,5 +1,5 @@
 /**
- * Documentation drift guards for the save / load section of README.md (owner: saving and replay).
+ * Documentation drift guards for README.md: its save / load section (owner: saving and replay), and its shape.
  *
  * README states two facts about loading untrusted save files that depend on code in two different places: the loader
  * (src/sim/persistence.ts) can list every repair it makes, and the app (src/ui/app.ts, App.sayOpened) says in one
@@ -53,5 +53,31 @@ describe('README: loading save files', () => {
   it('README names the version the app writes', () => {
     expect(read('README.md')).toContain(`(\`SAVE_VERSION\`, now ${SAVE_VERSION})`);
     expect(read('README.md')).toContain(`more than any world can hold (${MOST.toLocaleString('en-US')})`);
+  });
+});
+
+describe('README: one document', () => {
+  const lines = read('README.md').split('\n');
+
+  it('says nothing twice (branches that both change a paragraph can leave both versions of it behind)', () => {
+    const seen = new Map<string, number>();
+    const twice: string[] = [];
+    lines.forEach((line, i) => {
+      const l = line.trim();
+      if (l.length < 60) return;
+      const start = l.slice(0, 40);
+      if (seen.has(start)) twice.push(`lines ${seen.get(start)} and ${i + 1}: ${start}...`);
+      else seen.set(start, i + 1);
+    });
+    expect(twice, 'merge the two versions into one').toEqual([]);
+  });
+
+  it('every link inside it leads to a heading', () => {
+    // as GitHub makes them: small letters, no punctuation, a hyphen for each space
+    const anchors = lines.filter((l) => /^#{1,6} /.test(l)).map((l) => l.replace(/^#+ /, '').toLowerCase().replace(/[^\w\s-]/g, '').replace(/ /g, '-'));
+    expect(new Set(anchors).size, 'two headings with the same name').toBe(anchors.length);
+    const links = [...lines.join('\n').matchAll(/\]\(#([^)]+)\)/g)].map((m) => m[1]);
+    expect(links.length).toBeGreaterThan(10);
+    expect(links.filter((l) => !anchors.includes(l))).toEqual([]);
   });
 });
