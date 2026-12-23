@@ -44,7 +44,7 @@ function side(samples: readonly StatsSample[], from: number, to: number): Side |
   for (const s of samples) {
     if (s.tick > to) break;
     last = s;
-    if (s.tick <= from) continue;
+    if (s.tick < from) continue; // (the sample of the tick they parted at was taken after it: it holds what the action did at once)
     births += s.births;
     deaths += s.deaths;
     added += s.added ?? 0;
@@ -162,11 +162,11 @@ export function whatYouDid(log: readonly InterventionRecord[], added = Infinity)
         const came = Math.min(n, added);
         return came === 1 ? 'the creature you added' : `the ${came > 0 ? `${fmtInt(came)} ` : ''}creatures you added`;
       });
-    else if (iv.kind === 'killAgent') put('kill', 1, (n) => (n === 1 ? 'the creature you killed' : `the ${fmtInt(n)} creatures you killed`));
-    else if (iv.kind === 'boostAgent') put('heal', 1, (n) => (n === 1 ? 'the creature you healed' : `the ${fmtInt(n)} creatures you healed`));
-    else if (iv.kind === 'remove') put('remove', 1, () => 'the creatures you removed');
+    else if (iv.kind === 'killAgent') put('kill', 1, (n) => `your killing of ${n === 1 ? 'a creature' : `${fmtInt(n)} creatures`}`); // the act: "without the creature you killed" is the world where it is gone
+    else if (iv.kind === 'boostAgent') put('heal', 1, (n) => `your healing of ${n === 1 ? 'a creature' : `${fmtInt(n)} creatures`}`);
+    else if (iv.kind === 'remove') put('remove', 1, () => 'your removal of creatures');
     else if (iv.kind === 'addFood') put('food', 1, () => 'the food you added');
-    else if (iv.kind === 'removeFood') put('nofood', 1, () => 'the food you removed');
+    else if (iv.kind === 'removeFood') put('nofood', 1, () => 'your removal of food');
     else if (iv.kind === 'fertilize') put('soil', 1, () => 'the soil you changed');
     else if (iv.kind === 'paintTerrain') put('land', 1, () => 'the land you painted');
     else if (iv.kind === 'disaster') put(iv.disaster, 1, (n) => `your ${n === 1 ? DISASTERS[iv.disaster][0] : `${fmtInt(n)} ${DISASTERS[iv.disaster][1]}`}`);
@@ -187,6 +187,7 @@ export function whenYouDid(log: readonly InterventionRecord[], dayOf: (tick: num
 export function verdict(c: Comparison, what: string): string {
   const d = c.with.population - c.without.population;
   const run = !what; // the other world is the user's own run, before it was branched
+  if (!c.with.population && !c.without.population) return run ? 'Nobody is left at this moment, neither here nor in your world as it was.' : `Nobody is left here, and nobody would be left without ${what} either.`;
   if (!c.with.population && c.without.population) return run ? `Nobody is left here. In your world as it was, ${plural(c.without.population, 'creature')} ${c.without.population === 1 ? 'is' : 'are'} alive at this moment.` : `Nobody is left here. Without ${what}, ${plural(c.without.population, 'creature')} would be alive.`;
   if (c.with.population && !c.without.population) return `${run ? 'In your world as it was, nobody is left at this moment' : `Without ${what}, nobody would be left`}. Here ${plural(c.with.population, 'creature')} ${c.with.population === 1 ? 'is' : 'are'} alive.`;
   // a handful of creatures either way is chance, not an effect

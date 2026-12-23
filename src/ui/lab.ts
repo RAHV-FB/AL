@@ -158,8 +158,10 @@ export function createLabCard(onError: (message: string) => void): LabCard {
     if (!sim || !sc) return;
     const upTo = untilSel.value;
     reset();
-    // "now" is the last point the world on screen has reached, so that all worlds are compared at the same moment
-    until = upTo === 'now' || !upTo ? reached(sim) : Number(upTo);
+    // "now" is the last point the world on screen has reached, so that all worlds are compared at the same moment;
+    // after a change made since then it is the next one, or the test would leave out what it is about
+    const acted = sim.state.interventionLog[sim.state.interventionLog.length - 1]?.tick ?? 0;
+    until = upTo === 'now' || !upTo ? Math.max(reached(sim), Math.ceil(acted / LAB_EVERY) * LAB_EVERY) : Number(upTo);
     chosen = outcomeSel.value;
     paintedTo = -1;
     const config = { ...sim.state.startConfig };
@@ -322,6 +324,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
           ? `Too few worlds with survivors to judge single traits: that takes at least ${GENE_WORLDS}.`
           : 'No trait changed the same way in nearly every world: so far that is chance, not selection.';
     const seeds = jobs.map((j) => j.seed);
+    const same = changesText(allChanges(sim).filter((r) => r.tick <= until), (t) => dayPosOfTick(sim, t)) === changes;
     fill(
       note,
       ...[
@@ -329,6 +332,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
         v.test && outcomeSel.value !== chosen ? `${v.test} You picked this number when the results were there, so take it as a hint: one of many looks clear by luck.` : v.test,
         changes ? `Your changes: ${changes}.` : '',
         later ? `What you changed after ${clockOfDayPos(dayPosOfTick(sim, until))} is not part of this.` : '',
+        same ? '' : 'You have changed something in this world since the test began, so it no longer has the same changes as the others.',
         `Seeds ${Math.min(...seeds)} to ${Math.max(...seeds)}, until ${dayText()}.`,
         changes && (sim.state.interventionLogDropped ?? 0) > 0 ? 'Your oldest changes are no longer on record and were left out.' : '',
         olderRules(sim.state) ? OLDER_WORLD : '',
