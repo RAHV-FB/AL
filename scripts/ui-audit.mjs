@@ -3662,17 +3662,28 @@ try {
       return st.lines.join(' ');
     });
     await check('who needs help: the last line of Now counts them, and a click goes to the one worst off', async () => {
+      const numbers = async () => {
+        const line = await page.locator('.pane-stats .an-now .needs').textContent();
+        const of = (need) => Number(new RegExp(`([\\d,]+) (?:creatures? )?(?:is|are) ${need}`).exec(line)?.[1].replace(/,/g, '') ?? 0);
+        return { line, starving: of('starving'), hurt: of('badly hurt') };
+      };
+      const was = await numbers();
       const want = await ev(() => {
         const s = window.app.sim;
-        const a = s.state.agents.find((x) => x.age > x.traits.maturityAge && x.age < 0.7 * x.traits.longevity);
+        const a = s.state.agents.find((x) => x.age > x.traits.maturityAge && x.age < 0.7 * x.traits.longevity && x.food > 0.4 * x.traits.maxFood);
         a.food = 0;
         a.health = 0.02 * a.traits.maxHealth;
         return { id: a.id, name: a.name, n: s.state.agents.filter((x) => x.food <= 0.2 * x.traits.maxFood).length };
       });
-      await sleep(1100);
-      const line = await page.locator('.pane-stats .an-now .needs').textContent();
-      const n = /^Who needs help: ([\d,]+) creatures? (?:is|are) starving\b.*\.$/.exec(line)?.[1];
-      assert(Number(n?.replace(/,/g, '')) === want.n, `"${line}" for ${want.n} starving`);
+      // the line follows after a second, plus up to a quarter of a second between two looks at the panels
+      let now = was;
+      for (let i = 0; i < 50 && now.starving !== want.n; i++) {
+        await sleep(100);
+        now = await numbers();
+      }
+      const { line } = now;
+      // each number stands for itself: whoever is starving and badly hurt counts in both, so the second one never shrinks
+      assert(/^Who needs help: \d.*\.$/.test(line) && now.starving === want.n && now.starving === was.starving + 1 && now.hurt >= was.hurt, `"${line}" for ${want.n} starving, before "${was.line}"`);
       await page.locator('.pane-stats .needs-go').first().click();
       await sleep(600);
       const st = await ev(() => ({ sel: window.app.view.selectedId, name: document.querySelector('.pane-inspector .insp-name')?.textContent, tab: document.querySelector('.tab.on')?.textContent }));
@@ -5407,37 +5418,45 @@ try {
       assert(st.max <= 1, `${st.max} notices at once`);
       return `${st.n} notices shown, kinds ${st.kinds.join(', ')}`;
     });
-    await check('the star makes a favorite: marked on the map, its death told with the way on to a living child, who takes over the star', async () => {
-      await fresh('eden', 12345, 1500);
-      const who = await ev(() => {
-        const s = window.app.sim;
-        const a = s.state.agents.find((x) => x.children.some((c) => s.getAgent(c)));
-        window.app.select(a.id);
-        window.app.setTab('inspector');
-        return { id: a.id, name: a.name };
+    // time stops for the death of a favorite, and the "Paused" label tells it; with "Never" in Settings a notice does
+    for (const stops of ['mine', 'never']) {
+      await check(`the star makes a favorite: its death is told ${stops === 'mine' ? 'by the "Paused" label' : 'by a notice when time never stops'}, once, with the way on to a living child, who takes over the star`, async () => {
+        await fresh('eden', 12345, 1500);
+        const who = await ev((stops) => {
+          const s = window.app.sim;
+          window.app.setStopScope(stops);
+          const a = s.state.agents.find((x) => x.children.some((c) => s.getAgent(c)));
+          window.app.select(a.id);
+          window.app.setTab('inspector');
+          return { id: a.id, name: a.name };
+        }, stops);
+        await sleep(200);
+        await page.locator('.pane-inspector .insp-fav').click();
+        const star = await ev(() => ({ pressed: document.querySelector('.pane-inspector .insp-fav').getAttribute('aria-pressed'), kept: window.app.sim.state.favorites }));
+        assert(star.pressed === 'true' && star.kept?.join() === String(who.id), JSON.stringify(star));
+        if (stops === 'never') await holdNotice();
+        await ev((id) => {
+          const a = window.app;
+          a.select(-1);
+          a.toaster.clear();
+          a.lastEventToast = -Infinity;
+          a.sim.getAgent(id).health = 0;
+          a.stepOnce();
+        }, who.id);
+        if (stops === 'never') await page.locator('.toasts .toast', { hasText: who.name }).waitFor({ timeout: 15_000 });
+        else await sleep(1800); // a notice would have come by now
+        const told = await ev(() => ({ label: document.querySelector('.stop-box').textContent, notice: document.querySelector('.toasts .toast')?.textContent ?? '' }));
+        const [here, there] = stops === 'mine' ? [told.label, told.notice] : [told.notice, told.label];
+        assert(here.includes(who.name) && /died of .*\..*Go on with \S+/i.test(here) && !there.includes(who.name), JSON.stringify(told));
+        if (stops === 'mine') await page.locator('.pill-go', { hasText: 'Go on with' }).click();
+        else await clickNotice('Go on with');
+        const next = await ev(() => ({ sel: window.app.view.selectedId, follow: window.app.followId, parents: window.app.sim.getAgent(window.app.view.selectedId)?.parents, kept: window.app.sim.state.favorites }));
+        assert(next.parents?.includes(who.id) && next.follow === next.sel && next.kept.includes(next.sel), JSON.stringify(next));
+        await ev(() => window.app.stopFollow());
+        return here;
       });
-      await sleep(200);
-      await page.locator('.pane-inspector .insp-fav').click();
-      const star = await ev(() => ({ pressed: document.querySelector('.pane-inspector .insp-fav').getAttribute('aria-pressed'), kept: window.app.sim.state.favorites }));
-      assert(star.pressed === 'true' && star.kept?.join() === String(who.id), JSON.stringify(star));
-      await holdNotice();
-      await ev((id) => {
-        const a = window.app;
-        a.select(-1);
-        a.toaster.clear();
-        a.lastEventToast = -Infinity;
-        a.sim.getAgent(id).health = 0;
-        a.stepOnce();
-      }, who.id);
-      await page.locator('.toasts .toast', { hasText: who.name }).waitFor({ timeout: 15_000 });
-      const t = await page.locator('.toasts .toast').textContent();
-      assert(/ old\./.test(t) && /Go on with \S+/.test(t), `notice "${t}"`);
-      await clickNotice('Go on with');
-      const next = await ev(() => ({ sel: window.app.view.selectedId, follow: window.app.followId, parents: window.app.sim.getAgent(window.app.view.selectedId)?.parents, kept: window.app.sim.state.favorites }));
-      assert(next.parents?.includes(who.id) && next.follow === next.sel && next.kept.includes(next.sel), JSON.stringify(next));
-      await ev(() => window.app.stopFollow());
-      return t;
-    });
+    }
+    await ev(() => window.app.setStopScope('mine'));
     await check('tooltips appear on hover', async () => {
       await fresh('eden', 12345, 30);
       const tipOf = async (loc) => {
