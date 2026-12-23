@@ -15,7 +15,7 @@ import { ageDays } from '../sim/logtext';
 import { GENE_WORDS } from '../sim/words';
 import { GENES, NONE, type GeneName, type TribeId } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
-import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
+import { clockOfTick, createAnalyticsPanel, dayOfTick, plainText, seasonOfDay, tribeColor, type AnalyticsPanel } from './analytics';
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
 import { createInspector, describeAction, nowLines, type Inspector, type InspectorHandlers } from './inspector';
 import type { NameOpener } from './namelinks';
@@ -32,7 +32,7 @@ import { buildSettings, type SettingsDrawer } from './settings';
 import { buildStartScreen, defaultDisasterRateOf, defaultSeedOf, parseSeed, SEED_RULE, type StartScreen } from './start';
 import { BackButton } from './backbutton';
 import { askConfirm, cancelConfirm, confirmOpen } from './confirm';
-import { closeOnLeave, DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, scrollByKey, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
+import { closeOnLeave, DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, restFocus, rovingIndex, scrollByKey, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
 import { buildMapKey, helpGestures, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSentence, undoneWords, type RestorePoint } from './history';
 import type { ChartMark } from './marks';
@@ -64,6 +64,7 @@ import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
 import { WhereMap } from './where';
 import { closeStory, openWorldStory, printStory, storyButton, storyOpen } from './story-page';
+import { WayBack } from './wayback';
 import { openMoment } from './moment';
 import { Sheet } from './sheet';
 import { sideEdge } from './sideedge';
@@ -211,6 +212,8 @@ export class App {
   /** Focus bookkeeping for the Help dialog and the start screen (focus in on open, back on close). */
   private readonly helpFocus = new DialogFocus();
   private readonly startFocus = new DialogFocus();
+  private readonly speedFocus = new DialogFocus();
+  private readonly backFocus = new DialogFocus();
   private readonly mapKey = buildMapKey(() => this.showHelp(true));
   /** Short messages for screen readers. */
   private readonly speaker: Speaker;
@@ -265,6 +268,8 @@ export class App {
   private readonly where = new WhereMap();
   private sheet!: Sheet;
   private readonly extinct = new ExtinctCard({ back: () => this.toggleBackMenu(true), add: () => this.pickTool('spawn'), again: () => this.restart(), say: (text) => this.speaker.say(text) });
+  /** From the creature or tribe that a name on a page led to, back to that page. */
+  readonly way = new WayBack(this);
   private readonly backButton = new BackButton(() => this.overMap());
   private readonly tabBtns = new Map<Tab, HTMLButtonElement>();
   private readonly panes = new Map<Tab, HTMLElement>();
@@ -377,7 +382,7 @@ export class App {
   private lastKept = 0;
   private keeping: Promise<boolean> = Promise.resolve(true);
   /** The run that the current one replaced (null: nothing was left behind): its slot, and the world itself, since not every browser keeps worlds. */
-  private leftRun: { id: string; world: () => Simulation } | null = null;
+  private leftRun: { id: string; about: string; world: () => Simulation } | null = null;
   /** One waiting notice about a simulation event (newest wins). */
   private pendingEvent: { ev: SimEvent; at: number } | null = null;
   private lastEventToast = -Infinity;
@@ -528,6 +533,7 @@ export class App {
     const handlers: InspectorHandlers = {
       onSelect: (id: number) => this.showAgent(id, false),
       onFollow: (id: number) => {
+        this.way.end();
         if (this.followId === id) return this.stopFollow();
         this.select(id);
         this.follow(id);
@@ -824,7 +830,7 @@ export class App {
     if (!this.hasRun || (this.sim.tick === 0 && !touched(this.sim.state)) || (await this.keepNow())) return true;
     const choice = await askConfirm({
       title: question,
-      message: `This replaces your current world (${this.scenario.name}, day ${fmtInt(Math.floor(this.sim.state.env.day) + 1)}). Anything you have not saved is lost.`,
+      message: `This replaces your current world (${this.scenario.name}, day ${fmtInt(dayOfTick(this.sim, this.sim.tick))}). Anything you have not saved is lost.`,
       ok: okLabel,
       alt: 'Save mine first',
       cancel: 'Keep my world',
@@ -945,7 +951,7 @@ export class App {
     }
     // on narrow screens the panel is a sheet under the map with its own close button
     const close = h('button', { type: 'button', class: 'btn icon ghost side-x', 'aria-label': 'Close the panel', onclick: () => this.closeSide() }, icon('x', 16));
-    this.el.side = h('aside', { class: 'side', 'data-tip-side': 'left', 'aria-label': 'What is happening' }, bar, close, panesEl);
+    this.el.side = h('aside', { class: 'side', 'data-tip-side': 'left', 'aria-label': 'What is happening' }, bar, close, this.way.el, panesEl);
     this.sheet = new Sheet(this.root, this.el.side, bar, () => this.closeSide());
     close.before(this.sheet.button);
     this.el.side.append(sideEdge(this.root, this.el.side));
@@ -1079,6 +1085,7 @@ export class App {
   /** Show the start screen: the current run pauses until Start or "Back to my world". */
   openStart(): void {
     if (this.startOpen) return;
+    this.way.end();
     const cam = this.camera;
     this.resumeState = { x: cam.x, y: cam.y, zoom: cam.zoom, running: this.running, followId: this.followId };
     if (this.running) this.togglePause();
@@ -1095,7 +1102,7 @@ export class App {
     this.root.classList.add('start-open');
     const seed = this.sim.config.seed;
     // a loaded world from an experiment this version does not have: nothing in the list matches it
-    this.start.show(this.unknownScenario ? SCENARIOS[0] : this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun ? `${this.scenario.name}, day ${fmtInt(Math.floor(this.sim.state.env.day) + 1)}, ${this.sim.population ? plural(this.sim.population, 'creature') : 'nobody left'}` : '', this.hasRun ? this.sim.config.disasterRate : undefined);
+    this.start.show(this.unknownScenario ? SCENARIOS[0] : this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun ? `${this.scenario.name}, day ${fmtInt(dayOfTick(this.sim, this.sim.tick))}, ${this.sim.population ? plural(this.sim.population, 'creature') : 'nobody left'}` : '', this.hasRun ? this.sim.config.disasterRate : undefined);
     this.keepNow();
     void this.refreshKept();
     this.canvas.tabIndex = -1; // the map behind the start screen is not part of the dialog
@@ -1336,7 +1343,9 @@ export class App {
         void this.keepNow();
         const was = this.sim;
         const { end } = this.history; // an earlier moment is on screen: the run goes on to its end
-        if (end || this.keptTick !== -1) this.leftRun = { id: this.runId, world: () => (end ? simFromClone(end.state) : was) };
+        const left = end ?? was;
+        const many = left.population ? ` with ${plural(left.population, 'creature')}` : ', when nobody was left';
+        if (end || this.keptTick !== -1) this.leftRun = { id: this.runId, about: `You left ${this.scenario.name} on day ${fmtInt(dayOfTick(was, left.tick))}${many}.`, world: () => (end ? simFromClone(end.state) : was) };
       }
       this.history.start(sim);
       this.speaker.clear();
@@ -1481,7 +1490,7 @@ export class App {
       this.loadRefused(file, err);
       return;
     }
-    const savedDay = Math.floor(sim.state.env.day) + 1;
+    const savedDay = dayOfTick(sim, sim.tick);
     if (!(await this.confirmReplace(`Load ${file.name} (day ${fmtInt(savedDay)}, ${plural(sim.state.agents.length, 'creature')})?`, 'Load it'))) {
       this.confirm('Nothing was loaded. Your world goes on.');
       return;
@@ -1528,7 +1537,7 @@ export class App {
       return;
     }
     const left = this.sim;
-    const from = left.tick;
+    const from = (this.history.end ?? left).tick; // of an earlier moment watched again: the run that is left goes on to its end
     const back = this.history.goTo(p, left);
     const words = undoneWords(left, back, p.label);
     this.travel(p, back);
@@ -1592,15 +1601,17 @@ export class App {
     const { trip } = this;
     if (!trip) return;
     this.trip = null;
-    this.halted = { trip, mark: this.tripMark, from: this.sim, done: userKey(this.sim.state) };
+    // a change at an earlier moment begins a new branch: a later one lies in the world that is left, so nothing to go on to
+    const gone = why !== '' && trip.route.tick > this.sim.tick;
+    this.halted = gone ? null : { trip, mark: this.tripMark, from: this.sim, done: userKey(this.sim.state) };
     this.tripNote?.();
     this.updateTransport();
     this.timePanel.update();
     const text = `Stopped on the way to ${this.clockWords(trip.route.tick)}${why}. You are still on ${this.clockWords(this.sim.tick)}.`;
     if (this.el.backMenu.classList.contains('show')) {
-      this.timePanel.halt(text);
+      this.timePanel.halt(text, !gone);
       this.speaker.say(text);
-    } else this.confirm(text, { timeout: 20000, action: { label: 'Go on', run: () => this.goOnTrip() } });
+    } else this.confirm(text, { timeout: 20000, action: gone ? undefined : { label: 'Go on', run: () => this.goOnTrip() } });
   }
 
   goOnTrip(): void {
@@ -1771,7 +1782,7 @@ export class App {
     if (this.text.undo === label) return;
     this.text.undo = label;
     const b = this.el.undo as HTMLButtonElement;
-    if (!p && document.activeElement === b) this.el.backBtn.focus(); // its neighbor, before it switches off
+    if (!p && document.activeElement === b) restFocus(this.el.backBtn); // its neighbor, before it switches off
     b.disabled = !p;
     b.dataset.tip = label;
     b.setAttribute('aria-label', p ? `Undo: ${inSentence(p.label)}` : 'Undo');
@@ -1787,10 +1798,10 @@ export class App {
     if (this.trip) this.updateTransport(); // the way goes on: with the panel closed the label on the map shows it
     this.el.backBtn.setAttribute('aria-expanded', String(show));
     this.el.backBtn.classList.toggle('on', show);
-    if (show && !usingPointer()) {
-      this.timePanel.first.focus();
-      if (m.classList.contains('no-line')) this.speaker.say(m.querySelector('.back-note')?.textContent ?? '', 'back'); // nothing to go back to yet
-    } else if (!show && m.contains(document.activeElement)) this.el.backBtn.focus();
+    if (show) {
+      this.backFocus.opened(this.timePanel.first, this.el.backBtn);
+      if (!usingPointer() && m.classList.contains('no-line')) this.speaker.say(m.querySelector('.back-note')?.textContent ?? '', 'back'); // nothing to go back to yet
+    } else this.backFocus.menuClosed(m);
   }
 
   /**
@@ -1817,7 +1828,7 @@ export class App {
       name: this.scenario.name,
       seed: sim.config.seed,
       tick: sim.tick,
-      day: Math.floor(s.env.day) + 1,
+      day: dayOfTick(sim, sim.tick),
       creatures,
       tribes: s.tribes.filter((t) => t.extinctTick === -1).length,
       // behind the start screen the camera shows the preview: the run's own view waits in resumeState
@@ -1829,7 +1840,7 @@ export class App {
   /** A "Back to my world" button for the notice about a world that just replaced it (none: there was no run worth keeping). */
   private backToLeftRun(): ToastOpts['action'] {
     const left = this.leftRun;
-    return left ? { label: 'Back to my world', run: () => void this.continueKept(left.id, left.world) } : undefined;
+    return left ? { label: 'Back to my world', about: left.about, run: () => void this.continueKept(left.id, left.world) } : undefined;
   }
 
   /** The other button of that notice: read what happened in the run that was left. */
@@ -1885,7 +1896,7 @@ export class App {
       this.camera.x = meta.view.x;
       this.camera.y = meta.view.y;
     }
-    this.sayOpened(`Welcome back: ${this.scenario.name}, day ${fmtInt(Math.floor(sim.state.env.day) + 1)}, ${plural(sim.state.agents.length, 'creature')}.`, read, 3200, twice ? 'It is open in another tab too: both go on, and each is kept.' : '');
+    this.sayOpened(`Welcome back: ${this.scenario.name}, day ${fmtInt(dayOfTick(sim, sim.tick))}, ${plural(sim.state.agents.length, 'creature')}.`, read, 3200, twice ? 'It is open in another tab too: both go on, and each is kept.' : '');
   }
 
   // ============================================================== notices
@@ -2054,6 +2065,7 @@ export class App {
 
   /** Open the page of a creature named in a sentence, living or dead. */
   openAgent(id: number): void {
+    this.revealSide();
     this.showAgent(id, false);
     if (!usingPointer()) this.focusCreature();
   }
@@ -2129,6 +2141,7 @@ export class App {
 
   /** After a death: follow its child (or a later descendant) instead. A favorite hands its star on. */
   private goOnWith(from: number, to: number): void {
+    this.way.end();
     // the notice may have waited: whoever it named can be gone as well by now
     if (!this.sim.getAgent(to)) to = creatureStory(this.sim, from)?.heir?.id ?? to;
     if (isFavorite(this.sim, from) && !isFavorite(this.sim, to)) this.markFavorite(to, true);
@@ -2137,6 +2150,7 @@ export class App {
   }
 
   private clickAt(sx: number, sy: number, shift: boolean, tool: ToolId = this.tool.id, reach = PICK_PX): void {
+    this.way.end();
     const w = this.camera.screenToWorld(sx, sy);
     const sim = this.sim;
     switch (tool) {
@@ -2289,6 +2303,7 @@ export class App {
 
   stepOnce(): void {
     if (this.startOpen || this.tripFirst()) return;
+    this.endRush();
     this.stopped = null;
     if (this.running) this.running = false;
     this.simError = false;
@@ -2391,8 +2406,8 @@ export class App {
     m.classList.toggle('show', show);
     this.el.toDaySub.textContent = this.stopDay ? `set: day ${fmtInt(this.stopDay)}` : 'choose it';
     this.el.speedLabel.setAttribute('aria-expanded', String(show));
-    if (show && !usingPointer()) m.querySelector<HTMLElement>('.menu-item.on')?.focus();
-    else if (!show && m.contains(document.activeElement)) this.el.speedLabel.focus();
+    if (show) this.speedFocus.opened(m.querySelector<HTMLElement>('.menu-item.on'), this.el.speedLabel);
+    else this.speedFocus.menuClosed(m);
   }
 
   private updateTransport(): void {
@@ -2459,7 +2474,7 @@ export class App {
     this.select(id);
     const a = this.sim.getAgent(id);
     if (!a) return;
-    this.flyTo(a.x, a.y, !close);
+    if (this.followId !== id) this.flyTo(a.x, a.y, !close); // (whom the map follows is on it already, and stays followed)
     if (close && this.camera.zoom < 3) this.camera.setZoom(3);
   }
 
@@ -2478,6 +2493,7 @@ export class App {
 
   /** The F key. */
   toggleFollow(): void {
+    this.way.end();
     const a = this.sim.getAgent(this.followId !== -1 ? this.followId : this.view.selectedId);
     if (this.followId !== -1) {
       this.stopFollow();
@@ -2664,6 +2680,7 @@ export class App {
     this.canvas.dataset.tool = id;
     this.updateCursor();
     if (id !== 'inspect') this.el.hover?.classList.remove('show');
+    if (id !== 'inspect' && this.mapKey.isOpen) this.keyOffOptions();
     // a tool needs the map: on a narrow screen the panel sheet makes way for it
     if (id !== 'inspect' && mediaMatches(SHEET_QUERY) && !this.root.classList.contains('no-side')) this.showSide(false);
     this.describeMap();
@@ -2716,8 +2733,10 @@ export class App {
 
   showSide(show: boolean): void {
     this.root.classList.toggle('no-side', !show);
-    if (!show) this.sheet.setFull(false);
-    else this.nameSideButton(false);
+    if (!show) {
+      this.sheet.setFull(false);
+      this.way.end(); // it stood in the panel
+    } else this.nameSideButton(false);
     if (show && mediaMatches(SHEET_QUERY)) {
       this.mapKey.hide(); // it would cover what the sheet leaves of the map
       if (this.tool.id !== 'inspect') this.setTool('inspect'); // so would its options, and it needs the map: one tap brings it back
@@ -2784,10 +2803,12 @@ export class App {
 
   /** From Help: the four first things to try, again. On the start screen they wait for a world, and Help says so. */
   private showFour(): string {
-    if (!this.startOpen) this.showHelp(false);
-    if (!this.startOpen && mediaMatches(COMPACT_QUERY)) {
+    if (!this.startOpen) {
+      this.showHelp(false);
       this.showSettings(false);
-      this.showSide(false); // the map needs the room
+      this.setTool('inspect'); // its options may have the place at the bottom of the map
+      this.extinct.close(); // so may the card on an empty world
+      if (mediaMatches(COMPACT_QUERY)) this.showSide(false); // the map needs the room
     }
     this.welcome.open(true);
     return this.startOpen ? 'They open on the map once you start an experiment.' : '';
@@ -2857,9 +2878,28 @@ export class App {
     if (this.startOpen) return this.hasRun ? () => this.closeStart() : null;
     if (this.menuOpen) return () => this.closeMenus();
     if (this.drawer.isOpen) return () => this.showSettings(false);
+    if (this.way.isOpen) return () => this.way.go();
     if (!mediaMatches(COMPACT_QUERY)) return null;
     if (this.mapKey.isOpen) return () => this.mapKey.set(false);
     return this.root.classList.contains('no-side') ? null : () => this.showSide(false);
+  }
+
+  /** What the side panel shows now, as a way to show it again (wayback.ts). */
+  sideNow(): () => void {
+    const { tab, tribeId, followId } = this;
+    const { selectedId } = this.view;
+    const pane = this.panes.get(tab)!;
+    const { scrollTop } = pane;
+    const shut = this.root.classList.contains('no-side');
+    return () => {
+      this.tribeId = tribeId;
+      this.select(selectedId);
+      if (followId !== -1) this.follow(followId);
+      this.setTab(tab);
+      this.updatePanel(tab, true);
+      pane.scrollTop = scrollTop;
+      if (shut) this.showSide(false);
+    };
   }
 
   setTab(t: Tab): void {
@@ -2956,16 +2996,28 @@ export class App {
     this.placeToolPanel();
   }
 
+  /** The map key goes where the options of the tool just taken need its place (a narrow map). */
+  private keyOffOptions(): void {
+    const o = this.toolPanel.el;
+    const k = this.mapKey.panel;
+    if (o.offsetWidth && o.offsetLeft + o.offsetWidth > k.offsetLeft - 4 && o.offsetTop + o.offsetHeight > k.offsetTop - 4) this.mapKey.hide();
+  }
+
   /** Tool options sit just right of the tool rail, which wraps into two columns on short maps, or at the edge where it is folded. */
   private placeToolPanel(): void {
     const rail = this.rail.el;
     if (!this.toolsFolded && !rail.offsetWidth) return;
     const x = this.toolsFolded ? 8 : Math.round(rail.offsetLeft + rail.offsetWidth + 8);
     this.stage.style.setProperty('--rail-r', `${x}px`);
-    // a tablet held upright with the panel open: no room beside the buttons at the top right, so the options stand below them
-    const tr = this.el.mapTr;
-    this.optionsLow = !mediaMatches(SHEET_QUERY) && x + OPTIONS_W > tr.offsetLeft - 6;
-    this.stage.style.setProperty('--tool-y', this.optionsLow ? `${tr.offsetTop + tr.offsetHeight + 8}px` : '10px');
+    // a tablet held upright with the panel open: no room beside the buttons at the top right, so the options stand
+    // below them; so they do where the tools are behind a button, which stands at the left
+    const { mapTr: tr, zoom } = this.el;
+    this.optionsLow = !mediaMatches(SHEET_QUERY) && (this.toolsFolded || x + OPTIONS_W > tr.offsetLeft - 6);
+    const y = tr.offsetTop + tr.offsetHeight + 8;
+    this.stage.style.setProperty('--tool-y', this.optionsLow ? `${y}px` : '10px');
+    // on a very low map the buttons for zooming reach up to them
+    const reach = this.optionsLow && zoom.offsetHeight > 0 && zoom.offsetTop < y + tr.offsetHeight + 8;
+    this.stage.style.setProperty('--tool-r', `${reach ? this.stage.clientWidth - zoom.offsetLeft + 8 : 10}px`);
   }
   private optionsLow = false;
 
@@ -3449,7 +3501,7 @@ export class App {
     const modal = this.helpOpen ? (this.el.help.firstElementChild as HTMLElement) : this.startOpen ? this.start.el : null;
     if (modal && trapTab(e, modal)) return;
     // Space and Enter on a control with keyboard focus activate that control, not a global shortcut
-    if ((e.key === ' ' || e.key === 'Enter') && !e.ctrlKey && !e.metaKey && ownsActivationKeys(t)) {
+    if ((e.key === ' ' || e.key === 'Enter') && !e.ctrlKey && !e.metaKey && ownsActivationKeys(t, e.key)) {
       if (e.repeat) e.preventDefault(); // one press, one click, however long the key is held
       return;
     }
@@ -3619,6 +3671,7 @@ export class App {
    * The walk starts again from the current centre when the selection was changed some other way.
    */
   cycleAgent(dir: 1 | -1): void {
+    this.way.end();
     if (this.startOpen) return;
     const sim = this.sim;
     let c = this.cycle;
@@ -4269,6 +4322,8 @@ export class App {
 
   /** Where the four first things to try stand on the map (`y`: their upper edge; none: the lower edge of the map). */
   private hintArea = { x0: 0, x1: 0, y: 0 };
+  /** Height (px) of the four buttons at the right, from the bottom of an upright phone's map. */
+  private columnH = 0;
   /** Size of the hover card, measured when its content changes (not every frame). */
   private hoverSize = { w: 0, h: 0 };
 
@@ -4294,8 +4349,10 @@ export class App {
     this.mapKey.follow(this.view.overlay, geneLayerIndex(this.view.geneLayer));
     if (this.keySettled || this.startOpen || this.welcome.isOpen) return;
     this.keySettled = true;
-    this.mapKey.settle((r) => {
+    this.mapKey.settle(() => {
       const { worldW: w, worldH: hh, state } = this.sim;
+      this.placeMapKey(this.camera.viewW);
+      const r = this.mapKey.panel.getBoundingClientRect();
       const c = this.canvas.getBoundingClientRect();
       const a = this.camera.screenToWorld(r.left - c.left, r.top - c.top);
       const b = this.camera.screenToWorld(r.right - c.left, r.bottom - c.top);
@@ -4350,7 +4407,11 @@ export class App {
     // beside an open panel on a small screen there is no room for the card, and the Overview says the same
     const cramped = mediaMatches(COMPACT_QUERY) && !this.root.classList.contains('no-side');
     this.extinct.update(this.sim, this.tool.id === 'inspect' && !this.startOpen && !cramped && !this.goals.ended);
-    this.stage.classList.toggle('shallow', upright && vh < 246); // no room for four buttons under those at the top (phone.css)
+    // no room for four buttons under those at the top: the one for pictures waits (phone.css)
+    const { mapTr: tr, zoom } = this.el;
+    const stageH = this.stage.clientHeight;
+    if (zoom.offsetHeight && !this.stage.classList.contains('shallow')) this.columnH = stageH - zoom.offsetTop;
+    this.stage.classList.toggle('shallow', upright && stageH < tr.offsetTop + tr.offsetHeight + 8 + this.columnH);
     const strip = upright ? this.bottomStack() : 0;
     this.view.insets!.bottom = strip;
     this.view.insets!.right = this.rightInset();
@@ -4361,7 +4422,8 @@ export class App {
     // a legend taller than the room kept for it (a future renderer change) lays the panel out again
     const tall = !!rect && !!leg && leg.visible && leg.y < rect.y - LEGEND_ZONE ? Math.round(leg.y) : 0;
     const data = this.renderer.legendRect; // of the data layer
-    const layer = data.visible ? `${Math.round(data.x)},${data.h}` : '';
+    const keyBox = this.mapKey.panel;
+    const layer = `${data.visible ? `${Math.round(data.x)},${data.h}` : ''}|${keyBox.offsetWidth ? `${keyBox.offsetLeft},${keyBox.offsetHeight}` : ''}`;
     const key = rect ? `${rect.visible}|${Math.round(rect.x)}|${Math.round(rect.y)}|${Math.round(rect.w)}|${Math.round(rect.h)}|${vw}|${vh}|${ties}|${tall}|${strip}|${layer}` : `none|${vw}|${vh}|${strip}|${layer}`;
     if (key === this.hudKey) return;
     this.hudKey = key;
@@ -4395,20 +4457,34 @@ export class App {
     // then stand in the middle of the map or under the buttons at the top (a phone), the hint waits
     const beside = data.visible ? Math.round(data.x) - 12 - left : all;
     const lift = beside < Math.min(all, 380);
-    const hintW = lift ? all : Math.min(all, beside);
     const waits = lift && data.h > (vh < 360 ? vh - 174 : data.x < vw / 2 + 30 ? vh / 2 - 250 : Infinity);
+    // an open Map key that reaches down to the hint: the hint ends before it, too, or folds into one line
+    const keyX = this.placeMapKey(vw);
+    const aside = keyBox.offsetTop + keyBox.offsetHeight > vh - bottom - 190 ? Math.min(all, keyX - 12 - left) : all;
+    const tight = aside < Math.min(all, vh < 360 ? 420 : 380);
+    const hintW = Math.min(lift ? all : Math.min(all, beside), tight ? all : aside);
     this.el.hint.style.maxWidth = `${Math.max(160, Math.min(580, hintW))}px`;
     // short words on its buttons where the full ones do not fit; on a low map with some width (a phone on its side)
     // the buttons stand beside the sentence, not under it
     const flat = vh < 360 && hintW >= 420;
     // with the side panel open on a phone or a tablet one line is left of it; a map too small for it goes without: it
-    // would cover whom it talks about
-    const fold = mediaMatches(COMPACT_QUERY) && !this.root.classList.contains('no-side');
+    // would cover whom it talks about (but not when the user asked for it in Help)
+    const fold = tight || (mediaMatches(COMPACT_QUERY) && !this.root.classList.contains('no-side'));
     this.el.hint.classList.toggle('fold', fold);
-    this.el.hint.classList.toggle('squeezed', hintW < 220 || (!fold && ((vh < 360 && !flat) || waits)));
+    this.el.hint.classList.toggle('squeezed', hintW < 220 || (!fold && !this.welcome.wanted && ((vh < 360 && !flat) || waits)));
     this.el.hint.classList.toggle('flat', !fold && flat);
     this.el.hint.classList.toggle('narrow', !fold && (flat || hintW < 500));
     this.el.hint.classList.toggle('stack', !fold && (flat || (hintW < 500 && (hintW < 370 || isCoarsePointer()))));
+    this.el.hint.classList.toggle('slim', tight && aside < 260);
+    // where that line has no room beside the key it stands under it, and on a low map the key has all the room; on an
+    // upright phone the key also ends above the status pills
+    const under = tight && left + this.el.hint.offsetWidth > keyX - 6 ? bottom + this.el.hint.offsetHeight : 0;
+    const roomy = (foot: number) => vh - foot - keyBox.offsetTop > 260;
+    if (under && !roomy(under)) this.el.hint.classList.add('squeezed');
+    const pillsTop = upright ? strip : 0;
+    const foot = [Math.max(under, pillsTop), under].find(roomy) ?? 0;
+    this.stage.style.setProperty('--key-foot', `${foot}px`);
+    this.stage.style.setProperty('--pills-r', foot < pillsTop && keyX >= 190 && keyX < vw ? `${vw - keyX + 8}px` : '60px');
     const high = this.el.hint.offsetHeight; // in the form it has now
     this.hintArea = { x0: left, x1: high > 0 ? left + this.el.hint.offsetWidth : 0, y: vh - bottom - high };
     // (it does not come down again with a shorter sentence: that would be a constant up and down)
@@ -4427,6 +4503,17 @@ export class App {
       const room = Math.round(legendTop - pTop - 10);
       panel.style.maxHeight = room >= 300 ? `${room}px` : '';
     } else panel.style.maxHeight = '';
+  }
+
+  /** The open Map key stands beside the zoom buttons where it reaches down to them and the map has the room. Its left edge (px; closed: none). */
+  private placeMapKey(vw: number): number {
+    const k = this.mapKey.panel;
+    const { zoom } = this.el;
+    if (!k.offsetWidth) return Infinity;
+    const beside = vw - zoom.offsetLeft + 8;
+    const right = zoom.offsetHeight > 0 && k.offsetTop + k.offsetHeight > zoom.offsetTop - 4 && vw - beside - k.offsetWidth >= 8 ? beside : 10;
+    this.stage.style.setProperty('--key-r', `${right}px`);
+    return vw - right - k.offsetWidth;
   }
 
   /** The menus end above the bottom edge of what they lie on (the window, the map) and scroll inside when they are longer. */
@@ -4478,18 +4565,22 @@ export class App {
     // a label that says why time stopped is taller than the buttons: it stays clear of the map key too, and
     // wraps rather than moving down a row
     const why = this.el.stop.classList.contains('why') && this.el.stop.offsetWidth > 0;
-    const mapKey = why ? this.stage.querySelector<HTMLElement>('.map-key.show') : null;
-    const x1 = Math.min(tr.offsetLeft, mapKey?.offsetLeft ?? tr.offsetLeft) - 8;
-    const right = this.pillsRight(tr);
+    const k = this.mapKey.panel;
+    const keyX = k.offsetWidth ? k.offsetLeft - 8 : Infinity;
+    const x1 = Math.min(tr.offsetLeft - 8, why ? keyX : Infinity);
     const fits = x1 - x0 >= (why ? Math.min(w, 250) : w);
-    const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}|${this.goalFoot}`;
+    // a second row ends before the open map key, or comes under it where that leaves too little
+    const under = !fits && keyX - x0 < 200 && k.offsetTop + k.offsetHeight + 50 < (this.hintArea.x1 ? this.hintArea.y : this.stage.clientHeight);
+    const above = under ? k : this.optionsLow && this.toolPanel.el.offsetWidth ? this.toolPanel.el : tr;
+    const y = Math.max(this.goalFoot, fits ? 10 : above.offsetTop + above.offsetHeight + 6);
+    const right = Math.min(this.pillsRight(tr), fits || under ? Infinity : keyX);
+    const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}|${y}`;
     if (key === this.pillsKey) return;
     this.pillsKey = key;
     const st = this.stage.style;
     const half = Math.min(w, (fits ? x1 : right) - x0) / 2; // (two labels too wide for one row stand below each other)
     st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + half, Math.min(x1 - half, this.camera.viewW / 2)) : right - half)}px`);
-    const above = this.optionsLow && this.toolPanel.el.offsetWidth ? this.toolPanel.el : tr;
-    st.setProperty('--pills-y', `${Math.max(this.goalFoot, fits ? 10 : above.offsetTop + above.offsetHeight + 6)}px`);
+    st.setProperty('--pills-y', `${y}px`);
     st.setProperty('--pills-w', `${fits && why ? x1 - x0 : Math.max(100, right - x0)}px`);
   }
   private pillsKey = '';
@@ -4560,9 +4651,11 @@ export class App {
   private updateTopbar(now: number): void {
     const sim = this.sim;
     const env = sim.state.env;
-    const season = sim.config.seasons ? `, ${(SEASON_NAMES[env.season] ?? '').toLowerCase()}` : '';
+    // the date of the moment the world stands at, as the log dates what is done now (env is that of the tick before)
+    const day = dayOfTick(sim, sim.tick);
+    const { season, year } = seasonOfDay(sim, day);
     // in parts: where the bar is short of room the year makes way first, then the season
-    const clock = [`Day ${fmtInt(Math.floor(env.day) + 1)}`, season, `, year ${env.year + 1}`];
+    const clock = [`Day ${fmtInt(day)}`, sim.config.seasons ? `, ${(SEASON_NAMES[season] ?? '').toLowerCase()}` : '', `, year ${year}`];
     if (this.text.clock !== clock.join('')) {
       this.text.clock = clock.join('');
       this.el.clock.replaceChildren(...clock.filter(Boolean).map((t) => h('span', null, t)));
@@ -4624,6 +4717,7 @@ export class App {
     if (force) for (const t of this.panes.keys()) this.updatePanel(t, true);
     else if (!this.startOpen && !this.root.classList.contains('no-side')) this.updatePanel(this.tab, false);
     this.checkEvents();
+    this.way.sync();
     this.backButton.sync();
     if (this.drawer.isOpen) this.drawer.sync();
     if (this.history.end) this.updateUndo(); // what is done again can be undone again

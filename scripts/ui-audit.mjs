@@ -5298,7 +5298,7 @@ try {
       await setTab('Overview');
       await page.locator('.twin-go', { hasText: 'Compare with my world as it was' }).waitFor({ timeout: 15_000 });
       await clockBtn.click();
-      await page.locator('.back-menu.show .menu-item', { hasText: 'Back to my world' }).click();
+      await page.locator('.back-menu.show .menu-item', { hasText: /^Back to Garden of Eden, day 2, \d\d:\d\d/ }).click();
       await frames(3);
       const end = await look();
       assert(end.tick === 1000 && end.hash === want.end, `returned to tick ${end.tick}`);
@@ -5383,6 +5383,36 @@ try {
       const end = await look();
       assert(end.tick === 1000 && end.hash === want.end, `back at tick ${end.tick}, or in another world`);
       return all;
+    });
+
+    await check('Undo at an earlier moment that is only watched leads back to the end of the world that is left, too', async () => {
+      const want = await meteorRun();
+      await ev(() => window.app.jumpTo(800));
+      await arrived();
+      await page.locator('.undo-btn').click();
+      assert((await tick()) === 700, `tick ${await tick()}`);
+      await page.locator('.toast', { hasText: 'what came after is gone too' }).getByRole('button', { name: /^Back to / }).click();
+      await frames(3);
+      const end = await look();
+      assert(end.tick === 1000 && end.hash === want.end, `back at tick ${end.tick}, or in another world`);
+    });
+
+    await check('a change on the way to a later moment stops the way for good: that moment is not in the new branch', async () => {
+      await meteorRun();
+      await ev(() => window.app.jumpTo(300));
+      await arrived();
+      const r = await ev(() => {
+        const a = window.app;
+        a.toggleBackMenu(false);
+        a.jumpTo(990);
+        a.enqueue({ kind: 'paintTerrain', x: 400, y: 300, radius: 20, terrain: 4, stroke: 1 });
+        return { trip: Boolean(a.trip), text: document.querySelector('.toast')?.innerText ?? '', undo: a.history.undoPoint?.label };
+      });
+      await clockBtn.click();
+      await ev(() => { window.app.jumpTo(100); window.app.enqueue({ kind: 'paintTerrain', x: 500, y: 300, radius: 20, terrain: 4, stroke: 2 }); });
+      const back = await page.locator('.tl-halt').innerText();
+      assert(!r.trip && /^Stopped on the way to day 2, .* because you changed this world\./.test(r.text) && !/Go on/.test(r.text) && r.undo, JSON.stringify(r));
+      assert(/Go on/.test(back), `the way back to an earlier moment can go on: "${back}"`);
     });
 
     await check('a mark on the timeline leads to just before what happened; an action can be taken back from the panel', async () => {
@@ -6777,6 +6807,25 @@ try {
       assert(/They dropped a meteor on it on day 1\. Watch what happens\./.test(box) && !/12345/.test(box), box);
       assert(/The sender dropped a meteor here(: \d+ killed|\. Nobody was killed)\./.test(got.text) && got.x > 0.2 && got.x < 0.8 && got.y > 0.2 && got.y < 0.8, JSON.stringify(got));
     });
+    await check('on a phone, Back closes the question of a link as Esc does: with its changes; a single step on the quick way ends it', async () => {
+      const { ctx, p } = await openPage(390, 664, 'url', '#run=eden&seed=7&rules=2&log=zq1YqU7Iy1FHKUbKKjlZKUdIxNzDQMdExsTDQMTEw0DEz0DHUMYyNrQUA', { hasTouch: true, isMobile: true });
+      page = p;
+      try {
+        await waitFor(() => document.querySelector('.modal.confirm') && history.state === 'over the map');
+        await ev(() => history.back());
+        await waitFor(() => !document.querySelector('.modal.confirm') && window.app.running);
+        const now = () => ev(() => ({ waiting: window.app.sim.state.pendingReplay?.length, running: window.app.running, rush: window.app.rushTo > 0, label: document.querySelector('.next-box').textContent }));
+        await sleep(400);
+        const way = await now();
+        await ev(() => window.app.stepOnce());
+        await sleep(400);
+        const step = await now();
+        assert(way.waiting === 1 && way.rush && /Stop here$/.test(way.label), JSON.stringify(way));
+        assert(!step.running && !step.rush && /Go there$/.test(step.label), JSON.stringify(step));
+      } finally {
+        await ctx.close();
+      }
+    });
     await check('until the next change of a link a label names its day and leads there, and after the last one the world is yours', async () => {
       const { ctx, p } = await openPage(390, 664, 'url', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
       page = p;
@@ -6957,6 +7006,121 @@ try {
       assert(agent.id === who && agent.tab === 'inspector', JSON.stringify({ who, agent }));
       assert(!seen.open && seen.tab === 'tribe' && seen.text.includes(name), JSON.stringify({ name, ...seen, text: seen.text.slice(0, 200) }));
       assert(print.story && !print.after && print.running, JSON.stringify(print));
+    });
+    const wayNow = () => ev(() => {
+      const { app } = window;
+      const row = document.querySelector('.way-back');
+      const r = row.getBoundingClientRect();
+      const [side, pane] = ['.side', '.pane.on'].map((s) => document.querySelector(s).getBoundingClientRect());
+      const seen = !row.hidden && r.height > 30 && r.top >= side.top && r.bottom <= Math.min(window.innerHeight, pane.top + 1);
+      return { page: document.querySelector('.story-name')?.textContent ?? '', way: seen ? row.querySelector('.way-to').textContent : '', running: app.running, tab: app.tab, id: app.view.selectedId };
+    });
+    /** Follow the name that `sel` finds as number `n`, far down on the page. Returns whom it named and how high it stood. */
+    const followName = async (sel, n, tap = false) => {
+      const link = page.locator(sel).nth(n);
+      await link.scrollIntoViewIfNeeded();
+      await sleep(100);
+      const at = { who: Number((await link.getAttribute('data-who')).slice(1)), y: (await link.boundingBox()).y, down: await ev(() => document.querySelector('.story-scroll').scrollTop) };
+      await (tap ? link.tap() : link.click());
+      await waitFor(() => !document.querySelector('.story'));
+      return { ...at, link };
+    };
+    /** Far down, and at the same height as when it was followed. */
+    const samePlace = async ({ link, y, down }) => down > 300 && Math.abs((await link.boundingBox()).y - y) <= 2;
+    const PEOPLE = '.paper-people .name-link[data-who^=a]';
+    await check('from where a name led, "Back to the story" returns to the same place in it, from a relative to the life page, and goes away with the next thing done in the world', async () => {
+      const ctx = await opened();
+      await ev(() => window.app.openStory());
+      const first = await followName(PEOPLE, 1);
+      const a = await wayNow();
+      await page.getByRole('button', { name: 'Its life on one page' }).click();
+      await waitFor(() => document.querySelector('.story .paper-map'));
+      const life = await wayNow();
+      const second = await followName(PEOPLE, 0);
+      const b = await wayNow();
+      await page.locator('.way-back').click();
+      await waitFor(() => document.querySelector('.story'));
+      const c = { ...(await wayNow()), y: Math.abs((await second.link.boundingBox()).y - second.y) };
+      await page.keyboard.press('Escape');
+      const d = await wayNow();
+      await page.locator('.way-back').click();
+      await waitFor(() => document.querySelector('.story'));
+      const e = { ...(await wayNow()), same: await samePlace(first) };
+      await page.keyboard.press('Escape');
+      const f = await wayNow();
+      // the next thing done in the world
+      const ends = {};
+      for (const [what, act] of Object.entries({
+        'a click on the map': () => page.mouse.click(500, 400),
+        'feeding': () => page.locator('.insp-btn-care').click(),
+        'the space bar': () => page.keyboard.press('Space'),
+        'following it': () => page.keyboard.press('f'),
+      })) {
+        await ev(() => { window.app.setPaused(false); window.app.openStory(); });
+        const alive = await ev((sel) => [...document.querySelectorAll(sel)].findIndex((x) => window.app.sim.getAgent(Number(x.dataset.who.slice(1)))), PEOPLE);
+        await followName(PEOPLE, alive);
+        const was = await wayNow();
+        await act();
+        await sleep(500);
+        const is = await wayNow();
+        ends[what] = was.way === 'Back to the story' && !was.running && !is.way && is.running;
+      }
+      await ctx.close();
+      assert(a.way === 'Back to the story' && a.id === first.who && a.tab === 'inspector' && !a.running, JSON.stringify(a));
+      assert(b.way === `Back to ${life.page.replace('The', 'the')}` && b.id === second.who && !b.running, JSON.stringify({ life, b }));
+      assert(c.page === life.page && c.y <= 2 && c.id === first.who, JSON.stringify(c));
+      assert(!d.page && d.way === 'Back to the story' && !d.running, JSON.stringify(d));
+      assert(e.page && !e.way && e.same && !e.running, JSON.stringify(e));
+      assert(!f.page && !f.way && f.running && f.tab === 'stats', JSON.stringify(f));
+      assert(Object.values(ends).every(Boolean), JSON.stringify(ends));
+    });
+    await check('on a phone its Back button goes back to the story, to the same place in it', async () => {
+      const { ctx, p } = await openPage(390, 664, 'story-phone', '#run=two-civs&seed=77', { hasTouch: true, isMobile: true });
+      page = p;
+      await ev(() => { const { app } = window; app.setPaused(true); while (app.sim.tick < 700) app.sim.step(); app.setPaused(false); app.showSide(false); app.openStory(); });
+      await sleep(400); // the back button learns of the page
+      const name = await followName(PEOPLE, 1, true);
+      await sleep(400);
+      const a = await wayNow();
+      await page.goBack().catch(() => {}); // (nothing is loaded)
+      await waitFor(() => document.querySelector('.story'));
+      const b = { ...(await wayNow()), same: await samePlace(name) };
+      await sleep(400);
+      await page.goBack().catch(() => {});
+      await waitFor(() => !document.querySelector('.story'));
+      const c = { ...(await wayNow()), shut: await ev(() => document.querySelector('.al').classList.contains('no-side')) };
+      await ctx.close();
+      assert(a.way === 'Back to the story' && a.id === name.who && !a.running, JSON.stringify(a));
+      assert(b.page && b.same && !b.running, JSON.stringify(b));
+      assert(!c.way && c.running && c.shut, JSON.stringify(c));
+    });
+    await check('the dead keep their portrait: beside their name, on their page, which prints on one sheet, and in the saved picture; without their genes in the color of their tribe', async () => {
+      const ctx = await opened();
+      /** How much of a picture's middle has the color of the creature's tribe. */
+      const looks = async (id) => {
+        await ev((i) => { window.app.setPaused(true); window.app.openAgent(i); }, id);
+        await waitFor(() => document.querySelector('.insp-face:not([hidden]) canvas'));
+        await page.getByRole('button', { name: 'Its life on one page' }).click();
+        await waitFor(() => document.querySelector('.story .paper-map'));
+        const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as picture' }).click()]);
+        const png = readFileSync(await file.path());
+        const sheets = [];
+        for (const format of ['A4', 'Letter']) sheets.push(((await page.pdf({ format })).toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length);
+        const seen = await ev(() => {
+          const middle = (c) => [...c.getContext('2d').getImageData(Math.round(c.width / 2), Math.round(c.height / 2), 1, 1).data].slice(0, 3).join();
+          return { face: middle(document.querySelector('.insp-face canvas')), page: middle(document.querySelector('.paper-map')), says: document.querySelector('.paper figcaption').textContent };
+        });
+        await page.keyboard.press('Escape');
+        return { ...seen, png: png.readUInt32BE(16) >= 1200 && sheets.join() === '1,1', sheets };
+      };
+      const { id, name } = await ev(() => { const { app } = window; const a = app.sim.state.agents.find((x) => x.tribeId !== -1 && x.age > x.traits.maturityAge); app.enqueue({ kind: 'killAgent', id: a.id }); app.sim.step(); return { id: a.id, name: a.name }; });
+      const kept = await looks(id);
+      await ev((i) => { delete window.app.sim.state.lineage.find((l) => l.id === i).story; window.app.select(-1); }, id); // as in an old save
+      const gone = await looks(id);
+      await ctx.close();
+      assert(kept.says === `${name} as it was in life, at the place where it died.` && kept.png, JSON.stringify(kept));
+      assert(gone.says.startsWith(`${name} in the color of the `) && gone.png, JSON.stringify(gone));
+      assert(kept.face === kept.page && gone.face === kept.face && gone.page === kept.page, JSON.stringify({ kept, gone }));
     });
     await check('a picture of this moment: the map on screen with the latest news, saved as a large PNG, with the map left as it was', async () => {
       const ctx = await opened();

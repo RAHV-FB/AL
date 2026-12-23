@@ -74,7 +74,7 @@
 .al.start-open .wl-mark { display: none; }
 
 /* a phone held upright: the status pills stand above it */
-@media (max-width: 43.75em) and (min-height: 31.3125em) {
+@media (max-width: 43.75em) and (min-height: 31.3125em), (max-width: 35em) {
   .stage.hint-on .pills { bottom: var(--hint-top, 18px); }
 }
 
@@ -114,6 +114,7 @@
 }
 .wl-line:focus-visible { outline: 2px solid var(--ochre); outline-offset: -2px; }
 .wl-count { color: var(--muted); }
+.hint-box.slim .wl-count { display: none; }
 @media (pointer: coarse) { .hint-box.fold > .wl-line { height: max(44px, 2.75rem); } }
 
 /* its line in Help reads like the text around it, underlined; the finger's room reaches over the lines above and below */
