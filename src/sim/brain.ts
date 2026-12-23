@@ -32,7 +32,7 @@
  *   explore / raid (plunder on arrival), wander (juveniles stay near their mother), rest/idle.
  */
 import type { Simulation } from './simulation';
-import { ACTIONS, NONE, TERRAIN, type ActionKind, type Agent, type TerrainType, type Tribe } from './types';
+import { ACTIONS, NONE, TERRAIN, type ActionKind, type Agent, type Relationship, type TerrainType, type Tribe } from './types';
 import { LIMITS, TERRAIN_INFO } from './constants';
 import { consumeFood, findFood, foodAt, tileCapacity } from './ecology';
 import {
@@ -274,7 +274,6 @@ let fFromMemory = false;
 let exX = NaN;
 let exY = NaN;
 // relationship lookup result
-let relAff = 0;
 let relKin: 0 | 1 | 2 = 0;
 
 // ------------------------------------------------------------------ small helpers
@@ -372,19 +371,19 @@ function kinFlag(a: Agent, b: Agent): 0 | 1 | 2 {
   return 0;
 }
 
-/** Sets relAff / relKin for a → b (allocation-free scan of a's relationships). */
-function relationTo(a: Agent, b: Agent): void {
-  relAff = 0;
+/** a's entry about b (null: none). Also sets relKin. */
+function relationTo(a: Agent, b: Agent): Relationship | null {
   relKin = kinFlag(a, b);
+  const id = b.id;
   const rs = a.relationships;
   for (let i = 0; i < rs.length; i++) {
     const r = rs[i];
-    if (r.id === b.id) {
-      relAff = Number.isFinite(r.affinity) ? r.affinity : 0;
+    if (r.id === id) {
       if (relKin === 0 && (r.kin === 1 || r.kin === 2)) relKin = r.kin;
-      break;
+      return r;
     }
   }
+  return null;
 }
 
 // ------------------------------------------------------------------ memory
@@ -694,9 +693,9 @@ function perceive(sim: Simulation, a: Agent, b: Agent, pw: number): void {
   const dy = b.y - a.y;
   const d = Math.sqrt(dx * dx + dy * dy);
   const prox = clamp01(1 - d / P.r);
-  relationTo(a, b);
+  const bond = relationTo(a, b);
   const kin = relKin;
-  const aff = relAff;
+  const aff = bond && Number.isFinite(bond.affinity) ? bond.affinity : 0;
   const attackingMe = b.action === 'attack' && b.targetId === a.id;
   // My last attacker stays an enemy while it keeps attacking me or while the wound still rankles
   // (personal affinity, which decays). lastAttackerId itself is never cleared, so on its own it would
@@ -704,13 +703,13 @@ function perceive(sim: Simulation, a: Agent, b: Agent, pw: number): void {
   if (b.id === a.lastAttackerId) P.sawLast = true;
   const grudge = b.id === a.lastAttackerId && (attackingMe || aff < -0.1);
   if (grudge) P.sawAttacker = true;
-  const friendly = !attackingMe && (kin > 0 || aff > 0.3 || isFriendly(sim, a, b));
+  const friendly = !attackingMe && (kin > 0 || aff > 0.3 || isFriendly(sim, a, b, bond));
   const bAdult = isAdult(b);
 
   if (!friendly || grudge) {
     const powB = pw > 0 ? pw : combatPower(b);
     const ratio = powB / P.myPow;
-    const hostile = attackingMe || grudge || isHostile(sim, a, b);
+    const hostile = attackingMe || grudge || isHostile(sim, a, b, bond);
     if ((hostile || (b.action === 'attack' && b.targetId !== NONE)) && aggressors.length < 8) aggressors.push(b);
     // ratio below which I stand my ground when attacked. Whoever has gone into a fight stays in it: the one it is
     // fighting does not scare it off again unless its own wounds do
@@ -806,7 +805,7 @@ function perceive(sim: Simulation, a: Agent, b: Agent, pw: number): void {
   // potential mate (mutual compatibility)
   if (P.matingReady && P.mateChecks < MAX_MATE_CHECKS && bAdult && kin === 0 && !attackingMe && !grudge && b.reproCooldown <= 0 && !onRaid(b)) {
     P.mateChecks++;
-    if (canMate(sim, a, b) && canMate(sim, b, a)) {
+    if (canMate(sim, a, b)) { // the answer is the same both ways
       const sc =
         0.5 + 0.5 * prox + 0.3 * aff + (a.tribeId !== NONE && a.tribeId === b.tribeId ? 0.2 : 0) + (b.action === 'mate' && b.targetId === a.id ? 0.5 : 0);
       if (sc > P.mateScore) {

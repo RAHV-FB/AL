@@ -463,10 +463,9 @@ export function adjustRelationship(sim: Simulation, a: Agent, b: Agent, delta: n
   r.interactions++;
 }
 
-/** True when a would treat b as an enemy (tribal war, grudges, low affinity). */
-export function isHostile(sim: Simulation, a: Agent, b: Agent): boolean {
+/** True when a would treat b as an enemy (tribal war, grudges, low affinity). r: a's entry about b, if the caller has it (null: none). */
+export function isHostile(sim: Simulation, a: Agent, b: Agent, r: Relationship | null | undefined = getRelationship(a, b.id)): boolean {
   if (a === b) return false;
-  const r = getRelationship(a, b.id);
   if (r) {
     if (r.affinity < K.grudge) return true;
     if (r.kin > 0 || r.affinity > K.friend) return false;
@@ -478,10 +477,9 @@ export function isHostile(sim: Simulation, a: Agent, b: Agent): boolean {
   return false;
 }
 
-/** True when a considers b friend/kin/tribe-mate. */
-export function isFriendly(sim: Simulation, a: Agent, b: Agent): boolean {
+/** True when a considers b friend/kin/tribe-mate. r: a's entry about b, if the caller has it (null: none). */
+export function isFriendly(sim: Simulation, a: Agent, b: Agent, r: Relationship | null | undefined = getRelationship(a, b.id)): boolean {
   if (a === b) return true;
-  const r = getRelationship(a, b.id);
   if (r && r.affinity < K.grudge) return false; // a personal grudge overrides everything
   if (a.tribeId !== NONE && a.tribeId === b.tribeId) return true;
   if (r && (r.kin > 0 || r.affinity > K.friend)) return true;
