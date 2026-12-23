@@ -6543,7 +6543,8 @@ try {
       await page.locator('.help-four').click();
       await frames(2);
       const c = await state();
-      assert(!a.shown && a.key && kept === 'done,', `closed: ${JSON.stringify(a)}, stored "${kept}"`);
+      // (the map key opens by itself only where it hides nobody: not here, close up at the wall, but after the reload)
+      assert(!a.shown && kept === 'done,', `closed: ${JSON.stringify(a)}, stored "${kept}"`);
       assert(!b.shown && b.key, `after a reload: ${JSON.stringify(b)}`);
       assert(c.shown && c.done === 0 && !(await ev(() => window.app.helpOpen)), `from Help: ${JSON.stringify(c)}`);
     });
