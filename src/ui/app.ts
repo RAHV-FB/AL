@@ -194,13 +194,12 @@ interface Beside {
   own: boolean;
 }
 
-/** A world that another one replaced: its slot, a sentence about it, what was on screen, what was kept beside that, and the world its story is told of. */
+/** A world that another one replaced: its slot, a sentence about it, the world itself at its end, and the run that had been left for it and is kept beside it. */
 interface LeftRun {
   id: string;
   about: string;
   world: () => Simulation;
-  beside: Beside | null;
-  story: () => Simulation;
+  beside: RestorePoint | null;
 }
 
 const numbersOf = (s: SimState): WorldNumbers => ({
@@ -1377,7 +1376,7 @@ export class App {
         const { end, beside } = this.history; // an earlier moment is on screen: the run goes on to its end
         const left = end ?? was;
         const many = left.population ? ` with ${plural(left.population, 'creature')}` : ', when nobody was left';
-        if (end || this.keptTick !== -1) this.leftRun = { id: this.runId, about: `You left ${this.scenario.name} on day ${fmtInt(dayOfTick(was, left.tick))}${many}.`, world: () => was, beside: end ? { world: end, own: true } : beside && { world: beside, own: false }, story: () => (end ? simFromClone(end.state) : was) };
+        if (end || this.keptTick !== -1) this.leftRun = { id: this.runId, about: `You left ${this.scenario.name} on day ${fmtInt(dayOfTick(was, left.tick))}${many}.`, world: () => (end ? simFromClone(end.state) : was), beside };
       }
       this.history.start(sim);
       this.speaker.clear();
@@ -1914,7 +1913,7 @@ export class App {
   /** The other button of that notice: read what happened in the run that was left. */
   private storyOfLeftRun(): ToastOpts['also'] {
     const left = this.leftRun;
-    return left ? { label: 'Read its story', run: () => this.openStory(left.story()) } : undefined;
+    return left ? { label: 'Read its story', run: () => this.openStory(left.world()) } : undefined;
   }
 
   /** Offered when everyone is dead: their story, and the days before. */
@@ -1947,7 +1946,7 @@ export class App {
     let beside: Beside | null | undefined;
     const read: LoadOptions = { warnings: [] };
     try {
-      if (left) [sim, beside] = [left.world(), left.beside];
+      if (left) [sim, beside] = [left.world(), left.beside && { world: left.beside, own: false }];
       else {
         const kept = await openKept(id, read);
         sim = kept.sim;

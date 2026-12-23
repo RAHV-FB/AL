@@ -181,7 +181,16 @@ describe('a world that is opened again', () => {
     expect(ride(next.h, without, 200).sim.hash()).toBe(later);
     expect(ride(next.h, without, 80).sim.hash()).toBe(before);
     // the world with the wall can be returned to
-    expect(next.h.goTo(next.h.left[0], without).hash()).toBe(closed);
+    const back = next.h.goTo(next.h.left[0], without);
+    expect(back.hash()).toBe(closed);
+    // from an earlier moment of it, which is only watched, the first wall goes as well: that is a run without it too
+    const there = next.h.arrive(ride(next.h, back, 120), back);
+    expect(next.h.olderDeeds(there, 6)).toEqual(deeds.slice(1));
+    const none = next.h.goTo(next.h.beforeDeed(ride(next.h, there, 80).sim, deeds[1].label), there);
+    expect(none.hash()).toBe(before);
+    expect(next.h.end).toBeNull();
+    expect(none.state.pendingReplay ?? []).toEqual([]);
+    expect(next.h.left[0].tick).toBe(170);
   });
 
   it('leads back to the run that was left for it: that one shares its slot, and is kept beside it', () => {
