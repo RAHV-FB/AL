@@ -22,7 +22,7 @@ import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
 import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
-import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type TapAt } from './gesture';
+import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, isTapBeside, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type FingerAt, type TapAt } from './gesture';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
 import { Outcome } from './outcome';
 import { PopulationDesigner } from './designer';
@@ -145,7 +145,7 @@ interface Tap extends Pt {
 }
 
 /** A finger on the map, its buttons or the side panel: where (map px), since when, and whether it landed on the map itself. */
-interface Finger extends TapAt {
+interface Finger extends FingerAt {
   onMap: boolean;
   side: boolean;
 }
@@ -2977,6 +2977,12 @@ export class App {
     if (!this.pinching || this.touches.size > 1) return;
     this.pinching = false;
     this.noFlickUntil = e.timeStamp + 150;
+    const rest = [...this.touches.values()][0];
+    if (e.type === 'pointerup' && f.onMap && rest?.onMap && isTapBeside(f, rest, e.timeStamp)) {
+      // (the browser sends no click for it)
+      this.press.acted = true;
+      this.actTap({ ...p, px: e.clientX, py: e.clientY, t: e.timeStamp, shift: false, tool: this.tool.id, finger: true, mouse: false, second: this.press.second });
+    }
     if (this.followId !== -1) return;
     for (const [id, q] of this.touches) this.drag = { kind: 'pan', id, button: 0, sx: q.x, sy: q.y, lx: q.x, ly: q.y, moved: true, tool: this.tool.id, finger: true, second: false };
     this.updateCursor();
@@ -2997,7 +3003,7 @@ export class App {
     if (onMap) {
       for (const [id, f] of this.touches) if (!f.onMap && long(f)) this.touches.delete(id);
     } else if (!this.pinching && [...this.touches.values()].some(long)) return;
-    this.touches.set(e.pointerId, { ...p, t: e.timeStamp, onMap, side: part.matches('.side') });
+    this.touches.set(e.pointerId, { ...p, sx: p.x, sy: p.y, t: e.timeStamp, onMap, side: part.matches('.side') });
     if (this.touches.size < 2 || [...this.touches.values()].every((f) => f.side)) return;
     // a page zoomed for reading: the browser's own pinch brings it back
     if (this.pageZoomed) return this.dropDrag();
