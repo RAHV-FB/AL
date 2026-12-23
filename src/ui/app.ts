@@ -15,7 +15,7 @@ import { ageDays } from '../sim/logtext';
 import { GENE_WORDS } from '../sim/words';
 import { GENES, NONE, type GeneName, type TribeId } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
-import { clockOfTick, createAnalyticsPanel, dayOfTick, plainText, tribeColor, type AnalyticsPanel } from './analytics';
+import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
 import { createInspector, describeAction, nowLines, type Inspector, type InspectorHandlers } from './inspector';
 import type { NameOpener } from './namelinks';
@@ -58,7 +58,7 @@ import { createTwinCard, type TwinCard } from './twin';
 import { buildWelcome, type Welcome } from './welcome';
 import { createLabCard, type LabCard } from './lab';
 import { changesMade, linkRules, NO_WISHES, onGrid, OTHER_RULES, otherRules, readRecipe, readWishes, type LinkWishes, type RunRecipe } from './link';
-import { LEAD_TICKS, LinkShow, type Stage } from './linkshow';
+import { leadOf, LinkShow, nextText, type Scene, type Stage } from './linkshow';
 import { askAboutLink, copyRunLink } from './share';
 import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
@@ -727,15 +727,47 @@ export class App {
   private showChanges(recipe: RunRecipe, quick: boolean): void {
     this.show = new LinkShow(recipe.replay);
     this.show.goTo(this.sim);
-    const { tick } = this.show.scenes[0];
+    if (quick) return this.goToNextChange();
+    this.setWatchSpeed();
+    if (this.running) this.waitUntil = performance.now() + Math.max(0, 2000 - (this.show.scenes[0].tick * 1000) / BASE_TPS); // time to look where it happens
+  }
+
+  /** The days until the next change of the link go by quickly. Shortly before it time slows down, and the map goes there. */
+  private goToNextChange(): void {
+    const { show, sim } = this;
+    const s = show?.upcoming(sim);
+    if (!s || this.tripFirst()) return;
+    this.stopFollow();
+    show!.takeMap();
+    this.setWatchSpeed();
+    this.setPaused(false);
+    this.rushTo = Math.max(0, s.tick - leadOf(this.linkStage.pace));
+    this.speaker.say(`${nextText(s, sim, true)}.`, 'next');
+  }
+
+  /** Slow enough to see what happens. */
+  private setWatchSpeed(): void {
     const sp = SPEEDS[this.speedIdx];
     if (sp > 2 || sp === 0) this.setSpeed(2);
-    if (quick) {
-      this.rushTo = tick - LEAD_TICKS;
-      const day = fmtInt(dayOfTick(this.sim, tick));
-      this.toaster.show(`On the way to day ${day}. Time slows down shortly before the first change.`, { timeout: 120_000 });
-    } else if (this.running) this.waitUntil = performance.now() + Math.max(0, 2000 - (tick * 1000) / BASE_TPS); // time to look where it happens
   }
+
+  /** The label about the change of the link that comes next (null: none): on which day, and a button that leads there; on the way, one that stops. */
+  private paintNext(s: Scene | null): void {
+    const { next, nextSay, nextGo } = this.el;
+    const way = this.rushTo > 0;
+    const text = s ? nextText(s, this.sim, way) : '';
+    if (this.text.nextSay === text) return;
+    this.setText('nextSay', text);
+    next.style.display = s ? '' : 'none';
+    if (!s) return;
+    nextGo.textContent = way ? 'Stop here' : 'Go there';
+    nextGo.dataset.tip = way ? 'Time goes on from here at its normal speed' : 'The days until then go by quickly. Shortly before it time slows down, and the map goes there.';
+    if (way || s === this.nextHeard) return;
+    this.nextHeard = s; // said once, however often the label comes back
+    this.speaker.say(`${text}. Button: Go there.`, 'next');
+  }
+  private nextHeard: Scene | null = null;
+
   /** Shows the changes of the link this world came from (null: it came from no link, or without its changes). */
   private show: LinkShow | null = null;
   /** The tick up to which the world runs as fast as it can (0: at its own speed), and the time (ms) before which it stands still. */
@@ -748,13 +780,17 @@ export class App {
     get pace() { return BASE_TPS * (SPEEDS[app.speedIdx] || 16); },
     get moving() { return app.flight !== null || app.arrival !== null; },
     get inUse() { return app.followId !== -1 || app.drag?.moved === true || app.keys.size > 0; },
-    lookAt(p, zoom) {
+    get telling() { return app.toaster.visible; },
+    lookAt(p, zoom, first) {
       app.flyTo(p.x, p.y, false);
       app.camera.setZoom(zoom);
-      app.renderer.marks.ping(p.x, p.y);
+      app.renderer.marks.ping(first.x, first.y);
     },
     tell(text, place) {
       app.toaster.show(text, { kind: 'major', timeout: 9000, action: place ? { label: 'Take me there', run: () => app.goTo(place.x, place.y) } : undefined });
+    },
+    end(text) {
+      app.toaster.show(text, { timeout: 9000 });
     },
   }))(this);
 
@@ -928,7 +964,10 @@ export class App {
     el.pausedOn = h('button', { type: 'button', class: 'pill-on', onclick: () => { this.setPaused(false); this.toMap(); } });
     el.stopWays = h('div', { class: 'stop-ways' }, el.pausedGo, el.pausedOn);
     el.stop = h('div', { class: 'stop-box' }, el.paused, el.stopWays);
-    el.pills = h('div', { class: 'pills' }, el.stop, el.follow);
+    el.nextSay = h('span', { class: 'next-say' });
+    el.nextGo = h('button', { type: 'button', class: 'next-go', onclick: () => { if (this.rushTo) this.endRush(); else this.goToNextChange(); this.toMap(); } });
+    el.next = h('div', { class: 'next-box', role: 'group', 'aria-label': 'What the sender of this world did next', style: 'display:none' }, el.nextSay, el.nextGo);
+    el.pills = h('div', { class: 'pills' }, el.stop, el.next, el.follow);
     // layers (top right)
     el.mapTr = h('div', { class: 'map-tr' }, this.mapKey.button, this.layers.button, this.layers.menu);
     // zoom (bottom right)
@@ -2220,13 +2259,12 @@ export class App {
     this.updateTransport();
   }
 
-  /** The quick way to the first change of a link ends: there, or because time or the speed was touched. */
+  /** The quick way to the next change of a link ends: there, or because time or the speed was touched. */
   private endRush(): void {
     this.waitUntil = 0;
     if (!this.rushTo) return;
     this.rushTo = 0;
     this.tickAcc = 0;
-    this.toaster.clear();
   }
 
   setPaused(paused: boolean): void {
@@ -3887,7 +3925,7 @@ export class App {
     else this.living.end();
     this.renderer.motion.pose(this.drawnSim, this.living.sim ? this.living.part : this.tickAcc);
     this.updateCamera(now, dt);
-    if (!this.startOpen) this.show?.frame(now, this.linkStage);
+    this.paintNext((!this.startOpen && !this.trip && this.show?.frame(now, this.linkStage)) || null);
     this.updateHover();
     this.updateBrush();
     this.renderSafe(now);
@@ -3951,6 +3989,7 @@ export class App {
             this.stepTimed();
             ticks++;
           }
+          if (this.sim.tick >= this.rushTo) this.show?.takeMap(); // he asked to be there, whatever he has looked at on the way
           if (!this.running || this.sim.tick >= this.rushTo) this.endRush();
         } else if (sp === 0) {
           do {
