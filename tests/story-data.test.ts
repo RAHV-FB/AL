@@ -268,6 +268,12 @@ describe('disasters and plagues, from what the log says of them', () => {
       [350, 'disease', 'The epidemic that broke out in the east is over. There were 6 cases: all recovered. At the worst moment 5 were ill.'],
       [360, 'disease', 'A plague outbreak in the east (20 tiles wide) infects no one.'],
     ])).toEqual(['You started a plague in the west. 84 creatures fell ill, up to 40 at the same time, and 20 died of it before it was over on day 4.', 'A plague broke out in the east. 6 creatures fell ill, up to 5 at the same time, but nobody died of it.']);
+    // two at once
+    expect(told([
+      [100, 'disease', 'You started a plague in the west (20 tiles wide, for 1 day): 12 infected (virulence 0.50).'],
+      [120, 'disease', 'You started a plague in the east (20 tiles wide, for 1 day): 9 infected (virulence 0.50).'],
+      [290, 'disease', 'The epidemic is over. There were 84 cases: 64 recovered and 20 died. At the worst moment 40 were ill.'],
+    ])).toEqual(['You started two plagues in the west and the east. 84 creatures fell ill, up to 40 at the same time, and 20 died of them before they were over on day 4.']);
     // an entry of an older version, and one that is still going on
     expect(told([[290, 'disease', 'The epidemic is over. 9 died; at its peak 31 were infected.']])).toEqual(['A disease spread. At its worst 31 creatures were ill at once. 9 died before it was over on day 4.']);
     expect(told([[300, 'disease', 'Plague outbreak in the west (20 tiles wide): 5 infected (virulence 0.50).']], { epidemic: { fresh: false, active: false, pandemic: false, deaths: 1, peak: 7, cases: 9, recovered: 2, outbreak: { n: 1, user: false, x: 60, y: 500, radius: 80 } } })).toEqual(['A plague broke out in the west. It is not over yet: so far 9 creatures have fallen ill, and 1 has died of it.']);
@@ -312,5 +318,15 @@ describe('choosing and wording', () => {
     hit.run(40);
     expect(hit.population).toBe(0);
     expect(headlineNow(hit)).toMatch(/^I removed the last \d+ creatures/);
+  });
+
+  it('tells a goal the run was played for, as open, reached or missed', () => {
+    const sim = Simulation.create({ scenario: getScenario('fittest'), seed: 42 });
+    sim.state.goal = { id: 'winter', first: sim.state.nextAgentId };
+    sim.run(30);
+    expect(buildStory(sim).you).toEqual(['Your goal was to bring them through the first winter. It is not decided yet.', expect.stringMatching(/^You changed nothing\b/)]);
+    expect(linkNote(buildStory(sim), null)).toBe('This address starts the same world again from its first day.');
+    sim.state.goal.end = { won: true, tick: 30, why: 'Spring has come and 90 creatures are alive. It took 85.' };
+    expect(buildStory(sim).you[0]).toBe('Your goal was to bring them through the first winter. You reached it on day 1. Spring has come and 90 creatures are alive. It took 85.');
   });
 });
