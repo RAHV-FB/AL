@@ -2931,7 +2931,7 @@ try {
       await frames(4);
       const p = await ev(({ x, y }) => window.__ui.screenOf(x, y), g);
       await page.mouse.move(p.x + 3, p.y + 3, { steps: 3 });
-      await frames(4);
+      await waitFor(() => document.querySelector('.hover-card .hc-name')?.textContent === 'Grassland', null, 3000).catch(() => {}); // (first it tells of the ground on the way there)
       const st = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.hover-card')), name: document.querySelector('.hover-card .hc-name')?.textContent, sub: document.querySelector('.hover-card .hc-sub')?.textContent }));
       await ev(() => window.app.setOverlay('none'));
       await page.mouse.move(700, 20);
@@ -4710,6 +4710,7 @@ try {
       await page.locator(on ? '.st-goal-go' : '.st-start').click();
       await waitFor(() => !window.app.startOpen, null, 15_000);
       await ev(() => { window.app.setPaused(true); window.app.updatePanels(true); });
+      await frames(3); // (the label finds its place on the map with the next picture)
       return goal();
     };
     /** Move the clock to the last tick before a day begins, then let time run in the app. */
@@ -4762,10 +4763,16 @@ try {
       assert(st.tool === 'inspect' && st.tab === 'Overview', JSON.stringify(st));
       assert(await said, 'the goal was not said');
       await page.keyboard.press('3');
+      const size = () => ev(() => window.app.settings.radius);
+      const small = await size();
+      for (let i = 0; i < 8; i++) await page.keyboard.press(']');
+      assert((await size()) > small, 'the eraser did not grow');
       await openDrawer();
       await page.getByRole('button', { name: 'Restart', exact: true }).click();
       await frames(3);
       assert((await ev(() => window.app.tool.id)) === 'inspect', 'after Restart the tool is still in the hand');
+      await page.keyboard.press('3');
+      assert((await size()) === small, `the eraser is as large as in the world before: ${await size()}`);
       await page.keyboard.press('Escape');
     });
     await check('one press leaves it, one press takes it back', async () => {
@@ -5394,7 +5401,10 @@ try {
           window.__stepEar?.disconnect();
           window.__stepEar = new MutationObserver((list) => {
             // (what is taken away is not read out: old notices that go must not count)
-            for (const m of list) if (m.type === 'characterData' || m.addedNodes.length) window.__steps.push((m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('[aria-live="polite"], [role=status]')?.textContent.trim());
+            for (const m of list) {
+              const at = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+              if ((m.type === 'characterData' || m.addedNodes.length) && !at?.closest('.toasts')) window.__steps.push(at?.closest('[aria-live="polite"], [role=status]')?.textContent.trim()); // (nor news that happens to come now)
+            }
           });
           window.__stepEar.observe(document.body, { subtree: true, childList: true, characterData: true });
         });
@@ -6209,6 +6219,17 @@ try {
         const ids = [await p.evaluate(() => window.app.runId), await q.evaluate(() => window.app.runId)];
         const said = await q.locator('.toasts .toast').textContent();
         assert(ids[0] !== ids[1] && /open in another tab too/.test(said), `slots ${ids.join(' and ')}, notice "${said}"`);
+        // the second tab goes on and keeps its world later: a reload of the first one still offers what was on screen there
+        await q.evaluate(async () => {
+          const a = window.app;
+          a.setPaused(true);
+          for (let i = 0; i < 700; i++) a.sim.step();
+          await a.keepNow();
+        });
+        await p.goto(url);
+        await go.waitFor({ timeout: 15_000 });
+        const own = await go.innerText();
+        assert(/, day 2\b/.test(own), `after a reload with a second tab open: ${own}`);
         return text.replace(/\s+/g, ' ');
       } finally {
         await ctx.close();
@@ -7303,16 +7324,17 @@ try {
             n++;
             el.scrollIntoView({ block: 'center', inline: 'nearest' });
             const name = (el.getAttribute('aria-label') || el.textContent).trim().slice(0, 24);
-            const r = el.getClientRects()[0];
+            const r = [...el.getClientRects()].sort((a, b) => b.width - a.width)[0]; // (of a link that goes on in the next line, the longer part)
             for (const [dx, dy] of [[0, 1], [1, 0]]) {
-              // from its middle both ways: how far it goes, and whether it ends where another control is nearer
-              const ends = [-1, 1].map((way) => {
+              // how many px from its middle one way still press it, up to `most`, and whether another control takes the next one
+              const reach = (way, most) => {
                 let k = 0;
-                while (k < need && press(r.left + r.width / 2 + dx * way * (k + 1), r.top + r.height / 2 + dy * way * (k + 1)) === el) k++;
+                while (k < most && press(r.left + r.width / 2 + dx * way * (k + 1), r.top + r.height / 2 + dy * way * (k + 1)) === el) k++;
                 return { k, other: !!window.__links.got };
-              });
-              const size = ends[0].k + ends[1].k + 1;
-              if (size < need - 1 && ends.some((e) => e.k < need / 2 - 1 && !e.other)) bad.push(`"${name}" is ${size} px ${dx ? 'wide' : 'high'}`);
+              };
+              if ([-1, 1].every((way) => ((e) => e.k >= need / 2 - 1 || e.other)(reach(way, need / 2)))) continue;
+              const size = reach(-1, need).k + reach(1, need).k + 1; // (its area may lie to one side)
+              if (size < need - 1) bad.push(`"${name}" is ${size} px ${dx ? 'wide' : 'high'}`);
             }
             const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
             const range = document.createRange();
@@ -7457,9 +7479,11 @@ try {
       assert(/Somebody sent you this island/.test(said.text) && /They did 3 things to it\. First they added 9 creatures as a new tribe called Newcomers on day 1\./.test(said.text) && said.tick === 0 && !said.running, JSON.stringify(said));
       assert(got.tick === made.tick && got.hash === made.hash, `${JSON.stringify(got)} instead of ${JSON.stringify(made)}`);
     });
-    await check('a link with a meteor in it: the map is there when it falls, and a notice says what the sender did', async () => {
+    await check('a link with a meteor in it: the map is there when it falls, and a notice says what the sender did; after a reload that world goes on, and the log and the story still say who it was', async () => {
       const { ctx, p } = await openPage(390, 664, 'url', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
       page = p;
+      const hint = await ev(() => document.querySelector('.wl-say')?.textContent.trim());
+      assert(hint && !/keys/.test(hint), `on a phone that nobody has touched yet: "${hint}"`);
       await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
       const at = await ev(() => {
         const { app } = window;
@@ -7487,7 +7511,19 @@ try {
         const q = app.camera.worldToScreen(x, y);
         return { text: document.querySelector('.toast').innerText, x: q.x / app.camera.viewW, y: q.y / app.camera.viewH, tick: app.sim.tick };
       }, at);
+      await page.reload();
+      await waitFor(() => document.querySelector('.modal.confirm'));
+      const back = await ev(() => document.querySelector('.modal.confirm').innerText);
+      await page.locator('.modal.confirm .btn.primary').click();
+      await waitFor((tick) => window.app.sim.tick >= tick && window.app.running, got.tick);
+      const later = await ev(() => {
+        window.app.setTab('events');
+        window.app.openStory();
+        return { log: [...document.querySelectorAll('.ev-msg')].map((e) => e.textContent).filter((t) => /dropped a meteor/.test(t)), story: document.querySelector('.paper').innerText };
+      });
       await friend.ctx.close();
+      assert(/You have been here before, until day 1\./.test(back) && /Go on from day 1/.test(back) && /Watch from day 1/.test(back), back);
+      assert(later.log.length === 1 && /^The sender dropped/.test(later.log[0]) && /What the sender did\s+On day 1 the sender dropped a meteor/.test(later.story) && !/What you did/.test(later.story), JSON.stringify(later));
       assert(/They dropped a meteor on it on day 1\. Watch what happens\./.test(box) && !/12345/.test(box), box);
       assert(/The sender dropped a meteor here(: \d+ killed|\. Nobody was killed)\./.test(got.text) && got.x > 0.2 && got.x < 0.8 && got.y > 0.2 && got.y < 0.8, JSON.stringify(got));
     });
@@ -7509,18 +7545,22 @@ try {
             a.setPaused(true);
             a.setTab('events');
             a.toggleBackMenu(true);
-            const log = document.querySelector('.pane.on, .pane.active, .side').textContent;
+            const log = [...document.querySelectorAll('.ev-msg')].map((e) => e.textContent).join(' '); // (the Overview may name the latest of it too)
             const got = { done: a.sim.state.interventionLog.length, sender: (log.match(/The sender (?!of)/g) ?? []).length, you: (log.match(/\bYou (?:added|dropped|built|started|placed)/g) ?? []).length, back: document.querySelectorAll('.back-menu .back-action').length };
             a.toggleBackMenu(false);
             return got;
           });
         const before = await look();
         assert(before.done > 0 && before.sender > 0 && before.you === 0 && before.back === 0, `before: ${JSON.stringify(before)}`);
+        // (nothing can be kept before the browser has opened its storage: this waits behind the page's own request)
+        const wait = await ev(() => new Promise((ok) => { const t = performance.now(); const q = indexedDB.open('artificial-life', 1); q.onsuccess = () => (q.result.close(), ok(Math.round(performance.now() - t))); }));
         await page.goto(url); // (without the link in the address)
+        await waitFor(() => document.querySelector('.st-kept .st-kept-go')).catch(() => { throw new Error(`the world was not kept, although the storage was open (answered after ${wait} ms)`); });
         await page.locator('.st-kept .st-kept-go').first().click();
         await waitFor(() => !window.app.startOpen);
         const after = await look();
-        assert(JSON.stringify(after) === JSON.stringify(before), `opened again: ${JSON.stringify(after)}, before: ${JSON.stringify(before)}`);
+        // (how often it is said depends on what the tabs have painted by then)
+        assert(after.done === before.done && after.sender > 0 && after.you === 0 && after.back === 0, `opened again: ${JSON.stringify(after)}, before: ${JSON.stringify(before)}`);
         return JSON.stringify(after);
       } finally {
         await ctx.close();

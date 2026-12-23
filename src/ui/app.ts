@@ -59,7 +59,7 @@ import { buildWelcome, type Welcome } from './welcome';
 import { createLabCard, type LabCard } from './lab';
 import { changesMade, linkRules, NO_WISHES, onGrid, OTHER_RULES, otherRules, readRecipe, readWishes, type LinkWishes, type RunRecipe } from './link';
 import { leadOf, LinkShow, nextText, type Scene, type Stage } from './linkshow';
-import { askAboutLink, copyRunLink } from './share';
+import { askAboutLink, copyRunLink, keptFromLink } from './share';
 import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
 import { WhereMap } from './where';
@@ -754,7 +754,16 @@ export class App {
     }
     const n = changesMade(recipe.replay).length;
     const sim = Simulation.create({ scenario: sc, seed, config: recipe.config });
-    const choice = n ? await askAboutLink(recipe, sc, sim, opening, other, wishes) : 'ok';
+    const mine = opening && n ? await keptFromLink(recipe, sim) : undefined;
+    const choice = n ? await askAboutLink(recipe, sc, sim, opening, other, wishes, mine) : 'ok';
+    if (choice === 'mine') {
+      const was = this.sim;
+      await this.continueKept(mine!.id);
+      if (this.sim !== was) {
+        if (!this.history.end) this.setPaused(false);
+        return;
+      }
+    }
     if (choice === 'cancel' || (!opening && !(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it')))) return;
     const all = choice !== 'without' && n > 0;
     if (!this.startScenario(sc, { seed, config: recipe.config, replay: all ? recipe.replay : [], sent: all ? recipe.replay : undefined, quiet: true, keepLink: opening })) return;
@@ -1421,7 +1430,11 @@ export class App {
     this.drag = null;
     this.painter.end();
     this.keyStroke = this.painted = false; // (Escape would take back an older change instead of the line)
-    if (!sameRun && this.tool.id !== 'inspect') this.setTool('inspect'); // the first tap in a new world must not remove or strike anybody
+    if (!sameRun) {
+      // the first tap in a new world must not remove or strike anybody, nor the next one half of them: these tools start small again
+      if (this.tool.id !== 'inspect') this.setTool('inspect');
+      for (const t of ['remove', 'disaster', 'meteor'] as const) this.settings.sizes[t] = DEFAULT_SETTINGS.sizes[t];
+    }
     this.painter.startAfter(highestStroke(sim.state));
     const evs = sim.state.events;
     this.lastEventId = evs.length ? evs[evs.length - 1].id : 0;

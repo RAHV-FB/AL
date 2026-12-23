@@ -85,6 +85,9 @@ function db(): Promise<IDBDatabase | null> {
   return dbPromise;
 }
 
+// Asked for as soon as the page opens: the answer takes a moment, and whoever leaves before it has come leaves nothing behind.
+if (typeof indexedDB !== 'undefined') void db();
+
 const done = (tx: IDBTransaction): Promise<boolean> =>
   new Promise((resolve) => {
     tx.oncomplete = () => resolve(true);
@@ -104,13 +107,14 @@ export function newRunId(): string {
 }
 
 const lockName = (id: string): string => `artificial-life-run-${id}`;
+/** Where this tab, and it alone, remembers the slot of its world over a reload. */
+const OWN = 'al:own-run';
 /** The slot of the world this tab runs, and how to let go of it. */
 let current = '';
 let letGo: (() => void) | null = null;
 
 /** This tab now runs the world in slot `id`, and no longer the one before: see openElsewhere(). */
 export function holdSlot(id: string): void {
-  void db(); // open from now on: a page that came with a link and is left soon could not wait for it
   letGo?.();
   current = id;
   const over = new Promise<void>((resolve) => (letGo = resolve));
@@ -139,6 +143,11 @@ export async function openElsewhere(id: string): Promise<boolean> {
  * that stays, and `meta` is about it. `closing`: this page is going away. That way takes three times as long.
  */
 export async function keepWorld(sim: Simulation | null, meta: Omit<KeptMeta, 'at'>, beside?: SimState, closing = false): Promise<boolean> {
+  try {
+    sessionStorage.setItem(OWN, meta.id);
+  } catch {
+    /* no storage */
+  }
   const d = opened ?? (await db());
   if (!d) return false;
   try {
@@ -205,13 +214,25 @@ const isMeta = (m: unknown): m is KeptMeta => {
   return !!k && typeof k.id === 'string' && Number.isFinite(k.at) && typeof k.name === 'string' && Number.isFinite(k.day) && Number.isFinite(k.creatures);
 };
 
-/** The kept worlds, newest first (empty when there are none or the browser has no storage). */
+/** Is the world in slot `id` the one this tab kept last (before it was reloaded, say)? */
+function ownRun(id: string): boolean {
+  try {
+    return sessionStorage.getItem(OWN) === id;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The kept worlds, newest first (empty when there are none or the browser has no storage). Before them all the one that
+ * was on screen in this tab: another tab may have kept its own since, and a reload is to bring back what was here.
+ */
 export async function keptWorlds(): Promise<KeptMeta[]> {
   const d = await db();
   if (!d) return [];
   try {
     const all = await result(d.transaction(META).objectStore(META).getAll() as IDBRequest<unknown[]>);
-    return (all ?? []).filter(isMeta).sort((a, b) => b.at - a.at);
+    return (all ?? []).filter(isMeta).sort((a, b) => Number(ownRun(b.id)) - Number(ownRun(a.id)) || b.at - a.at);
   } catch {
     return [];
   }

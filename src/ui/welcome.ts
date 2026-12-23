@@ -6,7 +6,7 @@
 import './welcome.css';
 import { agentRadius } from '../render/agents';
 import { NONE, TERRAIN, type Agent, type AgentId, type Intervention } from '../sim/types';
-import { usingPointer } from './a11y';
+import { usingKeyboard, usingPointer } from './a11y';
 import type { App } from './app';
 import { isFavorite } from './favorites';
 import type { MapKey } from './help';
@@ -122,7 +122,7 @@ const DAYS_MORE = 2;
 const NEWS_MS = 20000;
 const HINT = 'Four things to try, in any order.';
 /** What the box says at rest, and how to move the map, for the hand that is in use: keys, mouse or fingers. */
-const idleText = (): string => (usingPointer() ? forPointer(`${HINT} Scroll to zoom, drag to move.`) : `${HINT} Arrow keys move the map, plus and minus zoom.`);
+const idleText = (): string => (usingKeyboard() ? `${HINT} Arrow keys move the map, plus and minus zoom.` : forPointer(`${HINT} Scroll to zoom, drag to move.`));
 
 /** Write an attribute only when it changes: the mark is placed at every frame, and a page at rest should stay at rest. */
 const write = (e: Element, name: string, value: string): void => void (e.getAttribute(name) === value || e.setAttribute(name, value));

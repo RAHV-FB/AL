@@ -9,7 +9,7 @@ import type { Simulation } from '../sim/simulation';
 import { theTribe } from '../sim/social';
 import { NONE, type Intervention, type SimEvent } from '../sim/types';
 import { actionLabel } from './history';
-import { whoDid } from './sender';
+import { isSent, whoDid } from './sender';
 
 /** In order of weight: the first kind present in a group of marks leads it. */
 export const MARK_KINDS = ['you', 'disaster', 'war', 'illness', 'plan', 'plenty', 'gone', 'split'] as const;
@@ -49,6 +49,15 @@ export interface ChartMark {
   /** Where it happened (world units), when it has a place. */
   x?: number;
   y?: number;
+  /** An action of the maker of the link that this world came as. */
+  sender?: boolean;
+}
+
+/** The word for a kind in the key of these marks: what came with a link was not done by whoever watches. */
+export function markWord(kind: MarkKind, marks: readonly Pick<ChartMark, 'kind' | 'sender'>[]): string {
+  const acts = kind === 'you' ? marks.filter((m) => m.kind === kind) : [];
+  if (!acts.some((m) => m.sender)) return MARK_LABELS[kind];
+  return acts.every((m) => m.sender) ? "the sender's action" : "your action or the sender's";
 }
 
 export interface ChartMarks {
@@ -143,6 +152,7 @@ export function collectMarks(sim: Simulation): ChartMarks {
       if (a.iv.kind === 'killAgent' || a.iv.kind === 'boostAgent') return e.agentId === a.iv.id;
       return (a.iv.kind === 'setConfig') === (e.x === undefined);
     };
+    const by = isSent(sim, { tick: a.at[a.at.length - 1].tick, intervention: a.iv }) ? { sender: true } : null;
     let entry: SimEvent | undefined;
     for (const p of a.iv.kind === 'setConfig' ? [...a.at].reverse() : a.at) {
       let best = Infinity;
@@ -160,11 +170,11 @@ export function collectMarks(sim: Simulation): ChartMarks {
       told.add(entry);
       const list = byTick.get(entry.tick)!; // out of the search: thousands of actions at one moment stay quick
       list.splice(list.indexOf(entry), 1);
-      marks.push({ tick: entry.tick, kind: 'you', text: whoDid(sim, entry, entry.message), x: entry.x, y: entry.y });
+      marks.push({ tick: entry.tick, kind: 'you', text: whoDid(sim, entry, entry.message), x: entry.x, y: entry.y, ...by });
       // the other entries of a dragged slider are steps on the way
       if (a.iv.kind === 'setConfig') for (const p of a.at) for (const e of byTick.get(p.tick) ?? []) if (fits(e)) told.add(e);
     } else if (logFrom !== null && a.at[0].tick <= logFrom) {
-      marks.push({ tick: a.at[0].tick, kind: 'you', text: `${actionLabel(a.iv, sim, a.at[0].tick)}.`, x: a.at[0].x, y: a.at[0].y });
+      marks.push({ tick: a.at[0].tick, kind: 'you', text: `${actionLabel(a.iv, sim, a.at[0].tick)}.`, x: a.at[0].x, y: a.at[0].y, ...by });
     }
   }
 
@@ -229,7 +239,10 @@ export function shortText(text: string, max = 90): string {
     .trim();
   const end = t.search(/[.!?](?:\s|$)/);
   if (end > 0) t = t.slice(0, end);
-  if (t.length > max) t = `${t.slice(0, max).replace(/\s+\S*$/, '')}…`;
+  if (t.length > max) {
+    const news = t.indexOf(': '); // "The A split from the B: 31 members follow C" is whole without its numbers, "War" is not
+    t = news > 20 && news <= max ? t.slice(0, news) : `${t.slice(0, max).replace(/\s+\S*$/, '')}…`;
+  }
   return t ? t[0].toUpperCase() + t.slice(1) : t;
 }
 

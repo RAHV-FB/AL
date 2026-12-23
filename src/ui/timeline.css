@@ -52,6 +52,8 @@
 .tl-shape path { fill: var(--muted); stroke: var(--bg); stroke-width: 0.6; paint-order: stroke; }
 .tl-you path { fill: var(--ochre); }
 .tl-mark:hover .tl-shape { transform: scale(1.45); }
+.tl-mark.two { place-content: end center; gap: 2px; padding-bottom: 5px; }
+.tl-mark.two .tl-shape:first-child { width: 7px; height: 7px; }
 .tl-box { position: relative; height: 46px; border: 1px solid var(--border-2); border-radius: var(--r); background: var(--bg-2); }
 .tl-box:hover { border-color: #5a554b; }
 .tl-in { position: absolute; inset: 0 calc(var(--tw) / 2); pointer-events: none; }
@@ -144,6 +146,8 @@
   .tl-marks { height: 40px; }
   .tl-mark { width: 34px; height: 40px; margin-left: -17px; }
   .tl-shape { width: 14px; height: 14px; }
+  .tl-mark.two { padding-bottom: 13px; }
+  .tl-mark.two .tl-shape:first-child { width: 9px; height: 9px; }
   .tl-what .tl-shape { width: 11px; height: 11px; }
   .tl-key .tl-shape { width: 11px; height: 11px; }
   .tl-box, .back-menu .tl-range { height: 56px; }

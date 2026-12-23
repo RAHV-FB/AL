@@ -6,7 +6,7 @@ import type { Simulation } from '../sim/simulation';
 import { NONE, type Tribe, type TribeId } from '../sim/types';
 import { CAUSE_WORDS } from '../sim/words';
 import { paintTribeSwatch } from '../render/colors';
-import { CAUSE_COLORS, clockOfDayPos, dayOfTick, dayPosOfTick, dayTickLabel, dayTicks, tribeSummaries } from './analytics';
+import { BIRTHS, CAUSE_COLORS, clockOfDayPos, dayOfTick, dayPosOfTick, dayTickLabel, dayTicks, DEATHS, DEATHS_DASH, tribeSummaries } from './analytics';
 import { COLORS, LineChart } from './charts';
 import { fmtInt, h, icon, plural, store } from './dom';
 import { renderMarkKey, type EventMark } from './marklist';
@@ -165,7 +165,7 @@ export function createTribePage(root: HTMLElement, o: TribePageOptions): TribePa
   const sizeChart = h('div');
   const markKey = h('p', { class: 'an-mkey' });
   const flows = h('div', { class: 'tri-flows' });
-  const flowTitle = h('p', { class: 'an-legend' }, legend(COLORS.sage, 'Born per day'), legend(COLORS.rust, 'Died per day'));
+  const flowTitle = h('p', { class: 'an-legend' }, legend(BIRTHS, 'Born per day'), legend(DEATHS, 'Died per day', true));
   const flowChart = h('div');
   flows.append(flowTitle, flowChart);
   const doing = section(size, sizeChart, markKey, flows);
@@ -221,7 +221,7 @@ export function createTribePage(root: HTMLElement, o: TribePageOptions): TribePa
     const f = flowSeries(sim, t);
     flows.hidden = !f;
     if (f) {
-      perDay.setData({ x: f.x, series: [{ name: 'Born', color: COLORS.sage, values: f.born }, { name: 'Died', color: COLORS.rust, values: f.died }] }, key);
+      perDay.setData({ x: f.x, series: [{ name: 'Born', color: BIRTHS, values: f.born }, { name: 'Died', color: DEATHS, values: f.died, dash: DEATHS_DASH }] }, key);
     }
   };
 
@@ -312,7 +312,9 @@ export function createTribePage(root: HTMLElement, o: TribePageOptions): TribePa
   return self;
 }
 
-const legend = (color: string, text: string): HTMLElement => h('span', { class: 'an-leg-item' }, h('i', { style: `background:${color}` }), text);
+/** Key of a line: drawn as the line is, dashes included. */
+const legend = (color: string, text: string, dashed = false): HTMLElement =>
+  h('span', { class: 'an-leg-item' }, h('i', { class: 'an-leg-l', style: `border-top:2px ${dashed ? 'dashed' : 'solid'} ${color}` }), text);
 
 /** The child of `parent` made for this key, or a new one. */
 function keyed(parent: HTMLElement, key: string, make: () => HTMLElement): HTMLElement {

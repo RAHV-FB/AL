@@ -421,7 +421,7 @@ abstract class CanvasChart<D, O extends BaseOptions> {
     this.paint();
   }
 
-  markKinds(): MarkKind[] {
+  marksShown(): readonly AxisMark[] {
     return [];
   }
 
@@ -554,6 +554,8 @@ export interface AxisMark {
   text: string;
   /** Major news leads a group before the rest of its kind. */
   major?: boolean;
+  /** An action of the maker of the link that this world came as. */
+  sender?: boolean;
 }
 
 const markPaths = new Map<MarkKind, Path2D>();
@@ -624,9 +626,9 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
   private shown: AxisMark[] = [];
   private groups: MarkGroup[] = [];
 
-  /** The kinds of marks inside the time range shown. */
-  override markKinds(): MarkKind[] {
-    return this.shown.map((m) => m.kind);
+  /** The marks inside the time range shown. */
+  override marksShown(): readonly AxisMark[] {
+    return this.shown;
   }
 
   /** What happened, in order of time (needs `lane`). Drawn with the next setData that has a new key. */

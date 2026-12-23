@@ -7,8 +7,10 @@ import type { App } from './app';
 import { askConfirm, type ConfirmChoice } from './confirm';
 import { fmtInt, h, plural } from './dom';
 import { changesMade, NO_WISHES, OTHER_RULES, runLink, type LinkWishes, type RunRecipe } from './link';
+import { keptWorlds, openKept, type KeptMeta } from './keep';
 import { changeLines, letterText } from './linkshow';
 import { OLDER_RULES, olderRules } from './replay';
+import { sentOf } from './sender';
 import './link.css';
 
 /**
@@ -62,29 +64,42 @@ export async function copyRunLink(app: Pick<App, 'sim' | 'toaster'> & { save?: A
   }
   const older = olderRules(app.sim.state);
   const asks = [wishes.paused ? 'Time waits until they press Play.' : '', wishes.stopDay ? `Time stops on day ${fmtInt(wishes.stopDay)}.` : ''].filter(Boolean).join(' ');
-  app.toaster.show(`Whoever opens it gets this world from day 1${link.changes ? `, and sees your ${plural(link.changes, 'change')} happen at the same moments` : ''}.${asks ? ` ${asks}` : ''}${older ? ` ${OLDER_RULES}` : ''}`, { kind: 'info', title: 'Link copied.', timeout: older ? 10000 : 6000 });
+  app.toaster.show(`Whoever opens it gets this world from day 1${link.changes ? `, and sees ${sentOf(app.sim) ? 'the' : 'your'} ${plural(link.changes, 'change')} happen at the same moments` : ''}.${asks ? ` ${asks}` : ''}${older ? ` ${OLDER_RULES}` : ''}`, { kind: 'info', title: 'Link copied.', timeout: older ? 10000 : 6000 });
 }
 
 /** A first change later than this (ticks, one day) is worth a quick way there. */
 const LATE = 600;
 
+/** The world that this same link began on this device before, while it is kept: the same changes, seed and settings. */
+export async function keptFromLink(recipe: RunRecipe, sim: Simulation): Promise<KeptMeta | undefined> {
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  for (const m of await keptWorlds()) {
+    if (m.scenarioId !== sim.state.scenarioId || m.seed !== sim.config.seed || !same(m.sent, recipe.replay)) continue;
+    const kept = await openKept(m.id).catch(() => null);
+    if (kept && same(kept.sim.state.startConfig, sim.state.startConfig)) return m;
+  }
+  return undefined;
+}
+
 /**
  * Before the first change of a link happens: say what its maker did, to somebody who may never have seen the app. What
  * else is in the link stands in a fold, with the way to leave the changes out. `opening`: the page was opened on the
  * link, so there is no other world to keep, and closing the box starts it as well. `other`: the link was made under
- * other rules. Resolves with 'ok' (from day 1), 'alt' (quickly to the first change), 'without' or 'cancel'.
+ * other rules. `mine`: the world it began here before (the page was reloaded, say).
+ * Resolves with 'ok' (from day 1), 'alt' (quickly to the first change), 'mine' (go on with that one), 'without' or 'cancel'.
  */
-export async function askAboutLink(recipe: RunRecipe, sc: ScenarioDef, sim: Simulation, opening: boolean, other: boolean, wishes: LinkWishes): Promise<ConfirmChoice> {
+export async function askAboutLink(recipe: RunRecipe, sc: ScenarioDef, sim: Simulation, opening: boolean, other: boolean, wishes: LinkWishes, mine?: KeptMeta): Promise<ConfirmChoice | 'mine'> {
   const [first] = changesMade(recipe.replay);
   const late = !wishes.paused && first.tick > LATE;
   const go = `Go to the first change, day ${fmtInt(dayOfTick(sim, first.tick))}`;
   const start = wishes.paused ? 'Open the world' : 'Watch';
+  const again = 'Watch from day 1';
   return askConfirm({
     title: 'Somebody sent you this island.',
-    message: `${letterText(recipe.replay, sim, wishes)}${opening ? '' : ' It takes the place of your world, which is kept.'}`,
+    message: `${letterText(recipe.replay, sim, wishes)}${mine ? ` You have been here before, until day ${fmtInt(mine.day)}.` : ''}${opening ? '' : ' It takes the place of your world, which is kept.'}`,
     // the big button leads to where something happens
-    ok: late ? go : start,
-    alt: late ? 'Watch from day 1' : undefined,
+    ok: mine ? `Go on from day ${fmtInt(mine.day)}` : late ? go : start,
+    alt: mine || late ? again : undefined,
     cancel: opening ? undefined : 'Stay in my world',
     big: true,
     fold: {
@@ -94,5 +109,5 @@ export async function askAboutLink(recipe: RunRecipe, sc: ScenarioDef, sim: Simu
       without: 'Start without the changes',
     },
     focus: 'ok',
-  }).then((c) => (late && c === 'ok' ? 'alt' : late && c === 'alt' ? 'ok' : c));
+  }).then((c) => (mine && c === 'ok' ? 'mine' : late && c === 'ok' ? 'alt' : c === 'alt' ? 'ok' : c));
 }

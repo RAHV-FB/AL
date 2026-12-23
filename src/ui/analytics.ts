@@ -117,9 +117,9 @@ export const OPTION_LABELS: Record<ActionKind, string> = {
 const names = <K extends string>(words: Record<K, { name: string }>) => Object.fromEntries((Object.keys(words) as K[]).map((k) => [k, words[k].name])) as Record<K, string>;
 export const CAUSE_LABELS: Record<DeathCause, string> = names(CAUSE_WORDS);
 /** Births and deaths differ in lightness and by a dashed line, so they can be told apart without seeing red and green. */
-const BIRTHS = '#b9d79f';
-const DEATHS = '#d4604a';
-const DEATHS_DASH = [5, 3];
+export const BIRTHS = '#b9d79f';
+export const DEATHS = '#d4604a';
+export const DEATHS_DASH = [5, 3];
 
 /** Neighbors in the stack stay apart for color-blind readers, too (checked pair by pair). */
 export const CAUSE_COLORS: Record<DeathCause, string> = {
@@ -1492,7 +1492,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const { marks, logFrom } = collectMarks(s);
     const onAxis: EventMark[] = marks.map((m) => {
       const text = plainText(m.text);
-      return { pos: dayPosOfTick(s, m.tick), kind: m.kind, major: m.major, text: shortText(text), event: { ...m, text } };
+      return { pos: dayPosOfTick(s, m.tick), kind: m.kind, major: m.major, sender: m.sender, text: shortText(text), event: { ...m, text } };
     });
     for (const [c] of axes) c.setMarks(onAxis);
 
