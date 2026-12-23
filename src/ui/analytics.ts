@@ -28,11 +28,13 @@ import {
   type Tribe,
   type TribeId,
 } from '../sim/types';
-import { ROLES, currentSummary } from '../sim/stats';
+import { ROLES, currentSummary, emptyCauses } from '../sim/stats';
 import { DAY_START, estimateCarryingCapacity, tileCapacity } from '../sim/ecology';
 import { SOCIAL_TUNING } from '../sim/social';
 import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc, formatNum, formatPct } from './charts';
-import { GENE_WORDS, describeEvolution } from './evolution';
+import { GENE_WORDS, describeEvolution, type EvolutionRow, type EvolutionSummary } from './evolution';
+import { lastDeaths } from '../sim/chronicle';
+import { CAUSE_WORDS } from '../sim/words';
 import { buildExportBar } from './export';
 import { createMarkList, renderMarkKey, type EventMark } from './marklist';
 import { collectMarks, shortText } from './marks';
@@ -47,8 +49,10 @@ export interface AnalyticsPanel {
 export interface AnalyticsPanelOptions {
   /** Move the camera to a world position (a tribe row calls it with the tribe's camp position). */
   onJump?(x: number, y: number): void;
-  /** Colour the creatures on the map by a gene (index into GENES): the evolution headline's "Show on the map". */
+  /** Colour the creatures on the map by a gene (index into GENES), or stop (-1): the evolution headline's button. */
   onShowGene?(gene: number): void;
+  /** The gene the creatures on the map are coloured by now, -1 for none. */
+  geneShown?(): number;
   /** Short confirmation (e.g. after an export download). */
   onNotify?(message: string): void;
   /** The button that makes the tribe of a row the user's own (mytribeview.ts). */
@@ -381,6 +385,14 @@ const DISASTER_NOUN: Record<DisasterKind, string> = {
   meteor: 'a meteor strike',
   coldsnap: 'a cold snap',
 };
+const DISASTER_NOUNS: Record<DisasterKind, string> = {
+  drought: 'droughts',
+  blight: 'blights',
+  bloom: 'periods of abundance',
+  plague: 'plague outbreaks',
+  meteor: 'meteor strikes',
+  coldsnap: 'cold snaps',
+};
 
 function daysLeftText(d: Disaster, tick: number, dl: number): string {
   const left = Math.max(0, d.startTick + d.duration - tick) / dl;
@@ -408,9 +420,10 @@ export function plainText(t: string): string {
  * sentence and the Key numbers): from the last stats sample at least a day old (exclusive) up to now,
  * including the flows not yet sampled. While the run is younger than a day, the window starts at the
  * beginning of the run (`sinceStart`), and `fromPopulation` is the founding population (before any births
- * of the first tick), so "grown by N since the start" and "N births" add up. Null before the first sample.
+ * of the first tick), so "grown by N since the start" and "N births" add up. `added` is what births and
+ * deaths leave unexplained: creatures that joined without being born here. Null before the first sample.
  */
-export function lastDayFlows(sim: Simulation): { births: number; deaths: number; fromTick: number; fromPopulation: number; sinceStart: boolean } | null {
+export function lastDayFlows(sim: Simulation): { births: number; deaths: number; added: number; fromTick: number; fromPopulation: number; sinceStart: boolean } | null {
   const s = sim.state;
   const samples = s.stats.samples;
   if (!samples.length) return null;
@@ -429,10 +442,27 @@ export function lastDayFlows(sim: Simulation): { births: number; deaths: number;
     births += samples[i].births;
     deaths += samples[i].deaths;
   }
-  if (ref >= 0) return { births, deaths, fromTick: samples[ref].tick, fromPopulation: samples[ref].population, sinceStart: false };
+  let pop = 0;
+  for (const a of s.agents) if (a.alive) pop++;
+  const flows = (fromTick: number, fromPopulation: number, sinceStart: boolean) => ({ births, deaths, added: Math.max(0, Math.round(pop - fromPopulation - births + deaths)), fromTick, fromPopulation, sinceStart });
+  if (ref >= 0) return flows(samples[ref].tick, samples[ref].population, false);
   const first = samples[0];
-  const founding = Math.max(0, first.population - first.births + first.deaths);
-  return { births, deaths, fromTick: first.tick, fromPopulation: founding, sinceStart: true };
+  return flows(first.tick, Math.max(0, first.population - first.births - (first.added ?? 0) + first.deaths), true);
+}
+
+/** Who died last and of what, and how to go on: the sentences for a world in which nobody is alive. */
+function endText(sim: Simulation): string[] {
+  const end = lastDeaths(sim);
+  if (!end.length) return ['Add creatures to bring it to life.'];
+  const day = `on day ${dayOfTick(sim, end[0].deathTick)}`;
+  const causes = emptyCauses();
+  for (const l of end) if (l.deathCause) causes[l.deathCause]++;
+  const [only, second] = DEATH_CAUSES.filter((c) => causes[c] > 0);
+  const { many } = CAUSE_WORDS[only ?? 'old_age'];
+  let who = `The last ${fmtInt(end.length)} creatures died ${day}`;
+  if (end.length === 1) who = `The last one, ${end[0].name}, ${only ? CAUSE_WORDS[only].one : 'died'} ${day}`;
+  else if (only && !second) who = `The last ${fmtInt(end.length)} ${many.endsWith('by you') ? 'were' : 'died'} ${many} ${day}`;
+  return [`${who}.`, 'Add creatures to start again, or go back in time.'];
 }
 
 /**
@@ -451,17 +481,19 @@ export function describeNow(sim: Simulation): string[] {
   const tribes = members.size;
 
   // 1. who is alive
-  if (pop === 0) add(0, 0, 'No creatures are alive.');
-  else if (tribes === 0) add(0, 0, `${plural(pop, 'creature')} ${pop === 1 ? 'is' : 'are'} alive${s.config.tribesEnabled ? ', none of them in a tribe' : ''}.`);
-  else if (loners === 0) add(0, 0, `${plural(pop, 'creature')} ${pop === 1 ? 'lives' : 'live'} in ${plural(tribes, 'tribe')}.`);
+  if (pop === 0) ['No creatures are alive.', ...endText(sim)].forEach((t, i) => add(i / 10, i / 10, t));
+  else if (pop === 1) add(0, 0, `Only one creature is alive${loners === 0 ? ', the last of its tribe' : ''}.`);
+  else if (tribes === 0) add(0, 0, `${plural(pop, 'creature')} are alive${s.config.tribesEnabled ? ', none of them in a tribe' : ''}.`);
+  else if (loners === 0) add(0, 0, `${plural(pop, 'creature')} live in ${plural(tribes, 'tribe')}.`);
   else add(0, 0, `${plural(pop, 'creature')}: ${fmtInt(pop - loners)} in ${plural(tribes, 'tribe')} and ${fmtInt(loners)} on ${loners === 1 ? 'its' : 'their'} own.`);
 
   // 2. change over the last day (or since the first sample when the run is younger than a day)
   // (the same window and counts as the Key numbers' births and deaths; see lastDayFlows)
   const flows = lastDayFlows(sim);
   const since = !!flows && flows.sinceStart;
-  if (flows && (!since || flows.fromTick <= tick - dl * 0.1)) {
-    const { births, deaths } = flows;
+  const news = !!flows && flows.births + flows.deaths + flows.added > 0;
+  if (flows && (!since || flows.fromTick <= tick - dl * 0.1) && (pop > 0 || news)) {
+    const { births, deaths, added } = flows;
     const delta = pop - flows.fromPopulation;
     const steady = Math.abs(delta) <= Math.max(1, Math.round(flows.fromPopulation * 0.01));
     const when = since ? 'since the start' : 'over the last day';
@@ -469,18 +501,20 @@ export function describeNow(sim: Simulation): string[] {
     if (steady) text = since ? `The population has held steady ${when}` : `The population held steady ${when}`;
     else if (delta > 0) text = since ? `The population has grown by ${fmtInt(delta)} ${when}` : `The population grew by ${fmtInt(delta)} ${when}`;
     else text = since ? `The population has fallen by ${fmtInt(-delta)} ${when}` : `The population fell by ${fmtInt(-delta)} ${when}`;
-    if (births > 0 || deaths > 0) text += ` (${plural(births, 'birth')}, ${plural(deaths, 'death')})`;
+    if (news) text += ` (${plural(births, 'birth')}, ${added > 0 ? `${fmtInt(added)} added, ` : ''}${plural(deaths, 'death')})`;
     add(1, 1, `${text}.`);
   }
 
-  // the hard population cap (a setting): births and spawns stop there, whatever the food
+  // the hard population cap (a setting): births and spawns stop there, whatever the food, until somebody dies
   const maxAgents = s.config.maxAgents;
-  if (maxAgents > 0 && pop >= maxAgents) add(0.5, 1.5, `The population has reached the cap of ${fmtInt(maxAgents)} set for this world, so no more can be born.`);
+  if (maxAgents > 0 && pop >= maxAgents) add(0.5, 1.5, `The population has reached the cap of ${fmtInt(maxAgents)} set for this world: a baby can be born only when another creature has died.`);
 
   // 3. food against what the land can hold, and how many its regrowth could feed
   const { food, capacity: cap } = landFood(sim);
   if (cap > 0 && Number.isFinite(food)) {
-    let text = `Food stands at ${Math.round((100 * food) / cap)}% of what the land can hold`;
+    const pct = Math.round((100 * food) / cap);
+    // what lies on the land beyond its capacity decays (ecology.ts, OVERFILL_DECAY)
+    let text = pct > 100 ? 'There is more food on the map than the land can hold, and the surplus is rotting away' : `Food stands at ${pct}% of what the land can hold`;
     let feed = NaN;
     try {
       feed = estimateCarryingCapacity(sim);
@@ -516,8 +550,13 @@ export function describeNow(sim: Simulation): string[] {
   if (infected > 0) {
     const ep = s.epidemic;
     if (ep && ep.active) {
-      const dead = ep.deaths > 0 ? `, ${fmtInt(ep.deaths)} dead so far` : '';
-      add(4, 3, `${ep.pandemic ? 'A pandemic' : 'An epidemic'} is spreading: ${fmtInt(infected)} infected now${dead}.`);
+      // half a day ago, to tell a wave that still grows from one that is over its peak
+      const before = s.stats.samples[s.stats.samples.length - 1 - Math.round(dl / 2 / s.stats.sampleInterval)]?.infected ?? 0;
+      const fading = infected < ep.peak / 2 || (infected < ep.peak && infected < before * 0.9);
+      let text = `${ep.pandemic ? 'A pandemic' : 'An epidemic'} is ${fading ? 'fading' : 'spreading'}: ${fmtInt(infected)} infected now${fading ? `, down from ${fmtInt(ep.peak)} at its peak` : ''}`;
+      if (ep.cases !== undefined && ep.cases > infected) text += `; ${fmtInt(ep.cases)} have caught it so far and ${ep.deaths > 0 ? `${fmtInt(ep.deaths)} of them died` : 'nobody has died of it'}`;
+      else if (ep.deaths > 0) text += `, ${fmtInt(ep.deaths)} dead so far`;
+      add(4, 3, `${text}.`);
     } else add(4, 3, `${plural(infected, 'creature')} ${infected === 1 ? 'is' : 'are'} sick.`);
   }
 
@@ -530,9 +569,17 @@ export function describeNow(sim: Simulation): string[] {
   if (zone) add(5, 4, `A plague area stays contagious (${daysLeftText(zone, tick, dl)}), but nobody is sick now.`);
   if (active.length) {
     active.sort((a, b) => b.intensity - a.intensity || a.id - b.id);
-    const what = (d: Disaster) => `${DISASTER_NOUN[d.kind] ?? 'a disaster'}${d.radius <= 0 ? ' across the whole map' : ''}`;
-    if (active.length === 1) add(5, 4, `${capFirst(what(active[0]))} is under way (${daysLeftText(active[0], tick, dl)}).`);
-    else add(5, 4, `${capFirst(listNames(active.map((d) => `${what(d)} (${daysLeftText(d, tick, dl)})`)))} are under way.`);
+    // several of one kind are counted, not repeated: "3 blights (the longest: 2 days left)"
+    const kinds = new Map<string, Disaster[]>();
+    for (const d of active) kinds.set(`${d.kind}${d.radius <= 0}`, [...(kinds.get(`${d.kind}${d.radius <= 0}`) ?? []), d]);
+    const items = [...kinds.values()].map((ds) => {
+      const [d] = ds;
+      const longest = ds.reduce((a, b) => (b.startTick + b.duration > a.startTick + a.duration ? b : a));
+      const same = ds.every((x) => daysLeftText(x, tick, dl) === daysLeftText(longest, tick, dl));
+      const what = ds.length === 1 ? (DISASTER_NOUN[d.kind] ?? 'a disaster') : `${fmtInt(ds.length)} ${DISASTER_NOUNS[d.kind] ?? 'disasters'}`;
+      return `${what}${d.radius <= 0 ? ' across the whole map' : ''} (${same ? '' : 'the longest: '}${daysLeftText(longest, tick, dl)})`;
+    });
+    add(5, 4, active.length === 1 ? `${capFirst(items[0].replace(' (', ' is under way ('))}.` : `${capFirst(listNames(items))} are under way.`);
   }
 
   // 7. the latest major event of the last two days, unless a sentence above already covers it (the war it
@@ -550,7 +597,8 @@ export function describeNow(sim: Simulation): string[] {
   const said = (order: number) => lines.some((l) => l.order === order);
   if (latest) {
     const m = latest.message;
-    if (latest.category === 'conflict' && /\bwar\b/i.test(m) && lines.some((l) => l.order === 3 && /at war/.test(l.text))) latest = null;
+    if (pop === 0 && /^Extinction/.test(m)) latest = null; // the first sentences say it
+    else if (latest.category === 'conflict' && /\bwar\b/i.test(m) && lines.some((l) => l.order === 3 && /at war/.test(l.text))) latest = null;
     else if (latest.category === 'disease' && said(4)) latest = null;
     else if (latest.category === 'disaster' && said(5) && !/meteor/i.test(m)) latest = null;
   }
@@ -653,14 +701,18 @@ const GENERATION_TIP =
  * chart), what the newest generation is, and a button that colours the creatures on the map by the trait that
  * changed most. The DOM is rebuilt only when the text changes.
  */
-function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, onShowGene?: (gene: number) => void): { update(sim: Simulation): void } {
+function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, onShowGene?: (gene: number) => void, geneShown?: () => number): { update(sim: Simulation): void } {
+  // not a live region: its percentages change with every sample, and a screen reader would never be silent
   const head = h('p', 'an-evo-text');
-  head.setAttribute('aria-live', 'polite');
+  const yard = h('p', 'an-evo-gen');
+  const numbers = h('details', 'an-evo-numbers');
+  const numbersBody = h('div');
+  numbers.append(h('summary', 'an-link', 'The numbers behind this'), numbersBody);
   const gen = h('p', 'an-evo-gen');
   const actions = h('div', 'an-evo-actions');
-  body.append(head, gen, actions);
+  body.append(head, yard, numbers, gen, actions);
   let key = '';
-  return {
+  const view = {
     update(sim: Simulation): void {
       let e: ReturnType<typeof describeEvolution>;
       try {
@@ -669,9 +721,16 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
         return;
       }
       const top = e.changes[0];
-      const k = `${e.text}|${e.generation}|${top ? top.index : -1}`;
+      const shown = geneShown?.() ?? -1;
+      const table = e.rows.map((r) => evolutionRow(r).join('|')).join('/');
+      const k = `${e.text}|${e.yardstick}|${table}|${e.generation}|${top ? top.index : -1}|${shown}`;
       if (k === key) return;
       key = k;
+      setText(yard, e.yardstick);
+      yard.hidden = !e.yardstick;
+      numbers.hidden = !e.rows.length;
+      numbersBody.replaceChildren(...(e.rows.length ? evolutionTable(e) : []));
+      gen.hidden = !e.generation;
       head.textContent = '';
       for (const p of e.parts) {
         if (!p.gene) {
@@ -686,16 +745,25 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
         head.append(b);
       }
       setText(gen, e.generation);
+      const hadFocus = actions.firstChild !== null && actions.firstChild === document.activeElement;
       actions.textContent = '';
       const show = top ?? null;
-      if (onShowGene) {
-        const gi = show ? show.index : GENES.indexOf('speed');
+      if (onShowGene && sim.population > 0) {
+        // while the map is coloured by a trait, the same button takes the colours off again
+        const gi = shown >= 0 ? shown : show ? show.index : GENES.indexOf('speed');
         const name = GENE_WORDS[GENES[gi]].name.toLowerCase();
-        const b = h('button', 'an-chip', `Color the map by ${name}`);
+        const b = h('button', 'an-chip', shown >= 0 ? `Stop coloring the map by ${name}` : `Color the map by ${name}`);
         b.type = 'button';
-        b.dataset.tip = `Color every creature on the map by its ${name}, from low (dark blue) to high (yellow). Layers, Color by gene, picks another trait.`;
-        b.addEventListener('click', () => onShowGene(gi));
+        b.dataset.tip =
+          shown >= 0
+            ? 'Give every creature the color of its tribe again.'
+            : `Color every creature on the map by its ${name}, from low (dark blue) to high (yellow). Layers, Color by gene, picks another trait.`;
+        b.addEventListener('click', () => {
+          onShowGene(shown >= 0 ? -1 : gi);
+          view.update(sim);
+        });
         actions.append(b);
+        if (hadFocus) b.focus({ preventScroll: true });
       }
       const all = h('button', 'an-link', 'See all genes');
       all.type = 'button';
@@ -704,6 +772,42 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
       actions.append(all);
     },
   };
+  return view;
+}
+
+/** One row of the numbers behind the headline: trait, then, now, change, and what chance alone could do. */
+function evolutionRow(r: EvolutionRow): string[] {
+  const d = Math.round(r.to) - Math.round(r.from);
+  return [GENE_WORDS[r.gene].name, String(Math.round(r.from)), String(Math.round(r.to)), `${d > 0 ? '+' : ''}${d} (${Math.abs(r.sd).toFixed(1)} SD)`, r.source === 'mix' && Math.abs(r.to - r.from) > r.chance ? 'mix of tribes' : `up to ${Math.round(r.chance)}`];
+}
+
+function evolutionTable(e: EvolutionSummary): HTMLElement[] {
+  const table = h('table', 'an-evo-table');
+  const headRow = h('tr');
+  for (const t of ['Trait', `Day ${e.sinceDay}`, 'Now', 'Change', 'By chance']) {
+    const th = h('th', '', t);
+    th.scope = 'col';
+    headRow.append(th);
+  }
+  const headPart = h('thead');
+  headPart.append(headRow);
+  const rows = h('tbody');
+  for (const r of e.rows) {
+    const tr = h('tr');
+    evolutionRow(r).forEach((t, i) => {
+      const cell = i === 0 ? h('th', '', t) : h('td', '', t);
+      if (cell instanceof HTMLTableCellElement && i === 0) cell.scope = 'row';
+      tr.append(cell);
+    });
+    rows.append(tr);
+  }
+  table.append(headPart, rows);
+  const note = h(
+    'p',
+    'an-evo-gen',
+    'Averages of the living, from 0 to 100. By chance: who has children and who dies is partly luck, so an average can move this far although nothing favors it. That was measured here, by passing made-up genes that do nothing down the real family tree. Only larger changes are named above. SD: standard deviations, which measure a change by how much the creatures differ from each other.',
+  );
+  return [table, note];
 }
 
 // ------------------------------------------------------------------ panel
@@ -729,7 +833,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
 
   // --- how they're changing (evolution headline; each changed trait opens its Genes chart)
   const evoB = block("How they're changing", 'an-evo');
-  const evo = createEvolutionView(evoB.body, (g) => openGene(g), opts.onShowGene);
+  const evo = createEvolutionView(evoB.body, (g) => openGene(g), opts.onShowGene, opts.geneShown);
 
   // --- key numbers
   const keyB = block('Key numbers');
@@ -1046,8 +1150,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       ? 'Deaths since the start (the run is less than a day old). The trend line is the death rate per day.'
       : `Deaths over the last day, ${fmtInt(sum.totalDeaths)} since the start. The trend line is the death rate per day.`;
     setText(kTribes.value, fmtInt(sum.tribes));
-    setText(kGen.value, fmtInt(sum.maxGeneration));
-    kGen.root.dataset.tip = `${GENERATION_TIP} The average creature alive is generation ${sum.meanGeneration.toFixed(1)}.`;
+    // with nobody alive: how far the family tree got
+    const topGen = sum.population ? sum.maxGeneration : s.state.stats.samples.reduce((g, x) => Math.max(g, x.maxGeneration), 0);
+    setText(kGen.value, fmtInt(topGen));
+    kGen.root.dataset.tip = sum.population ? `${GENERATION_TIP} The average creature alive is generation ${sum.meanGeneration.toFixed(1)}.` : `${GENERATION_TIP} Nobody is alive now: this is as far as it got.`;
     setText(kInf.value, sum.population && sum.infected ? `${fmtInt(sum.infected)} (${formatPct(sum.infected / sum.population)})` : fmtInt(sum.infected));
     kInf.root.classList.toggle('an-alert', sum.infected > 0 && sum.infected >= sum.population * 0.1);
     setText(kFood.value, landShare);
@@ -1057,7 +1163,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   /** The parts that scan every tile (the sentences and the food share), about 2 ms on a full map. */
   function updateSlow(s: Simulation): void {
     const { food, capacity } = landFood(s);
-    landShare = capacity > 0 ? `${Math.round((100 * food) / capacity)}%` : fmtInt(food);
+    const pct = Math.round((100 * food) / capacity);
+    landShare = capacity > 0 ? (pct > 100 ? 'over 100%' : `${pct}%`) : fmtInt(food);
     landTitle = `Plant food on the map (${formatNum(Math.round(food))} units), as a share of what the land can hold.`;
     updateNow(s);
   }
@@ -1066,7 +1173,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const list = tribeSummaries(s);
     setText(triCount, list.length ? String(list.length) : '');
     triEmpty.hidden = list.length > 0;
-    triEmpty.textContent = s.config.tribesEnabled ? 'No tribes yet.' : 'Tribes are turned off in this run.';
+    triEmpty.textContent = !s.config.tribesEnabled ? 'Tribes are turned off in this run.' : s.state.tribes.length ? 'No tribes are left.' : 'No tribes yet.';
     let loners = 0;
     for (const a of s.state.agents) if (a.alive && a.tribeId === NONE) loners++;
     triLoners.hidden = !list.length || loners === 0;

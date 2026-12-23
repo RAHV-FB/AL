@@ -6,8 +6,11 @@ import {
   pickTribeHue,
   slotDistance,
   slotHue,
+  tribeShape,
   tribeSlot,
 } from '../src/sim/tribePalette';
+import { LIMITS } from '../src/sim/constants';
+import { Simulation } from '../src/sim/simulation';
 import type { Tribe } from '../src/sim/types';
 import { tribeColor, tribeMark, tribeRgb } from '../src/render/colors';
 import { tribeColor as panelTribeColor } from '../src/ui/analytics';
@@ -85,5 +88,58 @@ describe('tribe palette', () => {
     }
     // neighbouring slots never share a marker shape
     for (let s = 0; s < TRIBE_SLOT_COUNT; s++) expect(tribeMark(slotHue(s))).not.toBe(tribeMark(slotHue(s + 1)));
+  });
+
+  // ------------------------------------------------------------ more tribes than colours
+
+  const at = (id: number, hue: number, x: number, y: number, members: number): Tribe => ({ ...tribe(id, hue), homeX: x, homeY: y, members }) as Tribe;
+  const look = (t: Tribe): string => `${tribeColor(t.hue)} ${tribeMark(t.hue)}`;
+
+  it('with every colour taken, shares the colour of a small tribe far away, in another shape', () => {
+    // twelve camps in a row, one per colour, bigger ones to the left
+    const row = Array.from({ length: TRIBE_SLOT_COUNT }, (_, s) => at(s + 1, slotHue(s), s * 100, 0, 60 - s));
+    const right = pickTribeHue(row, 0, false, 0, 0);
+    expect(tribeSlot(right)).toBe(11); // the smallest, and the farthest from a camp at the left end
+    const left = pickTribeHue(row, 330, false, 1100, 0);
+    expect(tribeSlot(left)).toBe(5); // from the right end: the smallest one that is at least half as far as the farthest
+    for (const [h, s] of [[right, 11], [left, 5]]) {
+      expect(tribeColor(h)).toBe(tribeColor(slotHue(s)));
+      expect(tribeMark(h)).not.toBe(tribeMark(slotHue(s)));
+    }
+    // equally small tribes: the one farthest away
+    const even = row.map((t) => ({ ...t, members: 20 }));
+    expect(tribeSlot(pickTribeHue(even, 0, false, 0, 0))).toBe(11);
+    expect(tribeSlot(pickTribeHue(even, 0, false, 1100, 0))).toBe(0);
+    // a colour that is free again is taken on its own, in its own shape
+    row[7].extinctTick = 5;
+    expect(pickTribeHue(row, 0, true, 0, 0)).toBe(slotHue(7));
+  });
+
+  it('never gives two living tribes the same colour and shape, up to the limit of living tribes', () => {
+    let seed = 7;
+    const roll = (n: number): number => (seed = (seed * 48271) % 2147483647) % n;
+    const tribes: Tribe[] = [];
+    for (let k = 0; k < 400; k++) {
+      const living = tribes.filter((t) => t.extinctTick === -1);
+      if (living.length >= LIMITS.tribesKept) living[roll(living.length)].extinctTick = k;
+      const x = roll(1600);
+      const y = roll(1000);
+      tribes.push(at(k, pickTribeHue(tribes, roll(360), k % 2 === 1, x, y), x, y, roll(120)));
+      const now = tribes.filter((t) => t.extinctTick === -1).map(look);
+      expect(new Set(now).size).toBe(now.length);
+    }
+  });
+
+  it('keeps 24 tribes founded in one world apart', () => {
+    const populations = Array.from({ length: 24 }, (_, k) => ({ x: 300 + (k % 6) * 200, y: 250 + Math.floor(k / 6) * 160, count: 4, radius: 15, tribe: 'new' as const }));
+    const sim = Simulation.create({ scenario: { id: 't', name: 'T', tagline: '', description: '', lookFor: [], config: {}, world: {}, populations, scheduled: [] }, seed: 3 });
+    const living = sim.state.tribes.filter((t) => t.extinctTick === -1);
+    expect(living.length).toBeGreaterThan(18);
+    expect(new Set(living.map(look)).size).toBe(living.length);
+    expect(new Set(living.map((t) => tribeColor(t.hue))).size).toBe(TRIBE_SLOT_COUNT);
+  });
+
+  it('reads the hues of older saves as before: their colour with its usual shape', () => {
+    for (const hue of [0, 7, 29, 31, 137, 203.4, 359, 300.7]) expect(tribeShape(hue)).toBe(tribeSlot(hue) % 6);
   });
 });

@@ -1,6 +1,6 @@
 // OWNER: phone layout. The tools of the map: a rail of icons at its left edge, or, where the map is narrow, one button
 // that opens the list of them with their names, so that the map keeps its whole width.
-import { usingPointer } from './a11y';
+import { rovingIndex, setRoving, usingPointer } from './a11y';
 import { h, icon } from './dom';
 import './toolrail.css';
 import { TOOLS, toolById, type ToolId } from './tools';
@@ -19,7 +19,7 @@ const SHORT: Record<ToolId, string> = {
 };
 
 export class ToolRail {
-  readonly el = h('div', { class: 'rail', id: 'tool-rail', role: 'toolbar', 'aria-label': 'Tools', 'data-tip-side': 'right' });
+  readonly el = h('div', { class: 'rail', id: 'tool-rail', role: 'toolbar', 'aria-label': 'Tools', 'aria-orientation': 'vertical', 'data-tip-side': 'right' });
   /** Stands in for the rail where that is folded: the button that opens the list, and the tool used last beside it. */
   readonly fold: HTMLElement;
   private readonly opener: HTMLButtonElement;
@@ -53,6 +53,7 @@ export class ToolRail {
     for (const [tid, b] of this.buttons) {
       b.classList.toggle('on', tid === id);
       b.setAttribute('aria-pressed', String(tid === id));
+      b.tabIndex = tid === id ? 0 : -1;
     }
     const t = toolById(id);
     this.face.replaceChildren(icon(t.icon, 20));
@@ -82,14 +83,13 @@ export class ToolRail {
     if (!v && inside) this.opener.focus({ preventScroll: true });
   }
 
-  /** The arrow keys walk through the open list. */
+  /** One stop for Tab; the arrow keys, Home and End move between the tools. */
   private onKey(e: KeyboardEvent): void {
-    const list = [...this.buttons.values()];
-    const i = list.indexOf(document.activeElement as HTMLButtonElement);
-    const n = list.length;
-    const to = e.key === 'ArrowDown' ? (i + 1) % n : e.key === 'ArrowUp' ? (i + n - 1) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
-    if (!this.isOpen || i < 0 || to < 0) return;
+    const btns = [...this.buttons.values()];
+    const j = rovingIndex(e.key, btns.indexOf(e.target as HTMLButtonElement), btns.length);
+    if (j < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
-    list[to].focus();
+    setRoving(btns, j);
+    btns[j].focus();
   }
 }

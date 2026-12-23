@@ -41,6 +41,80 @@ describe('disaster marks', () => {
   });
 });
 
+describe('words of a disaster on the map', () => {
+  type Box = [number, number, number, number];
+  const world = (disasters: Disaster[], agents: unknown[] = []) => ({ state: { tick: 100, disasters, agents } }) as unknown as Simulation;
+  /** A canvas that records the words written on it (6 px a letter), and boxes that are taken once. */
+  const paper = (taken: Box[] = []) => {
+    const words: { s: string; x: number; y: number }[] = [];
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (o, k: string) => (k === 'measureText' ? (s: string) => ({ width: s.length * 6 }) : k === 'fillText' ? (s: string, x: number, y: number) => words.push({ s, x, y }) : k in o ? o[k] : () => undefined),
+      set: (o, k: string, v) => ((o[k] = v), true),
+    }) as unknown as CanvasRenderingContext2D;
+    const reserve = (x0: number, y0: number, x1: number, y1: number): boolean => {
+      if (taken.some((b) => x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1])) return false;
+      taken.push([x0, y0, x1, y1]);
+      return true;
+    };
+    return { ctx, reserve, words, said: () => words.map((w) => w.s) };
+  };
+  const labels = (fx: DisasterFx, time: number, taken: Box[] = []) => {
+    const p = paper(taken);
+    fx.drawLabels(p.ctx, time, (x) => x, (y) => y, 1, 1000, 700, { x0: 0, y0: 0, x1: 1000, y1: 700 }, 1000, 700, 0, p.reserve);
+    return p;
+  };
+  const INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+
+  it('says what a meteor did once: over the crater first, in its label when that count is gone or has no room', () => {
+    const meteor = { id: 1, kind: 'meteor', x: 400, y: 300, radius: 60, startTick: 98, duration: 60, intensity: 1, active: true, killed: 76, injured: 105, deaths: 76 } as Disaster;
+    const over = { ...meteor, active: false };
+    const fx = new DisasterFx();
+    const sim = world([meteor]);
+    fx.sync(sim, 0);
+    expect(labels(fx, 1000).said()).toEqual(['76 killed', '105 injured', 'Meteor strike']);
+    expect(labels(fx, 1000, [[300, 250, 500, 320]]).said()).toEqual(['Meteor strike: 76 killed']);
+    sim.state.disasters = [over];
+    fx.sync(sim, 3000);
+    expect(labels(fx, 6000).said()).toEqual(['Meteor strike: 76 killed']);
+    // at top speed it is over before its label has faded in
+    const fast = new DisasterFx();
+    fast.sync(world([over]), 0);
+    expect(labels(fast, 1000).said()).toEqual(['76 killed', '105 injured', 'Meteor strike']);
+  });
+
+  it('counts the creatures a plague infects now, and says nothing of them when there are none', () => {
+    const plague = { id: 2, kind: 'plague', x: 400, y: 300, radius: 80, startTick: 90, duration: 500, intensity: 1, active: true, infected: 27 } as Disaster;
+    const at = (x: number, infection: number, alive = true) => ({ x, y: 300, infection, alive });
+    const fx = new DisasterFx();
+    const sim = world([plague], [at(390, 1), at(410, 1), at(420, 0), at(430, 1, false), at(900, 1)]);
+    fx.sync(sim, 0);
+    expect(labels(fx, 1000).said()).toEqual(['Plague: 2 infected']);
+    sim.state.agents = [];
+    sim.state.tick++;
+    fx.sync(sim, 1016);
+    expect(labels(fx, 1016).said()).toEqual(['Plague']);
+  });
+
+  it('writes beside what covers the map: a label over its mark, the note of a whole-map disaster near the top', () => {
+    const fx = new DisasterFx();
+    fx.sync(world([{ id: 3, kind: 'blight', x: 400, y: 300, radius: 100, startTick: 90, duration: 500, intensity: 1, active: true } as Disaster, { id: 4, kind: 'drought', x: 500, y: 350, radius: 0, startTick: 90, duration: 500, intensity: 1, active: true } as Disaster]), 0);
+    const free = labels(fx, 1000).words[0];
+    const aside = labels(fx, 1000, [[300, 150, 410, 210]]).words[0];
+    expect(free.x).toBe(400);
+    expect(aside).toMatchObject({ s: 'Blight', y: free.y });
+    expect(aside.x - 18).toBeGreaterThanOrEqual(410);
+    const p = paper([[0, 0, 620, 600]]);
+    fx.placeNotes(p.ctx, 1000, 1000, 700, INSETS, p.reserve);
+    fx.drawScreen(p.ctx);
+    expect(p.said()).toEqual(['Drought across the whole map']);
+    expect(p.words[0].x).toBeGreaterThan(620);
+    const full = paper([[0, 0, 1000, 700]]);
+    fx.placeNotes(full.ctx, 1000, 1000, 700, INSETS, full.reserve);
+    fx.drawScreen(full.ctx);
+    expect(full.said()).toEqual([]);
+  });
+});
+
 describe('disaster tolls in the simulation', () => {
   const SCENARIO = { id: 'toll-test', name: 'Toll test', tagline: '', description: '', lookFor: [], config: {}, world: {}, populations: [], scheduled: [] };
 
