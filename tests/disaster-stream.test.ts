@@ -102,6 +102,6 @@ describe('random-disaster stream', () => {
     const warnings: string[] = [];
     const st = deserializeState(JSON.stringify(file), { warnings });
     expect(st.disasterRngState).toHaveLength(4);
-    expect(warnings.some((w) => /random-disaster/.test(w))).toBe(true);
+    expect(warnings.some((w) => /random disasters was damaged/.test(w))).toBe(true);
   });
 });

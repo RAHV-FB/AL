@@ -7,7 +7,7 @@ import { Simulation } from '../src/sim/simulation';
 import { SCENARIOS } from '../src/sim/presets';
 import { G, GENE_COUNT, NONE, type StatsSample } from '../src/sim/types';
 import { describeEvolution, generationText, geneChanges } from '../src/ui/evolution';
-import { GENE_STEPS, geneLayerIndex, geneScale, geneStep } from '../src/render/geneLayer';
+import { GENE_STEPS, geneLayerIndex, geneScale, geneStep, isColorMarker } from '../src/render/geneLayer';
 
 /** A stats sample with every gene at mean 0.5 and spread 0.1, with `over` gene means replaced. */
 function sample(tick: number, population: number, over: Partial<Record<keyof typeof G, number>> = {}, sd = 0.1): StatsSample {
@@ -213,8 +213,10 @@ describe('gene color scale', () => {
     expect(geneScale({ state: { stats: { samples: [] } } } as unknown as Simulation, 0)).toEqual([0, 1]);
   });
 
-  it('never colors by the hue marker; invalid indexes fall back to speed', () => {
-    expect(geneLayerIndex(G.hue)).toBe(G.speed);
+  it('shows every gene, the color marker as well; invalid indexes fall back to speed', () => {
+    expect(geneLayerIndex(G.hue)).toBe(G.hue);
+    expect(isColorMarker(G.hue) && !isColorMarker(G.speed)).toBe(true);
+    expect(geneLayerIndex(GENE_COUNT)).toBe(G.speed);
     expect(geneLayerIndex(-1)).toBe(G.speed);
     expect(geneLayerIndex(undefined)).toBe(G.speed);
     expect(geneLayerIndex(G.size)).toBe(G.size);
