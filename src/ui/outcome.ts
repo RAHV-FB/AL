@@ -4,7 +4,7 @@
 import { groundName, hitText, landDone, whomText } from '../sim/deeds';
 import { DISASTER_INFO } from '../sim/disasters';
 import type { Simulation } from '../sim/simulation';
-import type { Disaster, Intervention, TribeId } from '../sim/types';
+import type { AgentId, Disaster, Intervention, TribeId } from '../sim/types';
 import { fmtInt, plural } from './dom';
 import { fedText, healedText, noteFed, vitals, type Fed } from './kindness';
 
@@ -28,7 +28,8 @@ export class Outcome {
   private disaster: Disaster | null = null;
   /** Creatures inside the area of the disaster when it started. */
   private inside = 0;
-  /** Those a meteor killed, by tribe. */
+  /** Everybody whom the action killed or took away (Undo brings them back), and how many of each tribe. */
+  readonly victims = new Set<AgentId>();
   private readonly by = new Map<TribeId, number>();
   /** Fewer creatures than asked for were added because the world is full. */
   private full = false;
@@ -48,6 +49,11 @@ export class Outcome {
     return this.iv.kind === 'killAgent';
   }
 
+  /** The one creature that text() speaks of as it is now ("Seix is healed"): with its death that is no longer true. */
+  get about(): AgentId | null {
+    return this.iv.kind === 'boostAgent' ? this.iv.id : null;
+  }
+
   /** Apply `iv` (with `apply`) and add up what it changed. Call for every stamp of a stroke. */
   measure(sim: Simulation, iv: Intervention, apply: () => void): void {
     const w = sim.state.world;
@@ -56,9 +62,13 @@ export class Outcome {
     const before = sim.population;
     const next = sim.state.nextDisasterId;
     const patient = iv.kind === 'boostAgent' ? vitals(sim, iv.id) : null;
-    const roll = iv.kind === 'disaster' && iv.disaster === 'meteor' ? sim.state.agents.filter((a) => a.alive) : [];
+    const roll = sim.state.agents.filter((a) => a.alive);
     apply();
-    for (const a of roll) if (!a.alive) this.by.set(a.tribeId, (this.by.get(a.tribeId) ?? 0) + 1);
+    for (const a of roll) {
+      if (a.alive) continue;
+      this.victims.add(a.id);
+      this.by.set(a.tribeId, (this.by.get(a.tribeId) ?? 0) + 1);
+    }
     this.gained += sim.population - before;
     this.full = !sim.canSpawn();
     const fell = new Set<number>(); // by this stamp alone

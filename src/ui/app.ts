@@ -21,7 +21,7 @@ import { createInspector, describeAction, nowLines, type Inspector, type Inspect
 import type { NameOpener } from './namelinks';
 import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
-import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, nearestPress, plural, store, Toaster, touchWording, type ToastOpts } from './dom';
+import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, nearestPress, plural, store, Toaster, touchWording, type ToastAction, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
 import { atEdge, BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isPressBeside, isSecondTap, MOUSE_SLOP, onlyRested, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type FingerAt, type TapAt } from './gesture';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, tapText, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
@@ -393,8 +393,8 @@ export class App {
   stopDay = 0;
   /** The day of the last tick, as the clock counts it. */
   private today = 1;
-  /** What the "Paused" label on the map says when it was not the user who paused (null), and its button. `at`: the events of this tick are told by it. */
-  private stopped: { text: string; go?: { label: string; run: () => void }; at?: number; why?: readonly Moment[]; untouched?: boolean } | null = null;
+  /** What the "Paused" label on the map says when it was not the user who paused (null), and its buttons: `undo`, then `go`. `at`: the events of this tick are told by it. */
+  private stopped: { text: string; undo?: ToastAction; go?: ToastAction; at?: number; why?: readonly Moment[]; untouched?: boolean } | null = null;
   /** Whose big moments stop time (Settings, Notices). */
   stopScope: StopScope = STOP_SCOPES.find((s) => s === store.get('stops')) ?? 'mine';
   private readonly moments = new MomentWatch();
@@ -407,13 +407,13 @@ export class App {
   private keptTick = -1;
   private keptKey = '';
   private lastKept = 0;
-  /** The world that was kept beside it (a restore point's id, 0: none), and the one that is known to lie in the slot; what the last copy cost (ms). */
+  /** The world that was kept beside it (a restore point's id, 0: none), and the one that is known to lie in the slot (-1: not known); what the last copy cost (ms). */
   private keptBeside = 0;
   private besideThere = 0;
   private keepCost = 0;
   private keeping: Promise<boolean> = Promise.resolve(true);
-  /** The run that the current one replaced (null: nothing was left behind): its slot, and the world itself, since not every browser keeps worlds. */
-  private leftRun: LeftRun | null = null;
+  /** The run that the current one replaced (null: nothing was left behind): its slot, and the world itself, since not every browser keeps worlds. The panel behind the clock leads there too. */
+  leftRun: LeftRun | null = null;
   /** One waiting notice about a simulation event (newest wins). */
   private pendingEvent: { ev: SimEvent; at: number } | null = null;
   private lastEventToast = -Infinity;
@@ -547,8 +547,13 @@ export class App {
       onContinue: (id) => void this.continueKept(id),
       onForget: async (id) => {
         const back = await forgetKept(id);
+        const left = back && this.leftRun?.id === id ? this.leftRun : null;
+        if (left) this.leftRun = null; // the clock no longer leads there either
         await this.refreshKept();
-        return back && (() => back().then(() => this.refreshKept()));
+        return back && (() => back().then(() => {
+          this.leftRun ??= left;
+          return this.refreshKept();
+        }));
       },
       onResize: () => this.startOpen && this.fitStart(this.shownSim),
     });
@@ -574,6 +579,8 @@ export class App {
       onShowOnMap: (id: number) => {
         this.bareMap();
         this.showAgent(id, true);
+        const a = this.sim.getAgent(id);
+        if (a) this.renderer.marks.ping(a.x, a.y); // (it may have been in the middle all along)
       },
       onTribe: (id: number) => this.openTribe(id),
       onFavorite: (id: number, on: boolean) => this.markFavorite(id, on),
@@ -1000,9 +1007,11 @@ export class App {
     el.pausedWhy = h('span', { class: 'pill-name' }, 'Paused');
     el.paused = h('button', { type: 'button', class: 'pill', onclick: () => { this.playPause(); this.toMap(); }, tip: 'Click or press Space to continue' }, icon('pause', 13), el.pausedWhy);
     el.follow = h('button', { type: 'button', class: 'pill follow-pill', onclick: () => { this.stopFollow(); this.toMap(); }, tip: 'Stop following (F, or move the map)' });
+    el.pausedUndo = h('button', { type: 'button', class: 'pill-undo', onclick: () => { this.stopped?.undo?.run(); this.toMap(); } });
     el.pausedGo = h('button', { type: 'button', class: 'pill-go', onclick: () => (this.trip ? this.cancelTrip() : this.stopped?.go?.run()) });
     el.pausedOn = h('button', { type: 'button', class: 'pill-on', onclick: () => { this.setPaused(false); this.toMap(); } });
-    el.stopWays = h('div', { class: 'stop-ways' }, el.pausedGo, el.pausedOn);
+    el.stopAct = h('div', { class: 'stop-act' }, el.pausedUndo, el.pausedGo);
+    el.stopWays = h('div', { class: 'stop-ways' }, el.stopAct, el.pausedOn);
     el.stop = h('div', { class: 'stop-box' }, el.paused, el.stopWays);
     el.nextSay = h('span', { class: 'next-say' });
     el.nextGo = h('button', { type: 'button', class: 'next-go', onclick: () => { if (this.rushTo) this.endRush(); else this.goToNextChange(); this.toMap(); } });
@@ -1392,7 +1401,8 @@ export class App {
     const open = this.sim?.getTribe(this.tribeId);
     const same = open && sameRun ? sim.getTribe(open.id) : undefined;
     if (!open || same?.foundedTick !== open.foundedTick) this.tribeId = NONE;
-    this.trip = this.halted = null;
+    this.trip = this.halted = this.outcome = null;
+    this.toaster.clear(); // it is about the world or the moment that is left
     this.rushTo = this.waitUntil = 0;
     this.show?.goTo(sim);
     this.toWatch = null;
@@ -1419,6 +1429,8 @@ export class App {
     this.pendingEvent = null;
     this.mine.otherWorld();
     this.favNews.clear(sameRun); // what waited to be told happened in the world that is left
+    this.favNews.tick(sim, false, 0); // the favorites are watched from this very moment, not only from the next tick on
+    this.moments.step(sim, this.stopScope);
     this.el.expName.textContent = sc.name;
     document.title = `Artificial Life: ${sc.name}`;
     this.openView();
@@ -1756,7 +1768,6 @@ export class App {
     const selected = this.view.selectedId;
     const followed = this.followId;
     const unknown = this.unknownScenario;
-    this.toaster.clear(); // it is about the moment that is left
     carryFavorites(this.sim, back, p.kind === 'left');
     carryMyTribe(this.sim, back, p.kind === 'left');
     carryGoal(this.sim, back, p.kind === 'left');
@@ -1820,7 +1831,12 @@ export class App {
     // long enough to be read. Undo must still be there when somebody reaches for it: a finger needs longer, a life taken by mistake longest
     const touch = isCoarsePointer();
     const stay = !o.changed ? 0 : o.killed ? (touch ? 30000 : 15000) : touch ? 12000 : 0;
-    this.toaster.show(text, { kind: o.short ? 'bad' : 'info', timeout: Math.max(3600, text.length * 85, stay), action: o.changed ? { label: 'Undo', run: () => this.undo() } : undefined });
+    const { about } = o;
+    const over = () => {
+      const end = about === null ? '' : this.fate(about);
+      return end ? `${end}${o.changed ? ' Undo goes back to before you helped it.' : ''}` : null;
+    };
+    this.toaster.show(text, { kind: o.short ? 'bad' : 'info', timeout: Math.max(3600, text.length * 85, stay), action: o.changed ? { label: 'Undo', run: () => this.undo() } : undefined, over });
     this.doneToast = this.toaster.el.lastElementChild;
   }
   /** The restore points (their ids) before actions that touched creatures or what they live on: only those are worth comparing. */
@@ -1861,7 +1877,7 @@ export class App {
     this.el.backBtn.classList.toggle('on', show);
     if (show) {
       this.backFocus.opened(this.timePanel.first, this.el.backBtn);
-      if (!usingPointer() && m.classList.contains('no-line')) this.speaker.say(m.querySelector('.back-note')?.textContent ?? '', 'back'); // nothing to go back to yet
+      if (!usingPointer() && m.classList.contains('no-line')) this.speaker.say(['.back-note', '.tl-before'].map((q) => m.querySelector(q)?.textContent ?? '').join(' '), 'back'); // nothing to go back to yet, except in the world before this one
     } else this.backFocus.menuClosed(m);
   }
 
@@ -1885,8 +1901,10 @@ export class App {
     const slot = this.runId;
     const meta = this.keptAs(sim.state);
     if (beside) meta.beside = { ...numbersOf(beside.state), left: beside !== this.history.end };
-    this.keeping = keepWorld(sim, meta, second !== this.besideThere ? beside?.state : undefined).then((kept) => {
-      if (kept && slot === this.runId) this.besideThere = second;
+    const there = this.besideThere === second;
+    if (!there) this.besideThere = -1; // until this copy has arrived, if no other one has begun by then
+    this.keeping = keepWorld(sim, meta, there ? undefined : beside?.state).then((kept) => {
+      if (kept && slot === this.runId && second === this.keptBeside) this.besideThere = second;
       return kept;
     });
     this.keepCost = performance.now() - this.lastKept;
@@ -1921,6 +1939,12 @@ export class App {
   private backToLeftRun(): ToastOpts['action'] {
     const left = this.leftRun;
     return left ? { label: 'Back to my world', about: left.about, run: () => void this.continueKept(left.id, left) } : undefined;
+  }
+
+  /** The same from the panel behind the clock (TimeHost). */
+  backToLeft(): void {
+    this.toggleBackMenu(false);
+    this.backToLeftRun()?.run();
   }
 
   /** The other button of that notice: read what happened in the run that was left. */
@@ -2099,15 +2123,14 @@ export class App {
     if (this.toaster.visible || now - this.toaster.lastShown < 1500 || (!dead && now - this.lastEventToast < EVENT_TOAST_GAP)) return true;
     this.favNews.take(n, now);
     this.lastEventToast = now;
-    const read = () => this.showAgent(n.id, true);
-    const { heir } = n;
     this.toaster.show(afterName(n.text), {
       kind: n.good ? 'good' : 'major',
       title: n.bond ? `${n.name}, ${n.bond},` : n.name, // "Tho, whom you met on day 1, died of old age"
       mark: n.bond ? undefined : h('i', { class: 'fav-mark', 'aria-hidden': 'true' }, icon('star', 15)),
       timeout: n.bond ? 12000 : dead ? 20000 : 9000,
-      action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(n.id, heir.id) } : { label: dead ? 'Read its story' : `Go to ${n.name}`, run: read },
-      onClick: heir ? read : undefined,
+      ways: () => (this.sim.getAgent(n.id) ? [{ label: `Go to ${n.name}`, run: () => this.showAgent(n.id, true) }] : this.afterDeath(n.id)),
+      over: dead ? undefined : () => (this.favNews.holds(this.sim, n) ? null : this.fate(n.id)),
+      onClick: n.heir ? () => this.readStory(n.id) : undefined,
     });
     return true;
   }
@@ -2126,7 +2149,8 @@ export class App {
       title: 'My tribe',
       mark: t && tribeMarkEl(t),
       timeout: n.kind === 'gone' ? 20000 : 9000,
-      ...(this.sim.population === 0 ? this.afterTheEnd() : { action: this.mine.offer(n) ?? { label: 'Take me there', run: () => this.goTo(n.x, n.y) } }),
+      ...(this.sim.population === 0 ? this.afterTheEnd() : { ways: () => [this.mine.offer(n) ?? { label: 'Take me there', run: () => this.goTo(n.x, n.y) }] }),
+      over: () => (this.mine.news.holds(this.sim, n) ? null : ''),
     });
     return true;
   }
@@ -2228,7 +2252,7 @@ export class App {
       if (on && a && !store.get('favorite')) {
         // said once on this device: what a favorite is good for
         store.set('favorite', '1');
-        this.confirm(`${a.name} is one of your favorites now. It has a star on the map${this.notices ? ', and you are told what happens to it' : ''}.`, { timeout: 7000 });
+        this.confirm(`${a.name} is one of your favorites now. It has a star on the map${this.notices ? ', and you are told what happens to it' : ''}.`, { timeout: 7000, over: () => (isFavorite(this.sim, id) ? this.fate(id) || null : '') });
       }
     } else if (on) this.confirm(`You can have ${LIMITS.favorites} favorites at most. Take the star off another creature first.`, { timeout: 5000 });
     this.updatePanel('inspector', true);
@@ -2435,7 +2459,9 @@ export class App {
   private halt(why: Moment[]): void {
     this.running = false;
     this.perfDirty = true;
+    this.toaster.refresh(); // a notice that this makes untrue does not stand beside the label
     this.stopFor(why);
+    this.stopNews = true;
     this.speaker.say(`${this.stopped!.text}${isCoarsePointer() ? '' : ' Space goes on.'}`);
     if (!this.sim.population) this.extinct.told = true;
   }
@@ -2443,26 +2469,52 @@ export class App {
   /** What the label says and offers while time stands still for these moments. */
   private stopFor(why: readonly Moment[], at = this.sim.tick - 1): void {
     const where = why.find((m) => m.agentId !== undefined || m.x !== undefined);
-    const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : where && this.wayOn(where);
-    this.stopped = { text: why.length ? `Paused. ${why.slice(0, 2).map((m) => m.text).join(' ')}` : 'Paused', go, at, why };
+    const ways = this.sim.population === 0 ? [{ label: 'Go back in time', run: () => this.toggleBackMenu(true) }] : where ? this.waysOn(where) : [];
+    this.stopped = { text: why.length ? `Paused. ${why.slice(0, 2).map((m) => m.text).join(' ')}` : 'Paused', undo: ways.length > 1 ? ways[0] : undefined, go: ways.at(-1), at, why };
     this.updateTransport();
   }
 
-  /** After something was done while time stood still: somebody the label calls close to death may be well now, or gone. */
+  /**
+   * After something was done while time stood still: somebody the label calls close to death may be well now, or gone,
+   * and so may the child that its button names.
+   */
   private recheckStop(): void {
     const { why, at } = this.stopped ?? {};
+    if (!why) return;
     const near = (m: Moment): boolean => m.agentId !== undefined && / close to death\.$/.test(m.text);
-    const still = why?.filter((m) => !near(m) || nearDeath(this.sim.getAgent(m.agentId!)));
-    if (still && still.length < why!.length) this.stopFor(still, at);
+    this.stopFor(why.filter((m) => !near(m) || nearDeath(this.sim.getAgent(m.agentId!))), at);
   }
 
-  /** The button on that label: to the place or the creature; after the death of a favorite on to a living child, as its notice offers. */
-  private wayOn(m: Moment): { label: string; run: () => void } {
+  /** What that label offers besides "Go on": to the place or the creature, or after a death what its notice offers. */
+  private waysOn(m: Moment): ToastAction[] {
     const id = m.agentId;
-    if (id === undefined || this.sim.getAgent(id)) return { label: 'Take me there', run: () => this.showMoment(m) };
+    if (id === undefined || this.sim.getAgent(id)) return [{ label: 'Take me there', run: () => this.showMoment(m) }];
+    return this.afterDeath(id, m);
+  }
+
+  /**
+   * After a death: to take it back when the user's latest action killed it, then the way on with a living child (or
+   * a later descendant), or else its story. `m`: offered by the "Paused" label, where the way on lets time run too.
+   */
+  private afterDeath(id: number, m?: Moment): ToastAction[] {
     const heir = creatureStory(this.sim, id)?.heir;
-    if (heir) return { label: `Go on with ${heir.name}`, run: () => { this.goOnWith(id, heir.id); this.setPaused(false); } };
-    return { label: 'Read its story', run: () => { this.revealSide(); this.showMoment(m); } };
+    return [
+      ...(this.outcome?.victims.has(id) && this.history.undoPoint ? [{ label: 'Undo', run: () => this.undo() }] : []),
+      heir
+        ? { label: `Go on with ${heir.name}`, run: () => { this.goOnWith(id, heir.id); if (m) this.setPaused(false); } }
+        : { label: 'Read its story', run: () => { this.readStory(id); if (m) this.showMoment(m); } },
+    ];
+  }
+
+  private readStory(id: number): void {
+    this.revealSide();
+    this.select(id);
+  }
+
+  /** What is true of a creature that has died: "Thel was killed in a fight, 3.6 days old." ('' while it lives) */
+  private fate(id: number): string {
+    const s = this.sim.getAgent(id) ? null : creatureStory(this.sim, id);
+    return s ? `${s.name} ${s.how}, ${s.age}.` : '';
   }
 
   private showMoment(m: Moment): void {
@@ -2510,12 +2562,14 @@ export class App {
     this.el.play.setAttribute('aria-label', this.running ? 'Pause' : 'Play');
     this.el.play.classList.toggle('is-paused', !this.running);
     const way = this.el.backMenu.classList.contains('show') ? null : this.tripWords();
-    const s = way ? { text: way, go: { label: 'Cancel' } } : this.stopped;
+    const s = way ? { text: way, go: { label: 'Cancel' }, undo: undefined } : this.stopped;
     this.el.stop.style.display = (this.running && !way) || this.startOpen ? 'none' : '';
     this.el.stop.classList.toggle('why', Boolean(s));
     this.el.pausedWhy.textContent = s?.text ?? 'Paused';
+    this.el.pausedUndo.textContent = s?.undo?.label ?? '';
+    this.el.pausedUndo.style.display = s?.undo ? '' : 'none';
     this.el.pausedGo.textContent = s?.go?.label ?? '';
-    this.el.pausedGo.style.display = s?.go ? '' : 'none';
+    this.el.stopAct.style.display = s?.go ? '' : 'none';
     const itself = !way && this.stopped?.at !== undefined; // time stopped by itself: the way on is right there
     this.el.pausedOn.textContent = itself ? 'Go on' : '';
     this.el.pausedOn.style.display = itself ? '' : 'none';
@@ -2819,6 +2873,8 @@ export class App {
     this.closeMenus();
     if (mediaMatches(SHEET_QUERY) && !this.root.classList.contains('no-side')) this.showSide(false);
   }
+
+  private keyOpen = false;
 
   /** The tool options opened, folded or went away: lay the other controls of the map out around them. */
   toolPanelMoved(): void {
@@ -4083,6 +4139,10 @@ export class App {
     this.renderSafe(now);
     this.welcome.frame(now);
     this.updateTopbar(now);
+    if (this.keyOpen !== this.mapKey.isOpen) {
+      this.keyOpen = this.mapKey.isOpen;
+      this.toolPanelMoved(); // (at once: what the key would cover moves or waits)
+    }
     if (this.panelsStale && now - this.lastPanel >= 120) {
       // an edit applied while paused: redraw the panels at once (forced, as no tick passed), at most ~8 times a second
       this.panelsStale = false;
@@ -4219,12 +4279,11 @@ export class App {
       } else {
         const id = this.followId;
         const story = creatureStory(this.sim, id);
-        const heir = story?.heir;
         // the user did it: the notice about that is on screen, and its Undo must not be pushed away
         const own = Boolean(this.doneToast?.isConnected && story?.how.endsWith(' by you'));
         // (of a favorite its own notice says it, or the label when time stopped for it)
         if (story && !own && !(this.notices && isFavorite(this.sim, id)) && !this.stopped?.text.includes(story.name)) {
-          this.confirm(`${story.name} ${story.how}, ${story.age}. The camera stopped following.`, { timeout: 9000, action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) } : undefined });
+          this.confirm(`${this.fate(id)} The camera stopped following.`, { timeout: 9000, ways: () => this.afterDeath(id) });
           this.favNews.said(id);
         }
         this.followId = -1;
@@ -4519,6 +4578,7 @@ export class App {
     const strip = upright ? this.bottomStack() : 0;
     this.view.insets!.bottom = strip;
     this.view.insets!.right = this.rightInset();
+    const keyX = this.placeMapKey(vw);
     this.placeGoal(upright);
     this.placePills(upright);
     this.placeToasts(upright);
@@ -4563,7 +4623,6 @@ export class App {
     const lift = beside < Math.min(all, 380);
     const waits = lift && data.h > (vh < 360 ? vh - 174 : data.x < vw / 2 + 30 ? vh / 2 - 250 : Infinity);
     // an open Map key that reaches down to the hint: the hint ends before it, too, or folds into one line
-    const keyX = this.placeMapKey(vw);
     const aside = keyBox.offsetTop + keyBox.offsetHeight > vh - bottom - 190 ? Math.min(all, keyX - 12 - left) : all;
     const tight = aside < Math.min(all, vh < 360 ? 420 : 380);
     const hintW = Math.min(lift ? all : Math.min(all, beside), tight ? all : aside);
@@ -4641,31 +4700,40 @@ export class App {
     const el = this.goals.map;
     const { mapTr: tr } = this.el;
     const x0 = this.toolsRight() + 8;
-    const x1 = tr.offsetLeft - 8;
     const vw = this.camera.viewW;
-    const w = el.offsetWidth;
+    const { ended } = this.goals;
+    const keyX = this.keyLeft();
+    const x1 = Math.min(tr.offsetLeft - 8, ended ? keyX : Infinity); // (how it ended is taller than the buttons)
     const fits = !upright && x1 - x0 >= 270;
     // under the options of a tool where a narrow map has no room beside them. Open on a low map they leave none under
-    // them either: the line waits, for the Overview has it; how the goal ended is told at once, and folds them
+    // them either, nor does the open map key beside it on a phone: the line waits, for the Overview has it; how the
+    // goal ended is told at once, and folds or closes them
     const options = this.toolPanel;
     const low = !fits && options.el.offsetWidth > 0 && !upright && (this.optionsLow || this.pillsRight(tr) - x0 < 200);
     const above = low ? options.el : tr;
     const y = fits ? 10 : above.offsetTop + above.offsetHeight + 6;
     if (el.offsetHeight) this.goalH = el.offsetHeight;
-    const full = low && y + this.goalH > this.stage.clientHeight - 8;
-    const news = this.goals.ended && !this.endTold;
-    this.endTold = this.goals.ended;
-    if (full && news && !options.folded) return options.fold(true); // (once: they can be opened again)
-    el.classList.toggle('waits', full);
     // (one row lower the tools and their options are still on the left, and on a low map the zoom buttons on the right)
     const { zoom } = this.el;
-    const beside = upright && zoom.offsetHeight > 0 && y + el.offsetHeight > zoom.offsetTop - 4;
-    const right = fits ? x1 : upright ? (beside ? zoom.offsetLeft : vw) - 8 : this.pillsRight(tr);
-    const left = upright || right - x0 < 200 ? 8 : x0;
+    const beside = upright && zoom.offsetHeight > 0 && y + this.goalH > zoom.offsetTop - 4;
+    const edge = fits ? x1 : upright ? (beside ? zoom.offsetLeft : vw) - 8 : this.pillsRight(tr);
+    const left = upright || edge - x0 < 200 ? 8 : x0;
+    const right = fits ? edge : Math.min(edge, keyX);
+    const over = low && y + this.goalH > this.stage.clientHeight - 8;
+    const narrow = right - left < 200;
+    if (ended && !this.endTold) { // (once: they can be opened again)
+      this.endTold = true;
+      if (narrow) this.mapKey.set(false);
+      if (over) options.fold(true);
+      if (narrow || over) return;
+    }
+    if (!ended) this.endTold = false;
+    el.classList.toggle('waits', over || narrow);
     const st = this.stage.style;
-    st.setProperty('--goal-x', `${Math.round(Math.max(left + w / 2, Math.min(right - w / 2, vw / 2)))}px`);
     st.setProperty('--goal-y', `${y}px`);
     st.setProperty('--goal-w', `${right - left}px`);
+    const w = el.offsetWidth;
+    st.setProperty('--goal-x', `${Math.round(Math.max(left + w / 2, Math.min(right - w / 2, vw / 2)))}px`);
     this.goalFoot = w ? el.offsetTop + el.offsetHeight + 6 : 0;
     st.setProperty('--goal-foot', `${this.goalFoot}px`);
   }
@@ -4682,37 +4750,60 @@ export class App {
     const shown = ([...this.el.pills.children] as HTMLElement[]).filter((p) => p.offsetWidth);
     const tr = this.stage.querySelector<HTMLElement>('.map-tr');
     const { pills } = this.el;
-    pills.style.visibility = '';
-    if (upright || !shown.length || !tr) return;
+    const k = this.mapKey.panel;
+    const keyX = this.keyLeft();
+    const why = this.el.stop.classList.contains('why') && this.el.stop.offsetWidth > 0;
+    // why time has just stopped is told at once: options of a tool that leave its label no room fold (once: they can be opened again)
+    const options = this.toolPanel.el;
+    const open = options.offsetWidth > 0;
+    const news = this.stopNews && open && !this.toolPanel.folded;
+    this.stopNews = false;
+    if (upright && news) return this.toolPanel.fold(true);
+    // where the open options or the open map key leave no room for them they wait, and on a low map while it is told
+    // how a goal ended (that says why time stands still, and has the button to go on)
+    const told = this.goals.ended && this.camera.viewH < 360 && (upright || !why);
+    const hide = (on: boolean) => (pills.style.visibility = on ? 'hidden' : '');
+    if (!shown.length || !tr) return;
+    if (upright) return void hide(told || (k.offsetTop + k.offsetHeight > pills.offsetTop && shown.some((p) => pills.offsetLeft + p.offsetLeft + p.offsetWidth > keyX)));
     const w = shown.reduce((sum, p) => sum + p.offsetWidth + 8, -8);
     let x0 = this.toolsRight() + 8;
     // a label that says why time stopped is taller than the buttons: it stays clear of the map key too, and
     // wraps rather than moving down a row
-    const why = this.el.stop.classList.contains('why') && this.el.stop.offsetWidth > 0;
-    const k = this.mapKey.panel;
-    const keyX = k.offsetWidth ? k.offsetLeft - 8 : Infinity;
     const x1 = Math.min(tr.offsetLeft - 8, why ? keyX : Infinity);
-    const fits = x1 - x0 >= (why ? Math.min(w, 250) : w);
-    // a second row has no room beside a tool's options on a narrow map: it stands under them
-    const options = this.toolPanel.el;
-    const low = !fits && options.offsetWidth > 0 && (this.optionsLow || this.pillsRight(tr) - x0 < 200);
-    if (low && !this.optionsLow) x0 = 8;
+    // (the options of a tool in a row of their own under the buttons would lie over such a label)
+    const fits = !(why && open && this.optionsLow) && x1 - x0 >= (why ? Math.min(w, 250) : w);
+    // a second row has no room beside a tool's options on a narrow map: it stands under them, best while they are one line
+    const low = !fits && open && (this.optionsLow || this.pillsRight(tr) - x0 < (this.toolPanel.folded ? 200 : 150));
+    if (low) x0 = options.offsetLeft;
     // it ends before the open map key, or comes under it where that leaves too little
     const under = !fits && keyX - x0 < 200 && k.offsetTop + k.offsetHeight + 50 < (this.hintArea.x1 ? this.hintArea.y : this.stage.clientHeight);
     const above = under ? k : low ? options : tr;
     const y = Math.max(this.goalFoot, fits ? 10 : above.offsetTop + above.offsetHeight + 6);
     const right = Math.min(this.pillsRight(tr), fits || under ? Infinity : keyX);
-    if (low && y + pills.offsetHeight > this.stage.clientHeight) pills.style.visibility = 'hidden'; // (until the options fold)
-    const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}|${y}`;
+    const waits = low && y + pills.offsetHeight > this.stage.clientHeight; // (until the options fold)
+    if (waits && news) return this.toolPanel.fold(true);
+    hide(told || waits);
+    const room = fits && why ? x1 - x0 : Math.max(100, right - x0);
+    // too narrow for words and buttons side by side (Undo takes room as well): the buttons go under the words, as on a phone
+    const stacked = why && room < (this.stopped?.undo ? 360 : 290);
+    const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}|${y}|${stacked}`;
     if (key === this.pillsKey) return;
     this.pillsKey = key;
+    this.el.stop.classList.toggle('stacked', stacked);
     const st = this.stage.style;
     const half = Math.min(w, (fits ? x1 : right) - x0) / 2; // (two labels too wide for one row stand below each other)
     st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + half, Math.min(x1 - half, this.camera.viewW / 2)) : right - half)}px`);
     st.setProperty('--pills-y', `${y}px`);
-    st.setProperty('--pills-w', `${fits && why ? x1 - x0 : Math.max(100, right - x0)}px`);
+    st.setProperty('--pills-w', `${room}px`);
   }
   private pillsKey = '';
+  private stopNews = false;
+
+  /** Left edge (px, with a gap) of the open Map key; closed: none. */
+  private keyLeft(): number {
+    const k = this.mapKey.panel;
+    return k.offsetWidth ? k.offsetLeft - 8 : Infinity;
+  }
 
   /** How far right labels below the buttons on the right may reach: on a low map the column of zoom buttons is beside them. */
   private pillsRight(tr: HTMLElement): number {
@@ -4751,7 +4842,7 @@ export class App {
     if (!low) {
       const beside = upright ? railR : this.toolsRight() + 8;
       l = vw - beside >= 210 ? beside : railR;
-      r = !upright && vh < 360 ? ZOOM_COL + 8 : 10; // (on a low map the zoom buttons reach up to it)
+      r = vh < 360 ? ZOOM_COL + 8 : 10; // (on a low map the zoom buttons reach up to it)
     }
     const key = `${low}|${Math.round(l)}|${Math.round(r)}`;
     if (key === this.toastsKey) return;
@@ -4847,6 +4938,7 @@ export class App {
     this.goals.refresh(this.sim);
     if (force) for (const t of this.panes.keys()) this.updatePanel(t, true);
     else if (!this.startOpen && !this.root.classList.contains('no-side')) this.updatePanel(this.tab, false);
+    this.toaster.refresh();
     this.checkEvents();
     this.way.sync();
     this.backButton.sync();
