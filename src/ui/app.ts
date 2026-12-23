@@ -427,7 +427,7 @@ export class App {
     view.insets = { top: 0, right: ZOOM_COL, bottom: 0, left: 0 };
     this.view = view as unknown as ViewOptions;
     applyConnections(this.view, view.showConnections !== false);
-    this.startView = { ...this.view, overlay: 'none', selectedId: -1, hoverId: -1, brush: null, showMinimap: false, showLegend: false, insets: { top: 0, right: 0, bottom: 0, left: 0 } };
+    this.startView = { ...this.view, overlay: 'none', selectedId: -1, hoverId: -1, brush: null, showMinimap: false, showLegend: false, quiet: true, insets: { top: 0, right: 0, bottom: 0, left: 0 } };
     this.supportsMinimap = detectMinimap(this.renderer);
 
     this.painter = new Painter((x, y, stroke) => {

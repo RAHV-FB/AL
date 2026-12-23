@@ -625,10 +625,10 @@ try {
         const then = look();
         let moved = 0;
         for (let i = 0; i < first.length; i += 4) if (Math.abs(first[i] - then[i]) + Math.abs(first[i + 1] - then[i + 1]) + Math.abs(first[i + 2] - then[i + 2]) > 40) moved++;
-        return { moved, shown: a.shownSim.tick, mine: a.sim.tick, own: a.living.sim !== a.shownSim && a.living.sim !== a.sim, running: a.running, notices: document.querySelectorAll('.toasts .toast').length };
+        return { moved, shown: a.shownSim.tick, mine: a.sim.tick, own: a.living.sim !== a.shownSim && a.living.sim !== a.sim, running: a.running, notices: document.querySelectorAll('.toasts .toast').length, rings: ['birth', 'death', 'fight'].reduce((n, k) => n + a.renderer.marks.count(k), 0) };
       });
       assert(r.moved > 30, `only ${r.moved} points of the map changed within 30 ticks`);
-      assert(r.own && r.shown === 0 && r.mine === 0 && !r.running && r.notices === 0, JSON.stringify(r));
+      assert(r.own && r.shown === 0 && r.mine === 0 && !r.running && r.notices === 0 && r.rings === 0, JSON.stringify(r));
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await frames(3);
       const t = await ev(() => window.app.living.sim?.tick);
