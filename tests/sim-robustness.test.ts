@@ -67,6 +67,19 @@ describe('living tribe cap', () => {
     // nobody was left without a tribe
     expect(sim.state.agents.every((a) => a.tribeId !== -1)).toBe(true);
   });
+
+  it('a new tribe takes the place of the one that has been gone longest, not of the oldest', () => {
+    const sim = Simulation.create({ scenario: BLANK });
+    const p = land(sim);
+    const tribes = Array.from({ length: LIMITS.tribesKept }, () => sim.createTribe(null, p.x, p.y));
+    tribes[0].extinctTick = 900; // the first people of the world have just died out
+    tribes[7].extinctTick = 300;
+    tribes[9].extinctTick = 600;
+    const next = sim.createTribe(null, p.x, p.y);
+    expect(sim.state.tribes.length).toBe(LIMITS.tribesKept);
+    expect(sim.getTribe(tribes[7].id)).toBeUndefined();
+    for (const t of [tribes[0], tribes[9], next]) expect(sim.getTribe(t.id)).toBe(t);
+  });
 });
 
 describe('territory owners', () => {

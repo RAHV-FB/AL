@@ -551,9 +551,13 @@ export class Simulation {
     s.tribes.push(t);
     this.tribeById.set(t.id, t);
     openBooks(this, t, founder);
-    // cap stored tribes: drop oldest extinct ones
+    // cap stored tribes: drop the one that has been gone longest
     if (s.tribes.length > LIMITS.tribesKept) {
-      const idx = s.tribes.findIndex((tr) => tr.extinctTick !== -1);
+      let idx = -1;
+      for (let i = 0; i < s.tribes.length; i++) {
+        const end = s.tribes[i].extinctTick;
+        if (end !== -1 && (idx < 0 || end < s.tribes[idx].extinctTick)) idx = i;
+      }
       if (idx >= 0) {
         this.tribeById.delete(s.tribes[idx].id);
         s.tribes.splice(idx, 1);

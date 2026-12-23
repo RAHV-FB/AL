@@ -641,7 +641,7 @@ function applyImmediate(sim: Simulation, d: Disaster, origin: DisasterOrigin): v
   const sev = big || scripted ? 'major' : 'bad';
   switch (d.kind) {
     case 'drought':
-      sim.log('disaster', sev, startText(sim, d, origin, 'drought', `Plant regrowth is down ${Math.round(90 * d.intensity)}%.`), at);
+      sim.log('disaster', sev, startText(sim, d, origin, 'drought', `Plant regrowth is down ${Math.round(100 * (1 - climateFactor(d)))}%.`), at);
       break;
     case 'blight':
       blightArea(sim, d);
