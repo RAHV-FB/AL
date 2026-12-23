@@ -101,6 +101,111 @@
   color: var(--_muted);
   margin-top: 3px;
 }
+/* what happened near the readout (marks on the time axis) */
+.an-tip-n,
+.an-tip-e {
+  margin-top: 3px;
+  padding-top: 3px;
+}
+.an-tip-n,
+.an-tip-r + .an-tip-e {
+  border-top: 1px solid var(--_border);
+}
+.an-tip-n {
+  font-weight: 600;
+}
+.an-tip-e {
+  display: flex;
+  gap: 6px;
+  max-width: 230px;
+  white-space: normal;
+  line-height: 1.35;
+}
+.an-tip-e + .an-tip-e,
+.an-tip-n + .an-tip-e {
+  padding-top: 0;
+}
+.an-mk {
+  flex: none;
+  fill: var(--_faint);
+}
+.an-mk-you {
+  fill: var(--_ochre);
+}
+.an-tip-e .an-mk,
+.an-ml-r .an-mk {
+  margin-top: 0.22em;
+}
+.an-on-mark {
+  cursor: pointer;
+}
+.an-chart:focus-visible {
+  outline: 2px solid var(--_ochre);
+  outline-offset: 2px;
+}
+.an-mkey {
+  margin: 2px 0 0;
+  color: var(--_muted);
+  font-size: 0.71875rem;
+}
+.an-mkey[hidden] {
+  display: none;
+}
+.an-mkey-i {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 10px;
+  white-space: nowrap;
+}
+/* the events of a picked mark, under its chart */
+.an-ml {
+  margin: 6px 0 4px;
+  border: 1px solid var(--_border2);
+  border-radius: 2px;
+}
+.an-ml-h {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  color: var(--_muted);
+  font-size: 0.75rem;
+}
+.an-ml-b {
+  max-height: 300px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--_border2) transparent;
+}
+.an-ml-r {
+  display: flex;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-top: 1px solid var(--_border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--_text);
+  font: inherit;
+  text-align: left;
+}
+button.an-ml-r {
+  cursor: pointer;
+}
+button.an-ml-r:hover,
+.an-ml-r[aria-current='true'] {
+  background: var(--_panel2);
+}
+.an-ml-r:focus-visible {
+  outline: 2px solid var(--_ochre);
+  outline-offset: -2px;
+}
+.an-ml-t {
+  color: var(--_muted);
+}
 .an-spark {
   display: block;
   width: 100%;
@@ -1020,7 +1125,9 @@ span.insp-person {
 @media (pointer: coarse) {
   .insp-btn,
   .an-seg,
-  .an-chip {
+  .an-chip,
+  .an-ml .an-link,
+  button.an-ml-r {
     min-height: 44px;
     min-width: 44px;
   }

@@ -34,6 +34,8 @@ import { SOCIAL_TUNING } from '../sim/social';
 import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc, formatNum, formatPct } from './charts';
 import { GENE_WORDS, describeEvolution } from './evolution';
 import { buildExportBar } from './export';
+import { createMarkList, renderMarkKey, type EventMark } from './marklist';
+import { collectMarks, shortText } from './marks';
 import { isMine } from './mytribe';
 import type { MineButton } from './mytribeview';
 
@@ -753,6 +755,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   // --- population chart
   const popB = block('Population');
   const popChart = new LineChart(popB.body, { height: 120, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Population over time' });
+  // what happened (marks.ts), on the time axis of this and every other time chart, and its key
+  const markKey = h('p', 'an-mkey');
+  popB.body.append(markKey);
+  const markList = createMarkList(container, { when: (t) => (sim ? clockOfTick(sim, t) : ''), onShow: (x, y) => opts.onJump?.(x, y) });
   // data export (CSV of the history and the creatures, the open charts as a PNG): see export.ts
   popB.body.append(buildExportBar({ getSim: () => sim, charts: container, notify: (m) => opts.onNotify?.(m) }));
 
@@ -968,11 +974,13 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     [geneHeat, 'gene value (0 to 1)'],
     [roleChart, 'creatures'],
   ];
-  for (const [c, yLabel] of axes) c.setOptions({ yLabel, xTicks: dayTicks });
+  for (const [c, yLabel] of axes) c.setOptions({ yLabel, xTicks: dayTicks, lane: true, onMark: (m) => markList.show(c.el, m as EventMark[]) });
   geneHist.setOptions({ yLabel: 'creatures' });
 
   // ------------------------------------------------------------------ state
   let sim: Simulation | null = null;
+  /** Counts the simulations shown, so a chart never keeps the lines of the world before (part of every redraw key). */
+  let world = 0;
   let lastTick = -1;
   let lastAlive = -1;
   let lastKey = '';
@@ -1134,6 +1142,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   function update(s: Simulation, force = false): void {
     if (s !== sim) {
       sim = s;
+      world++;
+      markList.hide();
       force = true;
     }
     const tick = s.state.tick;
@@ -1153,9 +1163,17 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const all = st.samples;
     const n0 = all.length;
     const lastSample = all[n0 - 1];
-    const key = `${n0}|${lastSample ? lastSample.tick : -1}|${rangeIdx}|${s.config.maxAgents}`;
+    const key = `${world}|${n0}|${lastSample ? lastSample.tick : -1}|${rangeIdx}|${s.config.maxAgents}|${s.state.nextEventId}|${s.eventEdits}`;
     if (!force && key === lastKey) return;
     lastKey = key;
+
+    const { marks, logFrom } = collectMarks(s);
+    const onAxis: EventMark[] = marks.map((m) => {
+      const text = plainText(m.text);
+      return { pos: dayPosOfTick(s, m.tick), kind: m.kind, major: m.major, text: shortText(text), event: { ...m, text } };
+    });
+    for (const [c] of axes) c.setMarks(onAxis);
+    renderMarkKey(markKey, onAxis, logFrom === null ? '' : `Disasters, wars and illness are marked from day ${dayOfTick(s, logFrom)} on. Older entries are no longer kept.`);
 
     const dayLen = Math.max(1, s.config.dayLength || 600);
     const interval = Math.max(1, st.sampleInterval);

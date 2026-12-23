@@ -2778,6 +2778,38 @@ try {
       await page.mouse.move(700, 20);
       return text.slice(0, 60);
     });
+    await check('marks on the time axis: named in the readout, a click lists the events and shows the place', async () => {
+      const chart = page.locator('.pane-stats .an-chart').first();
+      const list = page.locator('.pane-stats .an-ml');
+      await chart.scrollIntoViewIfNeeded();
+      const box = await chart.boundingBox();
+      const y = box.y + box.height - 26; // the lane between the plot and the day labels
+      let x = 0;
+      for (let i = 34; i < box.width - 4 && !x; i += 8) {
+        await page.mouse.move(box.x + i, y);
+        await frames(1);
+        if (await chart.locator('canvas.an-on-mark').count()) x = box.x + i;
+      }
+      assert(x > 0, 'no mark on the axis after four days of Two Civilizations');
+      const tip = await page.locator('.pane-stats .an-tip').first().textContent();
+      assert(/[a-z]{3}.*Click to see where\.$/.test(tip), `readout "${tip}"`);
+      await ev(() => window.__ui.centre(10, 10, 1));
+      await page.mouse.click(x, y);
+      await sleep(600);
+      const st = await ev(() => ({ rows: [...document.querySelectorAll('.pane-stats .an-ml-r')].map((r) => r.textContent), on: document.querySelectorAll('.an-ml-r[aria-current]').length, cam: [window.app.camera.x, window.app.camera.y], live: [...document.querySelectorAll('.pane-stats .sr-only')].map((e) => e.textContent).join(' ') }));
+      assert(st.rows.length >= 1 && st.on === 1 && Math.hypot(st.cam[0] - 10, st.cam[1] - 10) > 20 && st.live.includes('Shown on the map.'), JSON.stringify(st));
+      // the same without a mouse, and back
+      await list.getByRole('button', { name: 'Close' }).click();
+      await chart.focus();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Tab');
+      assert((await list.count()) === 1 && (await ev(() => !!document.activeElement.closest('.an-ml'))), 'Enter on a mark does not lead to the list');
+      await page.keyboard.press('Escape');
+      assert((await list.count()) === 0 && (await ev(() => document.activeElement.classList.contains('an-chart'))), 'Escape does not lead back to the chart');
+      await page.keyboard.press('Escape');
+      return tip.slice(0, 90);
+    });
     await page.locator('.pane-stats summary.an-more-title').click(); // fold "More charts" again
     await check('in the first hours births and deaths show as counts so far', async () => {
       await fresh('eden', 12345, 40);

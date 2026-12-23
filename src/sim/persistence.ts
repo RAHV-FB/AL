@@ -42,9 +42,11 @@ import { expressTraits } from './genetics';
 import { DAY_START, initEnvironment } from './ecology';
 import { createStatsState, deriveAdded } from './stats';
 import { normalizeIntervention } from './interventions';
+import { rememberFamilies } from './lifelog';
 import { NAV } from './pathfinding';
 import { ROUTE } from './steering';
 import { RAID_TREK_TICKS, TREK_TICKS } from './brain';
+import { openMissingBooks, readBooks } from './tribeBooks';
 import {
   ACTIONS,
   DEATH_CAUSES,
@@ -60,6 +62,7 @@ import {
   type EventCategory,
   type Intervention,
   type InterventionRecord,
+  type LineageRecord,
   type Role,
   type SimConfig,
   type SimState,
@@ -88,6 +91,8 @@ const MAX_AGENTS_HARD = 20_000;
 const MAX_TRIBES_HARD = 2_000;
 const MAX_DISASTERS = 1_000;
 const MAX_SCHEDULED = 5_000;
+/** Creatures or tribes one event may name (SimEvent.agents, SimEvent.tribes). */
+const MAX_EVENT_NAMES = 12;
 const MAX_REPAIR_MESSAGES = 60;
 /**
  * Per-agent list caps. Twice the shared LIMITS: still bounds memory for hostile files, but never
@@ -1128,18 +1133,23 @@ function sanitizeTribe(t: Obj, refs: Refs, r: Repairs): void {
   t.roles = roleRecord(r, 'tribe.roles', t.roles);
   t.meanGenes = Array.isArray(t.meanGenes) && t.meanGenes.length === 0 ? [] : fixedNumArray(r, 'tribe.meanGenes', t.meanGenes, GENE_COUNT, 0.5, 0, 1);
   t.parentTribeId = tribeRef(r, 'tribe.parentTribeId', refs, t.parentTribeId ?? NONE);
+  if (t.books !== undefined) {
+    t.books = readBooks(t.books, refs.tick, refs.nextTribeId, () => r.fix('tribe.books'));
+    if (t.books === undefined) delete t.books;
+  }
 }
 
-/** Cap lineage like Simulation.pruneLineage: drop the oldest *dead* records first, never a favorite's. */
-function capLineage(lineage: Obj[], favorites: unknown, r: Repairs): Obj[] {
+/** Cap lineage like Simulation.pruneLineage: drop the oldest *dead* records first. What was dropped goes to `gone`. */
+function capLineage(lineage: Obj[], gone: Obj[], r: Repairs): Obj[] {
   if (lineage.length <= LIMITS.lineage) return lineage;
   let excess = lineage.length - LIMITS.lineage;
   r.note(`Lineage registry trimmed to ${LIMITS.lineage} records.`);
-  const spared = new Set<unknown>(Array.isArray(favorites) ? favorites.slice(0, LIMITS.favorites) : []);
   const keep: Obj[] = [];
   for (const rec of lineage) {
-    if (excess > 0 && rec.deathTick !== -1 && !spared.has(rec.id)) excess--;
-    else keep.push(rec);
+    if (excess > 0 && rec.deathTick !== -1) {
+      excess--;
+      gone.push(rec);
+    } else keep.push(rec);
   }
   return excess > 0 ? keep.slice(excess) : keep;
 }
@@ -1278,7 +1288,7 @@ function sanitizeStats(raw: unknown, r: Repairs): StatsState {
 const STATE_KEYS = new Set([
   'version', 'scenarioId', 'config', 'tick', 'rngState', 'disasterRngState', 'nextAgentId', 'nextTribeId', 'nextEventId', 'nextDisasterId',
   'world', 'env', 'agents', 'tribes', 'lineage', 'events', 'disasters', 'scheduled', 'interventionLog', 'stats',
-  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'startConfig', 'favorites', 'myTribe',
+  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'startConfig', 'favorites', 'remembered', 'myTribe',
 ]);
 
 /** Next free id: the saved counter when it is sane, but always above every id in use. */
@@ -1329,7 +1339,8 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
 
   // --- pass 1: identities, then id counters (references are validated against them)
   const agents = collectAgents(raw.agents, r, config.maxAgents);
-  const lineage = capLineage(collectById(raw.lineage, 'lineage', Number.MAX_SAFE_INTEGER, r), raw.favorites, r);
+  const setAside = raw.remembered === undefined ? [] : collectById(raw.remembered, 'remembered', LIMITS.lineage, r);
+  const lineage = capLineage(collectById(raw.lineage, 'lineage', Number.MAX_SAFE_INTEGER, r), setAside, r);
   const tribes = collectById(raw.tribes, 'tribe', MAX_TRIBES_HARD, r);
   let maxAgentId = 0;
   for (const a of agents) maxAgentId = Math.max(maxAgentId, a.id as number);
@@ -1380,6 +1391,10 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     if (e.message.length > 500) e.message = e.message.slice(0, 500);
     for (const k of ['x', 'y']) if (e[k] !== undefined && !isFiniteNum(e[k])) (r.fix('events'), delete e[k]);
     for (const k of ['agentId', 'tribeId']) if (e[k] !== undefined && !isInt(e[k])) (r.fix('events'), delete e[k]);
+    for (const k of ['agents', 'tribes']) {
+      const ids = e[k];
+      if (ids !== undefined && !(Array.isArray(ids) && ids.length <= MAX_EVENT_NAMES && ids.every(isInt))) (r.fix('events'), delete e[k]);
+    }
     return e;
   });
   let maxDisasterId = 0;
@@ -1526,11 +1541,23 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     const pq = list(r, 'pendingQueue', raw.pendingQueue, 1000, true, (e) => sanitizeIntervention(e, refs, r)) as unknown as Intervention[];
     if (pq.length) state.pendingQueue = pq;
   }
-  // optional: the user's favorites, each once and still known (living, or in the lineage registry)
+  // optional: the user's favorites, each once and still on record, and the records set aside for them (lifelog.ts)
   if (raw.favorites !== undefined) {
     const known = new Set(lineage.map((l) => l.id));
+    const aside: Obj[] = [];
+    for (const l of setAside) {
+      if (known.has(l.id) || (l.id as number) >= refs.nextAgentId || l.deathTick === -1) continue;
+      sanitizeLineage(l, refs, r);
+      known.add(l.id);
+      aside.push(l);
+    }
     const favorites = list(r, 'favorites', raw.favorites, LIMITS.favorites, false, (id) => (known.delete(id) ? (id as number) : null));
-    if (favorites.length) state.favorites = favorites;
+    if (favorites.length) {
+      state.favorites = favorites;
+      state.remembered = aside as unknown as LineageRecord[];
+      rememberFamilies(state, []); // only theirs
+    }
   }
+  openMissingBooks(state); // saves made before tribes had books
   return state;
 }
