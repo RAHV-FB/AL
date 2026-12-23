@@ -66,8 +66,12 @@ const first = (sim: Simulation): Intervention => ({ kind: 'remove', ...at(sim, -
 const second = (sim: Simulation): Intervention => ({ kind: 'disaster', disaster: 'meteor', ...at(sim, 40), radius: 70, intensity: 1, duration: 60 });
 const third = (sim: Simulation): Intervention => ({ kind: 'spawn', ...at(sim, 0), count: 9, radius: 40 });
 
+type Act = [tick: number, what: (sim: Simulation) => Intervention];
+/** What the user does. The last two happen in one pause, and adding creatures draws from the luck of the world. */
+const MINE: readonly Act[] = [[FIRST, first], [SECOND, third], [SECOND, second]];
+
 /** A world played by hand: what is done in it at which tick, until the end. */
-function played(seed: number, acts: [number, (sim: Simulation) => Intervention][], end = END): Ledger {
+function played(seed: number, acts: readonly Act[], end = END): Ledger {
   const w = new Ledger(Simulation.create({ scenario: SCENARIO, seed, config: START }));
   for (const [tick, iv] of acts) {
     w.to(tick);
@@ -102,7 +106,7 @@ describe('worlds that did not happen', () => {
     const mine = new Ledger(Simulation.create({ scenario: SCENARIO, seed: SEED, config: START }));
     const history = new History();
     history.start(mine.sim);
-    for (const [tick, iv] of [[FIRST, first], [SECOND, second]] as const) {
+    for (const [tick, iv] of MINE) {
       mine.to(tick);
       history.before(mine.sim, iv(mine.sim), tick * 1000);
       mine.act(iv(mine.sim));
@@ -113,7 +117,7 @@ describe('worlds that did not happen', () => {
 
   it('"without it" is the same world up to the latest action and goes on without exactly that one, and the table counts since then', async () => {
     const { mine, history } = run();
-    const without = played(SEED, [[FIRST, first]]);
+    const without = played(SEED, MINE.slice(0, 2));
     const c = createTwinCard(fail);
     c.update(mine.sim);
     c.offer(history.undoPoint, history.branchPoint);
@@ -135,13 +139,16 @@ describe('worlds that did not happen', () => {
     c.stop();
   });
 
-  it('"my run as it was" is the run that was left, with everything done in it later', async () => {
+  it('"my run as it was" is the run that was left, with everything done in it later, and "without it" is this one', async () => {
     const { mine, history } = run();
     const trip = new Trip(history.route(180, mine.sim)!);
     while (!trip.run(50));
     const here = new Ledger(history.arrive(trip, mine.sim));
-    history.before(here.sim, third(here.sim), 1e6);
-    here.act(third(here.sim));
+    for (const [tick, iv] of [[180, third], [240, first]] as const) {
+      here.to(tick);
+      history.before(here.sim, iv(here.sim), tick * 10_000);
+      here.act(iv(here.sim));
+    }
     here.to(END);
     const c = createTwinCard(fail);
     c.update(here.sim);
@@ -150,6 +157,10 @@ describe('worlds that did not happen', () => {
     await until(() => (thread.got.at(-1) as { tick: number } | undefined)?.tick === END);
     expect(samplesOf()).toEqual(rows(mine.sim.state.stats.samples));
     expect(samplesOf()).not.toEqual(rows(here.sim.state.stats.samples));
+    c.stop();
+    card(c).press('Compare with a world without it');
+    await until(() => (thread.got.at(-1) as { tick: number } | undefined)?.tick === END);
+    expect(samplesOf()).toEqual(rows(played(SEED, [[FIRST, first], [180, third]]).sim.state.stats.samples));
     c.stop();
   });
 
@@ -165,11 +176,11 @@ describe('worlds that did not happen', () => {
     const jobs = thread.sent as LabJob[];
     const gaps: number[] = [];
     for (let i = 1; i <= 6; i++) {
-      const pair = [[], [[FIRST, first], [SECOND, second]]].map((acts) => {
+      const pair = [[], MINE].map((acts) => {
         const job = jobs.find((j) => j.seed === SEED + i && j.replay.length === acts.length)!;
         const got = points().find((r) => r.id === job.id)!.points!;
         expect(got.map((p) => p.tick)).toEqual([0, 150, 300]);
-        const w = played(SEED + i, acts as [number, (sim: Simulation) => Intervention][], 301);
+        const w = played(SEED + i, acts, 301);
         expect(got[2].population).toBe(population(w.sim));
         for (const p of got) {
           const by = <T extends { tick: number }>(list: readonly T[]): T[] => list.filter((e) => e.tick <= p.tick);
