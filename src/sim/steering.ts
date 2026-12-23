@@ -184,6 +184,16 @@ export function clearPath(sim: Simulation, x0: number, y0: number, x1: number, y
 }
 
 /**
+ * True when two creatures this close (a contact, a blow) have open ground between them, not a wall or a channel of
+ * deep water. Next to free in the usual case: the same tile, or two that share an edge.
+ */
+export function inTouch(sim: Simulation, x0: number, y0: number, x1: number, y1: number): boolean {
+  const ts = sim.state.world.tileSize;
+  const apart = Math.abs(Math.floor(x0 / ts) - Math.floor(x1 / ts)) + Math.abs(Math.floor(y0 / ts) - Math.floor(y1 / ts));
+  return apart <= 1 || clearPath(sim, x0, y0, x1, y1);
+}
+
+/**
  * Steer toward (tx,ty), following a planned route when the straight line is blocked (a river crossed at a
  * ford, a lake, a painted wall). Returns true (and stops) when within `arriveDist`.
  * Callers must pass finite coordinates.

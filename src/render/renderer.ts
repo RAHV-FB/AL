@@ -16,11 +16,12 @@ import { isAdult } from '../sim/lifecycle';
 import { Camera } from './camera';
 import { TerrainLayer, type GroundView } from './terrainLayer';
 import { LEGEND_WIDTH, OverlayLayer } from './overlays';
-import { DisasterFx } from './effects';
+import { Care } from './care';
+import { DisasterFx, reducedMotion } from './effects';
 import { AgentPainter, DETAIL_ZOOM, MIN_DOT_PX, agentRadius, type AgentColorMode } from './agents';
 import { CampLabels, spotAt } from './campLabels';
 import { LifeMarks } from './marks';
-import { Minimap } from './minimap';
+import { Minimap, minimapFits } from './minimap';
 import { Motion } from './motion';
 import { GENE_LEGEND_HEIGHT, GENE_LEGEND_WIDTH, drawGeneLegend, drawGeneWash, geneLayerIndex, geneScale, isColorMarker } from './geneLayer';
 import { GENE_WORDS } from '../ui/evolution';
@@ -55,6 +56,8 @@ export interface ViewOptions {
   showMinimap?: boolean;
   /** Overlay legend in the bottom-right corner (default true). */
   showLegend?: boolean;
+  /** Keep the map in even daylight, for speeds at which nights would flash by and for people who asked for less motion. */
+  steadyLight?: boolean;
   /** Legend of the connection lines at the left edge (default true; off where the tools need the room). */
   tiesLegend?: boolean;
   /** Screen areas (CSS px) covered by UI panels; minimap & legends stay clear of them. */
@@ -64,6 +67,8 @@ export interface ViewOptions {
 }
 
 export interface RenderStats {
+  /** Frames drawn so far; those that would have looked the same as the one before are skipped. */
+  drawn: number;
   /** Smoothed frames per second (from the `time` passed to render). */
   fps: number;
   /** Smoothed CPU time spent inside render() in ms. */
@@ -79,6 +84,12 @@ export interface RenderStats {
 const TAU = Math.PI * 2;
 const TRAIL_N = 240;
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+/** Frames drawn after the last change: the ground, the data layers and the minimap catch up within 60 frames. */
+const SETTLE_FRAMES = 64;
+/** A world that stands still is drawn this often (ms) all the same, in case a change went unnoticed. */
+const STILL_MS = 1000;
+/** Time (ms) in which the map's light goes over to the even daylight of ViewOptions.steadyLight, or back. */
+const LIGHT_MS = 500;
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 /** Lines between agents per frame at most (the selected agent's ties come on top). */
 const MAX_LINES = 600;
@@ -106,11 +117,13 @@ export class Renderer {
   readonly canvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
   readonly camera = new Camera();
-  readonly stats: RenderStats = { fps: 0, drawMs: 0, agentsDrawn: 0, connections: 0, labels: 0 };
+  readonly stats: RenderStats = { drawn: 0, fps: 0, drawMs: 0, agentsDrawn: 0, connections: 0, labels: 0 };
   /** Effective device pixel ratio (capped at 2). */
   dpr = 1;
   /** Where creatures are drawn between two ticks: the app captures and poses it, everything here reads it. */
   readonly motion = new Motion();
+  /** The signs of care: favorites' stars, the glow of a healed creature, falling food. */
+  readonly care = new Care();
 
   private terrain = new TerrainLayer();
   private overlays = new OverlayLayer();
@@ -122,6 +135,15 @@ export class Renderer {
   private frame = 0;
   private lastTime = -1;
   private lastSim: Simulation | null = null;
+  // what the last frame showed, to skip the ones that would look the same (see due)
+  private shown: unknown[] = [];
+  private settle = 0;
+  private lastDrawn = -Infinity;
+  private outdated = true;
+  /** How even the light is: 0 follows day and night, 1 is steady daylight (-1: nothing drawn yet). */
+  private steady = -1;
+  /** Opacity of the night over the map in the last frame. */
+  private dark = 0;
   private bounds = { x0: 0, y0: 0, x1: 0, y1: 0 };
   private viewRect = { x0: 0, y0: 0, x1: 0, y1: 0 };
   private ground: GroundView = { x0: 0, y0: 0, x1: 0, y1: 0, zoom: 1 };
@@ -231,12 +253,35 @@ export class Renderer {
    * minimap look for changes once per tick, so without this they would show the old world until the next one.
    */
   invalidate(): void {
+    this.outdated = true;
     this.terrain.vegTick = -1;
     this.overlays.invalidate();
     this.minimap.invalidate();
   }
 
-  /** Draw one frame. `time` is a monotonically increasing ms clock for animation only. */
+  /**
+   * Whether the next frame would look different from the last one. It compares the tick, the moment between
+   * ticks, the camera, the canvas size and every value of `view`, and goes on while something moves with time
+   * alone. A new kind of animation has to be named here; whoever changes the world without a tick calls
+   * invalidate().
+   */
+  private due(sim: Simulation, view: ViewOptions, time: number, moving: boolean): boolean {
+    const cam = this.camera;
+    const now: unknown[] = [sim, sim.state.tick, this.motion.moment, cam.x, cam.y, cam.zoom, cam.viewW, cam.viewH, this.canvas.width, this.canvas.height];
+    for (const v of Object.values(view)) {
+      if (v !== null && typeof v === 'object') now.push(...Object.values(v));
+      else now.push(v);
+    }
+    const was = this.shown;
+    this.shown = now;
+    const same = now.length === was.length && now.every((v, i) => Object.is(v, was[i]));
+    if (!same || moving || this.outdated || this.terrain.busy || this.fx.moving(time) || this.marks.moving(time)) this.settle = SETTLE_FRAMES;
+    else if (this.settle > 0) this.settle--;
+    this.outdated = false;
+    return this.settle > 0 || !(time >= this.lastDrawn && time - this.lastDrawn < STILL_MS);
+  }
+
+  /** Draw one frame, unless it would look like the last one. `time` is a monotonically increasing ms clock for animation only. */
   render(sim: Simulation, view: ViewOptions, time: number): void {
     const t0 = performance.now();
     const ctx = this.ctx;
@@ -254,11 +299,19 @@ export class Renderer {
       const inst = 1000 / dt;
       this.stats.fps = this.stats.fps > 0 ? this.stats.fps * 0.93 + inst * 0.07 : inst;
     }
-    this.frame++;
     if (cam.viewW <= 1 || this.canvas.width <= 1) this.resize();
 
+    const zooming = cam.animating;
     cam.setWorld(sim.worldW, sim.worldH);
     cam.update(dt);
+    const even = view.steadyLight ? 1 : 0;
+    const lighting = this.steady !== even;
+    if (this.steady < 0) this.steady = even;
+    else if (lighting) this.steady = even ? Math.min(1, this.steady + dt / LIGHT_MS) : Math.max(0, this.steady - dt / LIGHT_MS);
+    if (!this.due(sim, view, time, zooming || lighting)) return;
+    this.lastDrawn = time;
+    this.stats.drawn++;
+    this.frame++;
     const dpr = this.canvas.width / Math.max(1, cam.viewW);
     const z = cam.zoom;
     const vw = cam.viewW;
@@ -308,7 +361,7 @@ export class Renderer {
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     this.drawFrost(ctx, env, WW, WH);
-    const night = this.drawNight(ctx, env, sim, WW, WH);
+    const night = this.drawNight(ctx, env, sim, even === 1, WW, WH);
     ctx.strokeStyle = PAL.border2;
     ctx.lineWidth = px;
     ctx.strokeRect(0, 0, WW, WH);
@@ -345,12 +398,13 @@ export class Renderer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     const ins = view.insets ?? NO_INSETS;
+    this.care.draw(ctx, sim, this.motion, this.toSX, this.toSY, z, vw, vh, sel ? sel.id : -1, time, reducedMotion());
     this.painter.beginLabels();
     // what will lie over the map takes its place before anything is written: controls, minimap, legends, notes
     const covers = view.covers ?? [];
     for (let i = 0; i + 3 < covers.length; i += 4) this.painter.block(covers[i], covers[i + 1], covers[i + 2], covers[i + 3]);
     const mm = this.minimap.rect;
-    mm.visible = view.showMinimap !== false && vw > 480 && vh > 320;
+    mm.visible = view.showMinimap !== false && minimapFits(vw, vh);
     if (mm.visible) {
       mm.w = Math.round(Math.max(130, Math.min(220, vw * 0.15)));
       mm.h = Math.round((mm.w * WH) / WW);
@@ -440,15 +494,21 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  /** Flat darkening of the world at night (no tint, vignette or gradient). Returns the night amount 0..1. */
-  private drawNight(ctx: CanvasRenderingContext2D, env: EnvState | undefined, sim: Simulation, WW: number, WH: number): number {
-    if (!env || sim.state.config?.dayNight === false) return 0;
-    const day = Number.isFinite(env.daylight) ? Math.max(0, Math.min(1, env.daylight)) : 1;
+  /**
+   * Flat darkening of the world at night (no tint, vignette or gradient). On the way to a steady light it
+   * only ever gets lighter, however fast the nights come. Returns the night amount 0..1, however dark the map is.
+   */
+  private drawNight(ctx: CanvasRenderingContext2D, env: EnvState | undefined, sim: Simulation, steady: boolean, WW: number, WH: number): number {
+    const day = env && sim.state.config?.dayNight !== false && Number.isFinite(env.daylight) ? Math.max(0, Math.min(1, env.daylight)) : 1;
     let n = 1 - day;
     n = n * n * (3 - 2 * n);
-    if (n < 0.01) return 0;
+    if (n < 0.01) n = 0;
     const [r, g, b, a] = NIGHT_WASH;
-    ctx.fillStyle = `rgba(${r},${g},${b},${(n * a).toFixed(3)})`;
+    const s = this.steady;
+    const dark = n * a * (1 - s * s * (3 - 2 * s));
+    this.dark = steady ? Math.min(dark, this.dark) : dark;
+    if (this.dark < 0.005) return n;
+    ctx.fillStyle = `rgba(${r},${g},${b},${this.dark.toFixed(3)})`;
     ctx.fillRect(0, 0, WW, WH);
     return n;
   }
