@@ -19,8 +19,10 @@ export interface TimeHost {
   jumpTo(tick: number, mark: ChartMark | null): void;
   /** The event the user went back to watch, until it has happened. */
   readonly watching: ChartMark | null;
-  /** Stay where the world is after all. */
+  /** Stay where the world is after all, or until the user goes on. */
   cancelTrip(): void;
+  /** Tell screen readers. */
+  sayMoment(text: string): void;
   /** Go to a kept point at once (an action to take back, the end of a run). */
   goBackTo(id: number): void;
   /** Time stops at the start of this day (0: on none). */
@@ -35,6 +37,10 @@ export interface TimePanel {
   open(): void;
   /** Call now and then while it shows. */
   update(): void;
+  /** A trip was stopped on the way: said here until another moment is chosen. */
+  halt(text: string): void;
+  /** Put the keyboard on "Pause on day". */
+  toDay(): void;
   /** The control that takes keyboard focus. */
   readonly first: HTMLElement;
 }
@@ -49,6 +55,30 @@ export function momentWords(sim: Simulation, tick: number): string {
   return clockOfTick(sim, Math.max(0, tick - 1)).replace(/^Day/, 'day');
 }
 
+/** Who or what a sentence of the log starts with when it is no name: small inside another sentence. */
+const NO_NAME = /^(?:You|The|An?|All|Nobody|No|Some|Plants|Creatures|Raiders|Blight|Plague|Abundance|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten)\b|^[A-Z][a-z]+ tribes\b/;
+const small = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
+
+/** An event of the log as something still to come: "just before the Dil-kin split from the Meadowkin". */
+export function justBefore(text: string, max = 140): string {
+  const t = plainText(shortText(text, max));
+  const war = /^War: (.+? and .+?) are now at war/.exec(t);
+  if (war) return `just before the war between ${war[1]}${t.slice(war[0].length)}`;
+  if (NO_NAME.test(t)) return `just before ${small(t)}`;
+  if (/^[A-Z][a-z]+ed\b/.test(t) && !/^[A-Z][a-z]+ed\b[^:]* (?:was|has|is|and)\b/.test(t)) return `just before you ${small(t)}`; // "Added 5 creatures, founding the Teisani"
+  // a headline: "Meteor strike in the north: 5 killed, 3 injured"
+  if (/^[A-Z][a-z]+(?: [a-z][a-z-]*){0,8}: /.test(t)) return `just before the ${small(t).replace(/^epidemic spreading/, 'epidemic spread')}`;
+  return `just before ${t}`;
+}
+
+/** Which labels of an axis to write so that none touches another: those that count most (lowest `rank`) come first. */
+export function spacedOut(labels: readonly { left: number; right: number; rank: number }[], gap: number): boolean[] {
+  const on = labels.map(() => false);
+  const order = labels.map((_, i) => i).sort((a, b) => labels[a].rank - labels[b].rank || a - b);
+  for (const i of order) on[i] = !labels.some((l, k) => on[k] && l.left < labels[i].right + gap && labels[i].left < l.right + gap);
+  return on;
+}
+
 /**
  * What is possible at an earlier moment of the run that ends at `end`. `mark`: the event that is about to happen.
  * `button`: a button that says "Back to my run" follows right after the words.
@@ -58,7 +88,7 @@ export function againText(sim: Simulation, end: RestorePoint, mark: ChartMark | 
   const last = momentWords(sim, end.tick);
   const [day, clock] = at.split(', ');
   const back = last.startsWith(`${day},`) ? last : last.split(',')[0];
-  return `You are on ${day} again, ${mark ? `shortly before this: ${plainText(shortText(mark.text, 120))}` : clock}. What you do now starts a new branch${button ? '' : `; Back to my run returns to ${back}`}.`;
+  return `You are on ${day} again, ${mark ? justBefore(mark.text, 120) : clock}. What you do now starts a new branch${button ? '' : `; Back to my run returns to ${back}`}.`;
 }
 
 /**
@@ -122,11 +152,11 @@ export function createTimePanel(host: TimeHost): TimePanel {
   const when = h('strong', { class: 'tl-when' });
   const count = h('span', { class: 'tl-count' });
   const what = h('p', { class: 'tl-what' });
-  const step = (name: string, tip: string, cls: string, run: () => void) => h('button', { type: 'button', class: `btn icon ${cls}`, 'aria-label': name, tip, onclick: run }, icon(cls === 'tl-ev-back' ? 'eventBack' : cls === 'tl-ev-on' ? 'eventOn' : cls === 'tl-hour-back' ? 'chevronLeft' : 'chevron', 17));
-  const evBack = step('The event before', 'To shortly before the previous event', 'tl-ev-back', () => stepEvent(-1));
-  const hourBack = step('An hour earlier', 'An hour earlier', 'tl-hour-back', () => move(chosen - hour()));
-  const hourOn = step('An hour later', 'An hour later', 'tl-hour-on', () => move(chosen + hour()));
-  const evOn = step('The next event', 'To shortly before the next event', 'tl-ev-on', () => stepEvent(1));
+  const step = (name: string, tip: string, cls: string, sign: Parameters<typeof icon>[0], run: () => void) => h('button', { type: 'button', class: `btn tl-step ${cls}`, tip, onclick: run }, icon(sign, 17), h('span', null, name));
+  const evBack = step('Event before', 'To just before the previous event', 'tl-ev-back', 'eventBack', () => stepEvent(-1));
+  const hourBack = step('Hour before', 'An hour earlier', 'tl-hour-back', 'chevronLeft', () => stepTo(chosen - hour()));
+  const hourOn = step('Hour after', 'An hour later', 'tl-hour-on', 'chevron', () => stepTo(chosen + hour()));
+  const evOn = step('Event after', 'To just before the next event', 'tl-ev-on', 'eventOn', () => stepEvent(1));
   const go = h('button', { type: 'button', class: 'btn primary tl-go', onclick: () => jump() });
   const steps = h('div', { class: 'tl-steps' }, evBack, hourBack, hourOn, evOn, go);
 
@@ -134,11 +164,12 @@ export function createTimePanel(host: TimeHost): TimePanel {
   const tripText = h('span');
   const cancel = h('button', { type: 'button', class: 'btn', onclick: () => host.cancelTrip() }, 'Cancel');
   const trip = h('div', { class: 'tl-trip' }, h('div', { class: 'tl-trip-row' }, tripText, cancel), bar);
+  const halted = h('p', { class: 'tl-halt' });
 
   const key = h('p', { class: 'tl-key', 'aria-hidden': 'true' });
   const empty = h('p', { class: 'back-note' }, 'This world has only just begun. Let time run, then come back here to go to any moment of it.');
   const again = h('div', { class: 'tl-again' });
-  const read = h('div', { class: 'tl-read' }, h('div', { class: 'tl-read-row' }, when, count), what);
+  const read = h('div', { class: 'tl-read' }, halted, h('div', { class: 'tl-read-row' }, when, count), what);
 
   // ---------------------------------------------------------------- pause on a day
   const dayInput = h('input', { type: 'number', class: 'text tl-day', id: 'tl-day', inputmode: 'numeric', min: 1, step: 1 });
@@ -230,9 +261,10 @@ export function createTimePanel(host: TimeHost): TimePanel {
     count.textContent = n === null ? '' : plural(n, 'creature');
     const m = there();
     const told = m ? `${plainText(shortText(m.text, 140))}.` : '';
-    if (m) fill(what, markIcon(m.kind), h('span', null, picked ? 'Shortly before: ' : `${clockOfTick(host.sim, m.tick)}: `, told));
+    const close = picked ? justBefore(picked.text) : '';
+    if (m) fill(what, markIcon(m.kind), h('span', null, close ? `${close[0].toUpperCase()}${close.slice(1)}.` : `${clockOfTick(host.sim, m.tick)}: ${told}`));
     else fill(what, h('span', { class: 'tl-quiet' }, now ? 'Drag the line, or pick an event on it, to go to that moment.' : 'Nothing special happened just then.'));
-    range.setAttribute('aria-valuetext', [now ? `Now, ${at}` : text, count.textContent, picked ? `Shortly before: ${told}` : told].filter(Boolean).join('. '));
+    range.setAttribute('aria-valuetext', [`${now ? `Now, ${at}` : text}${close ? `, ${close}` : ''}`, count.textContent, close ? '' : told].filter(Boolean).join('. '));
     go.textContent = now ? 'You are here' : `Go to ${at}`;
     go.toggleAttribute('disabled', now);
     evBack.toggleAttribute('disabled', !nextEvent(-1));
@@ -242,6 +274,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
   };
 
   const move = (tick: number, mark: ChartMark | null = null) => {
+    halted.textContent = '';
     chosen = Math.min(scale.to, Math.max(scale.from, Math.round(tick)));
     touched = chosen !== scale.now;
     picked = mark;
@@ -259,16 +292,23 @@ export function createTimePanel(host: TimeHost): TimePanel {
     for (let k = marks.length - 1; k >= 0; k--) if (marks[k].tick < chosen) return marks[k];
     return null;
   };
+  /** A step with a button: the keyboard stays on it, so the moment it leads to is said (the line says its own). */
+  const stepTo = (tick: number, mark: ChartMark | null = null) => {
+    move(tick, mark);
+    if (document.activeElement !== range) host.sayMoment(range.getAttribute('aria-valuetext') ?? '');
+  };
   const stepEvent = (dir: 1 | -1) => {
     const m = nextEvent(dir);
-    if (m) move(lead(m), m);
+    if (m) stepTo(lead(m), m);
   };
 
   const jump = (tick = chosen, mark = picked) => {
+    halted.textContent = '';
     if (tick !== scale.now) host.jumpTo(tick, mark);
   };
 
   range.addEventListener('input', () => {
+    halted.textContent = '';
     chosen = Number(range.value);
     touched = chosen !== scale.now;
     picked = null;
@@ -319,7 +359,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
       const m = marks[g.lead];
       const more = g.all.length - 1;
       const name = `${clockOfTick(host.sim, m.tick)}. ${plainText(shortText(m.text, 110))}.${more ? ` And ${plural(more, 'other event')} close by.` : ''}`;
-      const b = h('button', { type: 'button', class: 'tl-mark', tabindex: '-1', 'aria-label': `${name} Go to shortly before it.`, tip: name, onclick: () => jump(lead(m), m) }, markIcon(m.kind));
+      const b = h('button', { type: 'button', class: 'tl-mark', tabindex: '-1', 'aria-label': `${name} Go to just before it.`, tip: name, onclick: () => jump(lead(m), m) }, markIcon(m.kind));
       return { b, tick: m.tick };
     });
     fill(shapes, ...buttons.map((x) => x.b));
@@ -337,6 +377,13 @@ export function createTimePanel(host: TimeHost): TimePanel {
         return h('span', { style: `left:${x.toFixed(3)}%`, class: x < 4 ? 'at-start' : x > 96 ? 'at-end' : '' }, dayTickLabel(d, d === a || d === b));
       }),
     );
+    // (the first and the last stand beside their places, and letters can be large: measured, not guessed)
+    const all = [...axis.children] as HTMLElement[];
+    const boxes = all.map((s, i) => {
+      const { left, right } = s.getBoundingClientRect();
+      return { left, right, rank: (/^Day/.test(s.textContent ?? '') ? 0 : 2) + (i && i < all.length - 1 ? 1 : 0) };
+    });
+    if (boxes.some((r) => r.right > r.left)) spacedOut(boxes, 10).forEach((on, i) => on || all[i].remove());
   };
 
   const reposition = () => {
@@ -437,7 +484,17 @@ export function createTimePanel(host: TimeHost): TimePanel {
     get first() {
       return el.classList.contains('no-line') ? dayInput : range;
     },
+    halt(text) {
+      halted.textContent = text;
+    },
+    toDay() {
+      const at = host.stopDay ? stopSet.querySelector('button')! : dayInput;
+      at.focus();
+      at.scrollIntoView({ block: 'nearest' });
+      if (at === dayInput) dayInput.select();
+    },
     open() {
+      halted.textContent = '';
       touched = false;
       picked = null;
       dragging = false;
