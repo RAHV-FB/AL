@@ -119,7 +119,7 @@ export function helpGuide(onFour: () => void): HTMLElement {
         li('Change your mind: ', `Undo (the curved arrow at the top${isCoarsePointer() ? '' : ', or Ctrl+Z'}) takes back what you did. The clock next to it opens a timeline: go to any moment of the run and watch it again, or do something else from there. Your worlds stay on this device: continue them from the Experiments screen.`),
         li('Let time stop by itself: ', '"Stop time at big moments" in Settings pauses the world when your tribe goes to war or a favorite is in danger. "Pause on day", below the timeline, stops it on a day you choose.'),
         li('Was it luck? ', 'In the Overview, "Compare with a world without it" shows what your last action changed, and "Would it happen again?" repeats the experiment in other worlds and tells you what happens nearly every time.'),
-        li('Split a population: ', `paint a wall or deep water across the island with Paint terrain${key('7')} and compare the two halves later.`),
+        li('Split a population: ', `paint a wall or deep water across the island with Paint terrain${isCoarsePointer() ? '' : ' (key 7)'}, and compare the two halves later.`),
         li('Show it to others: ', 'the camera at the edge of the map takes a picture of this moment. "Read the story of this world" in the Overview puts the whole history on one page, to print or send.'),
         li('Try another experiment: ', 'the Experiments button at the top left goes back to the list. Survival of the Fittest and Two Civilizations can also be played for a goal.'),
       ),
