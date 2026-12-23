@@ -7,6 +7,7 @@ import { deserializeState, serializeSim } from '../src/sim/persistence';
 import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { SOCIAL_TUNING, attack, foundTribe, joinTribe } from '../src/sim/social';
+import { noteKill } from '../src/sim/tribeBooks';
 import type { Agent, DeathCause, Tribe } from '../src/sim/types';
 import { copyState } from '../src/ui/history';
 import { NewsQueue, TribeWatch, carryMyTribe, endCause, isMine, myTribe, ordinal, setMyTribe, standing, standingShort, standingText, type TribeNews } from '../src/ui/mytribe';
@@ -27,9 +28,12 @@ function world(a = 30, b = 20): { sim: Simulation; wolf: Tribe; hare: Tribe } {
 }
 
 const of = (sim: Simulation, t: Tribe): Agent[] => sim.state.agents.filter((a) => a.alive && a.tribeId === t.id);
-/** Kill `n` of a tribe as a disaster, a hunger or a fight would. */
-const kill = (sim: Simulation, t: Tribe, n: number, cause: DeathCause): void => {
-  for (const a of of(sim, t).slice(0, n)) sim.killAgent(a, cause);
+/** Kill `n` of a tribe as a disaster, a hunger or a fight (with somebody of `foe`) would. */
+const kill = (sim: Simulation, t: Tribe, n: number, cause: DeathCause, foe?: Tribe): void => {
+  for (const a of of(sim, t).slice(0, n)) {
+    if (foe) noteKill(sim, of(sim, foe)[0], a);
+    sim.killAgent(a, cause);
+  }
 };
 /** Let the world run and collect the news. */
 function run(sim: Simulation, watch: TribeWatch, ticks: number): TribeNews[] {
@@ -143,21 +147,22 @@ describe('its place among the others', () => {
 
 describe('the news about it', () => {
   it('its end, with the cause, once, and it stays known afterwards', () => {
-    const { sim, wolf } = world(12, 20);
+    const { sim, wolf, hare } = world(12, 20);
     setMyTribe(sim, wolf.id);
     const watch = new TribeWatch();
     run(sim, watch, 2);
-    kill(sim, wolf, 9, 'combat');
+    kill(sim, wolf, 6, 'combat', hare);
+    kill(sim, wolf, 3, 'combat');
     const few = run(sim, watch, ROUND + 1);
     expect(few.map((n) => n.kind)).toEqual(['few']); // the loss of a third is not told as well
     expect(few[0].text).toBe('Only 3 of the Wolf Pack are left. The last 6 they lost all died in fights.');
     kill(sim, wolf, 3, 'starvation');
     const gone = run(sim, watch, ROUND + 1);
     expect(gone.map((n) => n.kind)).toEqual(['gone']);
-    expect(gone[0].text).toBe('The Wolf Pack are gone: 9 of 12 died in fights.');
+    expect(gone[0].text).toBe('The Wolf Pack are gone: 9 of 12 died in fights, most of them against the Hare Folk.');
     expect(gone[0].good).toBe(false);
     const s = standing(sim)!;
-    expect(standingText(sim, s)).toBe('gone since day 1: 9 of 12 died in fights');
+    expect(standingText(sim, s)).toBe('gone since day 1: 9 of 12 died in fights, most of them against the Hare Folk');
     expect(standingShort(s)).toBe('gone');
     expect(run(sim, watch, ROUND * 3)).toEqual([]);
     // opened again, or gone back to: nothing old is told again
@@ -170,7 +175,7 @@ describe('the news about it', () => {
     kill(sim, wolf, 20, 'old_age');
     sim.run(5);
     kill(sim, wolf, 10, 'disease');
-    expect(endCause(sim, wolf)).toBe('10 of the last 15 died of disease');
+    expect(endCause(wolf)).toBe('of the last 15, 10 died of disease, 5 of old age');
   });
 
   it('leaving is no dying', () => {
@@ -180,18 +185,32 @@ describe('the news about it', () => {
     run(sim, watch, 1);
     for (const a of of(sim, wolf)) joinTribe(sim, a, hare.id);
     const news = run(sim, watch, ROUND + 1);
-    expect(news.map((n) => n.text)).toEqual(['The Wolf Pack are gone: its last members left for other tribes or to live alone.']);
+    expect(news.map((n) => n.text)).toEqual(['The Wolf Pack are gone: their last 6 members joined the Hare Folk.']);
+  });
+
+  it('deaths first, then the last of them leave', () => {
+    const { sim, wolf, hare } = world(20, 20);
+    kill(sim, wolf, 17, 'starvation');
+    for (const a of of(sim, wolf)) joinTribe(sim, a, hare.id);
+    sim.run(ROUND + 1);
+    expect(endCause(wolf)).toBe('17 died of hunger, and their last 3 members joined the Hare Folk');
+    // when most of its dead died of something else, only the last losses are told
+    const b = wolf.books!;
+    b.deaths = { old_age: 40, starvation: 17 };
+    expect(endCause(wolf)).toBe('7 died of hunger, and their last 3 members joined the Hare Folk');
   });
 
   it('the loss of a third within a day, but not a split', () => {
-    const { sim, wolf } = world(30, 40);
+    const { sim, wolf, hare } = world(30, 40);
     setMyTribe(sim, wolf.id);
     const watch = new TribeWatch();
     run(sim, watch, ROUND + 1);
     kill(sim, wolf, 7, 'starvation');
     kill(sim, wolf, 3, 'old_age');
+    joinTribe(sim, of(sim, wolf)[0], hare.id);
+    joinTribe(sim, spawn(sim, 130, 130), wolf.id);
     const loss = run(sim, watch, ROUND + 1);
-    expect(loss.map((n) => n.text)).toEqual(['The Wolf Pack fell from 30 to 20 members within a day: 7 died of hunger, 3 of old age.']);
+    expect(loss.map((n) => n.text)).toEqual(['The Wolf Pack fell from 30 to 20 members within a day: 7 died of hunger, 3 of old age, 1 left, and 1 joined.']);
     expect(run(sim, watch, ROUND * 2)).toEqual([]);
   });
 

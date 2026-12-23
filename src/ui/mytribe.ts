@@ -3,8 +3,9 @@
 // simulation never reads it. No DOM in here, so it is tested in Node (what is shown: mytribeview.ts).
 import type { Simulation } from '../sim/simulation';
 import { SOCIAL_TUNING, theTribe } from '../sim/social';
+import { tribeEnd } from '../sim/tribeBooks';
 import { CAUSE_WORDS } from '../sim/words';
-import { DEATH_CAUSES, NONE, type Agent, type DeathCause, type LineageRecord, type Tribe, type TribeId } from '../sim/types';
+import { DEATH_CAUSES, NONE, type Agent, type DeathCause, type Tribe, type TribeId } from '../sim/types';
 import { dayOfTick } from './analytics';
 
 /** The user's own tribe, living or gone (undefined: none, or so long gone that the world dropped its record). */
@@ -110,7 +111,7 @@ const members = (n: number): string => `${n} ${n === 1 ? 'member' : 'members'}`;
 /** "31 members, 2nd of 6, growing", or how it ended: "gone since day 7: 61 of 62 died in fights". */
 export function standingText(sim: Simulation, s: Standing): string {
   if (!s.members && s.tribe.extinctTick !== -1) {
-    const why = endCause(sim, s.tribe);
+    const why = endCause(s.tribe);
     return `gone since day ${dayOfTick(sim, s.tribe.extinctTick)}${why ? `: ${why}` : ''}`;
   }
   return [members(s.members), s.of > 1 ? `${ordinal(s.rank)} of ${s.of}` : 'the only tribe', s.trend].filter(Boolean).join(', ');
@@ -128,75 +129,74 @@ export function standingShort(s: Standing): string {
 const died = (c: DeathCause, n: number, all = false): string =>
   c === 'removed' || c === 'smitten' ? `${n === 1 ? 'was' : 'were'}${all ? ' all' : ''} ${CAUSE_WORDS[c].many}` : `${all ? 'all ' : ''}died ${CAUSE_WORDS[c].many}`;
 
-/** Who killed whom, where the tribe keeps books about it. */
-interface Books {
-  deaths: Partial<Record<DeathCause, number>>;
-  others: { id: TribeId; name: string; killedBy: number }[];
-}
-const booksOf = (t: Tribe): Books | undefined => (t as Tribe & { books?: Books }).books;
-
-type Causes = { n: number; by: [DeathCause, number][] };
-
-/** Deaths by cause, most frequent first. */
-function sorted(by: Partial<Record<DeathCause, number>>): Causes {
-  const list = DEATH_CAUSES.map((c): [DeathCause, number] => [c, by[c] ?? 0]).filter((e) => e[1] > 0);
-  list.sort((a, b) => b[1] - a[1]);
-  return { n: list.reduce((s, e) => s + e[1], 0), by: list };
+/** Members a tribe lost, from its books (tribeBooks.ts): the dead by cause, most first, and those who left alive (not with a split). */
+interface Losses {
+  dead: number;
+  by: [DeathCause, number][];
+  left: number;
 }
 
-/** The dead of a tribe in the lineage registry, latest first; at most `max`, from tick `since` on. */
-function deadOf(sim: Simulation, id: TribeId, since = -1, max = Infinity): LineageRecord[] {
-  const dead = sim.state.lineage.filter((l) => l.tribeId === id && l.deathTick !== -1 && l.deathTick >= since);
-  dead.sort((a, b) => b.deathTick - a.deathTick || b.id - a.id);
-  return max < dead.length ? dead.slice(0, max) : dead;
+function losses(deaths: Partial<Record<DeathCause, number>>, left: number): Losses {
+  const by = DEATH_CAUSES.map((c): [DeathCause, number] => [c, deaths[c] ?? 0]).filter((e) => e[1] > 0);
+  by.sort((a, b) => b[1] - a[1]);
+  return { dead: by.reduce((s, e) => s + e[1], 0), by, left };
 }
 
-function causesOf(dead: LineageRecord[]): Causes {
-  const by: Partial<Record<DeathCause, number>> = {};
-  for (const l of dead) if (l.deathCause) by[l.deathCause] = (by[l.deathCause] ?? 0) + 1;
-  return sorted(by);
+/** The latest losses that tell how it went down (as many as tribeEnd() looks at). */
+function latestLosses(t: Tribe): Losses {
+  const end = tribeEnd(t);
+  const deaths: Partial<Record<DeathCause, number>> = {};
+  if (end) for (const l of t.books!.last.slice(-(end.died + end.left))) if (typeof l !== 'number') deaths[l] = (deaths[l] ?? 0) + 1;
+  return losses(deaths, end?.left ?? 0);
 }
 
-/** "12 died of hunger, 3 in fights": the most frequent causes. */
-function causesText(c: Causes, max = 2): string {
-  return c.by.slice(0, max).map(([cause, n], i) => `${n} ${i ? CAUSE_WORDS[cause].many : died(cause, n)}`).join(', ');
+/** "12 died of hunger, 3 in fights, 2 left": the three most frequent causes and those who left. */
+function lossText(l: Losses): string {
+  const dead = l.by.slice(0, 3).map(([c, n], i) => `${n} ${i ? CAUSE_WORDS[c].many : died(c, n)}`);
+  if (l.left > l.dead) return [`${l.left} left for other tribes or to live alone`, ...dead].join(', ');
+  return [...dead, ...(l.left > 0 ? [`${l.left} left`] : [])].join(', ');
 }
 
-/** The latest losses that tell how a tribe went down: half as many as it had at its largest, 3 to 24. */
-const latest = (t: Tribe): number => Math.min(24, Math.max(3, Math.ceil(t.peakMembers / 2)));
+/** The same for its latest losses: "the last 24 they lost all died of hunger", "of the last 24 they lost, 20 died of hunger, 4 left". */
+function latestText(l: Losses, lost = ''): string {
+  const n = l.dead + l.left;
+  if (!n) return '';
+  if (l.by.length === 1 && !l.left) return `the last ${n === 1 ? 'one' : n}${lost} ${died(l.by[0][0], n, n > 1)}`;
+  return `of the last ${n}${lost}, ${lossText(l)}`;
+}
 
-/** "most of them against the Crimson Raiders", when the books name a tribe that killed many of the `n` who fell in fights. */
-function foeText(t: Tribe, n: number): string {
-  let foe: Books['others'][number] | undefined;
-  for (const o of booksOf(t)?.others ?? []) if (o.id !== NONE && o.id !== t.id && o.killedBy > (foe?.killedBy ?? 0)) foe = o;
-  if (!foe || foe.killedBy * 4 < n) return '';
-  const share = foe.killedBy >= n ? (n === 1 ? '' : 'all of them ') : foe.killedBy * 2 > n ? 'most of them ' : `${foe.killedBy} of them `;
-  return `, ${share}against ${theTribe(foe)}`;
+/** ", most of them against the Crimson Raiders": the tribe that killed most of the `n` who fell in fights, when it killed a good part of them. */
+function foeText(foe: { name: string; n: number } | undefined, n: number): string {
+  if (!foe || foe.n * 4 < n) return '';
+  return `, ${foe.n >= n ? (n === 1 ? '' : 'all of them ') : foe.n * 2 > n ? 'most of them ' : `${foe.n} of them `}against ${theTribe(foe)}`;
 }
 
 /**
  * How a tribe that is gone ended, as the second half of a sentence: "61 of 62 died in fights, most of them against the
  * Crimson Raiders". The numbers are those of its whole life when they tell the same story as its last losses, else
  * those of the losses: a people that lived for thirty days did not end because most of them had died of old age.
+ * '' when nothing is known (it was gone before tribes had books).
  */
-export function endCause(sim: Simulation, t: Tribe): string {
-  const last = causesOf(deadOf(sim, t.id, -1, latest(t)));
-  // the count that found it empty comes at most one round after the last member was gone: nobody died then, they left
-  const ending = t.extinctTick === -1 || deadOf(sim, t.id, t.extinctTick - SOCIAL_TUNING.tribePeriod - 1, 1).length > 0;
-  if (!ending) return 'its last members left for other tribes or to live alone';
-  if (!last.by.length) return '';
-  const books = booksOf(t);
-  const life = books ? sorted(books.deaths) : causesOf(deadOf(sim, t.id));
-  const top = life.by[0];
-  // of two equally frequent causes the one that took most of its people through all its life
-  const [cause, n] = last.by.find((e) => e[1] === last.by[0][1] && e[0] === top?.[0]) ?? last.by[0];
-  if (top && top[0] === cause && top[1] * 2 > life.n) {
-    const foe = cause === 'combat' ? foeText(t, top[1]) : '';
-    if (life.n === 1) return `its only member ${died(cause, 1)}${foe}`;
-    return `${top[1] === life.n ? `all ${life.n}` : `${top[1]} of ${life.n}`} ${died(cause, top[1])}${foe}`;
+export function endCause(t: Tribe): string {
+  const end = tribeEnd(t);
+  if (!end || !end.last.n) return '';
+  const { last } = end;
+  const few = last.n === 1 ? 'their last member' : `their last ${last.n} members`;
+  const away = last.how === 'died' ? '' : last.how === 'alone' || !last.to?.name ? `${few} left to live alone` : `${few} joined ${theTribe(last.to)}`;
+  if (away && end.left > end.died) return away;
+  const life = losses(t.books!.deaths, t.books!.left - t.books!.split);
+  const [cause, n] = life.by[0];
+  // of two equally frequent causes among the last, the one that took most of its people through all its life counts
+  const latest = latestLosses(t);
+  if (away) latest.left -= last.n;
+  const same = latest.by.some((e) => e[0] === cause && e[1] === latest.by[0][1]);
+  let text = away ? lossText(latest) : latestText(latest);
+  if (same && n * 2 > life.dead && latest.left <= 0) {
+    if (n === life.dead) text = `${life.left ? n : n === 1 ? 'their only member' : `all ${n}`} ${died(cause, n)}`;
+    else text = life.left ? `of their ${life.dead} dead, ${n} ${died(cause, n)}` : `${n} of ${life.dead} ${died(cause, n)}`;
+    if (cause === 'combat') text += foeText(end.killer, n);
   }
-  if (n === last.n) return `the last ${n} ${died(cause, n, true)}`;
-  return n * 2 > last.n ? `${n} of the last ${last.n} ${died(cause, n)}` : `of the last ${last.n}, ${causesText(last)}`;
+  return away ? `${text}, and ${away}` : text;
 }
 
 // ------------------------------------------------------------------ news
@@ -275,7 +275,7 @@ export class TribeWatch {
   private toldTop = -Infinity;
   private toldSplit = -Infinity;
   /** Members over the last day, since the last split. */
-  private hist: { tick: number; n: number }[] = [];
+  private hist: Count[] = [];
 
   step(sim: Simulation): TribeNews[] {
     const s = sim.state;
@@ -297,7 +297,7 @@ export class TribeWatch {
     if (t.extinctTick !== -1) {
       if (!this.gone) {
         this.gone = true;
-        const why = endCause(sim, t);
+        const why = endCause(t);
         news.push(this.item('gone', t, `${cap(theTribe(t))} are gone${why ? `: ${why}` : ''}.`, false));
       }
       return news;
@@ -331,7 +331,7 @@ export class TribeWatch {
     this.few = own < FEW;
     this.others = Math.max(0, n.size - (own ? 1 : 0));
     this.top = own > 0 && [...n].every(([id, m]) => id === t!.id || m <= own);
-    this.hist = [{ tick: s.tick, n: own }];
+    this.hist = t ? [countOf(t, s.tick, own)] : [];
   }
 
   private item(kind: TribeNewsKind, t: Tribe, text: string, good: boolean, other?: TribeId): TribeNews {
@@ -365,7 +365,7 @@ export class TribeWatch {
         this.toldSplit = this.tick;
         news.push(this.item('split', mine, `${head} ${members(went)} left${leader ? ` with ${leader}` : ''} as ${theTribe(d)}. The larger part, ${members(stayed)}, stays yours.`, false, d.id));
       }
-      this.hist = [{ tick: this.tick, n: Math.max(went, stayed) }];
+      this.hist = [countOf(mine, this.tick, Math.max(went, stayed))];
     }
     this.nextTribe = next;
     return mine;
@@ -389,7 +389,8 @@ export class TribeWatch {
       // a war that ended because the other side is gone is no peace; one that was not told needs no end either
       if (!o || o.extinctTick !== -1 || (since !== -1 && this.told.get(id) !== since)) continue;
       this.told.set(id, this.tick);
-      const long = since === -1 ? '' : ` The war lasted ${daysText((this.tick - since) / dayLength(sim))}.`;
+      const began = t.books?.others.find((x) => x.id === id)?.wars.at(-1)?.[0] ?? since;
+      const long = began === -1 ? '' : ` The war lasted ${daysText((this.tick - began) / dayLength(sim))}.`;
       news.push(this.item('peace', t, `${cap(theTribe(t))} and ${theTribe(o)} have made peace: the attacks between them have stopped.${long}`, true, id));
     }
   }
@@ -407,25 +408,18 @@ export class TribeWatch {
     if (own >= 2 * FEW) this.few = false;
     else if (own < FEW && !this.few) {
       this.few = true;
-      const last = causesOf(deadOf(sim, t.id, -1, latest(t)));
-      const [top] = last.by;
-      const why = !top ? 'The others left for other tribes or to live alone.' : top[1] === last.n ? `The last ${last.n} they lost ${died(top[0], last.n, true)}.` : `Of the last ${last.n} they lost, ${top[1]} ${died(top[0], top[1])}.`;
-      news.push(this.item('few', t, `Only ${own} of ${the} ${own === 1 ? 'is' : 'are'} left. ${why}`, false));
+      const why = latestText(latestLosses(t), ' they lost');
+      news.push(this.item('few', t, `Only ${own} of ${the} ${own === 1 ? 'is' : 'are'} left.${why ? ` ${cap(why)}.` : ''}`, false));
     }
 
     // a third of its members lost within a day
-    this.hist.push({ tick: s.tick, n: own });
+    this.hist.push(countOf(t, s.tick, own));
     while (this.hist.length > 1 && this.hist[0].tick < s.tick - day) this.hist.shift();
     let from = this.hist[0];
     for (const h of this.hist) if (h.n >= from.n) from = h;
     if (from.n >= LOSS_MIN && own * 3 <= from.n * 2) {
-      if (!this.few) {
-        const lost = causesOf(deadOf(sim, t.id, from.tick));
-        const fall = from.n - own;
-        const why = lost.n * 2 < fall ? 'most of them left for other tribes or to live alone' : lost.n < fall ? `${causesText(lost, DEATH_CAUSES.length)}, the others left` : causesText(lost);
-        news.push(this.item('loss', t, `${cap(the)} fell from ${from.n} to ${own} members within a day: ${why}.`, false));
-      }
-      this.hist = [{ tick: s.tick, n: own }];
+      if (!this.few) news.push(this.item('loss', t, `${cap(the)} fell from ${from.n} to ${own} members within a day${fallCause(t, from, own)}.`, false));
+      this.hist = [countOf(t, s.tick, own)];
     }
 
     // the largest, by a clear lead (so that two equal tribes do not take turns)
@@ -454,12 +448,54 @@ export class TribeWatch {
       const end = s.tribes.filter((o) => o.extinctTick !== -1 && o.id !== t.id).sort((a, b) => b.extinctTick - a.extinctTick)[0];
       if (end && end.peakMembers >= FEW) {
         this.toldLast = s.tick;
-        const why = endCause(sim, end);
+        const why = endCause(end);
         news.push(this.item('last', t, `${cap(the)} are the last tribe left. ${cap(theTribe(end))} are gone${why ? `: ${why}` : ''}.`, true, end.id));
       }
     }
     this.others = others;
   }
+}
+
+/** A tribe at one moment: its members and what its books had counted until then. */
+interface Count {
+  tick: number;
+  n: number;
+  deaths: Partial<Record<DeathCause, number>>;
+  left: number;
+  births: number;
+  killedBy: [TribeId, number][];
+}
+
+function countOf(t: Tribe, tick: number, n: number): Count {
+  const b = t.books;
+  return {
+    tick,
+    n,
+    deaths: { ...b?.deaths },
+    left: b ? b.left - b.split : 0,
+    births: b?.births ?? 0,
+    killedBy: (b?.others ?? []).filter((o) => o.killedBy > 0 && o.id !== t.id).map((o) => [o.id, o.killedBy]),
+  };
+}
+
+/** What took its members since `from`, with those born or come meanwhile, so that the numbers add up. */
+function fallCause(t: Tribe, from: Count, own: number): string {
+  if (!t.books) return '';
+  const now = countOf(t, 0, own);
+  const deaths: Partial<Record<DeathCause, number>> = {};
+  for (const c of DEATH_CAUSES) deaths[c] = Math.max(0, (now.deaths[c] ?? 0) - (from.deaths[c] ?? 0));
+  const l = losses(deaths, Math.max(0, now.left - from.left));
+  if (!l.dead && !l.left) return '';
+  let foe: { name: string; n: number } | undefined;
+  if (l.by[0]?.[0] === 'combat') {
+    for (const [id, n] of now.killedBy) {
+      const k = n - (from.killedBy.find((o) => o[0] === id)?.[1] ?? 0);
+      if (id !== NONE && k > (foe?.n ?? 0)) foe = { name: t.books.others.find((o) => o.id === id)!.name, n: k };
+    }
+  }
+  const more = own - from.n + l.dead + l.left;
+  const born = now.births - from.births;
+  return `: ${lossText(l)}${foe && l.by.length === 1 && !l.left ? foeText(foe, l.dead) : ''}${more > 0 ? `, and ${more} ${more > born ? (born > 0 ? 'joined or were born' : 'joined') : more === 1 ? 'was born' : 'were born'}` : ''}`;
 }
 
 /** Why a tribe is ahead of the next largest now: that one split or shrank, or this one grew more, within the last day. */
