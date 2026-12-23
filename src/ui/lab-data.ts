@@ -139,7 +139,8 @@ export function labVerdict(runs: readonly LabRun[], outcome: LabOutcome, here: n
     const n = pairs.length;
     const fewer = d.filter((x) => x < 0).length;
     const more = d.filter((x) => x > 0).length;
-    const typical = Math.round(median(d));
+    const mid = median(d);
+    const typical = Math.sign(mid) * Math.ceil(Math.abs(mid) - 0.5); // half a creature more weighs as much as half a creature fewer
     const lo = Math.min(...d);
     const hi = Math.max(...d);
     const spread = lo === hi ? '' : lo > 0 || hi < 0 ? ` (between ${fmtInt(Math.min(Math.abs(lo), Math.abs(hi)))} and ${side(Math.abs(lo) > Math.abs(hi) ? lo : hi)})` : ` (from ${side(lo)} to ${side(hi)})`;

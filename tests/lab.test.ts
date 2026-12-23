@@ -57,6 +57,12 @@ describe('repeated worlds', () => {
     expect(labVerdict([...same, run('mine', 99, [100, 500])], alive, 50, 'day 9', true).text).toContain('9 of 10');
   });
 
+  it('judges a small loss as it judges a small gain', () => {
+    const by = (step: number) => labVerdict(seeds(20).flatMap((s) => [run('plain', s, [100, 100]), run('mine', s, [100, 100 + (s < 10 ? step : 0)])]), alive, 50, 'day 9', true).text;
+    expect(by(1)).toBe('No clear difference. With your changes there were fewer creatures alive on day 9 in 0 of 20 other worlds and more in 10, typically no difference (from no difference to 1 more). What you saw in this world may have been luck.');
+    expect(by(-1)).toBe('No clear difference. With your changes there were fewer creatures alive on day 9 in 10 of 20 other worlds and more in 0, typically no difference (from 1 fewer to no difference). What you saw in this world may have been luck.');
+  });
+
   it('says "no clear difference", never "no effect", and leaves ties out of the test', () => {
     const mixed = seeds(10).flatMap((s) => [run('plain', s, [100, 100]), run('mine', s, [100, s % 2 ? 90 : 110])]);
     expect(labVerdict(mixed, alive, 50, 'day 9', true).text).toMatch(/^No clear difference\. .* fewer creatures alive on day 9 in 5 of 10 other worlds and more in 5, typically no difference/);
