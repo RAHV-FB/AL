@@ -99,7 +99,7 @@ describe('find', () => {
     expect(ids(find(sim, q({ who: 'favorites' })))).toEqual([sim.state.agents[5].id, dead.id]);
     const family = find(sim, q({ of: dead.id }));
     expect(ids(family).sort()).toEqual([...descendantsOf(sim, dead.id).ids].sort());
-    expect(countText(sim, q({ of: dead.id }), family)).toMatch(new RegExp(`^(No|\\d+) living creatures? descended from ${dead.name}\\.$`));
+    expect(countText(sim, q({ of: dead.id }), family)).toMatch(new RegExp(`^(No|\\d+) living descendants? of ${dead.name}\\.$`));
     for (const id of [...sim.state.favorites!]) setFavorite(sim, id, false);
     expect(find(sim, q({ who: 'favorites' }))).toEqual([]);
   });

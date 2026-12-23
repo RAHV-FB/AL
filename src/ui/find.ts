@@ -267,10 +267,10 @@ export function countText(sim: Simulation, q: Query, found: readonly Found[]): s
   const t = q.tribe === null || q.tribe === NONE ? undefined : sim.getTribe(q.tribe);
   const where = q.tribe === NONE ? ' without a tribe' : t ? ` of ${theTribe(t)}` : '';
   const named = q.text.trim() ? ` with "${q.text.trim()}" in the name` : '';
-  const of = q.of === null ? '' : ` descended from ${recordOf(sim, q.of)?.name ?? `creature ${q.of}`}`;
+  const of = q.of === null ? '' : ` of ${recordOf(sim, q.of)?.name ?? `creature ${q.of}`}`;
   const adjective = q.who === 'alive' || q.who === 'all' || q.who === 'favorites' ? '' : `${q.who} `;
-  const kind = (k: number): string => (q.who === 'favorites' ? (k === 1 ? 'favorite' : 'favorites') : `${of ? 'living ' : ''}${adjective}${k === 1 ? 'creature' : 'creatures'}`);
-  const rest = `${where}${of}${named}${!named && (q.who === 'dead' || q.who === 'all') ? ' on record' : ''}`;
+  const kind = (k: number): string => (q.who === 'favorites' ? (k === 1 ? 'favorite' : 'favorites') : `${adjective}${of ? 'living descendant' : 'creature'}${k === 1 ? '' : 's'}`);
+  const rest = `${of}${of && where ? where.replace(' of ', ' in ') : where}${named}${!named && (q.who === 'dead' || q.who === 'all') ? ' on record' : ''}`;
   if (!n) return `No ${kind(2)}${rest}.`;
   const dead = found.filter((f) => !f.alive).length;
   const both = dead && dead < n ? ` (${fmtInt(dead)} dead)` : dead && q.who !== 'dead' ? (n === 1 ? ' (dead)' : ' (all dead)') : '';
