@@ -3,13 +3,14 @@
  * (new, old and damaged) and restore points carry it, and that none of it touches how a world goes on.
  */
 import { describe, expect, it } from 'vitest';
+import { weakness } from '../src/sim/brain';
 import { LIMITS } from '../src/sim/constants';
 import { addHistory } from '../src/sim/lifecycle';
 import { pruneStories } from '../src/sim/lifelog';
 import { deserializeState, loadSim, serializeSim } from '../src/sim/persistence';
 import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
-import { adjustRelationship } from '../src/sim/social';
+import { adjustRelationship, attack } from '../src/sim/social';
 import type { LineageRecord } from '../src/sim/types';
 import { carryFavorites, favoritesOf, isFavorite, setFavorite } from '../src/ui/favorites';
 import { copyState, History } from '../src/ui/history';
@@ -39,6 +40,25 @@ describe('the life log', () => {
     expect(a.history[0].text).toBe('Came of age');
     expect(a.history.at(-1)!.text).toBe('Began to grow old');
     expect(a.history.at(-2)!.text).toBe('Attacked by Foe39');
+  });
+});
+
+describe('why it is weak', () => {
+  it('names wounds only when somebody struck it within the day, old age only when it is old', () => {
+    const sim = make();
+    const day = sim.config.dayLength;
+    const [a, foe] = sim.state.agents;
+    a.memory.danger = [];
+    a.relationships = [];
+    a.age = a.traits.longevity * 0.5;
+    const say = () => weakness(a, sim.state.tick, day);
+    expect(say()).toBe('Weak');
+    a.age = a.traits.longevity * 0.9;
+    expect(say()).toBe('Frail with age');
+    attack(sim, foe, a);
+    expect(say()).toBe('Wounded');
+    sim.state.tick += day + 1;
+    expect(say()).toBe('Frail with age');
   });
 });
 
