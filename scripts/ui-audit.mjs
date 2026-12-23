@@ -1820,50 +1820,46 @@ try {
         for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - p[i]) + Math.abs(d[i + 1] - p[i + 1]) + Math.abs(d[i + 2] - p[i + 2]) > 24) n++;
         return n;
       }, keepMinimap);
-    await fresh('eden', 12345, 900);
+    await fresh('eden', 12345, 620); // by day: at dusk everyone gathers and sleeps, and nobody leaves a trail
     await page.mouse.move(700, 20); // park the pointer on the top bar: no hover, no brush
     // a selected agent with visible relationships that walks for a while, so it leaves a trail
+    // (tick by tick with one frame each, so that a busy machine does not shorten the walk)
     let selA = -1;
-    for (let attempt = 0; attempt < 4; attempt++) {
-      selA = await ev((attempt) => {
-        const sim = window.app.sim;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const walk = await ev((attempt) => {
+        const { sim, renderer: r, view } = window.app;
         const moving = new Set(['forage', 'wander', 'explore', 'gohome', 'flee', 'socialize', 'mate']);
         const rel = (a) => a.relationships.filter((r) => sim.getAgent(r.id) && (r.kin > 0 || Math.abs(r.affinity) >= 0.12)).length >= 2;
-        const pool = sim.state.agents.filter((a) => rel(a) && moving.has(a.action) && a.energy > 0.4);
-        const a = pool[attempt % Math.max(1, pool.length)] || sim.state.agents.find(rel) || sim.state.agents[0];
+        const pool = sim.state.agents.filter((a) => rel(a) && moving.has(a.action) && a.energy > 0.4 && Math.hypot(a.vx, a.vy) > 0.5);
+        const a = pool[(attempt * 7) % Math.max(1, pool.length)] || sim.state.agents.find(rel) || sim.state.agents[0];
         window.app.select(a.id);
-        return a.id;
-      }, attempt);
-      await ev(() => {
-        window.app.setSpeed(4);
-        window.app.setPaused(false);
-      });
-      await sleep(1500);
-      await ev(() => {
-        window.app.setPaused(true);
-        window.app.setSpeed(2);
-      });
-      const extent = await ev(() => {
-        const r = window.app.renderer;
-        let x0 = Infinity,
-          y0 = Infinity,
-          x1 = -Infinity,
-          y1 = -Infinity;
-        for (let i = 0; i < r.trailLen; i++) {
-          const k = ((r.trailHead - 1 - i + r.trail.length / 2) % (r.trail.length / 2)) * 2;
-          x0 = Math.min(x0, r.trail[k]);
-          x1 = Math.max(x1, r.trail[k]);
-          y0 = Math.min(y0, r.trail[k + 1]);
-          y1 = Math.max(y1, r.trail[k + 1]);
+        const extent = () => {
+          let x0 = Infinity,
+            y0 = Infinity,
+            x1 = -Infinity,
+            y1 = -Infinity;
+          for (let i = 0; i < r.trailLen; i++) {
+            const k = ((r.trailHead - 1 - i + r.trail.length / 2) % (r.trail.length / 2)) * 2;
+            x0 = Math.min(x0, r.trail[k]);
+            x1 = Math.max(x1, r.trail[k]);
+            y0 = Math.min(y0, r.trail[k + 1]);
+            y1 = Math.max(y1, r.trail[k + 1]);
+          }
+          return r.trailLen > 1 ? Math.hypot(x1 - x0, y1 - y0) : 0;
+        };
+        for (let i = 0; i < 60 && a.alive && extent() < 40; i++) {
+          sim.step();
+          r.render(sim, view, performance.now());
         }
-        return r.trailLen > 1 ? Math.hypot(x1 - x0, y1 - y0) : 0;
-      });
-      if (extent >= 20) break;
+        return { id: a.id, far: a.alive && extent() >= 40 };
+      }, attempt);
+      selA = walk.id;
+      if (walk.far) break;
     }
     // so the disease and climate layers have content
     await ev(() => {
       const s = window.app.sim;
-      window.app.enqueue({ kind: 'disaster', disaster: 'plague', x: s.worldW / 2, y: s.worldH / 2, radius: 0, intensity: 0.6, duration: 900 });
+      window.app.enqueue({ kind: 'disaster', disaster: 'plague', x: s.worldW / 2, y: s.worldH / 2, radius: 0, intensity: 1, duration: 900 });
       window.app.enqueue({ kind: 'disaster', disaster: 'drought', x: s.worldW / 2, y: s.worldH / 2, radius: 0, intensity: 0.6, duration: 900 });
     });
     await frames(4);
@@ -2050,6 +2046,61 @@ try {
       const cam = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y }));
       approx(cam.x, mm.W * 0.6, mm.W * 0.03, 'camera x');
       approx(cam.y, mm.H * 0.7, mm.H * 0.04, 'camera y');
+    });
+    await check('a map at rest is drawn about once a second, and every change on it shows at once', async () => {
+      await closeLayers();
+      await page.mouse.move(700, 20); // on the top bar: no hover, no brush
+      const at = await ev(() => {
+        const app = window.app;
+        app.setPaused(true);
+        app.select(-1);
+        app.setOverlay('none');
+        app.toaster.clear();
+        // whoever has the most room around, so that the pointer finds this creature and no other
+        const all = app.sim.state.agents;
+        const room = (a) => Math.min(...all.map((b) => (b === a ? Infinity : Math.hypot(b.x - a.x, b.y - a.y))));
+        const inside = all.filter((a) => a.x > 200 && a.y > 150 && a.x < app.sim.worldW - 200 && a.y < app.sim.worldH - 150);
+        const a = (inside.length ? inside : all).reduce((p, q) => (room(q) > room(p) ? q : p));
+        window.__ui.centre(a.x, a.y, 3);
+        return { id: a.id, x: a.x, y: a.y };
+      });
+      /** Count the frames of the next `ms`, and those in which the map was drawn. */
+      const rest = (ms) =>
+        ev(async (ms) => {
+          const st = window.app.renderer.stats;
+          const from = st.drawn;
+          const t0 = performance.now();
+          let frames = 0;
+          for (; performance.now() - t0 < ms; frames++) await new Promise((done) => requestAnimationFrame(done));
+          return { frames, drawn: st.drawn - from };
+        }, ms);
+      for (let i = 0; i < 20 && (await rest(500)).drawn > 1; i++); // the ground here is being painted
+      const r = await rest(3000);
+      assert(r.drawn >= 1 && r.drawn <= 4 && r.frames > r.drawn * 2, `drawn in ${r.drawn} of ${r.frames} frames in 3 s`);
+      const c = await ev(() => window.__ui.canvasRect());
+      const mid = await ev(({ x, y }) => window.app.camera.worldToScreen(x, y), at);
+      /** The pixels around the place on the screen where the creature is now. */
+      const look = () =>
+        ev(({ x, y }) => {
+          const { canvas, dpr } = window.app.renderer;
+          return canvas.getContext('2d').getImageData(Math.round((x - 40) * dpr), Math.round((y - 40) * dpr), 80, 80).data.join();
+        }, mid);
+      const acts = {
+        'pointing at a creature': () => page.mouse.move(c.x + mid.x, c.y + mid.y),
+        'pointing elsewhere': () => page.mouse.move(700, 20),
+        'selecting it': () => ev((id) => window.app.select(id), at.id),
+        'a data layer': () => ev(() => window.app.setOverlay('climate')),
+        'leaving the layer': () => ev(() => window.app.setOverlay('none')),
+        'a move of the map': () => ev(() => void (window.app.camera.x += 10)),
+      };
+      for (const [what, act] of Object.entries(acts)) {
+        const before = await look();
+        await act();
+        await frames(2);
+        assert((await look()) !== before, `${what} does not show on the paused map`);
+      }
+      await ev(() => window.app.select(-1));
+      return `drawn in ${r.drawn} of ${r.frames} frames in 3 s`;
     });
     await openLayers();
     await chip('.layers-menu .rows.radio', 'None').click();
