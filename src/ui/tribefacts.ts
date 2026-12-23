@@ -202,7 +202,8 @@ function leadLines(sim: Simulation, t: Tribe, own: readonly Agent[]): Line[] {
   const members = own.length;
   if (t.extinctTick !== -1) {
     const end = tribeEnd(t);
-    const verb = end && end.left > end.died ? 'broke up' : 'died out';
+    // the event log's rule for the two words
+    const verb = end && (end.last.how !== 'died' || end.left > end.died) ? 'broke up' : 'died out';
     const on = dayOfTick(sim, t.extinctTick);
     const first = from
       ? say`They split from ${from} on day ${day}${by ? say`, led by ${by},` : ''} and ${verb} on day ${on}.`

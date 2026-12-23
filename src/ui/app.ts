@@ -418,7 +418,7 @@ export class App {
     stats.querySelector('.an-evo')?.after(this.lab.el);
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
     const names: NameOpener = { onTribe: (id) => this.openTribe(id), onAgent: (id) => this.openAgent(id) };
-    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => this.goTo(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button(true) });
+    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => this.showPlace(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button(true) });
     this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => this.showPlace(x, y), names);
 
     // ---------------------------------------------------------- input
@@ -762,6 +762,7 @@ export class App {
           row(['Ctrl', 'and', 'Z'], 'Undo what you did last'),
           row(['V'], 'Go to the Overview'),
           row(['C'], 'Go to the Creature tab'),
+          row(['T'], 'Go to the Tribe tab'),
           row(['E'], 'Go to the Events'),
           row(['M'], 'Go to the map'),
           row(['Esc'], 'One step back: close what is open, go back to the map, put the tool away, deselect'),
@@ -1767,12 +1768,12 @@ export class App {
   openTribe(id: TribeId, show = true): void {
     const t = this.sim.getTribe(id);
     this.tribeId = t ? id : NONE;
-    if (this.root.classList.contains('no-side')) this.showSide(true);
+    this.revealSide();
     if (this.tab !== 'tribe') this.setTab('tribe');
     else this.updatePanel('tribe', true);
     this.panes.get('tribe')!.scrollTop = 0;
     if (!usingPointer()) this.tribePage.title.focus({ preventScroll: true });
-    if (show && t && t.extinctTick === -1) this.goTo(t.homeX, t.homeY);
+    if (show && t && t.extinctTick === -1) this.showPlace(t.homeX, t.homeY);
   }
 
   /** Open the page of a creature named in a sentence, living or dead. */
@@ -2052,7 +2053,7 @@ export class App {
     if (this.root.classList.contains('no-side')) this.showSide(true);
   }
 
-  /** V, C and E: open a tab of the side panel and go there. Escape comes back to the map. */
+  /** V, C, T and E: open a tab of the side panel and go there. Escape comes back to the map. */
   private goToTab(t: Tab): void {
     this.closeMenus();
     this.revealSide();
@@ -2705,6 +2706,10 @@ export class App {
       case 'c':
       case 'C':
         this.goToTab('inspector');
+        break;
+      case 't':
+      case 'T':
+        this.goToTab('tribe');
         break;
       case 'e':
       case 'E':

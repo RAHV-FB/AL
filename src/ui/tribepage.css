@@ -188,3 +188,21 @@ button.tri-row:focus-visible {
     padding: 6px 0;
   }
 }
+
+/* the side panel's four tabs: closer together in the narrow panel, without icons on a very narrow phone, and in
+   two rows when the text is set so large that they do not fit in one */
+.side .tabs {
+  flex-wrap: wrap;
+}
+@media (max-width: 1360px) {
+  .side .tab {
+    gap: 5px;
+    padding-left: 3px;
+    padding-right: 3px;
+  }
+}
+@media (max-width: 21.5em) {
+  .side .tab svg {
+    display: none;
+  }
+}

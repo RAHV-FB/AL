@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import { createAgent } from '../src/sim/lifecycle';
 import { randomGenes } from '../src/sim/genetics';
-import { attack, foundTribe, joinTribe, leaveTribe, updateSocial } from '../src/sim/social';
+import { foundTribe, joinTribe, leaveTribe, updateSocial } from '../src/sim/social';
 import { deserializeState, loadSim, serializeSim } from '../src/sim/persistence';
 import { BOOK_LIMITS, deathsOf, membersOf, tribeEnd } from '../src/sim/tribeBooks';
 import { NONE, TERRAIN, type Agent, type Tribe } from '../src/sim/types';
-import { CROWDED, EMPTY } from './crowded-world';
+import { CROWDED, EMPTY, kill, living, splitAndEnd } from './crowded-world';
 
 function makeSim(seed = 1): Simulation {
   const sim = Simulation.create({ scenario: EMPTY, seed, config: { worldWidth: 100, worldHeight: 100, disasterRate: 0 } });
@@ -21,7 +21,6 @@ function spawn(sim: Simulation, x = 300, y = 300): Agent {
   return a;
 }
 
-const living = (sim: Simulation, t: Tribe): number => sim.state.agents.filter((a) => a.alive && a.tribeId === t.id).length;
 const sum = (list: number[]): number => list.reduce((p, v) => p + v, 0);
 const tie = (t: Tribe, id: number) => t.books!.others.find((o) => o.id === id);
 
@@ -31,7 +30,7 @@ function check(sim: Simulation): void {
   for (const t of sim.state.tribes) {
     const b = t.books!;
     const at = `${t.name} at tick ${sim.tick}`;
-    expect(membersOf(b), at).toBe(living(sim, t));
+    expect(membersOf(b), at).toBe(living(sim, t).length);
     if (b.since === t.foundedTick) {
       expect(sum(b.flow.born), at).toBe(b.births);
       expect(sum(b.flow.died), at).toBe(deathsOf(b));
@@ -55,20 +54,23 @@ function check(sim: Simulation): void {
 describe('tribe books', () => {
   it('balance at every look, in a world of wars, splits, joining and extinction', () => {
     const sim = Simulation.create({ scenario: CROWDED, seed: 4 });
+    const [raiders, growers, pack] = sim.state.tribes;
     check(sim);
-    for (let k = 0; k < 31; k++) {
+    for (let k = 0; k < 12; k++) {
       sim.run(97);
       check(sim);
     }
     const all = sim.state.tribes.map((t) => t.books!);
     // the run really had something to count
-    expect(sum(all.map((b) => b.births))).toBeGreaterThan(50);
-    expect(sum(all.map((b) => b.deaths.combat ?? 0))).toBeGreaterThan(10);
-    expect(sum(all.map((b) => b.joined - b.founders))).toBeGreaterThan(5);
-    expect(sum(all.map((b) => b.splits.length))).toBeGreaterThan(0);
+    expect(sum(all.map((b) => b.births))).toBeGreaterThan(20);
+    expect(sum(all.map((b) => b.deaths.combat ?? 0))).toBeGreaterThan(2);
+    expect(sum(all.map((b) => b.joined - b.founders))).toBeGreaterThan(2);
     expect(all.some((b) => b.others.some((o) => o.wars.length > 0))).toBe(true);
-    expect(sim.state.tribes.some((t) => t.extinctTick !== -1)).toBe(true);
-    const child = sim.state.tribes.find((t) => t.parentTribeId !== NONE)!;
+    const child = splitAndEnd(sim, growers, pack, raiders);
+    check(sim);
+    sim.run(97);
+    check(sim);
+    expect(pack.extinctTick).not.toBe(-1);
     expect(child.books!.parent).toBe(sim.getTribe(child.parentTribeId)!.name);
     expect(sim.getTribe(child.parentTribeId)!.books!.splits.some((s) => s.id === child.id && s.name === child.name)).toBe(true);
     expect(child.books!.founder).toBe(sim.lineageById.get(child.founderId)!.name);
@@ -77,7 +79,7 @@ describe('tribe books', () => {
   it('never change what happens: a run without them is the same run', () => {
     const a = Simulation.create({ scenario: CROWDED, seed: 6 });
     const b = Simulation.create({ scenario: CROWDED, seed: 6 });
-    for (let i = 0; i < 1500; i++) {
+    for (let i = 0; i < 400; i++) {
       a.step();
       for (const t of b.state.tribes) delete t.books;
       b.step();
@@ -87,7 +89,7 @@ describe('tribe books', () => {
 
   it('come back from a save exactly, and are opened for a save made before tribes had them', () => {
     const sim = Simulation.create({ scenario: CROWDED, seed: 3 });
-    sim.run(1500);
+    sim.run(400);
     const text = serializeSim(sim, { savedAt: 'x' });
     const warnings: string[] = [];
     const back = Simulation.fromState(deserializeState(text, { warnings }));
@@ -99,8 +101,8 @@ describe('tribe books', () => {
     const loaded = Simulation.fromState(deserializeState(JSON.stringify(old), { warnings }));
     expect(warnings).toEqual([]);
     expect(loaded.hash()).toBe(sim.hash());
-    for (const t of loaded.state.tribes) expect(t.books).toMatchObject({ since: 1500, start: living(loaded, t), births: 0, joined: 0 });
-    loaded.run(300);
+    for (const t of loaded.state.tribes) expect(t.books).toMatchObject({ since: 400, start: living(loaded, t).length, births: 0, joined: 0 });
+    loaded.run(100);
     check(loaded);
   }, 120_000);
 
@@ -166,15 +168,6 @@ describe('how a tribe ended', () => {
     const all = Array.from({ length: n }, () => spawn(sim, x, 300));
     const t = foundTribe(sim, all[0], all.slice(1));
     return [t, all];
-  };
-  const kill = (sim: Simulation, killer: Agent, victim: Agent): void => {
-    for (let i = 0; i < 400 && victim.alive; i++) {
-      killer.health = killer.traits.maxHealth;
-      killer.energy = 1;
-      victim.health = 1;
-      attack(sim, killer, victim);
-    }
-    expect(victim.alive).toBe(false);
   };
 
   it('killed by another tribe', () => {

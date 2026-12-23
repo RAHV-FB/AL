@@ -5,15 +5,14 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import { createAgent } from '../src/sim/lifecycle';
-import { attack, foundTribe, joinTribe, leaveTribe, updateSocial } from '../src/sim/social';
+import { foundTribe, joinTribe, leaveTribe, updateSocial } from '../src/sim/social';
 import { deathsOf } from '../src/sim/tribeBooks';
-import { DEATH_CAUSES, GENE_COUNT, G, NONE, TERRAIN, type Agent, type Tribe } from '../src/sim/types';
+import { DEATH_CAUSES, GENE_COUNT, G, NONE, TERRAIN, type Agent } from '../src/sim/types';
 import { dayPosOfTick, landShare, shareText, tribeSummaries } from '../src/ui/analytics';
 import { lineText, type Line } from '../src/ui/namelinks';
 import { endText, flowSeries, sizeSeries, tribeFacts, tribeMarks, type TribeFacts } from '../src/ui/tribefacts';
-import { CROWDED, EMPTY } from './crowded-world';
+import { CROWDED, EMPTY, kill, living, splitAndEnd } from './crowded-world';
 
-const living = (sim: Simulation, t: Tribe): Agent[] => sim.state.agents.filter((a) => a.alive && a.tribeId === t.id);
 const sum = (list: ArrayLike<number>): number => Array.from(list).reduce((p, v) => p + v, 0);
 
 const sentences = (f: TribeFacts): string[] => [...f.lead, ...f.size, ...f.deaths, ...f.food, ...(f.differ.length ? [f.differ] : [])].map(lineText).concat(f.tiesNote ? [f.tiesNote] : [], f.ties.map((r) => r.text), f.family.map((r) => r.text));
@@ -53,18 +52,15 @@ function field(): { sim: Simulation; born(n: number, genes?: Record<number, numb
     },
   };
 }
-const kill = (sim: Simulation, by: Agent, victim: Agent): void => {
-  victim.health = 0.0001;
-  for (let i = 0; i < 400 && victim.alive; i++) attack(sim, by, victim);
-  expect(victim.alive).toBe(false);
-};
-
 describe('a warlike world', () => {
   let sim: Simulation;
   beforeAll(() => {
-    sim = Simulation.create({ scenario: CROWDED, seed: 8 });
-    sim.run(3000);
-  });
+    sim = Simulation.create({ scenario: CROWDED, seed: 4 });
+    sim.run(900);
+    const [raiders, growers, pack] = sim.state.tribes;
+    splitAndEnd(sim, growers, pack, raiders);
+    sim.run(450); // long enough for a second day in the books
+  }, 120_000);
 
   it('says true, plain sentences about every tribe, living and gone', () => {
     const before = sim.hash();

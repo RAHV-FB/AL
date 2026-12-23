@@ -56,6 +56,7 @@ Wording: the app calls the simulated individuals **creatures** and their groups 
 | `[` `]` | Shrink or grow the brush |
 | `O`, `Shift`+`O` | Next or previous data layer |
 | `V`, `C`, `E` | Go to the Overview, Creature or Events tab of the side panel (opens the panel when it is hidden) |
+| `T` | Go to the Tribe tab |
 | `M` | Go to the map |
 | `Esc` | One step back each time: close the open menu, the map key or Settings; from the tool panel or the side panel to the map; put the tool away; stop following and deselect the creature |
 | `H` or `?` | Open Help |
@@ -74,6 +75,7 @@ Keyboard focus is never lost. Closing a menu or panel gives it back to the contr
 | Left-drag | Move the map with Inspect, Add creatures, Disaster and Heal or kill; paint with Remove creatures, Add food, Remove food, Fertilize and Paint terrain |
 | Right-drag or middle-drag | Move the map, with any tool |
 | Click (Inspect) | Select the creature under the pointer (within 12 pixels of its dot, at any zoom) and show it in the Creature tab; click the same spot again for the next creature there |
+| Click on a tribe's name on the map, its camp or its row in the territory legend (Inspect) | Open the tribe's page |
 | Double-click (Inspect) | On a creature, follow it up close; on the ground, zoom in there |
 | Click (Heal or kill) | Fully heal, feed and rest a creature (bless it) |
 | `Shift`+click (Heal or kill) | Kill a creature (smite it) |
@@ -131,10 +133,12 @@ On a phone or a small window (narrower than 700 px or shorter than 500 px at the
 
 On the map, Layers (top right) picks the data shown over the terrain (food, fertility, density, territory, disease or climate), or Color by gene, which colors every creature by one trait (speed, body size, eyesight and so on) on a color-blind-safe scale from dark blue (low) to yellow (high), with a legend that marks the average at the start and now. It also toggles tribe camps, names, connections, trails and routes, the vision radius and the minimap. The buttons at the bottom right zoom in, zoom out and show the whole map; zooming in heads for the selected creature, else the nearest group of creatures, never empty ground. Map key (top right) explains the dots, rings, camps, territory and lines. Hovering over a creature shows a short card about it.
 
-The side panel has three tabs:
+The side panel has four tabs:
 
 - Overview: a few sentences about what is happening now; "How they're changing", a plain sentence comparing the creatures alive now with the founders (for example "Since day 1, creatures are 11% faster and more peaceful, and breed more often"), which names only changes clearly larger than chance, links each trait to its Genes chart and can color the map by it; key numbers with trend lines, the population chart with export buttons under it, and the list of tribes. Small marks on the time axis of every chart show when something happened: your own actions (gold, with a dashed line), disasters, wars, illness, and tribes that split or died out. The readout names what happened near the pointer; a click or a tap on a mark lists the events and shows the place on the map. More charts open below it: births and deaths, health, energy and hunger, food and soil, tribe sizes, causes of death, gene distributions over time and behavior, over all days or the last 20, 5 or 1.
 - Creature: the selected creature's current action and needs, the options it weighed (as bars, with words from strongest to faint), the creatures it knows, its family, genes (each raw value from 0 to 1 next to the trait it gives), skills and life story, with buttons to follow, heal or kill it.
+- Tribe: a page about one tribe. It says in this order who they are and who founded them, how they are doing (members over time, births and deaths per day), what they die of, friends and enemies with the dead on both sides, the tribes they came from and that split from them, notable members (founder, oldest, most children, most kills), food and land, and how they differ from everybody else in plain words; "All numbers" unfolds the exact counts and the average genes. A click on a tribe opens its page: in the list of tribes, on the map, in the event log, in a sentence of the Overview or in the Creature tab. A tribe that is gone keeps its page, which says why it ended (the world remembers its last 64 tribes). "All tribes" lists the living ones and those that are gone.
+  - Names are links: a tribe or a creature named in the event log, in the sentences under Now or on a tribe's page opens its page with a click or `Enter`, also when it is dead or gone. A name is matched by its number, never by guessing between two that share it, so a few names stay plain text. In the list of tribes each row also says how much of the land the tribe holds.
 - Events: a chronicle, newest first, of the latest 400 events. Click a kind (Fights, Tribes, Births and deaths, Disasters, Disease, Evolution, World, You) to see only that kind, and click it again to see all; the number on a kind is the number of events it shows. The search box finds a name or a word. Click an event to see where it happened. Everything you did is under You, and a disaster you started is under Disasters as well. The seasons and the experiment's own setup and scheduled events are under World. A brush drag is one entry with its totals, and actions with no effect (such as removing food from bare ground) are not logged. Each disaster has one entry when it starts, with its place and width, and one when it ends, with the deaths of its kind in its area. A death inside several disasters is counted once, for the strongest of them. The entry says so when another disaster of the same kind goes on there. After a disaster you started, it says what came of it: who starved, how many of the creatures there moved away, or that everyone got through it. A plague ends in the log when nobody is ill any more, with the number of cases, recoveries and deaths. From the first minute the log also notes firsts (the first birth, the first grandchildren, the first deaths from hunger, fights and disease), population doublings and halvings, and a short summary of each day.
   - It tells the story of the peoples: what started a war, how long it was and what it cost; a tribe that splits, with the friendship and the wars it starts out with; the first meeting of two peoples that had lived apart; a tribe that has lost half of its members, or has only a few left; and how a tribe came to its end: what its last members died of, who killed most of them, or whom they joined.
   - Records are told when they are beaten: the most children (from 6 up), the most kills (from 3 up) and the greatest age (from 10 days up). So are the death of a founder who leaves a large family or a large tribe, and a famine when it begins and when it is over.
@@ -300,6 +304,7 @@ src/
     spatial.ts       uniform-grid spatial hash; names.ts generates names
   render/          Canvas 2D: camera, cached terrain and vegetation layer, overlays, agents and their motion between ticks, disaster effects, minimap
   ui/              app shell and frame loop, start screen, top bar, tools and their options, Layers menu, Settings, side panel (Overview, Creature, Events), population designer, charts;
+                   tribefacts.ts and tribepage.ts (what there is to say about a tribe, and its page), namelinks.ts (names in a sentence as links);
                    history.ts (undo and restore points), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker), lab.ts, lab-data.ts and lab-run.ts (the experiment repeated in other worlds, run in workers), link.ts and share.ts (a run as a link)
 tests/             vitest (node): a unit test per module plus smoke, determinism, invariants, long-run, perf, balance and spec tests
 scripts/           QA helpers and the Playwright browser smoke test
@@ -346,6 +351,7 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | Test | What it checks |
 | --- | --- |
 | `tests/<module>.test.ts` | unit tests for brain, genetics, lifecycle, ecology, social, disease, disasters, world, interventions, stats, persistence and presets |
+| `tests/tribe-books.test.ts`, `tests/tribe-page.test.ts`, `tests/name-links.test.ts` | the books of a tribe balance at every look, its page adds up with them and says why a tribe ended, and a name leads to the right creature or tribe or stays plain text |
 | `tests/smoke.test.ts` | every preset runs 1,500 ticks without throwing or producing NaN |
 | `tests/preset-dynamics.test.ts` | experiments do what they promise: Civilization Collapse booms below its cap, starves after the day-8 drought and recovers; Garden of Eden reaches its cap with old age as the main cause of death |
 | `tests/determinism.test.ts` | the same seed gives the same hashes and a different seed different ones; the intervention log replays; save, load and continue matches; no `Math.random` |
