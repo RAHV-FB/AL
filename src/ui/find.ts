@@ -154,7 +154,7 @@ export function find(sim: Simulation, q: Query): Found[] {
   }
   const mixed = q.who === 'all' && !text; // who has the most, alive or dead, is the question then
   const sign = q.sort === 'young' ? 1 : -1;
-  found.sort((p, r) => Number(r.match === 0) - Number(p.match === 0) || (mixed ? 0 : Number(r.f.alive) - Number(p.f.alive)) || p.match - r.match || sign * ((p.f.value ?? -1) - (r.f.value ?? -1)) || p.f.id - r.f.id);
+  found.sort((p, r) => Number(r.match === 0) - Number(p.match === 0) || (mixed ? 0 : Number(r.f.alive) - Number(p.f.alive)) || p.match - r.match || sign * ((p.f.value ?? -1) - (r.f.value ?? -1)) || Number(r.f.alive) - Number(p.f.alive) || p.f.id - r.f.id); // of equals a living one first, as in the records
   return found.map((x) => x.f);
 }
 

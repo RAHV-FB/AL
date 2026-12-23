@@ -51,6 +51,7 @@ import { rememberFamilies } from './lifelog';
 import { NAV } from './pathfinding';
 import { ROUTE } from './steering';
 import { RAID_TREK_TICKS, TREK_TICKS } from './brain';
+import { cutText } from './logtext';
 import { openMissingBooks, readBooks } from './tribeBooks';
 import {
   ACTIONS,
@@ -240,7 +241,7 @@ function str(r: Repairs, field: string, v: unknown, def: string, maxLen: number)
   }
   if (v.length > maxLen) {
     r.fix(field);
-    return v.slice(0, maxLen);
+    return cutText(v, maxLen);
   }
   return v;
 }
