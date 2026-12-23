@@ -13,7 +13,8 @@
  * Heatmap (x = time, y = value bins, colour = density) and Sparkline.
  */
 
-import { chartSummary, describeTrend } from './a11y';
+import { chartSummary, describeTrend, liveRegion, usingPointer } from './a11y';
+import { MARK_SHAPES, groupMarks, markWeight, type MarkGroup, type MarkKind } from './marks';
 
 export interface ChartTheme {
   panel: string;
@@ -22,6 +23,9 @@ export interface ChartTheme {
   grid: string;
   axis: string;
   accent: string;
+  /** Marks on the time axis: what happened in the world, and what the user did. */
+  mark: string;
+  mine: string;
   font: string;
 }
 
@@ -59,6 +63,8 @@ export function readTheme(el: Element): ChartTheme {
     grid: v('--border', '#302e29'),
     axis: v('--border-2', '#3e3b34'),
     accent: v('--accent', '#8fb573'),
+    mark: v('--faint', '#938d7f'),
+    mine: v('--ochre', '#d6a648'),
     font: FONT,
   };
 }
@@ -189,11 +195,27 @@ export interface BaseOptions {
   emptyText?: string;
 }
 
-interface Rect {
+interface Point {
   x: number;
   y: number;
+}
+
+interface Rect extends Point {
   w: number;
   h: number;
+}
+
+/** The chart whose readout was opened with a finger or a key: a press anywhere else closes it. */
+let pinned: { el: HTMLElement; hideReadout(): void } | null = null;
+let watching = false;
+function pin(c: { el: HTMLElement; hideReadout(): void }): void {
+  if (pinned !== c) pinned?.hideReadout();
+  pinned = c;
+  if (watching) return;
+  watching = true;
+  document.addEventListener('pointerdown', (e) => {
+    if (pinned && !pinned.el.contains(e.target as Node)) pinned.hideReadout();
+  }, true);
 }
 
 abstract class CanvasChart<D, O extends BaseOptions> {
@@ -207,9 +229,13 @@ abstract class CanvasChart<D, O extends BaseOptions> {
   protected cw = 0;
   protected ch = 0;
   protected dpr = 1;
-  protected hoverPt: { x: number; y: number } | null = null;
+  protected hoverPt: Point | null = null;
+  /** What moves the readout. A finger needs larger targets, and its readout stays until a tap elsewhere. */
+  protected by: 'mouse' | 'touch' | 'key' = 'mouse';
+  protected dirty = true;
   private key: unknown = undefined;
-  private dirty = true;
+  private downX = 0;
+  private live: HTMLElement | null = null;
 
   constructor(parent: HTMLElement, opts: O) {
     this.opts = opts;
@@ -217,7 +243,9 @@ abstract class CanvasChart<D, O extends BaseOptions> {
     el.className = 'an-chart';
     el.style.height = `${opts.height ?? 140}px`;
     if (opts.ariaLabel) {
-      el.setAttribute('role', 'img');
+      // the arrow keys move the readout, so screen readers must pass them on
+      el.setAttribute('role', 'application');
+      el.setAttribute('aria-roledescription', 'chart');
       el.setAttribute('aria-label', opts.ariaLabel);
     }
     this.canvas = document.createElement('canvas');
@@ -230,16 +258,81 @@ abstract class CanvasChart<D, O extends BaseOptions> {
     el.append(this.canvas, this.overlay, this.tip);
     parent.appendChild(el);
     this.el = el;
-    el.addEventListener('pointermove', (e) => {
-      const r = el.getBoundingClientRect();
-      this.hoverPt = { x: e.clientX - r.left, y: e.clientY - r.top };
-      this.drawOverlay();
+    // the readout: under the mouse, where a finger taps or drags sideways, or moved with the keyboard
+    el.tabIndex = 0;
+    el.addEventListener('pointerdown', (e) => {
+      this.by = e.pointerType === 'touch' ? 'touch' : 'mouse';
+      this.downX = e.clientX;
     });
-    el.addEventListener('pointerleave', () => {
-      this.hoverPt = null;
-      this.drawOverlay();
+    el.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'touch') this.by = 'mouse';
+      else if (pinned !== this && Math.abs(e.clientX - this.downX) < 6) return; // a tap, or the start of a scroll
+      this.pointAt(e);
+    });
+    el.addEventListener('pointerleave', (e) => {
+      if (e.pointerType !== 'touch') this.hideReadout(); // a finger leaves with every tap: the readout stays
+    });
+    el.addEventListener('click', (e) => {
+      if (this.by === 'touch') this.pointAt(e);
+      this.onClick(this.localPoint(e));
+    });
+    el.addEventListener('focus', () => {
+      if (!usingPointer()) this.pointByKey('focus');
+    });
+    el.addEventListener('blur', () => this.hideReadout());
+    el.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      let used: boolean;
+      if (e.key === 'Escape') {
+        used = !!this.hoverPt;
+        this.hideReadout();
+      } else if (e.key === 'Enter') used = !!this.hoverPt && this.onClick(this.hoverPt);
+      else used = this.pointByKey(e.key);
+      if (!used) return; // the app's own shortcuts
+      e.preventDefault();
+      e.stopPropagation();
     });
     observeSize(el, (w, h) => this.setSize(w, h));
+  }
+
+  private localPoint(e: MouseEvent): Point {
+    const r = this.el.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  private pointAt(e: MouseEvent): void {
+    if (this.by === 'touch') pin(this);
+    this.hoverPt = this.localPoint(e);
+    this.drawOverlay();
+  }
+
+  /** Move the readout with a key ('focus': the keyboard reached the chart) and read it out. False: not a key of ours. */
+  private pointByKey(key: string): boolean {
+    const p = this.data === null || this.isEmpty(this.data) ? null : this.keyPoint(key, this.hoverPt);
+    if (!p) return false;
+    this.by = 'key';
+    pin(this);
+    this.hoverPt = p;
+    this.drawOverlay();
+    this.live ??= liveRegion(this.el);
+    if (key !== 'focus' && !this.tip.hidden) this.live.textContent = readoutText(this.tip); // on focus the summary is read
+    return true;
+  }
+
+  hideReadout(): void {
+    if (pinned === this) pinned = null;
+    if (!this.hoverPt) return;
+    this.hoverPt = null;
+    this.drawOverlay();
+  }
+
+  /** Where a key moves the readout from `from` (null: it is closed). Null: the chart has no use for this key. */
+  protected abstract keyPoint(key: string, from: Point | null): Point | null;
+
+  /** A click, a tap or Enter at a point. True: it did something. */
+  protected onClick(p: Point): boolean {
+    void p;
+    return false;
   }
 
   /** Replace the data. When `key` equals the previous key, nothing is redrawn. */
@@ -252,7 +345,7 @@ abstract class CanvasChart<D, O extends BaseOptions> {
     this.describe();
   }
 
-  /** Text alternative (role img): the chart's name, then its time span and latest values with their trend. */
+  /** Text alternative: the chart's name, then its time span and latest values with their trend. */
   private describe(): void {
     const base = this.opts.ariaLabel;
     if (!base || this.data === null) return;
@@ -326,7 +419,8 @@ abstract class CanvasChart<D, O extends BaseOptions> {
       return;
     }
     ctx.font = th.font;
-    const html = this.drawHover(ctx, this.hoverPt.x, this.hoverPt.y, th, this.data);
+    let html = this.drawHover(ctx, this.hoverPt.x, this.hoverPt.y, th, this.data);
+    if (html) html += this.hoverExtra(ctx, th);
     if (!html) {
       this.tip.hidden = true;
       return;
@@ -339,8 +433,15 @@ abstract class CanvasChart<D, O extends BaseOptions> {
     if (x + tw > this.cw) x = this.hoverPt.x - 14 - tw;
     x = Math.max(0, Math.min(x, this.cw - tw));
     let y = this.hoverPt.y - tH - 10;
-    if (y < 0) y = Math.min(this.ch - tH, this.hoverPt.y + 14);
-    this.tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(Math.max(0, y))}px)`;
+    if (y < 0) y = Math.max(0, Math.min(this.ch - tH, this.hoverPt.y + 14));
+    if (tH > this.ch * 0.8) {
+      // taller than the plot: below the chart (or above it, near the bottom of the panel), so it hides neither line nor marks
+      const r = this.el.getBoundingClientRect();
+      const box = (this.el.closest('.pane, .an-big') ?? document.documentElement).getBoundingClientRect();
+      const below = this.ch + 4;
+      y = r.top + below + tH <= box.bottom || r.top - tH < box.top ? Math.min(below, box.bottom - r.top - tH) : -tH;
+    }
+    this.tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 
   protected isEmpty(data: D): boolean {
@@ -351,6 +452,23 @@ abstract class CanvasChart<D, O extends BaseOptions> {
   protected abstract drawBase(ctx: CanvasRenderingContext2D, w: number, h: number, th: ChartTheme, data: D): void;
   /** Draw hover marks on the overlay; return tooltip HTML (or null for none). */
   protected abstract drawHover(ctx: CanvasRenderingContext2D, x: number, y: number, th: ChartTheme, data: D): string | null;
+  /** Added below the readout's values. */
+  protected hoverExtra(ctx: CanvasRenderingContext2D, th: ChartTheme): string {
+    void ctx;
+    void th;
+    return '';
+  }
+}
+
+/** The readout as one line for a screen reader: "Day 3, 14:00. Population: 254. War: ...". */
+function readoutText(tip: HTMLElement): string {
+  const parts: string[] = [];
+  for (const row of tip.children) {
+    const name = row.querySelector(':scope > span')?.textContent ?? row.textContent ?? '';
+    const value = row.querySelector(':scope > b')?.textContent;
+    parts.push(value ? `${name}: ${value}` : name);
+  }
+  return parts.join('. ');
 }
 
 function tipRow(color: string | null, name: string, value: string, strong = false): string {
@@ -362,6 +480,35 @@ function tipRow(color: string | null, name: string, value: string, strong = fals
 
 /** Room above the plot for the y-axis label (px). */
 const AXIS_LABEL_H = 20;
+/** Room between the plot and the time labels for the marks of what happened (px). */
+const LANE_H = 16;
+/** Marks closer than this share one shape (px). */
+const MARK_GAP = 14;
+/** Inside the plot, the readout names what happened within this distance (px). */
+const NEAR = 6;
+
+/** Something that happened, on the time axis. */
+export interface AxisMark {
+  /** Position on the x axis. */
+  pos: number;
+  kind: MarkKind;
+  /** One short line for the readout. */
+  text: string;
+  /** Major news leads a group before the rest of its kind. */
+  major?: boolean;
+}
+
+const markPaths = new Map<MarkKind, Path2D>();
+function markPath(kind: MarkKind): Path2D {
+  let p = markPaths.get(kind);
+  if (!p) markPaths.set(kind, (p = new Path2D(MARK_SHAPES[kind])));
+  return p;
+}
+
+/** A mark's shape as an inline picture, for the readout, the key and the list of events. */
+export function markSvg(kind: MarkKind): string {
+  return `<svg class="an-mk an-mk-${kind}" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path fill-rule="evenodd" d="${MARK_SHAPES[kind]}"/></svg>`;
+}
 
 /** The y-axis label ("agents", "births per day"), top left above the axis, in the muted label colour. */
 function drawAxisLabel(ctx: CanvasRenderingContext2D, th: ChartTheme, label: string, w: number): void {
@@ -396,6 +543,10 @@ export interface XYOptions extends BaseOptions {
   yLabel?: string;
   /** Custom x tick positions for [x0, x1] with about `target` ticks (default: nice numbers). */
   xTicks?: (x0: number, x1: number, target: number) => number[];
+  /** Keep a lane under the plot for marks of what happened (setMarks). */
+  lane?: boolean;
+  /** The marks at one spot were clicked, tapped or opened with Enter. */
+  onMark?: (marks: AxisMark[]) => void;
 }
 
 interface Frame extends Rect {
@@ -407,6 +558,143 @@ interface Frame extends Rect {
 
 abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D, XYOptions> {
   protected frame: Frame | null = null;
+  private marks: AxisMark[] = [];
+  /** The marks inside the time range shown, and how they are grouped on screen. */
+  private shown: AxisMark[] = [];
+  private groups: MarkGroup[] = [];
+
+  /** What happened, in order of time (needs `lane`). Drawn with the next setData that has a new key. */
+  setMarks(marks: AxisMark[]): void {
+    this.marks = marks;
+    this.dirty = true;
+  }
+
+  override setOptions(patch: Partial<XYOptions>): void {
+    // the lane is added to the chart's height: the plot stays as tall as it was
+    if (patch.lane && !this.opts.lane) this.el.style.height = `${(this.opts.height ?? 140) + LANE_H}px`;
+    super.setOptions(patch);
+  }
+
+  /** Center of the shapes in the lane. */
+  private laneY(): number {
+    const f = this.frame!;
+    return f.y + f.h + 10.5;
+  }
+
+  /** Where a mark is drawn: at its time, kept inside the plot's width. */
+  private markX(i: number): number {
+    const f = this.frame!;
+    return Math.max(f.x + 4.5, Math.min(f.x + f.w - 4.5, this.sx(Math.min(this.shown[i].pos, f.x1))));
+  }
+
+  /** The lane: a short line at the time of every event, and a shape for the weightiest where they are crowded. */
+  private drawMarks(ctx: CanvasRenderingContext2D, th: ChartTheme): void {
+    const f = this.frame!;
+    this.shown = this.marks.filter((m) => m.pos >= f.x0 - 1e-6);
+    const xs = this.shown.map((_, i) => this.markX(i));
+    this.groups = groupMarks(xs, (i) => markWeight(this.shown[i]), MARK_GAP, Math.max(4, Math.floor(f.w / 26)));
+    const mine = this.groups.filter((g) => this.shown[g.lead].kind === 'you');
+    if (mine.length <= 6) {
+      // what the user did: a faint line up to the data, to compare before and after
+      ctx.save();
+      ctx.strokeStyle = th.mine;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 3]);
+      for (const g of mine) {
+        const x = Math.round(xs[g.lead]) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x, f.y);
+        ctx.lineTo(x, f.y + f.h);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    for (const g of this.groups) this.drawMark(ctx, th, g, false);
+  }
+
+  private drawMark(ctx: CanvasRenderingContext2D, th: ChartTheme, g: MarkGroup, active: boolean): void {
+    const f = this.frame!;
+    const colorOf = (kind: MarkKind) => (active ? th.text : kind === 'you' ? th.mine : th.mark);
+    ctx.save();
+    for (const i of g.all) {
+      ctx.fillStyle = colorOf(this.shown[i].kind);
+      ctx.fillRect(Math.round(this.markX(i) - 0.5), Math.round(f.y + f.h) + 2, 1, 3);
+    }
+    const lead = this.shown[g.lead].kind;
+    ctx.translate(this.markX(g.lead) - 4.5, this.laneY() - 4.5);
+    ctx.scale(0.9, 0.9);
+    ctx.fillStyle = colorOf(lead);
+    ctx.fill(markPath(lead), 'evenodd');
+    ctx.restore();
+  }
+
+  private inLane(p: Point): boolean {
+    const f = this.frame;
+    return !!f && p.y >= f.y + f.h - (this.by === 'touch' ? 14 : 3);
+  }
+
+  /** The group a point belongs to: generous in the lane (more so for a finger), close by inside the plot. */
+  private groupAt(p: Point): MarkGroup | null {
+    if (!this.frame) return null;
+    let best: MarkGroup | null = null;
+    let d = this.inLane(p) ? (this.by === 'touch' ? 22 : 12) : NEAR;
+    for (const g of this.groups) {
+      for (const i of g.all) {
+        const e = Math.abs(this.markX(i) - p.x);
+        if (e < d) {
+          d = e;
+          best = g;
+        }
+      }
+    }
+    return best;
+  }
+
+  protected override hoverExtra(ctx: CanvasRenderingContext2D, th: ChartTheme): string {
+    const p = this.hoverPt!;
+    const g = this.groupAt(p);
+    const lane = this.inLane(p);
+    this.overlay.classList.toggle('an-on-mark', !!g && lane && !!this.opts.onMark);
+    if (!g) return '';
+    this.drawMark(ctx, th, g, true);
+    // on a mark: everything it stands for. Inside the plot: what happened right there. The weightiest, in order of time.
+    const near = lane ? g.all : this.shown.map((_, i) => i).filter((i) => Math.abs(this.markX(i) - p.x) < NEAR);
+    const main = [...near].sort((a, b) => markWeight(this.shown[a]) - markWeight(this.shown[b]) || a - b).slice(0, lane ? 3 : 2);
+    let html = lane && near.length > 1 ? `<div class="an-tip-n">${near.length} events</div>` : '';
+    for (const i of near) if (main.includes(i)) html += `<div class="an-tip-e">${markSvg(this.shown[i].kind)}<span>${esc(this.shown[i].text)}</span></div>`;
+    if (near.length > main.length) html += `<div class="an-tip-note">and ${near.length - main.length} more</div>`;
+    if (this.opts.onMark && (this.by === 'key' || (lane && this.by === 'mouse'))) html += `<div class="an-tip-note">${this.by === 'key' ? 'Press Enter' : 'Click'} to see where.</div>`;
+    return html;
+  }
+
+  protected override onClick(p: Point): boolean {
+    const g = this.opts.onMark && (this.by === 'key' || this.inLane(p)) ? this.groupAt(p) : null;
+    if (!g) return false;
+    if (this.by !== 'key') this.hideReadout(); // the list that opens says more
+    this.opts.onMark!(g.all.map((i) => this.shown[i]));
+    return true;
+  }
+
+  /** Left and right: one sample. Page Up, Page Down: a tenth of the range. Up, down: the next mark. */
+  protected override keyPoint(key: string, from: Point | null): Point | null {
+    const f = this.frame;
+    const xs = this.data!.x;
+    if (!f) return null;
+    const n = xs.length;
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      if (!this.groups.length) return null;
+      const at = from ? from.x : Infinity;
+      const xsG = this.groups.map((g) => this.markX(g.lead));
+      const next = key === 'ArrowUp' ? xsG.find((x) => x > at + 0.5) ?? xsG[xsG.length - 1] : [...xsG].reverse().find((x) => x < at - 0.5) ?? xsG[0];
+      return { x: next, y: this.laneY() };
+    }
+    const cur = from ? nearestIndex(xs, f.x0 + ((from.x - f.x) / f.w) * (f.x1 - f.x0)) : n - 1;
+    const page = Math.max(1, Math.round(n / 10));
+    const to = { focus: n - 1, ArrowLeft: from ? cur - 1 : cur, ArrowRight: from ? cur + 1 : cur, PageUp: cur + page, PageDown: cur - page, Home: 0, End: n - 1 }[key];
+    if (to === undefined) return null;
+    return { x: this.sx(xs[Math.max(0, Math.min(n - 1, to))]), y: f.y + f.h / 2 };
+  }
 
   protected override isEmpty(data: D): boolean {
     return data.x.length === 0;
@@ -442,8 +730,9 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
     let x1 = xs[xs.length - 1];
     if (!(x1 > x0)) x1 = x0 + 1;
     const f: Frame = { x: Math.ceil(labelW) + 8, y: o.yLabel ? AXIS_LABEL_H : 6, w: 0, h: 0, x0, x1, y0: yt.min, y1: yt.max };
+    const lane = o.lane ? LANE_H : 0;
     f.w = Math.max(10, w - f.x - 8);
-    f.h = Math.max(10, h - f.y - 18);
+    f.h = Math.max(10, h - f.y - 18 - lane);
     this.frame = f;
     if (o.yLabel) drawAxisLabel(ctx, th, o.yLabel, w);
 
@@ -478,7 +767,7 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
       lx = Math.max(f.x - 2, Math.min(lx, f.x + f.w - lw + 2));
       if (lx < lastRight + 6) continue;
       ctx.textAlign = 'left';
-      ctx.fillText(label, lx, f.y + f.h + 5);
+      ctx.fillText(label, lx, f.y + f.h + lane + 5);
       lastRight = lx + lw;
       ctx.strokeStyle = th.axis;
       ctx.beginPath();
@@ -512,6 +801,7 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
         ctx.fillText(r.label, f.x + f.w - 2, below ? y + 2 : y - 2);
       }
     }
+    if (lane) this.drawMarks(ctx, th);
     return f;
   }
 
@@ -592,7 +882,7 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
   /** Index under the pointer, or -1 when outside the frame. */
   protected hoverIndex(xs: ArrayLike<number>, x: number, y: number): number {
     const f = this.frame;
-    if (!f || x < f.x - 6 || x > f.x + f.w + 6 || y < 0 || y > f.y + f.h + 16) return -1;
+    if (!f || x < f.x - 6 || x > f.x + f.w + 6 || y < 0 || y > f.y + f.h + 16 + (this.opts.lane ? LANE_H : 0)) return -1;
     const v = f.x0 + ((x - f.x) / f.w) * (f.x1 - f.x0);
     return nearestIndex(xs, v);
   }
@@ -857,6 +1147,16 @@ export class BarChart extends CanvasChart<BarData, BarOptions> {
     return d.bars.length === 0;
   }
 
+  protected override keyPoint(key: string, from: Point | null): Point | null {
+    const n = this.rects.length;
+    if (!n) return null;
+    const cur = from ? this.rects.findIndex((r) => from.x >= r.x && from.x < r.x + r.w && from.y >= r.y && from.y < r.y + r.h) : 0;
+    const to = { focus: 0, ArrowLeft: cur - 1, ArrowUp: cur - 1, ArrowRight: cur + 1, ArrowDown: cur + 1, Home: 0, End: n - 1 }[key];
+    if (to === undefined) return null;
+    const r = this.rects[Math.max(0, Math.min(n - 1, from ? to : key === 'End' ? n - 1 : 0))];
+    return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+  }
+
   protected drawBase(ctx: CanvasRenderingContext2D, w: number, h: number, th: ChartTheme, d: BarData): void {
     const o = this.opts;
     const fmt = o.valueFormat ?? formatNum;
@@ -997,6 +1297,18 @@ export class Heatmap extends XYChart<HeatmapData> {
     this.lut = makeRamp(opts.ramp ?? HEAT_RAMP);
   }
 
+  /** The keyboard reads the most common value at each moment. */
+  protected override keyPoint(key: string, from: Point | null): Point | null {
+    const p = super.keyPoint(key, from);
+    const f = this.frame;
+    const d = this.data!;
+    if (!p || !f || p.y > f.y + f.h) return p;
+    const c = nearestIndex(d.x, f.x0 + ((p.x - f.x) / f.w) * (f.x1 - f.x0));
+    let r = 0;
+    for (let k = 1; k < d.rows; k++) if (d.values[c * d.rows + k] > d.values[c * d.rows + r]) r = k;
+    return { x: p.x, y: f.y + f.h - ((r + 0.5) / d.rows) * f.h };
+  }
+
   protected drawBase(ctx: CanvasRenderingContext2D, w: number, h: number, th: ChartTheme, d: HeatmapData): void {
     const f = this.layoutAxes(ctx, w, h, th, d.x, 0, 1);
     const n = d.x.length;
@@ -1064,7 +1376,7 @@ export class Heatmap extends XYChart<HeatmapData> {
 
   protected drawHover(ctx: CanvasRenderingContext2D, x: number, y: number, th: ChartTheme, d: HeatmapData): string | null {
     const f = this.frame;
-    if (!f || x < f.x || x > f.x + f.w || y < f.y || y > f.y + f.h) return null;
+    if (!f || x < f.x - 0.5 || x > f.x + f.w + 0.5 || y < f.y || y > f.y + f.h + (this.opts.lane ? LANE_H + 16 : 0)) return null;
     const n = d.x.length;
     const t = f.x0 + ((x - f.x) / f.w) * (f.x1 - f.x0);
     let c = n === 1 ? 0 : lowerBound(d.x, t);
