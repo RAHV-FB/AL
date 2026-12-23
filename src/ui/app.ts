@@ -1676,6 +1676,32 @@ export class App {
     this.openTribe(t.id);
   }
 
+  /**
+   * Open the page of a tribe, living or gone, or the list of all tribes (NONE). A living tribe's camp is shown on
+   * the map too, unless `show` is false (its name on the map was clicked: the reader is looking at it).
+   */
+  openTribe(id: TribeId, show = true): void {
+    const t = this.sim.getTribe(id);
+    this.tribeId = t ? id : NONE;
+    this.revealSide();
+    if (this.tab !== 'tribe') this.setTab('tribe');
+    else this.updatePanel('tribe', true);
+    this.panes.get('tribe')!.scrollTop = 0;
+    if (!usingPointer()) this.tribePage.title.focus({ preventScroll: true });
+    if (show && t && t.extinctTick === -1) this.showPlace(t.homeX, t.homeY);
+  }
+
+  /** Open the page of a creature named in a sentence, living or dead. */
+  private openAgent(id: number): void {
+    this.showAgent(id, false);
+    if (!usingPointer()) this.focusCreature();
+  }
+
+  /** The tribe under a point of the map: its name or its row in the legend, which are drawn over the creatures, or its camp. */
+  private tribeUnder(sx: number, sy: number, camp: boolean, reach = 0): Tribe | undefined {
+    return this.sim.getTribe(this.renderer.tribeAt(sx, sy, reach, !camp));
+  }
+
   private maybeShowHint(): void {
     if (store.get('hint') === 'done') return;
     this.el.hint.classList.add('show');
@@ -1991,32 +2017,6 @@ export class App {
     if (id !== -1 && fromMap && (this.tool.id === 'inspect' || !mediaMatches(SHEET_QUERY))) this.revealSide();
     if (id !== -1 && this.tab !== 'inspector') this.setTab('inspector');
     else this.updatePanel('inspector', true);
-  }
-
-  /**
-   * Open the page of a tribe, living or gone, or the list of all tribes (NONE). A living tribe's camp is shown on
-   * the map too, unless `show` is false (its name on the map was clicked: the reader is looking at it).
-   */
-  openTribe(id: TribeId, show = true): void {
-    const t = this.sim.getTribe(id);
-    this.tribeId = t ? id : NONE;
-    this.revealSide();
-    if (this.tab !== 'tribe') this.setTab('tribe');
-    else this.updatePanel('tribe', true);
-    this.panes.get('tribe')!.scrollTop = 0;
-    if (!usingPointer()) this.tribePage.title.focus({ preventScroll: true });
-    if (show && t && t.extinctTick === -1) this.showPlace(t.homeX, t.homeY);
-  }
-
-  /** Open the page of a creature named in a sentence, living or dead. */
-  private openAgent(id: number): void {
-    this.showAgent(id, false);
-    if (!usingPointer()) this.focusCreature();
-  }
-
-  /** The tribe under a point of the map: its name or its row in the legend, which are drawn over the creatures, or its camp. */
-  private tribeUnder(sx: number, sy: number, camp: boolean, reach = 0): Tribe | undefined {
-    return this.sim.getTribe(this.renderer.tribeAt(sx, sy, reach, !camp));
   }
 
   /** Select an agent and move the camera to it (zooming in when far out), without following. */
