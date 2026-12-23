@@ -32,3 +32,17 @@ export function listText(items: string[]): string {
 export function cap(t: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
+
+const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+/** Small numbers in words ("five tribes"), from eleven on in digits. */
+export function numberWord(n: number): string {
+  return NUMBERS[n] ?? String(n);
+}
+
+/** A length of time in days: "0.6 days", "1 day", "6.9 days", from ten days on whole ones ("12 days"). */
+export function daysText(ticks: number, dayLength: number): string {
+  const d = Math.max(0, ticks) / Math.max(1, dayLength);
+  const n = d >= 10 ? Math.round(d) : Math.round(d * 10) / 10;
+  return `${n} ${n === 1 ? 'day' : 'days'}`;
+}

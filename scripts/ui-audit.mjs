@@ -340,6 +340,23 @@ function installPageHelpers() {
       }
       return true;
     },
+    /** Words the map writes while `draw` runs: the text, its left edge, its baseline or top, and its width (CSS px). */
+    written(draw) {
+      const c = CanvasRenderingContext2D.prototype;
+      const fill = c.fillText;
+      const out = [];
+      c.fillText = function (s, x, y) {
+        const w = this.measureText(s).width;
+        out.push({ s, x: this.textAlign === 'center' ? x - w / 2 : x, y, w, top: this.textBaseline === 'top' });
+        return fill.apply(this, arguments);
+      };
+      try {
+        draw();
+      } finally {
+        c.fillText = fill;
+      }
+      return out;
+    },
     text: (sel) => document.querySelector(sel)?.textContent ?? '',
     /** Labels of the visible sliders inside `scope`. */
     sliderLabels(scope) {
@@ -533,26 +550,30 @@ try {
       assert(!a.top && !a.side && !a.rail, `main screen controls shown behind the start screen: ${JSON.stringify(a)}`);
       return 'paused at tick 0, window.app.sim exists';
     });
-    await check('the selected world is drawn right of the column, fitted to the view', async () => {
+    await check('the selected world is drawn right of the column and above the details, fitted to the room', async () => {
       const r = await ev(() => {
-        const col = document.querySelector('.start').getBoundingClientRect().width;
+        const col = document.querySelector('.st-foot').getBoundingClientRect().right;
         const c = window.__ui.canvasRect();
+        const room = document.querySelector('.st-detail').getBoundingClientRect().top;
         const s = window.app.shownSim;
         const a = window.app.camera.worldToScreen(0, 0);
         const b = window.app.camera.worldToScreen(s.worldW, s.worldH);
-        return { ...window.__ui.canvasStats(null, col + 20, 20, c.w - col - 40, c.h - 40), col, cw: c.w, ch: c.h, x0: a.x, y0: a.y, x1: b.x, y1: b.y, scen: s.state.scenarioId, sel: document.querySelector('.st-item.on .st-item-name')?.textContent };
+        return { ...window.__ui.canvasStats(null, col + 20, 20, c.w - col - 40, room - 40), col, cw: c.w, ch: room, x0: a.x, y0: a.y, x1: b.x, y1: b.y, scen: s.state.scenarioId, sel: document.querySelector('.st-item.on .st-item-name')?.textContent };
       });
       assert(r.colors > 40, `the preview looks blank (${r.colors} colours)`);
       assert(r.x0 >= r.col - 1 && r.x1 <= r.cw + 1 && r.y0 >= -1 && r.y1 <= r.ch + 1, `world drawn at ${r.x0.toFixed(0)}..${r.x1.toFixed(0)} x ${r.y0.toFixed(0)}..${r.y1.toFixed(0)}, column ${r.col}px`);
       assert(r.x1 - r.x0 > (r.cw - r.col) * 0.6 || r.y1 - r.y0 > r.ch * 0.6, 'the preview is not fitted to the free space');
       return `${r.sel}: ${r.colors} colours, world at x ${r.x0.toFixed(0)} to ${r.x1.toFixed(0)}`;
     });
-    await check('lists every experiment with its name and one short line', async () => {
-      const items = await ev(() => [...document.querySelectorAll('.st-item')].map((b) => ({ name: b.querySelector('.st-item-name')?.textContent, tag: b.querySelector('.st-item-tag')?.textContent ?? '' })));
+    await check('lists every experiment with its name and one short line that is never cut off', async () => {
+      const items = await ev(() => [...document.querySelectorAll('.st-item')].map((b) => {
+        const t = b.querySelector('.st-item-tag');
+        return { name: b.querySelector('.st-item-name')?.textContent, tag: t?.textContent ?? '', cut: t.scrollWidth > t.clientWidth + 1 || t.getClientRects().length > 1 || t.offsetHeight > 24 };
+      }));
       assert(items.length === scenarios.length && scenarios.length >= 7, `${items.length} items for ${scenarios.length} experiments`);
       for (let i = 0; i < items.length; i++) {
         assert(items[i].name === scenarios[i].name, `item ${i} "${items[i].name}" vs "${scenarios[i].name}"`);
-        assert(items[i].tag.length > 8 && items[i].tag.length < 120, `tagline of ${items[i].name}: "${items[i].tag}"`);
+        assert(items[i].tag.length > 8 && !items[i].cut, `line of ${items[i].name}: "${items[i].tag}", cut or wrapped: ${items[i].cut}`);
       }
       return items.map((i) => i.name).join(', ');
     });
@@ -566,10 +587,18 @@ try {
           const d = document.querySelector('.st-detail');
           const look = [...(d?.querySelectorAll('.st-look li') ?? [])].map((l) => l.textContent);
           return {
-            selected: item?.getAttribute('aria-selected'),
+            selected: item?.getAttribute('aria-checked'),
+            focus: document.activeElement === item,
+            start: document.querySelector('.st-start').textContent,
+            // everything about the experiment is in view, without scrolling
+            inView: ['.st-name', '.st-desc', '.st-look li:last-child', '.st-disasters', '.st-dis-note'].filter((q) => {
+              const r = d.querySelector(q).getBoundingClientRect();
+              const b = d.getBoundingClientRect();
+              return r.top < b.top || r.bottom > b.bottom || r.bottom > innerHeight;
+            }),
+            dis: d?.querySelector('.st-dis-note')?.textContent ?? '',
             name: item?.querySelector('.st-item-name')?.textContent,
             detailName: d?.querySelector('.st-name')?.textContent,
-            tagline: d?.querySelector('.st-tagline')?.textContent ?? '',
             desc: d?.querySelector('.st-desc')?.textContent ?? '',
             watch: d?.querySelector('h3')?.textContent ?? '',
             look,
@@ -584,7 +613,10 @@ try {
           };
         });
         assert(st.selected === 'true' && st.name === sc.name && st.detailName === sc.name, `selected ${st.name} (${st.selected}), details of ${st.detailName}`);
-        assert(st.tagline.length > 8 && st.desc.length > 40, `line "${st.tagline}", description "${st.desc}"`);
+        assert(st.focus && st.start === `Start ${sc.name}`, `the keyboard's frame is on the choice: ${st.focus}, button "${st.start}"`);
+        assert(st.desc.length > 40, `description "${st.desc}"`);
+        assert(!st.inView.length, `not in view without scrolling: ${st.inView.join(', ')}`);
+        assert(/Planned in any case: /.test(st.dis), `beside the disasters switch: "${st.dis}"`);
         assert(st.watch === 'What to watch for', `heading "${st.watch}"`);
         assert(st.look.length >= Math.min(2, sc.look) && st.look.length <= 4 && st.look.length === Math.min(4, sc.look), `${st.look.length} points to watch for (lookFor has ${sc.look})`);
         const def = Number(/^(\d+)/.exec(st.placeholder)?.[1]);
@@ -612,16 +644,23 @@ try {
     await check('a typed seed regenerates the preview', async () => {
       await page.locator('#st-seed').fill('777');
       await waitFor(() => window.app.shownSim.config.seed === 777, null, 3000);
-      const note = await page.locator('.st-foot .st-note').textContent();
+      const note = await page.locator('.seed-row + .st-note').textContent();
       assert(note === "The world's recipe number: same seed, same world.", `note "${note}"`);
       assert((await tick()) === 0 && !(await ev(() => window.app.running)), 'the run moved');
     });
     await check('an invalid seed is marked and leaves the preview alone', async () => {
       await page.locator('#st-seed').fill('12ab');
       await sleep(500);
-      const st = await ev(() => ({ bad: document.querySelector('#st-seed').classList.contains('bad'), note: document.querySelector('.st-foot .st-note').textContent, seed: window.app.shownSim.config.seed }));
+      const st = await ev(() => ({ bad: document.querySelector('#st-seed').classList.contains('bad'), note: document.querySelector('.seed-row + .st-note').textContent, seed: window.app.shownSim.config.seed }));
       await page.locator('#st-seed').fill('777');
       assert(st.bad && /whole number from 0 to 4294967295/.test(st.note) && st.seed === 777, JSON.stringify(st));
+    });
+    await check('a seed that is too long is refused, not cut to another one', async () => {
+      await page.locator('#st-seed').fill('');
+      await page.locator('#st-seed').pressSequentially('123456789012');
+      const st = await ev(() => ({ v: document.querySelector('#st-seed').value, bad: document.querySelector('#st-seed').classList.contains('bad') }));
+      await page.locator('#st-seed').fill('777');
+      assert(st.v === '123456789012' && st.bad, JSON.stringify(st));
     });
     await check('New seed puts a random seed in the box and regenerates the preview', async () => {
       await page.locator('.st-foot .seed-row .btn', { hasText: 'New seed' }).click();
@@ -630,9 +669,19 @@ try {
       await waitFor((v) => window.app.shownSim.config.seed === v, v, 3000);
       return `seed ${v}`;
     });
-    await check('Keyboard shortcuts opens the help list; Esc closes it and keeps the start screen', async () => {
-      await page.locator('.st-links .link', { hasText: 'Keyboard shortcuts' }).click();
-      assert(await page.locator('.modal-back.show').isVisible(), 'help not shown');
+    await check('Keyboard shortcuts opens Help at the shortcuts, Help at its top; Esc closes it and keeps the start screen', async () => {
+      const seen = async (what) => {
+        await page.locator('.st-links .link', { hasText: what }).click();
+        assert(await page.locator('.modal-back.show').isVisible(), 'help not shown');
+        return ev(() => {
+          const box = document.querySelector('.modal').getBoundingClientRect();
+          const r = document.querySelector('.help-controls').getBoundingClientRect();
+          return r.top >= box.top - 1 && r.bottom <= box.bottom;
+        });
+      };
+      assert(await seen('Keyboard shortcuts'), 'the shortcuts are not in view');
+      await page.keyboard.press('Escape');
+      assert(!(await seen('Help')), 'Help did not open at its top');
       await page.keyboard.press('Escape');
       const st = await ev(() => ({ help: document.querySelector('.modal-back').classList.contains('show'), start: window.app.startOpen }));
       assert(!st.help && st.start, JSON.stringify(st));
@@ -706,6 +755,7 @@ try {
     });
     await check('Back to current run closes it without changes', async () => {
       const t1 = await tick();
+      const t0 = Date.now();
       await page.locator('.st-back').click();
       await frames(1);
       const st = await ev(() => {
@@ -714,7 +764,8 @@ try {
         return { open: a.startOpen, same: a.sim === b.sim, running: a.running, dx: a.camera.x - b.x, dy: a.camera.y - b.y, dz: a.camera.zoom - b.z, t: a.sim.tick };
       });
       assert(!st.open && st.same && st.running, JSON.stringify(st));
-      assert(st.t >= t1 && st.t <= t1 + 3, `tick ${t1} then ${st.t}`);
+      const most = 3 + ((Date.now() - t0) / 1000) * 30; // it runs again at 1x since the click, however slow this machine is
+      assert(st.t >= t1 && st.t <= t1 + most, `tick ${t1} then ${st.t}`);
       assert(Math.abs(st.dx) < 1e-6 && Math.abs(st.dy) < 1e-6 && Math.abs(st.dz) < 1e-9, `camera moved by ${st.dx}, ${st.dy}, zoom ${st.dz}`);
     });
     await check('Esc on the start screen goes back to the run', async () => {
@@ -1809,7 +1860,7 @@ try {
         for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - p[i]) + Math.abs(d[i + 1] - p[i + 1]) + Math.abs(d[i + 2] - p[i + 2]) > 24) n++;
         return n;
       }, keepMinimap);
-    await fresh('eden', 12345, 900);
+    await fresh('eden', 12345, 620); // the second morning: at dusk everybody goes to bed and leaves no trail
     await page.mouse.move(700, 20); // park the pointer on the top bar: no hover, no brush
     // a selected agent with visible relationships that walks for a while, so it leaves a trail
     let selA = -1;
@@ -1827,25 +1878,29 @@ try {
         window.app.setSpeed(4);
         window.app.setPaused(false);
       });
-      await sleep(1500);
+      // on a busy machine the same walk takes longer
+      let extent = 0;
+      for (let i = 0; i < 12 && extent < 20; i++) {
+        await sleep(500);
+        extent = await ev(() => {
+          const r = window.app.renderer;
+          let x0 = Infinity,
+            y0 = Infinity,
+            x1 = -Infinity,
+            y1 = -Infinity;
+          for (let i = 0; i < r.trailLen; i++) {
+            const k = ((r.trailHead - 1 - i + r.trail.length / 2) % (r.trail.length / 2)) * 2;
+            x0 = Math.min(x0, r.trail[k]);
+            x1 = Math.max(x1, r.trail[k]);
+            y0 = Math.min(y0, r.trail[k + 1]);
+            y1 = Math.max(y1, r.trail[k + 1]);
+          }
+          return r.trailLen > 1 ? Math.hypot(x1 - x0, y1 - y0) : 0;
+        });
+      }
       await ev(() => {
         window.app.setPaused(true);
         window.app.setSpeed(2);
-      });
-      const extent = await ev(() => {
-        const r = window.app.renderer;
-        let x0 = Infinity,
-          y0 = Infinity,
-          x1 = -Infinity,
-          y1 = -Infinity;
-        for (let i = 0; i < r.trailLen; i++) {
-          const k = ((r.trailHead - 1 - i + r.trail.length / 2) % (r.trail.length / 2)) * 2;
-          x0 = Math.min(x0, r.trail[k]);
-          x1 = Math.max(x1, r.trail[k]);
-          y0 = Math.min(y0, r.trail[k + 1]);
-          y1 = Math.max(y1, r.trail[k + 1]);
-        }
-        return r.trailLen > 1 ? Math.hypot(x1 - x0, y1 - y0) : 0;
       });
       if (extent >= 20) break;
     }
@@ -2016,6 +2071,97 @@ try {
       assert(r.camps === r.living && r.found === r.living, `${r.camps} camps drawn, ${r.found} found under the pointer, of ${r.living} tribes`);
       assert(r.named >= Math.min(r.living, 6), `only ${r.named} of ${r.living} tribes have their name on the map at zoom ${r.z.toFixed(2)}`);
       return `${r.named} of ${r.living} named at zoom ${r.z.toFixed(2)}`;
+    });
+    await check('the territory legend keeps names and tile counts apart, and each row belongs to its tribe', async () => {
+      const rows = await ev(() => {
+        const a = window.app;
+        const R = a.renderer;
+        const before = a.view.overlay;
+        a.view.overlay = 'territory';
+        const words = window.__ui.written(() => R.render(a.sim, a.view, 987654));
+        const out = R.overlays.rows.map((q) => {
+          const own = words.filter((w) => !w.top && w.y > q.y0 && w.y < q.y1 && w.x >= q.x0 && w.x < q.x1);
+          return { tribe: a.sim.state.tribes.find((t) => t.id === q.id).name, words: own.map((w) => w.s), room: own.length === 2 ? own[1].x - own[0].x - own[0].w : -1, own: R.tribeAt((q.x0 + q.x1) / 2, (q.y0 + q.y1) / 2) === q.id };
+        });
+        a.view.overlay = before;
+        return out;
+      });
+      assert(rows.length >= 2, `${rows.length} rows`);
+      for (const q of rows) {
+        assert(q.room >= 4 && (q.words[0] === q.tribe || q.words[0].endsWith('…')), `row of ${q.tribe}: "${q.words.join('" "')}", ${q.room.toFixed(1)} px between them`);
+        assert(Number(q.words[1].replaceAll(',', '')).toLocaleString('en-US') === q.words[1], `tiles written "${q.words[1]}"`);
+        assert(q.own, `a point on the row of ${q.tribe} is not taken for that tribe`);
+      }
+      return rows.map((q) => q.words.join(' ')).join(', ');
+    });
+    await check('tribe names keep clear of the controls, open lists and legends', async () => {
+      const out = [];
+      await openLayers();
+      for (const edge of ['.layers-menu', '.rail']) {
+        await ev((edge) => {
+          const a = window.app;
+          const c = window.__ui.canvasRect();
+          const e = document.querySelector(edge).getBoundingClientRect();
+          const t = a.sim.state.tribes.filter((t) => t.extinctTick === -1).sort((p, q) => q.members - p.members)[0];
+          // its camp stands 14 px beside the panel, so a name centred on the camp would run under it
+          const px = e.left - c.x > c.w / 2 ? e.left - c.x - 14 : e.right - c.x + 14;
+          const py = Math.max(e.top - c.y + 60, c.h / 2);
+          window.__ui.centre(t.homeX + (c.w / 2 - px) / 1.4, t.homeY + (c.h / 2 - py) / 1.4, 1.4);
+        }, edge);
+        await sleep(600);
+        const r = await ev((edge) => {
+          const a = window.app;
+          const R = a.renderer;
+          const c = window.__ui.canvasRect();
+          const names = new Set(a.sim.state.tribes.map((t) => t.name));
+          const words = window.__ui.written(() => R.render(a.sim, a.view, 987654)).filter((w) => w.top && names.has(w.s));
+          const over = [...document.querySelectorAll('.rail, .tool-panel, .pill, .mk-btn, .layers-btn, .layers-menu, .map-key, .zoom')].filter((e) => window.__ui.visible(e)).map((e) => {
+            const b = e.getBoundingClientRect();
+            return { what: e.className, x: b.x - c.x, y: b.y - c.y, w: b.width, h: b.height };
+          });
+          for (const [what, b] of [['legend', R.legendRect], ['connections legend', R.connectionsLegendRect], ['minimap', R.minimapRect]]) if (b.visible) over.push({ what, x: b.x, y: b.y, w: b.w, h: b.h });
+          const e = document.querySelector(edge).getBoundingClientRect();
+          return {
+            hits: words.flatMap((w) => over.filter((o) => w.x < o.x + o.w && w.x + w.w > o.x && w.y < o.y + o.h && w.y + 12 > o.y).map((o) => `${w.s} under ${o.what}`)),
+            near: words.filter((w) => w.x < e.right - c.x + 90 && w.x + w.w > e.left - c.x - 90).map((w) => w.s),
+          };
+        }, edge);
+        assert(!r.hits.length, r.hits.join(', '));
+        assert(r.near.length, `no name near ${edge}`);
+        out.push(`${r.near.join(', ')} beside ${edge}`);
+      }
+      await closeLayers();
+      return out.join('; ');
+    });
+    await check('in a crowd a click selects the creature drawn on top', async () => {
+      const p = await ev(() => {
+        const a = window.app;
+        const R = a.renderer;
+        const t = a.sim.state.tribes.filter((t) => t.extinctTick === -1).sort((p, q) => q.members - p.members)[0];
+        window.__ui.centre(t.homeX, t.homeY, 1.6);
+        R.render(a.sim, a.view, 987654);
+        const P = R.painter;
+        const dots = [];
+        for (let j = 0; j < P.visN; j++) {
+          const k = P.order[j];
+          const s = R.camera.worldToScreen(P.xs[k], P.ys[k]);
+          dots.push({ id: a.sim.state.agents[P.vis[k]].id, x: s.x, y: s.y, r: P.rad[k] * R.camera.zoom });
+        }
+        const c = window.__ui.canvasRect();
+        for (const d of dots) {
+          // the middle of a creature that another one stands on
+          const here = dots.filter((o) => Math.hypot(o.x - d.x, o.y - d.y) <= o.r - 1);
+          const top = here[here.length - 1];
+          if (top && top.id !== d.id && d.x > 200 && d.x < c.w - 200 && d.y > 120 && d.y < c.h - 200) return { x: c.x + d.x, y: c.y + d.y, top: top.id, under: d.id, here: here.length };
+        }
+        return null;
+      });
+      assert(p, 'nobody stands on anybody');
+      await page.mouse.click(p.x, p.y);
+      await frames(2);
+      const id = await ev(() => window.app.view.selectedId);
+      assert(id === p.top, `selected ${id}, on top is ${p.top} (over ${p.under})`);
+      return `${p.here} creatures under the pointer, the top one selected`;
     });
     await check('minimap click moves the camera there', async () => {
       const mm = await ev(() => ({ ...window.app.renderer.minimapRect, c: window.__ui.canvasRect(), W: window.app.sim.worldW, H: window.app.sim.worldH }));
@@ -3618,7 +3764,7 @@ try {
       await sleep(320);
       assert(!(await page.locator('.ev-end').isVisible()), 'still said in a new world');
     });
-    await check('clicking an event moves the camera to its place', async () => {
+    await check('clicking an event moves the camera to its place and marks it with a gold ring for about two seconds', async () => {
       const e = await ev(() => {
         const ids = new Set([...document.querySelectorAll('.ev-row > button')].map((r) => Number(r.parentElement.dataset.id)));
         return [...window.app.sim.state.events].reverse().find((x) => ids.has(x.id) && Number.isFinite(x.x) && Number.isFinite(x.y) && x.x > 30 && x.y > 30);
@@ -3630,7 +3776,19 @@ try {
       const cam = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y }));
       approx(cam.x, e.x, 3, 'camera x');
       approx(cam.y, e.y, 3, 'camera y');
-      return e.message.slice(0, 70);
+      const gold = () =>
+        ev(([x, y]) => {
+          const { ctx, camera } = window.app.renderer;
+          const k = ctx.canvas.width / ctx.canvas.clientWidth;
+          const p = camera.worldToScreen(x, y);
+          const at = Array.from({ length: 48 }, (_, i) => ctx.getImageData(Math.round((p.x + 12 * Math.cos((i * Math.PI) / 24)) * k), Math.round((p.y + 12 * Math.sin((i * Math.PI) / 24)) * k), 1, 1).data);
+          return at.filter((d) => Math.abs(d[0] - 240) + Math.abs(d[1] - 195) + Math.abs(d[2] - 100) < 90).length;
+        }, [e.x, e.y]);
+      const ring = await gold();
+      await sleep(2400);
+      const after = await gold();
+      assert(ring >= 30 && after < 10, `${ring} of 48 points of the ring are gold after the click, ${after} three seconds later`);
+      return `${e.message.slice(0, 70)} (ring ${ring}/48, then ${after}/48)`;
     });
   });
 

@@ -24,8 +24,9 @@ export interface GoalHost {
 /** "With a goal": the switch in an experiment's description, with what the goal asks for. */
 export interface GoalSwitch {
   el: HTMLElement;
-  /** Show the experiment's goal (nothing when it has none), switched on or off; left out: off for another experiment, else as it is. */
-  show(scenarioId: string, on?: boolean): void;
+  /** Show this experiment's goal (nothing when it has none). */
+  show(scenarioId: string): void;
+  set(on: boolean): void;
   /** The goal to play for (undefined: none). */
   readonly chosen: string | undefined;
 }
@@ -43,9 +44,12 @@ export function goalSwitch(): GoalSwitch {
   const el = h('div', { class: 'st-goal' }, sw.el, note);
   return {
     el,
-    show(id, on) {
-      if (on !== undefined || id !== shown) sw.set(on ?? false);
+    show(id) {
       shown = id;
+      paint();
+    },
+    set(on) {
+      sw.set(on);
       paint();
     },
     get chosen() {
