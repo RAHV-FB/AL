@@ -8,6 +8,7 @@ import { agentRadius } from '../render/agents';
 import { NONE, TERRAIN, type Agent, type AgentId, type Intervention } from '../sim/types';
 import { usingPointer } from './a11y';
 import type { App } from './app';
+import { isFavorite } from './favorites';
 import type { MapKey } from './help';
 import { COMPACT_QUERY, forPointer, h, icon, isCoarsePointer, mediaMatches, store } from './dom';
 import {
@@ -44,6 +45,7 @@ import {
   type Story,
   type WallLine,
 } from './firststeps';
+import { myTribe } from './mytribe';
 import { takeSize, type ToolId, type ToolSettings } from './tools';
 
 type StepId = 'meet' | 'help' | 'meteor' | 'wall';
@@ -109,6 +111,11 @@ export interface Welcome {
 const SVG = 'http://www.w3.org/2000/svg';
 const nothing = (): string => '';
 const IDLE = 'Four things to try, in any order. Scroll to zoom, drag to move.';
+/** The box has had its time on this day of the world, or this many days after it was last used (or asked for in Help). */
+const LAST_DAY = 3;
+const DAYS_MORE = 2;
+/** What happened is news for a day of the world, and long enough (ms) to be read. */
+const NEWS_MS = 20000;
 
 /** Write an attribute only when it changes: the mark is placed at every frame, and a page at rest should stay at rest. */
 const write = (e: Element, name: string, value: string): void => void (e.getAttribute(name) === value || e.setAttribute(name, value));
@@ -132,8 +139,16 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   let until = 0;
   /** When the step was chosen (the map is still on its way there for a moment). */
   let since = 0;
-  /** The user clicked beside the creature. */
-  let beside = false;
+  /** Clicks beside the creature, in this step. */
+  let misses = 0;
+  /** When (ms, and tick of the world) the sentence on screen told of something that happened: it does not stay for days. */
+  let news: { at: number; tick: number } | null = null;
+  /** The day of the world on which the box goes for good. */
+  let lastDay = LAST_DAY;
+  let asked = false; // (it was asked for in Help)
+  /** Someone the user followed when a step took the map elsewhere, and whom the box itself followed last. */
+  let left: AgentId = NONE;
+  let own: AgentId = NONE;
 
   // whom the user met and helped, so that another try finds somebody else
   const met = new Set<AgentId>();
@@ -163,9 +178,13 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     buttons.set(s.id, b);
     row.append(b);
   }
+  // the one line that is left of the box while the side panel takes most of a small screen
+  const count = h('span', { class: 'wl-count' });
+  const line = h('button', { type: 'button', class: 'wl-line', tip: 'Close the panel and show them', onclick: () => (app.showSide(false), buttons.get('meet')!.focus({ preventScroll: true })) }, h('span', null, 'Four things to try'), count, icon('chevronUp', 14));
   const el = h(
     'div',
     { class: 'hint-box', role: 'group', 'aria-label': 'Four things to try' },
+    line,
     h('p', { class: 'wl-say', role: 'status' }, sentence, ' ', follow),
     act,
     row,
@@ -198,6 +217,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       b.setAttribute('aria-label', ok ? `${s.name}, done` : s.name);
       b.firstElementChild!.replaceChildren(icon(ok ? 'check' : s.icon, 16));
     }
+    count.textContent = done.size ? `${done.size} done` : '';
   };
 
   let followedAt = 0;
@@ -220,11 +240,21 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     }
   };
 
+  /** The way back to whom the user followed before a step took the map elsewhere. */
+  const back = (): Offer | null => {
+    const a = left === NONE ? undefined : app.sim.getAgent(left);
+    if (!a) return null;
+    const { id, name } = a;
+    return { label: `Back to ${name}`, short: 'Back', icon: 'target', run: () => (cancel(), (left = NONE), app.select(id), app.follow(id)) };
+  };
+  const today = (): number => Math.floor(app.sim.tick / Math.max(1, app.sim.config.dayLength)) + 1;
+
   const say = (first: () => string, second: () => string = nothing, button: typeof offer = () => null): void => {
     said = first;
     next = second;
     offer = button;
     until = 0;
+    news = null;
     paint(performance.now(), true);
   };
 
@@ -255,7 +285,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     letGo(keep);
     deed = null;
     mark = null;
-    say(() => forPointer(IDLE));
+    say(() => forPointer(IDLE), nothing, back);
   };
 
   /** Give up the step chosen: the map is the user's again. */
@@ -268,7 +298,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     step = id;
     mark = where;
     deed = null;
-    beside = false;
+    misses = 0;
     since = performance.now();
     // the box says how, so the tool's options stay off the map
     panel()?.classList.remove('show');
@@ -276,7 +306,9 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     paintSteps();
     // the keys act on the map: hand them over
     if (keys) canvas.focus({ preventScroll: true });
-    say(words);
+    if (left === aim.id && (id === 'meet' || id === 'help')) left = NONE;
+    const gone = left === NONE ? undefined : app.sim.getAgent(left)?.name;
+    say(gone ? () => `${words()} You no longer follow ${gone}.` : words, nothing, back);
   };
 
   // The click that does the step puts its tool away. When it was the first of a double-click, the second one would
@@ -294,10 +326,14 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   window.addEventListener('dblclick', (e) => extra && e.stopPropagation(), true);
 
   const finish = (words: string | (() => string), second: () => string, watch: AgentId = NONE, button: typeof offer = () => null): void => {
-    if (step) doneAt = performance.now();
+    if (step) {
+      doneAt = performance.now();
+      lastDay = Math.max(lastDay, today() + DAYS_MORE); // in use: it stays a little longer
+    }
     letGo();
     mark = watch === NONE ? null : { id: watch };
     say(typeof words === 'string' ? () => words : words, second, button);
+    news = { at: performance.now(), tick: app.sim.tick };
   };
 
   // ------------------------------------------------------------------ good places
@@ -341,6 +377,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     const kid = childNear(app.sim, a);
     const far = kid ? Math.hypot(kid.x - a.x, kid.y - a.y) : 0;
     app.follow(id);
+    own = id;
     cam.setZoom(Math.max(2.6, Math.min(5, (Math.min(cam.viewW, cam.viewH) / 2 - 40) / Math.max(20, far))));
   };
 
@@ -359,6 +396,8 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       return;
     }
     const keys = !usingPointer();
+    const { followId } = app;
+    if (followId !== -1 && (followId !== own || isFavorite(app.sim, followId))) left = followId;
     letGo();
     // on a small screen the map needs the room
     if (mediaMatches(COMPACT_QUERY)) {
@@ -381,17 +420,17 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       app.select(NONE);
       aim = p;
       closeUp(p.id);
-      begin(id, () => (app.keyAim ? 'Press Enter to meet the creature in the middle of the map.' : forPointer(beside ? 'That was beside it. Click right on the creature in the ring.' : 'Click the creature in the ring to meet it.')), { id: p.id }, keys);
+      begin(id, () => (app.keyAim ? 'Press Enter to meet the creature in the middle of the map.' : forPointer(misses ? `${missedText()} Click inside the ring to meet the creature.` : 'Click the creature in the ring to meet it.')), { id: p.id }, keys);
     } else if (id === 'help') {
       const p = pickNeedy(sim, helped);
-      if (!p) return nobody();
+      if (!p) return nobody('Nobody here can be helped now: everyone still alive is dying of old age.');
       app.setTool(tool);
       app.select(p.id);
       aim = p;
       closeUp(p.id);
-      begin(id, () => `${needText(app.sim, p)} ${app.keyAim ? 'Press Enter' : forPointer(beside ? 'Click right on it' : 'Click it')} to ${helpVerb(app.sim, p)} it.`, { id: p.id }, keys);
+      begin(id, () => `${misses && !app.keyAim ? missedText() : needText(app.sim, p)} ${app.keyAim ? 'Press Enter' : forPointer(misses ? 'Click inside the ring' : 'Click it')} to ${helpVerb(app.sim, p)} it.`, { id: p.id }, keys);
     } else if (id === 'meteor') {
-      const c = pickCrowd(sim, METEOR.radius) ?? { x: sim.worldW / 2, y: sim.worldH / 2, n: 0 };
+      const c = pickCrowd(sim, METEOR.radius, myTribe(sim)?.id) ?? { x: sim.worldW / 2, y: sim.worldH / 2, n: 0 };
       const r = meteorRadius(sim, c.x, c.y, METEOR.intensity, METEOR.radius);
       take({ ...METEOR, radius: r });
       lookAt(c.x, c.y, 2 * r, 2 * r, keys);
@@ -410,9 +449,12 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     }
   };
 
-  const nobody = (): void => {
+  const missedText = (): string => (misses > 1 ? 'You missed again.' : 'You missed.');
+
+  const nobody = (why = ''): void => {
     idle();
-    say(() => (app.sim.state.agents.some((a) => a.alive) ? forPointer(IDLE) : 'Nobody is alive in this world any more.'));
+    say(() => (app.sim.state.agents.some((a) => a.alive) ? why || forPointer(IDLE) : 'Nobody is alive in this world any more.'));
+    if (why) news = { at: performance.now(), tick: app.sim.tick };
   };
 
   const doing = (id: AgentId): string => {
@@ -448,7 +490,10 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       store.set('hint', '');
       store.set('welcome', '');
       done = new Set();
-    } else if (isOpen || store.get('hint') === 'done' || done.size === STEPS.length) return;
+      asked = true;
+      lastDay = Math.max(LAST_DAY, today() + DAYS_MORE);
+    } else if (isOpen || store.get('hint') === 'done' || done.size === STEPS.length || today() >= LAST_DAY) return;
+    else lastDay = LAST_DAY;
     isOpen = true;
     lastSelected = app.view.selectedId;
     el.classList.add('show');
@@ -584,7 +629,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         const d = sim.state.disasters[sim.state.disasters.length - 1];
         const dead = missing(sim, b.roll);
         const hurt = wounded(sim, b.roll);
-        finish(struckText(sim, d, b.roll, dead, hurt, friend), () => aftermathText(app.sim, hurt), NONE, undo);
+        finish(struckText(sim, d, b.roll, dead, hurt, friend, myTribe(sim)?.id), () => aftermathText(app.sim, hurt), NONE, undo);
         deed = { actions, at, undone: () => undoneText(app.sim, b.roll, dead) };
       } else if (b.terrain) {
         const tiles = newWall(sim, b.terrain);
@@ -606,7 +651,13 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
 
     missed() {
       if (!isOpen || (step !== 'meet' && step !== 'help')) return false;
-      beside = true;
+      misses++;
+      // every click is answered, also the third one with the same words: the ring pulses again
+      for (const s of svg.querySelectorAll<SVGElement>('.wl-dash')) {
+        s.style.animation = 'none';
+        s.getBoundingClientRect();
+        s.style.animation = '';
+      }
       paint();
       return true;
     },
@@ -621,7 +672,9 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         told.clear();
         helped.clear();
         friend = NONE;
+        left = own = NONE;
         lastSelected = NONE;
+        lastDay = asked ? Math.max(LAST_DAY, today() + DAYS_MORE) : LAST_DAY;
         return idle();
       }
       if (deed && app.sim.state.interventionLog.length < deed.actions) {
@@ -656,6 +709,12 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       if (now - polled >= 250) {
         polled = now;
         if (until && now > until) idle();
+        const all = done.size === STEPS.length;
+        // old news: "You met Lyel, 2.8 days old" is not true for long
+        if (news && now - news.at > NEWS_MS && (all || Math.abs(app.sim.tick - news.tick) >= app.sim.config.dayLength)) idle();
+        // it has had its time, and does not come back by itself (nor go while the keyboard is in it)
+        if (!step && !news && !until && (all || today() >= lastDay) && (usingPointer() || !el.contains(document.activeElement))) return close();
+        if (left !== NONE && app.followId !== -1 && app.followId !== own) left = NONE; // the user has gone on to somebody
         // whom the step is about has died, or needs no help any more: find somebody else
         if ((step === 'meet' && !app.sim.getAgent(aim.id)) || (step === 'help' && !needText(app.sim, aim as Needy))) {
           const id = step;

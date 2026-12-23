@@ -3944,11 +3944,14 @@ export class App {
     // short words on its buttons where the full ones do not fit; on a low map with some width (a phone on its side)
     // the buttons stand beside the sentence, not under it
     const flat = vh < 360 && hintW >= 420;
-    // a map too small for it (a phone with the side panel open) goes without: it would cover whom it talks about
-    this.el.hint.classList.toggle('squeezed', hintW < 220 || (vh < 360 && !flat) || waits);
-    this.el.hint.classList.toggle('flat', flat);
-    this.el.hint.classList.toggle('narrow', flat || hintW < 500);
-    this.el.hint.classList.toggle('stack', flat || (hintW < 500 && (hintW < 370 || isCoarsePointer())));
+    // with the side panel open on a phone or a tablet one line is left of it; a map too small for it goes without: it
+    // would cover whom it talks about
+    const fold = mediaMatches(COMPACT_QUERY) && !this.root.classList.contains('no-side');
+    this.el.hint.classList.toggle('fold', fold);
+    this.el.hint.classList.toggle('squeezed', hintW < 220 || (!fold && ((vh < 360 && !flat) || waits)));
+    this.el.hint.classList.toggle('flat', !fold && flat);
+    this.el.hint.classList.toggle('narrow', !fold && (flat || hintW < 500));
+    this.el.hint.classList.toggle('stack', !fold && (flat || (hintW < 500 && (hintW < 370 || isCoarsePointer()))));
     const high = this.el.hint.offsetHeight; // in the form it has now
     this.hintArea = { x0: left, x1: high > 0 ? left + this.el.hint.offsetWidth : 0, y: vh - bottom - high };
     // (it does not come down again with a shorter sentence: that would be a constant up and down)
