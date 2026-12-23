@@ -4762,10 +4762,16 @@ try {
       assert(st.tool === 'inspect' && st.tab === 'Overview', JSON.stringify(st));
       assert(await said, 'the goal was not said');
       await page.keyboard.press('3');
+      const size = () => ev(() => window.app.settings.radius);
+      const small = await size();
+      for (let i = 0; i < 8; i++) await page.keyboard.press(']');
+      assert((await size()) > small, 'the eraser did not grow');
       await openDrawer();
       await page.getByRole('button', { name: 'Restart', exact: true }).click();
       await frames(3);
       assert((await ev(() => window.app.tool.id)) === 'inspect', 'after Restart the tool is still in the hand');
+      await page.keyboard.press('3');
+      assert((await size()) === small, `the eraser is as large as in the world before: ${await size()}`);
       await page.keyboard.press('Escape');
     });
     await check('one press leaves it, one press takes it back', async () => {
@@ -7442,6 +7448,8 @@ try {
     await check('a link with a meteor in it: the map is there when it falls, and a notice says what the sender did; after a reload that world goes on, and the log and the story still say who it was', async () => {
       const { ctx, p } = await openPage(390, 664, 'url', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
       page = p;
+      const hint = await ev(() => document.querySelector('.wl-say')?.textContent.trim());
+      assert(hint && !/keys/.test(hint), `on a phone that nobody has touched yet: "${hint}"`);
       await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
       const at = await ev(() => {
         const { app } = window;
