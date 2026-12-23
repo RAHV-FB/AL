@@ -301,6 +301,8 @@ export interface ToastOpts {
   action?: { label: string; run: () => void };
   /** A second button beside it. */
   also?: { label: string; run: () => void };
+  /** Screen readers have heard it already: it is only shown. */
+  quiet?: boolean;
 }
 
 /** At most one notice at a time: a new one replaces the one on screen. */
@@ -399,7 +401,7 @@ export class Toaster {
     this.cur = el;
     // Undo has its key; any other button is worth a mention
     const button = opts.action && opts.action.label !== 'Undo' ? `Button${opts.also ? 's' : ''}: ${opts.action.label}${opts.also ? `, ${opts.also.label}` : ''}.` : '';
-    this.say([opts.title, message, button].filter(Boolean).join(' '), kind === 'error');
+    if (!opts.quiet) this.say([opts.title, message, button].filter(Boolean).join(' '), kind === 'error');
     this.lastShown = performance.now();
     if (ms < Infinity) this.timer = window.setTimeout(dismiss, ms); // (a timer takes Infinity for 0)
     return dismiss;
