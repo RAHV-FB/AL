@@ -5,7 +5,10 @@ import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import type { Intervention, InterventionRecord, SimConfig } from '../src/sim/types';
 import { MAX_LINK, PUBLIC_URL, changesMade, changesOf, LinkError, linkRules, NO_WISHES, onGrid, otherRules, packLog, plainLink, readRecipe, readWishes, runLink, stopDayOf, unpackLog } from '../src/ui/link';
+import type { History } from '../src/ui/history';
+import { collectMarks } from '../src/ui/marks';
 import { whoDid } from '../src/ui/sender';
+import { wholeRun } from '../src/ui/timeline';
 import { changeLines, LEAD_TICKS, letterText, LinkShow, type Stage } from '../src/ui/linkshow';
 
 const PAGE = 'http://localhost:4173/AL/index.html?x=1#run=eden';
@@ -311,6 +314,13 @@ describe('a link shows what was done', () => {
     new LinkShow([meteor(200)]).goTo(sim);
     expect(whoDid(sim, ev, ev.message)).toMatch(/^The sender dropped a meteor/);
     expect(whoDid(sim, { tick: 205 }, 'You added 3 creatures.')).toBe('You added 3 creatures.');
+    const mark = (s: Simulation) => collectMarks(s).marks.find((m) => m.kind === 'you')!.text;
+    expect(mark(sim)).toMatch(/^The sender dropped a meteor/); // so do the marks of the charts and of the timeline,
+    const again = world([meteor(200)]);
+    again.run(100);
+    new LinkShow([meteor(200)]).goTo(again);
+    const end = { end: { state: sim.state }, path: [] } as unknown as History;
+    expect(mark(wholeRun(again, end))).toMatch(/^The sender dropped a meteor/); // also while an earlier moment is watched
     expect(sim.hash()).toBe(was);
   });
 

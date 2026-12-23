@@ -3236,6 +3236,27 @@ try {
       return `${r.n} stamps, ${r.notice}`;
     });
 
+    await check('Undo while a line of ground is drawn takes back the line; Escape after it takes back nothing more', async () => {
+      await fresh('eden', 12345, 40);
+      await ev(() => window.app.enqueue({ kind: 'addFood', x: 400, y: 300, radius: 40, amount: 5 }));
+      await ev(() => { for (let i = 0; i < 60; i++) window.app.sim.step(); });
+      await mapFocus();
+      await page.keyboard.press('7');
+      await campInMiddle();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('ArrowRight', { delay: 200 });
+      await frames(3);
+      const acts = () => ev(() => [window.app.sim.tick, new Set(window.app.sim.state.interventionLog.map((r) => r.intervention.kind)).size].join());
+      const line = await acts();
+      await page.keyboard.press('Control+z');
+      await frames(3);
+      const undone = await acts();
+      await page.keyboard.press('Escape');
+      await frames(3);
+      const after = await acts();
+      assert(line === '100,2' && undone === '100,1' && after === '100,1', `tick and kinds of action: ${line}; after Undo ${undone}; after Escape ${after}`);
+    });
+
     await check('a wall with one key at a time: Enter starts the line, the arrow keys draw it, Enter ends it, Escape takes it back; half a second later the aim says who is in the circle', async () => {
       await fresh('eden', 12345, 40);
       await mapFocus();
@@ -5366,6 +5387,36 @@ try {
       return all;
     });
 
+    await check('Undo at an earlier moment that is only watched leads back to the end of the world that is left, too', async () => {
+      const want = await meteorRun();
+      await ev(() => window.app.jumpTo(800));
+      await arrived();
+      await page.locator('.undo-btn').click();
+      assert((await tick()) === 700, `tick ${await tick()}`);
+      await page.locator('.toast', { hasText: 'what came after is gone too' }).getByRole('button', { name: /^Back to / }).click();
+      await frames(3);
+      const end = await look();
+      assert(end.tick === 1000 && end.hash === want.end, `back at tick ${end.tick}, or in another world`);
+    });
+
+    await check('a change on the way to a later moment stops the way for good: that moment is not in the new branch', async () => {
+      await meteorRun();
+      await ev(() => window.app.jumpTo(300));
+      await arrived();
+      const r = await ev(() => {
+        const a = window.app;
+        a.toggleBackMenu(false);
+        a.jumpTo(990);
+        a.enqueue({ kind: 'paintTerrain', x: 400, y: 300, radius: 20, terrain: 4, stroke: 1 });
+        return { trip: Boolean(a.trip), text: document.querySelector('.toast')?.innerText ?? '', undo: a.history.undoPoint?.label };
+      });
+      await clockBtn.click();
+      await ev(() => { window.app.jumpTo(100); window.app.enqueue({ kind: 'paintTerrain', x: 500, y: 300, radius: 20, terrain: 4, stroke: 2 }); });
+      const back = await page.locator('.tl-halt').innerText();
+      assert(!r.trip && /^Stopped on the way to day 2, .* because you changed this world\./.test(r.text) && !/Go on/.test(r.text) && r.undo, JSON.stringify(r));
+      assert(/Go on/.test(back), `the way back to an earlier moment can go on: "${back}"`);
+    });
+
     await check('a mark on the timeline leads to just before what happened; an action can be taken back from the panel', async () => {
       await meteorRun();
       await clockBtn.click();
@@ -6664,6 +6715,23 @@ try {
       await friend.ctx.close();
       assert(/They dropped a meteor on it on day 1\. Watch what happens\./.test(box) && !/12345/.test(box), box);
       assert(/The sender dropped a meteor here(: \d+ killed|\. Nobody was killed)\./.test(got.text) && got.x > 0.2 && got.x < 0.8 && got.y > 0.2 && got.y < 0.8, JSON.stringify(got));
+    });
+    await check('on a phone, Back closes the question of a link as Esc does: with its changes; a single step on the quick way ends it and its notice', async () => {
+      const { ctx, p } = await openPage(390, 664, 'url', '#run=eden&seed=7&rules=2&log=zq1YqU7Iy1FHKUbKKjlZKUdIxNzDQMdExsTDQMTEw0DEz0DHUMYyNrQUA', { hasTouch: true, isMobile: true });
+      page = p;
+      try {
+        await waitFor(() => document.querySelector('.modal.confirm') && history.state === 'over the map');
+        await ev(() => history.back());
+        await waitFor(() => !document.querySelector('.modal.confirm') && window.app.running);
+        const way = await ev(() => ({ waiting: window.app.sim.state.pendingReplay?.length, rushTo: window.app.rushTo, notice: document.querySelector('.toast')?.textContent ?? '' }));
+        await ev(() => window.app.stepOnce());
+        await frames(3);
+        const step = await ev(() => ({ running: window.app.running, rushTo: window.app.rushTo, notice: document.querySelector('.toast')?.textContent ?? '' }));
+        assert(way.waiting === 1 && way.rushTo > 0 && /^On the way to day 2\./.test(way.notice), JSON.stringify(way));
+        assert(!step.running && !step.rushTo && !step.notice, JSON.stringify(step));
+      } finally {
+        await ctx.close();
+      }
     });
     await check('"Start paused" and "Stop on day" come with a link', async () => {
       const { ctx, p } = await openPage(1280, 720, 'url', '#run=eden&seed=9&rules=2&paused=1&stop=3');

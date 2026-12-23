@@ -9,6 +9,7 @@ import { clockOfTick, dayOfTick, dayPosOfTick, dayTickLabel, dayTicks, plainText
 import { fill, fmtInt, fold, h, icon, isCoarsePointer, plural } from './dom';
 import type { History, RestorePoint, Trip } from './history';
 import { collectMarks, groupMarks, MARK_KINDS, MARK_LABELS, MARK_SHAPES, markWeight, shortText, type ChartMark, type MarkKind } from './marks';
+import { sameSender } from './sender';
 
 export interface TimeHost {
   readonly sim: Simulation;
@@ -40,7 +41,7 @@ export interface TimePanel {
   /** Call now and then while it shows. */
   update(): void;
   /** A trip was stopped on the way: said here, with a button to go on, until another moment is chosen. */
-  halt(text: string): void;
+  halt(text: string, on: boolean): void;
   /** Put the keyboard on "Pause on day". */
   toDay(): void;
   /** The control that takes keyboard focus. */
@@ -113,8 +114,9 @@ export function wholeRun(sim: Simulation, history: History): Simulation {
   }
   if (last === sim.state && events === last.events) return sim;
   const byId = new Map(tribes.map((t) => [t.id, t]));
-  const whole = { state: { ...last, events, tribes }, config: last.config, tick: last.tick, getTribe: (id: number) => byId.get(id), getAgent: () => undefined };
-  return whole as unknown as Simulation; // only read
+  const whole = { state: { ...last, events, tribes }, config: last.config, tick: last.tick, getTribe: (id: number) => byId.get(id), getAgent: () => undefined } as unknown as Simulation; // only read
+  sameSender(sim, whole);
+  return whole;
 }
 
 /** Whether the user did something in the run after the moment on screen. */
@@ -496,8 +498,8 @@ export function createTimePanel(host: TimeHost): TimePanel {
     get first() {
       return el.classList.contains('no-line') ? dayInput : range;
     },
-    halt(text) {
-      fill(halted, h('span', null, text), goOn);
+    halt(text, on) {
+      fill(halted, h('span', null, text), on ? goOn : null);
     },
     toDay() {
       const at = host.stopDay ? stopSet.querySelector('button')! : dayInput;
