@@ -282,15 +282,29 @@ function spread(sim: Simulation, src: Agent, cfgV: number): number {
 
 /** End an infection as the body itself does: healed of it, immune for a while, and counted as recovered. */
 export function recover(sim: Simulation, a: Agent): void {
+  endInfection(sim, a, DISEASE.immuneMin + sim.rng.next() * (DISEASE.immuneMax - DISEASE.immuneMin));
+}
+
+function endInfection(sim: Simulation, a: Agent, immuneTicks: number): void {
   a.infection = 0;
   a.virulence = 0;
   a.diseaseHp = undefined;
-  a.immuneTicks = Math.round(DISEASE.immuneMin + sim.rng.next() * (DISEASE.immuneMax - DISEASE.immuneMin));
+  a.immuneTicks = Math.round(immuneTicks);
   pushHistory(sim, a, 'Recovered from illness (immune for a while)');
   const c = sim.state.stats.counters;
   c.recoveries = (c.recoveries ?? 0) + 1;
   const ep = epidemicState(sim);
   if (ep.recovered !== undefined) ep.recovered++;
+}
+
+/**
+ * The user heals a sick creature (interventions.ts): the disease is over, with the immunity a recovery gives on
+ * average. No random draw, so that everybody else's luck stays what it was. Returns false when it was not ill.
+ */
+export function cure(sim: Simulation, a: Agent): boolean {
+  if (!(a.infection > 0)) return false;
+  endInfection(sim, a, (DISEASE.immuneMin + DISEASE.immuneMax) / 2);
+  return true;
 }
 
 /** Transmission, progression, recovery, immunity, disease deaths. */

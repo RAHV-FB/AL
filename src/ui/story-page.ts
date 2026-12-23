@@ -6,7 +6,7 @@ import './story.css';
 import type { Simulation } from '../sim/simulation';
 import { placeName } from '../sim/logtext';
 import { tribeColor, tribeMark, tribeMarkPath } from '../render/colors';
-import { trapTab } from './a11y';
+import { pageSpeaker, trapTab } from './a11y';
 import { clockOfTick, dayOfTick, dayPosOfTick } from './analytics';
 import type { App } from './app';
 import { nearestIndex } from './charts';
@@ -395,7 +395,8 @@ function openPaper(app: Host, sim: Simulation, doc: Doc): void {
   const scroll = h('div', { class: 'story-scroll', tabindex: 0, role: 'document', 'aria-label': doc.name }, doc.body, next);
   const bar = h('div', { class: 'story-bar', role: 'toolbar', 'aria-label': 'What to do with this page' });
   const layer = h('div', { class: 'story', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'story-title' }, bar, scroll);
-  const toaster = new Toaster(layer);
+  const speaker = pageSpeaker(layer); // the app's own is out of reach while this page is modal
+  const toaster = new Toaster(layer, (text, error) => (error ? speaker.alert(text) : speaker.say(text)));
   const say = (title: string, message = '', kind: 'info' | 'bad' = 'info') => toaster.show(message, { kind, title, timeout: 5000 });
 
   const made = new Map<boolean, Promise<Blob | null>>();

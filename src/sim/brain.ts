@@ -139,7 +139,7 @@ for (let k = 0; k < 7; k++) {
 }
 
 // ------------------------------------------------------------------ scratch (module-level, reused)
-const near: Agent[] = [];
+const near: Agent[] = []; // only its first entries are of this think (spatial.gather returns how many)
 /** combatPower of near[i] when the pre-pass needed it (out-group adults), else NaN (computed on demand). */
 const nearPow = new Float64Array(MAX_NEIGHBOURS * 2);
 const aggressors: Agent[] = [];
@@ -1219,10 +1219,10 @@ export function think(sim: Simulation, a: Agent): void {
   P.matingReady =
     adult && a.reproCooldown <= 0 && hunger < 0.6 && a.energy > 0.28 && hp > 0.35 && fertEff > 0.02 && !onRaid(a) && sim.canSpawn();
   let r = percR;
-  let n = sim.spatial.query(a.x, a.y, r, near, a).length;
+  let n = sim.spatial.gather(a.x, a.y, r, near, a);
   if (n > MAX_NEIGHBOURS) {
     r = percR * Math.sqrt(MAX_NEIGHBOURS / n);
-    n = sim.spatial.query(a.x, a.y, r, near, a).length;
+    n = sim.spatial.gather(a.x, a.y, r, near, a);
     if (n > MAX_NEIGHBOURS * 2) n = MAX_NEIGHBOURS * 2;
   }
   P.r = r;
@@ -2129,7 +2129,6 @@ export function think(sim: Simulation, a: Agent): void {
   const threatened = P.threat !== null || P.attacked || zoneDanger > 0.05 || action === 'attack';
   a.decisionCooldown = threatened ? 3 + rng.int(3) : 6 + rng.int(9);
 
-  near.length = 0;
   aggressors.length = 0;
   kids.length = 0;
   cands.length = 0;
