@@ -449,6 +449,11 @@ details[open] > .insp-sec-title::before {
   border-top: 0;
   padding-top: 4px;
 }
+/* also the first that is not hidden (a goal's line and a comparison stand before it) */
+.an-root > .an-block:nth-child(1 of :not([hidden])) {
+  border-top: 0;
+  padding-top: 4px;
+}
 .an-h {
   margin: 0 0 8px;
   font-size: 0.8125rem;
@@ -1453,7 +1458,9 @@ span.insp-person {
   .insp-story .insp-person::after {
     content: '';
     position: absolute;
-    inset: -8px -3px;
+    inset: -8px auto -8px 50%;
+    width: max(44px, 100% + 6px);
+    transform: translateX(-50%);
   }
   /* iOS zooms the page into a text box with smaller text */
   .ev-search {

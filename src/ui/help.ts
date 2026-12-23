@@ -27,7 +27,7 @@ const KEY_ALWAYS: KeyEntry[][] = [
   [[dot(4.4), 'Creature, colored by tribe', 'Small dots are young ones.']],
   [[dot(2.6, `<circle cx="14" cy="8" r="6.4" stroke="${PAL.ochre}" stroke-width="2.2"/>`), 'Selected creature', 'All about it is in the Creature tab.']],
   [[svg(`<circle cx="14" cy="8" r="6.8" stroke="${PAL.text}" stroke-opacity="0.8" stroke-dasharray="3 2.5"/>`), 'How far it can see']],
-  [[dot(3.4, `<circle cx="14" cy="8" r="6.2" stroke="${INFECTED_COLOR}" stroke-width="1.6"/>`), 'Sick creature', 'It can infect others until it recovers or dies.']],
+  [[dot(3.4, `<circle class="mk-sick" cx="14" cy="8" r="6.2" stroke="${INFECTED_COLOR}" stroke-width="1.6"/>`), 'Sick creature', 'It can infect others until it recovers or dies. Up close its ring is dashed.']],
   [
     [dot(1.9, `<circle cx="9" cy="8" r="4.6" stroke="${LIFE_COLORS.birth}" stroke-width="1.6"/>`, 9), 'Born'],
     [svg(`<circle cx="9" cy="8" r="2.8" fill="${LIFE_COLORS.death}"/><circle cx="9" cy="8" r="5" stroke="${LIFE_COLORS.death}" stroke-width="1.2"/>`, 18), 'Died'],
@@ -75,8 +75,9 @@ function keyList(lines: KeyEntry[][], more: boolean): HTMLElement {
   );
 }
 
-/** Help sections shown above the list of controls. `onFour`: show the four first things to try again (welcome.ts). */
-export function helpGuide(onFour: () => void): HTMLElement {
+/** Help sections shown above the list of controls. `onFour`: show the four first things to try again (welcome.ts); when they have to wait it returns what to say here. */
+export function helpGuide(onFour: () => string): HTMLElement {
+  const wait = h('b', { class: 'help-wait', role: 'status' });
   const p = (...c: (string | HTMLElement)[]) => h('p', { class: 'help-p' }, ...c);
   const li = (b: string, text: string) => h('li', null, h('b', null, b), forPointer(text));
   const b = (t: string) => h('b', null, t);
@@ -110,7 +111,7 @@ export function helpGuide(onFour: () => void): HTMLElement {
       h(
         'ul',
         { class: 'help-list' },
-        h('li', null, b('Start small: '), h('button', { type: 'button', class: 'link help-four', onclick: onFour }, 'Show the four things to try'), ' at the bottom of the map. You meet someone, help someone, drop a meteor and build a wall.'),
+        h('li', null, b('Start small: '), h('button', { type: 'button', class: 'link help-four', onclick: () => void (wait.textContent = onFour()) }, 'Show the four things to try'), ' at the bottom of the map. You meet someone, help someone, drop a meteor and build a wall. ', wait),
         li('Meet a creature: ', 'click a dot to see what it is doing and why, and who its family is. Double-click it to follow it around. Give it a star, and you are told what happens to it.'),
         li('Speed up time: ', 'press the speed at the top (1x) to choose a faster one, then watch the Population chart in the Overview tab.'),
         li('Watch evolution: ', 'in Overview, open More charts, then Genes, to see traits change from one generation to the next. Enlarge makes a chart as large as the window.'),

@@ -614,7 +614,7 @@ export interface ChronicleState {
   lastHalfTick: number;
   /** Largest population size announced so far ("reached 250 for the first time"). */
   sizeSaid?: number;
-  /** Evolution: signed steps announced per gene, and the tick of the sample they are counted from. */
+  /** Evolution: per gene the change told last (signed, in points out of 100), and the tick of the sample it is counted from. */
   geneSteps?: number[];
   geneSince?: number;
 }

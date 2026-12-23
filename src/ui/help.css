@@ -23,6 +23,8 @@
 .mk-far { margin: 6px 0 0; color: var(--muted); line-height: 1.4; }
 .mk-near, .map-key.near .mk-far { display: none; }
 .map-key.near .mk-near { display: block; }
+/* as on the map: up close the ring of a sick creature is dashed (AgentPainter.draw) */
+.map-key.near .mk-sick { stroke-dasharray: 4 2.49; }
 .mk-more { margin-top: 6px; }
 
 /* ---------------------------------------------------------------- Help */

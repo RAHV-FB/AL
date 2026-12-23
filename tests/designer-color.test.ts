@@ -1,17 +1,19 @@
-/** Add creatures: the dot beside "Tribe" has the color the simulation will really give the group (designer.ts). */
+/** Add creatures: the dot beside "Tribe" has the color the simulation will really give the group (designer.ts), and what its members say about the founding. */
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import { applyIntervention } from '../src/sim/interventions';
 import { NONE, TERRAIN } from '../src/sim/types';
 import { groupColor } from '../src/ui/designer';
+import { creatureStory } from '../src/ui/story';
 import { EMPTY } from './crowded-world';
 
+const make = (config = {}): Simulation => {
+  const sim = Simulation.create({ scenario: EMPTY, seed: 1, config: { worldWidth: 60, worldHeight: 60, disasterRate: 0, ...config } });
+  sim.state.world.terrain.fill(TERRAIN.Grass);
+  return sim;
+};
+
 describe('the color of a new group', () => {
-  const make = (config = {}): Simulation => {
-    const sim = Simulation.create({ scenario: EMPTY, seed: 1, config: { worldWidth: 60, worldHeight: 60, disasterRate: 0, ...config } });
-    sim.state.world.terrain.fill(TERRAIN.Grass);
-    return sim;
-  };
   const place = (sim: Simulation, tribe: 'new' | 'none' | number, hue: number, x = 200): void =>
     applyIntervention(sim, { kind: 'spawn', x, y: 200, count: 2, radius: 20, template: { hue, spread: 0 }, tribe });
 
@@ -42,5 +44,20 @@ describe('the color of a new group', () => {
     expect(groupColor(off, 'new', 0.25)).toEqual({ tribe: false, hue: 90 });
     place(off, 'new', 0.25);
     expect(off.state.agents.at(-1)!.tribeId).toBe(NONE);
+  });
+});
+
+describe('the story of a group that founds a tribe', () => {
+  it('has one founder, the one the tribe remembers; the others helped, and nobody claims to have been here before', () => {
+    const sim = make();
+    sim.state.tick = 3 * sim.config.dayLength;
+    applyIntervention(sim, { kind: 'spawn', x: 200, y: 200, count: 4, radius: 20, tribe: 'new', tribeName: 'Testers' });
+    const founder = sim.getAgent(sim.state.tribes[0].founderId)!;
+    expect(sim.state.agents).toHaveLength(4);
+    for (const a of sim.state.agents) {
+      const [came, ...rest] = creatureStory(sim, a.id)!.entries.map((e) => `${e.day}: ${e.text}`);
+      expect(came).toMatch(/^4: Came into this world, /);
+      expect(rest).toEqual([a === founder ? '4: Founded the Testers.' : `4: Helped ${founder.name} found the Testers.`]);
+    }
   });
 });

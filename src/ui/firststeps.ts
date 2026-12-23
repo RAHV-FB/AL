@@ -217,14 +217,14 @@ export function helpedText(name: string, was: Needs, is: Needs): string {
   return `${name}'s ${went.join(' and its ')}.${cured ? ' It is no longer ill.' : was.ill ? ' It is still ill.' : ''}`;
 }
 
-/** How it goes some time after the help: "Half a day later, Tithfum is 23% hungry and has 100% of its health." */
+/** How it was some time after the help: "Half a day later, Tithfum was 23% hungry and had 100% of its health." */
 export function laterText(sim: Simulation, id: AgentId, name: string, ticks: number): string {
   const a = sim.getAgent(id);
   if (!a) return `${name}${fateText(sim, id).slice(2)}`;
   const days = ticks / Math.max(1, sim.config.dayLength);
   const when = days < 0.75 ? 'Half a day later' : days < 1.5 ? 'A day later' : `${fmtInt(Math.round(days))} days later`;
   const n = needsOf(a);
-  return `${when}, ${name} is ${n.hunger}% hungry and has ${n.health}% of its health.${n.ill ? ' It is ill.' : ''}`;
+  return `${when}, ${name} was ${n.hunger}% hungry and had ${n.health}% of its health.${n.ill ? ' It was ill.' : ''}`;
 }
 
 // ================================================================ drop a meteor
