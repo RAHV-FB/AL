@@ -179,7 +179,7 @@ export function judge(sim: Simulation): GoalState['end'] {
  * (the way there is played without judging). A goal the user has left stays left, except in a world that was left and
  * is returned to (`returning`).
  */
-export function carryGoal(from: Simulation, to: Simulation, returning: boolean): void {
+export function carryGoal(from: Pick<Simulation, 'state'>, to: Simulation, returning: boolean): void {
   const g = from.state.goal;
   if (g) {
     const at = (to.state.goal ??= { id: g.id, first: g.first });
