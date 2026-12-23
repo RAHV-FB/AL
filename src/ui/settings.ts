@@ -123,7 +123,7 @@ export function buildSettings(app: App): SettingsDrawer {
       restartTyped();
     }
   });
-  const replayLabel = h('span', null, 'Replay my interventions');
+  const replayLabel = h('span', null, 'Replay my actions');
   const replayBtn = h(
     'button',
     {
@@ -262,7 +262,7 @@ export function buildSettings(app: App): SettingsDrawer {
     if (log !== shownLog) {
       shownLog = log;
       const n = countActions(replayLog(sim.state));
-      replayLabel.textContent = n ? `Replay my interventions (${fmtInt(n)})` : 'Replay my interventions';
+      replayLabel.textContent = n > 1 ? `Replay my ${fmtInt(n)} actions` : n ? 'Replay my action' : 'Replay my actions';
       replayBtn.toggleAttribute('disabled', n === 0);
     }
     if (document.activeElement !== seedInput && seedInput.dataset.seed !== String(cfg.seed)) {
