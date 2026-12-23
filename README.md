@@ -25,6 +25,7 @@ The app is written in TypeScript with Vite and Canvas 2D and has no runtime depe
 | Preview the production build | `npm run preview` |
 | Simulation benchmark | `npm run bench` |
 | Balance report (a per-day table for each preset) | `npm run balance` |
+| Measure all experiments at the same time, as one table | `npm run measure` |
 | Browser smoke test and screenshot | `npm run build && npm run smoke:browser` |
 | Drive every UI control in a real browser | `npm run build && npm run audit:ui` |
 
@@ -134,10 +135,9 @@ The side panel has three tabs:
 The Settings drawer holds:
 
 - World rules: toggles for overgrazing, seasons, day/night and tribes, and under More settings the 12 sliders defined by `PARAM_SPECS` in `src/sim/config.ts` (mutation rate, mutation size, reproduction rate, plant regrowth, food capacity, environmental harshness, random disasters, disease virulence, aggression bias, cooperation bias, mate compatibility and population cap), with a button that resets them to the experiment's values. Each change is recorded as an intervention, so it replays deterministically.
-- This run: the seed box, Restart (from the beginning with that seed, without your interventions), New seed, and Replay my interventions (restart and re-apply them at the ticks you made them). Its label counts them; a brush stroke or one drag of a slider counts as one.
-- Save and load: save the world as a JSON file in your Downloads folder (named by experiment, seed, day and tick, such as `artificial-life_eden_seed12345_day18_t6949.json`), or load one, and export the time series or the creatures as CSV (see [Exporting data](#exporting-data)).
 - This run: the seed box, Restart (from the beginning with that seed, without your interventions), New seed, Replay my interventions (restart and re-apply them at the ticks you made them), and Copy a link to this run (see [Controls](#controls)). A link holds up to 8,000 characters; when you did more than fits, the app says so and offers the plain link and a save file instead.
-- Save and load: save the world as a JSON file, or load one, and export the time series or the creatures as CSV (see [Exporting data](#exporting-data)).
+- The number on Replay my interventions counts what you did in this run; a brush stroke or one drag of a slider counts as one.
+- Save and load: save the world as a JSON file in your Downloads folder (named by experiment, seed, day and tick, such as `artificial-life_eden_seed12345_day18_t6949.json`), or load one, and export the time series or the creatures as CSV (see [Exporting data](#exporting-data)).
 - Notices: pop-up notices for wars, tribes dying out, epidemics, big disasters and population crashes, and for what happens to [your tribe](#my-tribe).
 - Performance: ticks and frames per second.
 
@@ -182,7 +182,7 @@ Agents also have:
 - an emergent role (forager, warrior, caretaker or explorer), chosen by comparative advantage
 - a personal life log of up to 20 entries (brawls make way for milestones). When it dies, the log stays with its lineage record, together with its genes, role, skills, lifetime counts and closest friends and enemies
 
-Agents die of starvation, old age, combat, disease or disasters, or when you remove them.
+Agents die of starvation, old age, combat, disease or disasters, or when you remove or kill them.
 
 ### Navigation and migration
 
@@ -296,7 +296,7 @@ src/
   ui/              app shell and frame loop, start screen, top bar, tools and their options, Layers menu, Settings, side panel (Overview, Creature, Events), population designer, charts;
                    history.ts (undo and restore points), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker), lab.ts, lab-data.ts and lab-run.ts (the experiment repeated in other worlds, run in workers), link.ts and share.ts (a run as a link)
 tests/             vitest (node): a unit test per module plus smoke, determinism, invariants, long-run, perf, balance and spec tests
-scripts/           QA helpers and the Playwright browser smoke test
+scripts/           QA helpers, the Playwright browser smoke test and UI audit, and the measuring of the experiments
 release/           committed single-file build (artificial-life.html)
 docs/              REQUIREMENTS.md, VERIFICATION.md, screenshot.png
 ```
@@ -315,7 +315,7 @@ The tick order in `simulation.ts` is fixed, for determinism:
 10. statistics sampling
 11. `tick++`
 
-The UI changes the world only through `sim.enqueue(intervention)`. The intervention is applied, and recorded with its tick, at the start of the next tick.
+The UI changes the world only through `sim.enqueue(intervention)`. The intervention is applied, and recorded with its tick, at the start of the next tick; while the world is paused it is applied at once, and the clock stands still.
 
 Derived indexes (`agentById`, `tribeById`, `lineageById` and the spatial hash) live on the `Simulation` object, outside `SimState`, and are rebuilt on load. `LIMITS` in `src/sim/constants.ts` caps every long-lived array: events, lineage, stat samples, tribes, the intervention log, and each agent's relationships, children, history and memories.
 
@@ -323,8 +323,9 @@ Derived indexes (`agentById`, `tribeById`, `lineageById` and the spatial hash) l
 
 The same seed and the same interventions at the same ticks give the same simulation. Random disasters draw from a separate stream, so an intervention does not change which random disasters come (see [Disasters and disease](#disasters-and-disease)). `Simulation.hash()` fingerprints the state, and `tests/determinism.test.ts` checks it at several checkpoints.
 
-Your interventions, parameter changes included, are recorded with their ticks in `state.interventionLog`. Replay my interventions recreates the run from the scenario and seed, then re-applies the log at the original ticks. While a replay is still going on, a new replay also repeats what has not happened again yet, together with what you added meanwhile.
 Your interventions, parameter changes included, are recorded with their ticks in `state.interventionLog`. Replay my interventions recreates the run from the scenario and seed, then re-applies the log at the original ticks. A link to a run (`src/ui/link.ts`) holds the same log, packed with the browser's own `CompressionStream`; reading one is reading untrusted input, so it goes through the same checks as a save file and is refused as a whole when any part of it is damaged (`tests/link.test.ts`).
+
+While a replay is still going on, a new replay also repeats what has not happened again yet, together with what you added meanwhile.
 
 A save file is a JSON snapshot of `SimState`, tagged with `"format": "artificial-life-save"` and a `version` (`SAVE_VERSION`, now 2). Typed arrays are base64-encoded, and NaN and ±Infinity are tagged. Files of version 1 still load. The version also stands for the rules: a run that an older version started remembers it, and when you replay or restart it, the app says that the rules have changed since and that the run will go another way.
 
@@ -332,7 +333,7 @@ Loading treats the file as untrusted. The loader enforces a size limit, checks t
 
 Undo, going back in time and the comparison use restore points: exact copies of `SimState`, both random streams included, taken before each of your actions and at the start of each day (`src/ui/history.ts`). A restored copy goes through the same validation as a save file (`simFromClone` in `src/sim/persistence.ts`).
 
-Saving, loading and continuing gives the same simulation as never saving, event log included. The save holds the epidemic and diplomacy bookkeeping, the interventions not yet applied, an unfinished "replay my interventions" and the brush stroke logged last, so that a save made while you paint goes on in the same log entry. `tests/determinism.test.ts`, `tests/persistence.test.ts` and `tests/lead-*.test.ts` cover this.
+Saving, loading and continuing gives the same simulation as never saving, event log included. The save holds the epidemic and diplomacy bookkeeping, the interventions not yet applied, an unfinished "replay my interventions" and the brush stroke logged last, so that a save made while you paint goes on in the same log entry. `tests/save-*.test.ts`, `tests/determinism.test.ts`, `tests/persistence.test.ts` and `tests/lead-*.test.ts` cover this.
 
 Replays are bit-exact within the same build and JavaScript engine. World generation uses only IEEE-exact arithmetic, but the simulation calls `Math.sin`, `Math.exp` and similar functions, which may round differently in the last bit on another engine. A replay can therefore drift slightly across browsers.
 
@@ -342,7 +343,7 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | --- | --- |
 | `tests/<module>.test.ts` | unit tests for brain, genetics, lifecycle, ecology, social, disease, disasters, world, interventions, stats, persistence and presets |
 | `tests/smoke.test.ts` | every preset runs 1,500 ticks without throwing or producing NaN |
-| `tests/preset-dynamics.test.ts` | experiments do what they promise: Civilization Collapse booms below its cap, starves after the day-8 drought and recovers; Garden of Eden reaches its cap with old age as the main cause of death |
+| `tests/preset-dynamics.test.ts` | experiments do what they promise: Civilization Collapse booms below its cap, starves after the drought of day 9 and recovers; Garden of Eden reaches its cap with old age as the main cause of death |
 | `tests/determinism.test.ts` | the same seed gives the same hashes and a different seed different ones; the intervention log replays; save, load and continue matches; no `Math.random` |
 | `tests/invariants.test.ts` | 3,000 ticks per preset plus an intervention barrage, checked every 25 ticks: finite numbers, vitals in range, passable positions, unique ids, consistent indexes and tribe references, pruned relationships, world food and fertility ranges, the population cap and the log caps |
 | `tests/longrun.test.ts`, `tests/longrun-2.test.ts` | 20,000 ticks on two presets, one per file so they run in parallel (shared checks in `tests/longrun-run.ts`): population, state arrays and retained heap all stay bounded |
@@ -361,12 +362,20 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | `tests/eco-*.test.ts` | ecology audit regressions: spatial cold snaps, regrowth from grazed land, the breeding range gate, seasonal stability, stats records |
 | `tests/ui-*.test.ts` | UI logic: which tribe is yours, its place and the causes in the news about it, brush previews match applied radii, day labels match the clock, contrast tokens, the Overview tab's sentences match the simulation state, the marks on the charts match what happened, and the accessibility helpers (roving focus keys, throttled event announcements, chart text alternatives) |
 | `tests/lead-*.test.ts` | save/load continuity: mid-replay saves, pending interventions, diplomacy and epidemic event logs |
+| `tests/save-*.test.ts`, `tests/inputs-load.test.ts` | nothing is lost by saving: in every experiment the whole state, field by field, is the same after a save file, a restore point and a world kept in the browser, and still the same 150 ticks later, also in the middle of a replay or a brush stroke; a file that version 1 of the format wrote still loads; damaged and hostile files are repaired or refused in plain words, and what was loaded then runs |
+| `tests/ui-replay.test.ts` | what Replay my interventions repeats, how many actions that is, and the notice after loading |
+| `tests/history.test.ts`, `tests/compare.test.ts`, `tests/lab.test.ts` | Undo and going back give the exact world, the comparison with a world without your action, and the experiment repeated in other worlds with its statistics |
+| `tests/stats-history.test.ts`, `tests/export-values.test.ts` | thinning old statistics loses no birth or death, epidemics are counted, and every number and name in the two CSVs is the one in the state |
+| `tests/events-signal.test.ts`, `tests/story*.test.ts`, `tests/lifelog.test.ts` | the event log and the life stories: one entry for a brush stroke, true numbers when a disaster or a plague ends, and what is kept about the dead |
+| `tests/camp-labels.test.ts`, `tests/disaster-fx.test.ts`, `tests/map-colors.test.ts`, `tests/motion.test.ts`, `tests/pick.test.ts`, `tests/redraw.test.ts`, `tests/tribe-palette.test.ts`, `tests/names.test.ts` | the map: places for tribe names, disaster marks, colors that stay apart for color-blind viewers, gliding between ticks, which creature a click means, edits shown while paused; and names without blocked words |
+| `tests/ci-parts.test.ts` | the parts into which CI splits the tests hold every test file exactly once |
 | `tests/sim-robustness.test.ts` | edge cases: a scheduled event's repeat must be a whole number of ticks (as in save files), at most 64 living tribes, territory for tribe ids past 32,767 (and older saves with 16-bit territory still load), random disasters never centred on an agent that died this tick |
 | `tests/agent-shape.test.ts` | performance guard: live, routed, migrating and loaded agents all share createAgent's fast V8 hidden class (needs `--allow-natives-syntax`, set in `vitest.config.ts`) |
 | `tests/tribe-books.test.ts` | the books of each tribe against recounts of the world in a small warlike run, how a tribe ended, old and damaged saves, and that a run without the books is the same run |
 | `tests/raid-*.test.ts` | raids and old rivalries: raid treks hold through the night and turn for home when the raid is over, raids are valued by walking distance, children stay home and raiders do not court, old rivalries cool slowly and pass to daughter tribes, raiders neither drag their camp nor split off, and raid treks and rivalries are saved, repaired on load and covered by `hash()`. In Two Civilizations with seed 42 the peoples start at war, raiders cross the river at least 10 times within 12 days (the first within 3 days), plunder the foragers at least 3 times and both peoples survive, and a save taken mid-raid continues identically |
 | `tests/route-planning.test.ts` | route planning: regions, A* through the only ford (every leg walkable), unreachable goals, the per-tick budget, crossing to the far bank, re-planning after a ford is painted over, thin walls near the goal, diagonal walls, a maze crossed with partial routes, starving migrants trekking to a lush far bank on 3 seeds (12 of 12 cross on each, 0 without routing), routes kept through land-to-land repaints, one agent shape, routes in saves, Plague Island routing |
-| `scripts/ui-audit.mjs` | Playwright: drives the built app like a user, from the start screen through the top bar, every tool and its options, whole-map disasters, Layers, zoom, the hover card, the keyboard, the Overview, Agent and Events tabs, Settings, save and load, and notices, and asserts a real effect for each control. It also checks the layout at 1280×720, 1440×900 and 1920×1080, text contrast, the design rules (no gradients, glass, blur, glows or all-caps text, on the page or on the map) and the frame rate with about 1000 agents |
+| `scripts/ui-audit.mjs` | Playwright: drives the built app like a user, from the start screen through the top bar, every tool and its options, whole-map disasters, Layers, zoom, the hover card, the keyboard, the Overview, Creature and Events tabs, Settings, save and load, and notices, and asserts a real effect for each control. It also checks the layout at 1280×720, 1440×900 and 1920×1080, text contrast, the design rules (no gradients, glass, blur, glows or all-caps text, on the page or on the map) and the frame rate with about 1000 agents |
+| `scripts/measure-presets.mjs` | runs every experiment at the same time and prints one Markdown table for `docs/VERIFICATION.md`: the population after 6 and 12 days, its peak and the lowest point after it, whether the cap was reached, tribes, deaths by cause and the genes that changed, with the seeds, days and commit it used. `npm run measure -- --seeds 42,7 --days 30 --only fittest,two-civs` changes what is measured |
 | `scripts/browser-smoke.mjs` | loads `dist/index.html` (or `--file`, `--url`) in headless Chromium, picks Two Civilizations on the start screen, starts it, opens a creature in the Creature tab and saves a 1440×900 screenshot to `docs/screenshot.png`, then tries the transport controls and a few shortcuts. It fails on console or page errors, failed requests, a blank map, a world that runs before Start, or a run that does not start |
 
 Vitest hides the console output of passing tests. Add `--silent=false` to see the reports:
