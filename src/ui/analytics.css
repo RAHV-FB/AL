@@ -1025,22 +1025,26 @@ span.insp-person {
 }
 .ev-line {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) 14px;
-  gap: 8px;
+  grid-template-columns: 18px minmax(0, 1fr) 24px;
+  gap: 4px 8px;
   align-items: start;
-  width: 100%;
-  margin: 0;
   padding: 6px 4px 6px 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
 }
-.ev-icon,
-.ev-where {
+.ev-icon {
   color: var(--_faint);
   margin-top: 2px;
+}
+.ev-where {
+  align-self: stretch;
+  display: flex;
+  justify-content: center;
+  margin: -6px -4px -6px 0;
+  padding: 8px 0 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--_faint);
+  cursor: pointer;
 }
 .ev-ic {
   display: block;
@@ -1067,9 +1071,17 @@ span.insp-person {
 .ev-jump .ev-line:hover .ev-where {
   color: var(--_accent);
 }
-.ev-jump .ev-line:focus-visible {
+/* on a name the click opens its page: the row no longer offers the map */
+.ev-jump .ev-line:has(.name-link:hover) {
+  background: none;
+}
+.ev-jump .ev-line:has(.name-link:hover) .ev-where {
+  color: var(--_faint);
+}
+.ev-where:focus-visible {
   outline: 2px solid var(--_ochre);
   outline-offset: -1px;
+  color: var(--_accent);
 }
 .ev-s-good .ev-icon {
   color: var(--_good);
@@ -1132,6 +1144,10 @@ span.insp-person {
     min-width: 44px;
   }
   .ev-note .link {
+    min-height: 44px;
+  }
+  .ev-jump .ev-line {
+    grid-template-columns: 18px minmax(0, 1fr) 44px;
     min-height: 44px;
   }
   /* iOS zooms the page into a text box with smaller text */

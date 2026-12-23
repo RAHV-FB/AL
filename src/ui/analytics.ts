@@ -18,6 +18,7 @@ import {
   HIST_BINS,
   NONE,
   type ActionKind,
+  type AgentId,
   type DeathCause,
   type Disaster,
   type DisasterKind,
@@ -40,6 +41,7 @@ import { createMarkList, renderMarkKey, type EventMark } from './marklist';
 import { collectMarks, shortText } from './marks';
 import { isMine } from './mytribe';
 import type { MineButton } from './mytribeview';
+import { eventLine, linkNames, writeLine, type NameOpener } from './namelinks';
 
 export interface AnalyticsPanel {
   /** Refresh from the simulation (called a few times a second by the app; cheap when nothing changed). */
@@ -51,6 +53,8 @@ export interface AnalyticsPanelOptions {
   onJump?(x: number, y: number): void;
   /** Open the page of a tribe, or the list of all tribes, also those that are gone (NONE). */
   onTribe?(id: TribeId): void;
+  /** Open the record of a creature named in a sentence. */
+  onAgent?(id: AgentId): void;
   /** Colour the creatures on the map by a gene (index into GENES): the evolution headline's "Show on the map". */
   onShowGene?(gene: number): void;
   /** Short confirmation (e.g. after an export download). */
@@ -471,18 +475,31 @@ export function lastDayFlows(sim: Simulation): { births: number; deaths: number;
   return { births, deaths, fromTick: first.tick, fromPopulation: founding, sinceStart: true };
 }
 
+/** A sentence about now: with the tribes and creatures it names, or the event it retells, for links to their pages. */
+export interface NowSentence {
+  text: string;
+  tribes?: TribeId[];
+  agents?: AgentId[];
+  event?: SimEvent;
+}
+
+/** The sentences of nowSentences(), as plain text. */
+export function describeNow(sim: Simulation): string[] {
+  return nowSentences(sim).map((l) => l.text);
+}
+
 /**
  * Three to six short plain sentences about what is happening now, from the simulation's real state only:
  * the population and its tribes, the change over the last day, food against what the land can hold and
  * feed, wars, disease, disasters under way and the latest major event. A sentence is left out when its
  * data is missing (no samples yet, a single tribe, nobody sick, ...).
  */
-export function describeNow(sim: Simulation): string[] {
+export function nowSentences(sim: Simulation): NowSentence[] {
   const s = sim.state;
   const tick = s.tick;
   const dl = dayLenOf(sim);
-  const lines: { order: number; prio: number; text: string }[] = [];
-  const add = (order: number, prio: number, text: string) => lines.push({ order, prio, text });
+  const lines: ({ order: number; prio: number } & NowSentence)[] = [];
+  const add = (order: number, prio: number, text: string, who: Omit<NowSentence, 'text'> = {}) => lines.push({ order, prio, text, ...who });
   const { pop, loners, infected, members } = census(sim);
   const tribes = members.size;
 
@@ -540,11 +557,11 @@ export function describeNow(sim: Simulation): string[] {
     const pair = (p: [TribeId, TribeId]) => `${name(p[0])} and ${name(p[1])}`;
     wars.sort((a, b) => size(b) - size(a));
     alliances.sort((a, b) => size(b) - size(a));
-    if (wars.length === 1) add(3, 2, `${pair(wars[0])} are at war.`);
-    else if (wars.length === 2) add(3, 2, `${pair(wars[0])} are at war, and so are ${pair(wars[1])}.`);
-    else if (wars.length > 2) add(3, 2, `${wars.length} pairs of tribes are at war, among them ${pair(wars[0])}.`);
-    else if (alliances.length === 1) add(3, 7, `No tribes are at war; ${pair(alliances[0])} are allies.`);
-    else if (alliances.length > 1) add(3, 7, `No tribes are at war; ${alliances.length} pairs are allies, among them ${pair(alliances[0])}.`);
+    if (wars.length === 1) add(3, 2, `${pair(wars[0])} are at war.`, { tribes: wars[0] });
+    else if (wars.length === 2) add(3, 2, `${pair(wars[0])} are at war, and so are ${pair(wars[1])}.`, { tribes: [...wars[0], ...wars[1]] });
+    else if (wars.length > 2) add(3, 2, `${wars.length} pairs of tribes are at war, among them ${pair(wars[0])}.`, { tribes: wars[0] });
+    else if (alliances.length === 1) add(3, 7, `No tribes are at war; ${pair(alliances[0])} are allies.`, { tribes: alliances[0] });
+    else if (alliances.length > 1) add(3, 7, `No tribes are at war; ${alliances.length} pairs are allies, among them ${pair(alliances[0])}.`, { tribes: alliances[0] });
     else add(3, 7, 'No tribes are at war.');
   }
 
@@ -593,12 +610,12 @@ export function describeNow(sim: Simulation): string[] {
   if (latest && latest.message) {
     // a scripted note already starts with its day ("Day 4: a dry season ..."): say the day once, from the clock
     const msg = plainText(latest.message.trim()).replace(/^Day \d+\s*[:,.]\s*/i, '');
-    add(6, 6, `Day ${dayOfTick(sim, latest.tick)}: ${/[.!?]$/.test(msg) ? msg : `${msg}.`}`);
+    add(6, 6, `Day ${dayOfTick(sim, latest.tick)}: ${/[.!?]$/.test(msg) ? msg : `${msg}.`}`, { event: latest });
   }
 
   // at most six: drop the least important first, keep the reading order
   const keep = [...lines].sort((a, b) => a.prio - b.prio).slice(0, 6);
-  return keep.sort((a, b) => a.order - b.order).map((l) => l.text);
+  return keep.sort((a, b) => a.order - b.order);
 }
 
 // ------------------------------------------------------------------ DOM helpers
@@ -760,7 +777,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const nowB = block('Now', 'an-now');
   const nowText = h('div', 'an-now-text');
   nowB.body.append(nowText);
-  let nowKey = '';
+  const names: NameOpener = { onTribe: (id) => opts.onTribe?.(id), onAgent: (id) => opts.onAgent?.(id) };
 
   // --- how they're changing (evolution headline; each changed trait opens its Genes chart)
   const evoB = block("How they're changing", 'an-evo');
@@ -1049,18 +1066,19 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   let landShare = '';
   let landTitle = '';
 
+  /** The sentences are patched in place, so a name in one of them keeps its button while it is pressed. */
   function updateNow(s: Simulation): void {
-    let lines: string[] = [];
+    let lines: NowSentence[] = [];
     try {
-      lines = describeNow(s);
+      lines = nowSentences(s);
     } catch {
       lines = [];
     }
-    const key = lines.join('\n');
-    if (key === nowKey) return;
-    nowKey = key;
-    nowText.textContent = '';
-    for (const l of lines) nowText.append(h('p', '', l));
+    lines.forEach((l, i) => {
+      const p = (nowText.children[i] as HTMLElement | undefined) ?? nowText.appendChild(h('p'));
+      writeLine(p, l.event ? eventLine(s, l.event, l.text) : linkNames(s, l.text, l.agents ?? [], l.tribes ?? []), names);
+    });
+    while (nowText.childElementCount > lines.length) nowText.lastElementChild!.remove();
   }
 
   function updateKeys(s: Simulation): void {

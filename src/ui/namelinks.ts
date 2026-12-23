@@ -1,7 +1,7 @@
 // OWNER: tribe pages. Names of tribes and creatures in a sentence as links to their pages. A sentence is a list of
 // pieces, and a piece that is a name carries the id it stands for. The first half has no DOM, so it runs in Node.
 import type { Simulation } from '../sim/simulation';
-import { NONE, type AgentId, type SimEvent, type TribeId } from '../sim/types';
+import { NONE, type AgentId, type SimEvent, type Tribe, type TribeId } from '../sim/types';
 
 /** A part of a sentence. With an id it is the name of that tribe or creature. */
 export interface Piece {
@@ -63,7 +63,7 @@ function whole(text: string, from: number, to: number): boolean {
 /**
  * The names in an event's sentence. A creature is found by the ids the event carries, in the order it names them, so
  * two creatures of one name are told apart and a name without an id stays plain text. A tribe is found the same
- * way, or by its name when no other tribe on record is called that and it existed at the time.
+ * way, or as "the Wolf Pack" when no other tribe on record is called that and it existed at the time.
  */
 export function eventLine(sim: Simulation, ev: SimEvent, text = ev.message): Line {
   const agents = [...(ev.agentId === undefined ? [] : [ev.agentId]), ...(ev.agents ?? [])];
@@ -71,8 +71,11 @@ export function eventLine(sim: Simulation, ev: SimEvent, text = ev.message): Lin
   return linkNames(sim, text, agents, tribes, ev.tick);
 }
 
-/** eventLine() for any sentence. `tick`: when it was true (a tribe founded later is not meant). */
-export function linkNames(sim: Simulation, text: string, agents: readonly AgentId[], tribes: readonly TribeId[], tick = sim.tick): Line {
+/**
+ * The names of these creatures and tribes in a sentence. With `tick`, the time it tells about, it also finds tribes
+ * without an id by their name; without it a sentence such as "Food stands at 40%" never means a tribe called Food.
+ */
+export function linkNames(sim: Simulation, text: string, agents: readonly AgentId[], tribes: readonly TribeId[], tick = -1): Line {
   interface Hit {
     from: number;
     to: number;
@@ -81,17 +84,19 @@ export function linkNames(sim: Simulation, text: string, agents: readonly AgentI
   const hits: Hit[] = [];
   const free = (from: number, to: number): boolean => hits.every((h) => to <= h.from || from >= h.to);
   /** The first place of a name that no other name has taken. */
-  const place = (name: string, piece: Omit<Piece, 'text'>): boolean => {
+  const place = (name: string, piece: Omit<Piece, 'text'>, after?: RegExp): boolean => {
     if (!name) return false;
     for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
       const to = at + name.length;
-      if (!whole(text, at, to) || !free(at, to)) continue;
+      if (!whole(text, at, to) || !free(at, to) || (after && !after.test(text.slice(0, at)))) continue;
       hits.push({ from: at, to, piece: { text: name, ...piece } });
       return true;
     }
     return false;
   };
   const bare = (name: string): string => name.replace(/^the\s+/i, '');
+  /** A tribe is "the Stone" where a creature is just "Stone". */
+  const placeTribe = (t: Tribe): boolean => place(bare(t.name), { tribe: t.id }, /\bthe $/i);
 
   // tribes first: their names are longer, and a creature may be called like a word of one
   const list = sim.state.tribes;
@@ -101,10 +106,10 @@ export function linkNames(sim: Simulation, text: string, agents: readonly AgentI
   for (const id of tribes) {
     const t = seen.has(id) ? undefined : sim.getTribe(id);
     seen.add(id);
-    if (t) place(bare(t.name), { tribe: id });
+    if (t && !placeTribe(t)) place(bare(t.name), { tribe: id });
   }
   const others = list.filter((t) => !seen.has(t.id) && t.foundedTick <= tick && names.get(bare(t.name)) === 1);
-  for (const t of others.sort((a, b) => b.name.length - a.name.length)) place(bare(t.name), { tribe: t.id });
+  for (const t of others.sort((a, b) => b.name.length - a.name.length)) placeTribe(t);
 
   const met = new Set<AgentId>();
   for (const id of agents) {
@@ -156,6 +161,7 @@ export function writeLine(el: HTMLElement, line: Line, open: NameOpener): void {
     b.type = 'button';
     b.className = 'name-link';
     b.dataset.who = who;
+    b.dataset.tip = p.tribe !== undefined ? 'Read about this tribe' : 'Read about this creature';
     b.textContent = p.text;
     b.addEventListener('click', () => (p.tribe !== undefined ? open.onTribe(p.tribe) : open.onAgent(p.agent!)));
     el.insertBefore(b, at ?? null);
