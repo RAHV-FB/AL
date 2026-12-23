@@ -5,6 +5,7 @@ import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import type { Intervention, InterventionRecord, SimConfig } from '../src/sim/types';
 import { MAX_LINK, PUBLIC_URL, changesMade, changesOf, LinkError, linkRules, NO_WISHES, onGrid, otherRules, packLog, plainLink, readRecipe, readWishes, runLink, stopDayOf, unpackLog } from '../src/ui/link';
+import { whoDid } from '../src/ui/sender';
 import { changeLines, LEAD_TICKS, letterText, LinkShow, type Stage } from '../src/ui/linkshow';
 
 const PAGE = 'http://localhost:4173/AL/index.html?x=1#run=eden';
@@ -293,8 +294,24 @@ describe('a link shows what was done', () => {
     sim.run(260);
     expect(show.happened(sim).map((s) => s.tick)).toEqual([200]);
     expect(show.happened(sim)).toEqual([]);
-    show.goTo(150);
-    expect(show.happened(sim).map((s) => s.tick)).toEqual([200]);
+    const back = world([meteor(200), spawn(900, 5)]);
+    back.run(150);
+    show.goTo(back);
+    expect(show.happened(back)).toEqual([]);
+    back.run(60);
+    expect(show.happened(back).map((s) => s.tick)).toEqual([200]);
+  });
+
+  it('the log says who did it: the sender, not whoever watches, and the world stays the same', () => {
+    const sim = world([meteor(200)]);
+    sim.run(210);
+    const ev = sim.state.events.find((e) => /^You dropped a meteor/.test(e.message))!;
+    expect(whoDid(sim, ev, ev.message)).toBe(ev.message);
+    const was = sim.hash();
+    new LinkShow([meteor(200)]).goTo(sim);
+    expect(whoDid(sim, ev, ev.message)).toMatch(/^The sender dropped a meteor/);
+    expect(whoDid(sim, { tick: 205 }, 'You added 3 creatures.')).toBe('You added 3 creatures.');
+    expect(sim.hash()).toBe(was);
   });
 
   it('the box speaks to a friend', () => {
