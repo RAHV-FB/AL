@@ -6509,7 +6509,7 @@ try {
         const b = await state();
         tidy(b, 'built');
         const n1 = await walls();
-        assert(b.done === a.done + 1 && /^Your wall (stands between|is \d+ tiles long)/.test(b.text) && b.act === 'Undo' && b.tool === 'inspect' && n1 > n0, JSON.stringify(b));
+        assert(b.done === a.done + 1 && /^Your wall (went up between|shut|is \d+ tiles long)/.test(b.text) && b.act === 'Undo' && b.tool === 'inspect' && n1 > n0, JSON.stringify(b));
         return b.text;
       });
       return ctx;

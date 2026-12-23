@@ -270,8 +270,8 @@ describe('build a wall', () => {
     if (watch === NONE) expect(text).toMatch(/^Your wall is \d+ tiles long\. No creature can walk through it\./);
     else {
       const a = sim.getAgent(watch)!;
-      if (named) expect(text).toMatch(new RegExp(`^Your wall (stands between|shuts) ${a.name} (and|out of) its camp`));
-      else expect(text).toMatch(/^Your wall (stands between|shuts) \d+ of the /);
+      if (named) expect(text).toMatch(new RegExp(`^Your wall (went up between|shut) ${a.name} (and|out of) its camp`));
+      else expect(text).toMatch(/^Your wall (went up between|shut) \d+ of the /);
       expect(pastWallText(sim, tiles, watch)).toContain(a.name);
       a.x = sim.getTribe(a.tribeId)!.homeX;
       a.y = sim.getTribe(a.tribeId)!.homeY;
@@ -288,14 +288,17 @@ describe('build a wall', () => {
       if (q !== a && home) [q.x, q.y] = [home.homeX, home.homeY];
     }
     const tiles = new Set([sim.tileIndex((a.x + t.homeX) / 2, (a.y + t.homeY) / 2)]);
-    expect(wallText(sim, tiles, rollCall(sim))).toEqual({ text: `Your wall stands between ${a.name} and its camp.`, watch: a.id, named: true });
+    expect(wallText(sim, tiles, rollCall(sim))).toEqual({ text: `Your wall went up between ${a.name} and its camp.`, watch: a.id, named: true });
     expect(pastWallText(sim, tiles, a.id, true)).toBe('Its way home leads around it.');
   });
 
   it('says that a world standing still waits for Play', () => {
-    expect(pausedText('')).toBe('');
-    expect(pausedText('It is eating.')).toBe('It is eating. Press Play to see what happens next.');
-    expect(pausedText('Watch Zo: its way home leads around it.')).toBe('Press Play and watch Zo: its way home leads around it.');
+    expect(pausedText(sim, '')).toBe('');
+    expect(pausedText(sim, 'It is eating.')).toBe('It is eating. Press Play to see what happens next.');
+    expect(pausedText(sim, 'Watch Zo: its way home leads around it.')).toBe('Press Play and watch Zo: its way home leads around it.');
+    // nothing is about to happen where nobody is left
+    for (const a of all(sim)) a.alive = false;
+    expect(pausedText(sim, 'This world has no creatures left.')).toBe('This world has no creatures left.');
   });
 
   it('measures a wall that stands in the way of nobody', () => {
