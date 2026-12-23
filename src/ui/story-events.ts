@@ -190,7 +190,7 @@ function tribeBeats(r: Reading): Beat[] {
     const parent = sim.getTribe(t.parentTribeId);
     let text: string;
     if (g.length === 1) {
-      const group = near(t, t.foundedTick).map((e) => numberIn(/\((\d[\d,]*) members/i.exec(e.message)?.[1])).find(Number.isFinite);
+      const group = near(t, t.foundedTick).map((e) => numberIn(/[(:] ?(\d[\d,]*) members/i.exec(e.message)?.[1])).find(Number.isFinite);
       text = `${group ? `A group of ${group}` : 'A group'} left ${parent ? theTribe(parent) : 'their tribe'} and became a tribe of its own, ${theTribe(t)}${founder(t) ? `, led by ${founder(t)}` : ''}.`;
     } else {
       const one = new Set(g.map((x) => x.parentTribeId)).size === 1;
@@ -503,7 +503,7 @@ function userBeats(r: Reading): Beat[] {
     const num = (re: RegExp) => numberIn(re.exec(e.message)?.[1]);
     const gone = num(/^(?:You )?removed (\d[\d,]*) creature/i);
     const came = num(/^(?:You )?(?:spawned|added) (\d[\d,]*) creature/i);
-    const trapped = num(/(\d[\d,]*) (?:creatures? )?trapped and killed/i);
+    const trapped = num(/(\d[\d,]*) (?:creatures? )?(?:had nowhere to go|trapped and killed)/i);
     if (gone > 0) add(12 + tollWeight(gone, pop), `You removed ${plural(gone, 'creature')}.`);
     else if (came > 0) {
       const tribe = / founding (the .+?)(?: \(|\.?$)/i.exec(e.message)?.[1];
@@ -532,12 +532,18 @@ const RETELL: [RegExp, (m: RegExpExecArray) => string, number, number?][] = [
   [/^First death from hunger: (.+?) starved/i, (m) => `${m[1]} starved, the first creature to die of hunger.`, 18, 9],
   [/^First death in a fight: (.+?) was killed/i, (m) => `${m[1]} was killed, the first to die in a fight.`, 18, 9],
   [/^First death from disease: (.+?) died/i, (m) => `${m[1]} was the first to die of disease.`, 16, 8],
+  [/^First killing between (the .+?) and (the .+?): (.+?) killed (.+?)\.$/i, (m) => `${m[3]} killed ${m[4]}, the first killing between ${m[1]} and ${m[2]}.`, 16, 11],
   [/^First blood: (.+?) of (the .+?) killed (.+?) of (the .+?)\.?$/i, (m) => `${m[1]} of ${m[2]} killed ${m[3]} of ${m[4]}, the first killing between the two tribes.`, 16, 11],
   [/^Generation 2\b/i, () => "The founders' first grandchildren were born.", 20, 8],
   [/^Generation (\d+) reached with the birth of (.+?), child of (.+?)\.?$/i, (m) => `${m[2]}, child of ${m[3]}, was the first of the ${ordinal(Number(m[1]))} generation.`, 15],
   [/^Generation (\d+) reached/i, (m) => `The first of the ${ordinal(Number(m[1]))} generation was born.`, 13],
-  [/^(.+?) has now killed (\d+) others/i, (m) => `${m[1]} had now killed ${count(Number(m[2]))} others.`, 22],
+  [/^(.+?) has (?:now )?killed (\d+) others/i, (m) => `${m[1]} had now killed ${count(Number(m[2]))} others.`, 22],
   [/^(.+?) has had (\d+) children/i, (m) => `${m[1]} had a ${ordinal(Number(m[2]))} child.`, 13],
+  [/^(.+?) are down to (\d+) members, from (\d+) on day (\d+)/i, (m) => `${cap(m[1])} were down to ${m[2]} members, from ${m[3]} on day ${m[4]}.`, 26],
+  [/^Only (\d+) of (.+?) (?:is|are) left, from (\d+) on day (\d+)/i, (m) => `Only ${m[1]} of ${m[2]} ${m[1] === '1' ? 'was' : 'were'} left, from ${m[3]} on day ${m[4]}.`, 20],
+  [/^(.+?) and (.+?) meet for the first time/i, (m) => `${cap(m[1])} and ${m[2]} met for the first time.`, 10],
+  [/^Famine: (\d+) creatures have starved in the past day, and (\d+) of the (\d+) still alive/i, (m) => `A famine began: ${m[1]} creatures had starved within a day, and ${m[2]} of the ${m[3]} still alive were very hungry.`, 40],
+  [/^The famine is over after (.+?days?)\. (.+)$/i, (m) => `The famine was over after ${m[1]}. ${m[2]}`, 26],
   [/^(.+?) have grown to ([\d,]+) members/i, (m) => `${cap(m[1])} had grown to ${m[2]} members.`, 9],
   [/^Alliance: (.+?) and (.+?) have become allies/i, (m) => `${cap(m[1])} and ${m[2]} became allies.`, 12],
   [/^The alliance between (.+?) and (.+?) has lapsed/i, (m) => `${cap(m[1])} and ${m[2]} were allies no longer.`, 5],

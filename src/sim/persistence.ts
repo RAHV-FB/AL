@@ -1288,7 +1288,7 @@ function sanitizeStats(raw: unknown, r: Repairs): StatsState {
 const STATE_KEYS = new Set([
   'version', 'scenarioId', 'config', 'tick', 'rngState', 'disasterRngState', 'nextAgentId', 'nextTribeId', 'nextEventId', 'nextDisasterId',
   'world', 'env', 'agents', 'tribes', 'lineage', 'events', 'disasters', 'scheduled', 'interventionLog', 'stats',
-  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'startConfig', 'favorites', 'remembered', 'myTribe',
+  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'told', 'startConfig', 'favorites', 'remembered', 'myTribe',
 ]);
 
 /** Next free id: the saved counter when it is sane, but always above every id in use. */
@@ -1530,6 +1530,31 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
         state.epidemic.outbreak = { n: o.n, user: o.user, x: o.x, y: o.y, radius: o.radius };
       } else if (o !== undefined) r.fix('epidemic.outbreak');
     } else r.fix('epidemic');
+  }
+  // optional: what the event log has told so far; absent → beats.ts takes everything that is there already as told
+  if (raw.told !== undefined) {
+    const t = raw.told;
+    if (isObj(t)) {
+      const whole = (o: Obj, k: string, fallback = 0): number => int(r, `told.${k}`, o[k], fallback, 0, Number.MAX_SAFE_INTEGER);
+      const high: NonNullable<SimState['told']>['high'] = {};
+      for (const [k, v] of Object.entries(isObj(t.high) ? t.high : (r.fix('told.high'), {}))) {
+        if (refs.tribeIds.has(Number(k)) && Array.isArray(v) && v.length === 3 && v.every((n) => isInt(n) && n >= 0) && v[2] <= tick) high[Number(k)] = [v[0], v[1], v[2]];
+        else r.fix('told.high');
+      }
+      state.told = {
+        kids: whole(t, 'kids'),
+        kills: whole(t, 'kills'),
+        blood: bool(r, 'told.blood', t.blood, true),
+        age: whole(t, 'age'),
+        line: whole(t, 'line'),
+        met: list(r, 'told.met', t.met, MAX_TRIBES_HARD, true, (id) => (isInt(id) && id >= 1 && id < refs.nextTribeId ? id : null)) as unknown as number[],
+        high,
+        starved: num(r, 'told.starved', t.starved, 0, 0, BIG),
+      };
+      const f = t.famine;
+      if (isObj(f)) state.told.famine = { from: int(r, 'told.famine', f.from, tick, 0, tick), starved: whole(f, 'starved'), tribes: whole(f, 'tribes') };
+      else if (f !== undefined) r.fix('told.famine');
+    } else r.fix('told');
   }
   // optional: the tribe the user called their own, living or gone, as long as the world has its record (the oldest
   // of the gone ones are dropped, so an id without a tribe is no damage)

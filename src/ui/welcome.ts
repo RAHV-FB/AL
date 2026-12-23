@@ -8,6 +8,7 @@ import { agentRadius } from '../render/agents';
 import { NONE, TERRAIN, type AgentId, type Intervention } from '../sim/types';
 import { usingPointer } from './a11y';
 import type { App } from './app';
+import type { MapKey } from './help';
 import { COMPACT_QUERY, forPointer, h, icon, mediaMatches, store } from './dom';
 import {
   actionText,
@@ -75,8 +76,8 @@ export interface WelcomeHost {
   canvas: HTMLCanvasElement;
   /** The restore point that Undo goes back to now (-1: none). */
   undoId(): number;
-  /** Close the map key (on a small screen it covers the middle of the map). */
-  closeMapKey(): void;
+  /** The map key waits while the box is open, so that not everything talks at once. */
+  mapKey: MapKey;
 }
 
 export interface Welcome {
@@ -337,7 +338,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     // on a small screen the map needs the room
     if (mediaMatches(COMPACT_QUERY)) {
       app.showSide(false);
-      host.closeMapKey();
+      if (host.mapKey.isOpen) host.mapKey.set(false); // there it covers the middle of the map
     }
     const { tool } = stepOf(id);
     const { sim } = app;
@@ -426,12 +427,15 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       done = new Set();
     } else if (isOpen || store.get('hint') === 'done' || done.size === STEPS.length) return;
     isOpen = true;
+    host.mapKey.wait(true);
     lastSelected = app.view.selectedId;
     el.classList.add('show');
     stage.classList.add('hint-on');
     paintSteps();
     idle();
     app.toolPanelMoved();
+    // asked for with the keyboard: go there
+    if (again && !usingPointer() && !app.startOpen) buttons.get('meet')!.focus({ preventScroll: true });
   };
 
   const close = (): void => {
@@ -442,6 +446,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     el.classList.remove('show');
     stage.classList.remove('hint-on');
     store.set('hint', 'done');
+    host.mapKey.wait(false);
     if (focused) canvas.focus({ preventScroll: true });
     app.toolPanelMoved();
   };

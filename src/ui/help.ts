@@ -2,20 +2,22 @@
 // key, "Things to try", a few words explained) and the small Map key panel on the map. Content only: the
 // dialog itself (opening, closing, focus) lives in app.ts.
 import { PAL, TIE } from '../render/colors';
-import { h, icon, store } from './dom';
+import { usingPointer } from './a11y';
+import { COMPACT_QUERY, h, icon, mediaMatches, store } from './dom';
 
 /** A sample tribe colour and its outline, like a dot on the map. */
 const DOT = '#c98a5a';
-const DOT_LINE = '#5b3b26';
+const DOT_LINE = '#0c0906';
 
 const svg = (body: string, w = 28, hgt = 16): string => `<svg width="${w}" height="${hgt}" viewBox="0 0 ${w} ${hgt}" aria-hidden="true" fill="none">${body}</svg>`;
 
 /** Map symbols in the order the key lists them: [swatch svg, short label, longer explanation]. */
 const KEY_ROWS: [string, string, string][] = [
-  [svg(`<circle cx="14" cy="8" r="4.6" fill="${DOT_LINE}"/><circle cx="14" cy="8" r="3.8" fill="${DOT}"/>`), 'Creature', 'Each dot is one creature. Its colour is its tribe; small dots are young ones.'],
+  [svg(`<circle cx="14" cy="8" r="5" fill="${DOT_LINE}"/><circle cx="14" cy="8" r="3.8" fill="${DOT}"/>`), 'Creature', 'Each dot is one creature. Its colour is its tribe; small dots are young ones.'],
   [svg(`<circle cx="14" cy="8" r="2.6" fill="${DOT}"/><circle cx="14" cy="8" r="6" stroke="${PAL.text}" stroke-width="1.4"/>`), 'Light ring', 'The creature a click would pick, under the pointer.'],
   [svg(`<circle cx="14" cy="8" r="2.6" fill="${DOT}"/><circle cx="14" cy="8" r="6.4" stroke="${PAL.ochre}" stroke-width="2.2"/>`), 'Gold ring', 'The creature you selected. Its name and needs are in the Creature tab.'],
   [svg(`<circle cx="14" cy="8" r="6.8" stroke="${PAL.text}" stroke-opacity="0.7" stroke-dasharray="3 2.5"/>`), 'Dashed circle', 'How far the selected creature can see.'],
+  [svg(`<circle cx="5" cy="8" r="1.9" fill="${DOT}"/><circle cx="5" cy="8" r="4.2" stroke="#cfe8ab" stroke-width="1.3"/><circle cx="14.6" cy="8" r="2.4" fill="#d2cdc0"/><path d="M20.4 5l6 6M26.4 5l-6 6" stroke="#ee7a60" stroke-width="1.7" stroke-linecap="round"/>`), 'Born, died, fighting', 'Short marks: a green ring opens around a newborn, a gray dot fades where a creature died, crossed strokes show a fight.'],
   [svg(`<path d="M9 13.5V8.2L14 3.2l5 5v5.3z" fill="${DOT}" stroke="${DOT_LINE}" stroke-width="1.2" stroke-linejoin="round"/>`), 'House', "A tribe's camp, where its members store food and sleep."],
   [svg(`<path d="M3 12.5h7v-4h8v-4h7" stroke="${PAL.muted}" stroke-width="1.2"/>`), 'Stepped line', "The edge of a tribe's land (its territory), when you zoom in. Layers, Territory colours it in."],
   [svg(`<path d="M3 5h22" stroke="${TIE.family}" stroke-width="1.8" stroke-linecap="round"/><path d="M3 9h22" stroke="${TIE.friend}" stroke-width="1.2" stroke-linecap="round"/><path d="M3 13h22" stroke="${TIE.enemy}" stroke-width="1.8" stroke-dasharray="4 3"/>`), 'Lines', 'Close up, lines join family (sand), friends (green) and enemies (red, dashed).'],
@@ -40,7 +42,8 @@ export function mapKeyRows(compact: boolean): HTMLElement {
 }
 
 /** Help sections shown above the list of controls. */
-export function helpGuide(): HTMLElement {
+/** `onFour`: show the four first things to try again (welcome.ts). */
+export function helpGuide(onFour: () => void): HTMLElement {
   const p = (...c: (string | HTMLElement)[]) => h('p', { class: 'help-p' }, ...c);
   const li = (...c: (string | HTMLElement)[]) => h('li', null, ...c);
   const b = (t: string) => h('b', null, t);
@@ -72,6 +75,7 @@ export function helpGuide(): HTMLElement {
       h(
         'ul',
         { class: 'help-list' },
+        li(b('Start small: '), h('button', { type: 'button', class: 'link help-four', onclick: onFour }, 'Show the four things to try'), ' at the bottom of the map. You meet someone, help someone, drop a meteor and build a wall.'),
         li(b('Meet a creature: '), 'click a dot to see what it is doing and why, and who its family is. Double-click it to follow it around.'),
         li(b('Speed up time '), 'with the arrows at the top, then watch the Population chart in the Overview tab.'),
         li(b('Watch evolution: '), 'in Overview, open More charts, then Genes, to see traits change from one generation to the next.'),
@@ -108,12 +112,18 @@ export interface MapKey {
   button: HTMLButtonElement;
   panel: HTMLElement;
   set(open: boolean): void;
+  /** Something else is to be read first: stay closed until `wait(false)`. A user who has opened or closed it before decides. */
+  wait(waiting: boolean): void;
   readonly isOpen: boolean;
 }
 
-/** Small "Map key" button and panel for the top right of the map. Open by default until the user closes it. */
+/**
+ * Small "Map key" button and panel for the top right of the map. Open by default until the user closes it, except
+ * on a small screen: there it would cover the middle of the map, and the button is enough.
+ */
 export function buildMapKey(): MapKey {
-  let open = store.get('mapkey') !== '0';
+  const stored = store.get('mapkey');
+  let open = stored === null ? !mediaMatches(COMPACT_QUERY) : stored !== '0';
   const panel = h(
     'div',
     { class: 'map-key', role: 'region', 'aria-label': 'Map key', 'data-tip-side': 'left' },
@@ -127,20 +137,25 @@ export function buildMapKey(): MapKey {
     icon('info', 15),
     h('span', null, 'Map key'),
   );
-  const set = (v: boolean): void => {
+  const show = (v: boolean): void => {
     open = v;
     panel.classList.toggle('show', v);
     button.classList.toggle('on', v);
     button.setAttribute('aria-expanded', String(v));
-    store.set('mapkey', v ? '1' : '0');
   };
-  panel.classList.toggle('show', open);
-  button.classList.toggle('on', open);
-  button.setAttribute('aria-expanded', String(open));
+  const set = (v: boolean): void => {
+    show(v);
+    store.set('mapkey', v ? '1' : '0');
+    if (!v && !usingPointer() && panel.contains(document.activeElement)) button.focus({ preventScroll: true });
+  };
+  show(open);
   return {
     button,
     panel,
     set,
+    wait(waiting) {
+      if (store.get('mapkey') === null) show(!waiting && !mediaMatches(COMPACT_QUERY));
+    },
     get isOpen() {
       return open;
     },
