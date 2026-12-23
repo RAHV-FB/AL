@@ -1,6 +1,7 @@
 // OWNER: saving and replay. What "Replay my actions" repeats, how many actions that is for the user, and why
 // a replay may not give the same run again. No DOM in here, so it is tested in Node.
-import type { InterventionRecord, SimState } from '../sim/types';
+import { Simulation } from '../sim/simulation';
+import type { InterventionRecord, ScenarioDef, SimState } from '../sim/types';
 
 /**
  * Everything the user did in this run, in the order it takes effect: what was applied, the rest of a replay that
@@ -14,13 +15,14 @@ export function replayLog(s: SimState): InterventionRecord[] {
 /** Changes of the same setting this close together (ticks) are one drag of its slider. */
 const SAME_DRAG_TICKS = 150;
 
-/** How many things the user did: all stamps of one brush stroke are one, and so is one drag of a slider. */
-export function countActions(log: readonly InterventionRecord[]): number {
+/** The things the user did, each by its first entry: all stamps of one brush stroke are one, and so is one drag of a slider. */
+export function deedsOf(log: readonly InterventionRecord[]): InterventionRecord[] {
   const strokes = new Set<string>();
-  let n = 0;
+  const deeds: InterventionRecord[] = [];
   let setting = '';
   let settingTick = -Infinity;
-  for (const { tick, intervention: iv } of log) {
+  for (const r of log) {
+    const { tick, intervention: iv } = r;
     const changed = iv.kind === 'setConfig' ? Object.keys(iv.patch).sort().join() : '';
     if (changed && changed === setting && tick - settingTick <= SAME_DRAG_TICKS) {
       settingTick = tick;
@@ -33,10 +35,13 @@ export function countActions(log: readonly InterventionRecord[]): number {
       if (strokes.has(key)) continue;
       strokes.add(key);
     }
-    n++;
+    deeds.push(r);
   }
-  return n;
+  return deeds;
 }
+
+/** How many things the user did. */
+export const countActions = (log: readonly InterventionRecord[]): number => deedsOf(log).length;
 
 /** Changes whenever countActions(replayLog(s)) may have changed; cheap enough to ask several times a second. */
 export function replayKey(s: SimState): string {
@@ -62,6 +67,22 @@ export function touched(s: SimState): boolean {
 
 /** Said when a run is started again that an older version began: even with the same seed it takes another course. */
 export const OLDER_RULES = 'An older version of the app began this world and its rules have changed since, so it will not go exactly the same way.';
+
+/**
+ * The first moment of the world in `s`, made anew from its experiment, its seed and the settings it began with. With
+ * everything the user did at the same ticks the very same world comes out of it again. Null where it would not: an
+ * older version began it, the record of what the user did is not complete, or others live in the experiment now.
+ */
+export function firstMoment(s: SimState, sc: ScenarioDef | undefined): Simulation | null {
+  if (!sc || s.tick <= 0 || olderRules(s) || s.interventionLogDropped) return null;
+  try {
+    const first = Simulation.create({ scenario: sc, seed: s.config.seed, config: s.startConfig });
+    const lived = new Map(s.lineage.map((l) => [l.id, l.name]));
+    return first.state.lineage.every((l) => (lived.get(l.id) ?? l.name) === l.name) ? first : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Did an older version begin this run? Then the same seed and the same actions no longer give the same run. */
 export function olderRules(s: SimState): boolean {
