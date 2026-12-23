@@ -4115,6 +4115,7 @@ try {
         }, buf.toString('base64'));
       const pane = page.locator('.pane-stats');
       const one = await save(pane.getByRole('button', { name: 'Save as a picture: Births and deaths' }));
+      if (!(await page.locator('#an-files').isVisible())) await pane.getByRole('button', { name: 'Download', exact: true }).click();
       const all = await save(pane.getByRole('button', { name: 'Charts PNG' }));
       const [a, b] = [await png(one.data), await png(all.data)];
       assert(/_births-and-deaths\.png$/.test(one.name) && a.w >= 1200 && a.h > 700 && a.corner === '255,255,255,255', `${one.name}: ${JSON.stringify(a)}`);
@@ -4227,6 +4228,7 @@ try {
         window.app.sim.run(31);
       });
       await sleep(1100);
+      assert(await ev(() => document.querySelector('.pane-stats .an-evo').open), 'the fold does not open by itself when a change is clear');
       await page.locator('.pane-stats .an-evo-numbers summary').click();
       const st = await evolution();
       assert(/^Since day 1, creatures are \d+% faster/.test(st.text), `headline "${st.text}"`);
