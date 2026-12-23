@@ -24,8 +24,9 @@ const OTHER_NAMES: Partial<Record<Setting, string>> = {
   tribesEnabled: 'Tribes',
   dayLength: 'Ticks per day',
   daysPerSeason: 'Days per season',
-  worldWidth: 'Map width',
-  worldHeight: 'Map height',
+  worldWidth: 'Map width in tiles',
+  worldHeight: 'Map height in tiles',
+  tileSize: 'Units per tile',
 };
 const nameOf = (k: Setting): string => PARAM_SPECS.find((p) => p.key === k)?.label ?? OTHER_NAMES[k] ?? k;
 const slug = (s: string, by: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, by);
