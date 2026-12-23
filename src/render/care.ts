@@ -56,6 +56,11 @@ export class Care {
     if (this.falls.length > MAX_FALLS) this.falls.shift();
   }
 
+  /** Whether something here still falls, glows or fades (draw() forgets what is over). */
+  moving(): boolean {
+    return this.glows.size > 0 || this.falls.length > 0;
+  }
+
   /**
    * `sx`, `sy`: world to screen (CSS px), `z`: px per world unit, `ringed`: who has the ring of the selected creature,
    * `now`: the frame's time (as performance.now()), `calm`: no movement.

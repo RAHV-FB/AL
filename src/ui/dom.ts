@@ -297,6 +297,8 @@ export interface ToastOpts {
   onClick?: () => void;
   /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. */
   action?: { label: string; run: () => void };
+  /** A second button beside it. */
+  also?: { label: string; run: () => void };
 }
 
 /** At most one notice at a time: a new one replaces the one on screen. */
@@ -328,21 +330,23 @@ export class Toaster {
       'div',
       { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}${opts.action && message.length > 90 ? ' toast-long' : ''}`, role: 'group', 'aria-label': 'Notice' },
       h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
-      opts.action
-        ? h(
-            'button',
-            {
-              type: 'button',
-              class: 'btn toast-act',
-              onclick: (e: Event) => {
-                e.stopPropagation();
-                dismiss();
-                opts.action!.run();
+      ...[opts.action, opts.also].map((act) =>
+        act
+          ? h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn toast-act',
+                onclick: (e: Event) => {
+                  e.stopPropagation();
+                  dismiss();
+                  act.run();
+                },
               },
-            },
-            opts.action.label,
-          )
-        : null,
+              act.label,
+            )
+          : null,
+      ),
       close,
     );
     const dismiss = () => {
@@ -637,7 +641,6 @@ const TOUCH_WORDS: [RegExp, string][] = [
   [/Scroll to zoom/g, 'Pinch to zoom'],
   [/ Shift-click a creature to kill it \(smite\)\./g, ' To kill one (smite), select it with Inspect and press Kill.'],
   [/Hold the button still/g, 'Hold your finger still'],
-  [/Hover a row for more\. Help \(H\)/g, 'Rest a finger on a row for more. Help'],
   [/\b([Dd])ouble-click/g, '$1ouble-tap'],
   [/\bClick(s|ed|ing)?\b/g, 'Tap$1'],
   [/\bclick(s|ed|ing)?\b/g, 'tap$1'],
