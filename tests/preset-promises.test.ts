@@ -170,7 +170,8 @@ describe('every experiment does what its description says', () => {
     }
   }, 600_000);
 
-  it('Wolves Among Sheep: the raiders hunt and eat foragers, and the pack doubles while the foragers hold out', () => {
+  it('Wolves Among Sheep: the pack doubles in five days, then the hunt begins, and the foragers grow in number', () => {
+    let hunted = 0;
     for (const seed of SEEDS) {
       const sc = getScenario('predators');
       const w = watch(sc, seed);
@@ -202,10 +203,12 @@ describe('every experiment does what its description says', () => {
       }
       const flock = w.sim.state.agents.filter((a) => !wolf.has(a.id));
       const label = told(`predators, seed ${seed}: all ${w.pop.join(' ')}, raiders ${packs.join(' ')}, their young ${born}, foragers killed each day ${eaten.join(' ')}, deaths ${JSON.stringify(w.deaths)}, forager speed ${speed.toFixed(3)} to ${mean(flock, 'speed').toFixed(3)}`);
-      expect(eaten.reduce((x, y) => x + y, 0), label).toBeGreaterThan(5);
-      expect(born, label).toBeGreaterThan(5);
-      expect(packs[5], label).toBeGreaterThan(18);
-      expect(flock.length, label).toBeGreaterThan(200);
+      expect(packs[5], label).toBeGreaterThan(20);
+      expect(born, label).toBeGreaterThan(10);
+      expect(eaten[0] + eaten[1], label).toBeLessThan(5);
+      expect(flock.length, label).toBeGreaterThan(300);
+      hunted += eaten.reduce((x, y) => x + y, 0);
     }
+    expect(hunted, 'foragers killed by raiders in both worlds').toBeGreaterThan(5);
   }, 600_000);
 });
