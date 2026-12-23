@@ -484,9 +484,19 @@ async function setRange(locator, value) {
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }, value);
 }
+/** The next notice waits for its answer: on a busy machine its time could be over before a check gets to its button. */
+const holdNotice = () =>
+  ev(() => {
+    const t = window.app.toaster;
+    t.show = (message, opts) => {
+      delete t.show; // from here on the class's own again
+      return t.show(message, { ...opts, timeout: 600_000 });
+    };
+  });
 /** Click the button of a notice at once: on a busy machine the notice may be gone before the usual click has waited for it to stand still. */
 const clickNotice = (text) =>
   page.locator('.toasts .toast-act', { hasText: text }).evaluate((b) => {
+    if (!b.isConnected) throw new Error(`the notice with "${b.textContent}" went away before it was answered`);
     const r = b.getBoundingClientRect();
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     if (!b.contains(top)) throw new Error(`"${b.textContent}" in the notice is covered by ${top?.className || top?.tagName}`);
@@ -4692,6 +4702,7 @@ try {
     await check('a change the map does not show at a glance is named in a notice with its own Undo', async () => {
       await fresh('eden', 12345, 40);
       const before = await look();
+      await holdNotice();
       await ev(() => {
         const a = window.app;
         const t = a.sim.state.tribes[0];
@@ -4996,6 +5007,7 @@ try {
     await check('Restart keeps the run: "Back to my run" in the notice brings it back', async () => {
       await fresh('two-civs', 12345, 200);
       const mine = await look();
+      await holdNotice();
       await ev(() => window.app.restart());
       await frames(3);
       assert((await tick()) === 0, 'the world did not restart');
@@ -5022,7 +5034,7 @@ try {
         const left = await p.evaluate(() => ({ hash: window.app.sim.hash(), tick: window.app.sim.tick }));
         await p.goto(`${url}#`);
         await p.reload();
-        const go = p.locator('.st-kept-go').first();
+        const go = p.locator('.st-kept .st-kept-go').first();
         await go.waitFor({ timeout: 15_000 });
         const text = await go.innerText();
         assert(/Garden of Eden, day 2/.test(text) && /creatures/.test(text), `row "${text}"`);
@@ -5037,7 +5049,7 @@ try {
         // the same world opened in a second tab gets a slot of its own: neither tab overwrites the other's
         const q = await ctx.newPage();
         await q.goto(url);
-        await q.locator('.st-kept-go').first().click({ timeout: 15_000 });
+        await q.locator('.st-kept .st-kept-go').first().click({ timeout: 15_000 });
         await q.waitForFunction(() => window.app && !window.app.startOpen, null, { timeout: 15_000 });
         const ids = [await p.evaluate(() => window.app.runId), await q.evaluate(() => window.app.runId)];
         const said = await q.locator('.toasts .toast').textContent();
@@ -5406,6 +5418,7 @@ try {
       await page.locator('.pane-inspector .insp-fav').click();
       const star = await ev(() => ({ pressed: document.querySelector('.pane-inspector .insp-fav').getAttribute('aria-pressed'), kept: window.app.sim.state.favorites }));
       assert(star.pressed === 'true' && star.kept?.join() === String(who.id), JSON.stringify(star));
+      await holdNotice();
       await ev((id) => {
         const a = window.app;
         a.select(-1);
