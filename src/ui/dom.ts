@@ -627,6 +627,39 @@ export function chips<T extends string | number>(items: ChoiceItem<T>[], value: 
 }
 
 // ------------------------------------------------------------------ touch screens and small windows
+/** The words of a link in a sentence: they lie above the areas that take a press for the links around it (styles.css, "What a press can hit"). */
+export function linkWords(text: string): HTMLElement {
+  return h('span', { class: 'link-words' }, text);
+}
+
+/**
+ * Under a finger a small link takes a press 22 px around its middle (styles.css, "What a press can hit"). In a list or a
+ * sentence two of these areas may meet, or one may lie on another control: then the press goes to the one whose words,
+ * or whose box, are nearest to it. Call once, after the handlers that may stop a click altogether.
+ */
+export function nearestPress(): void {
+  const PRESS = 'button, a[href], summary, input';
+  document.addEventListener('click', (e) => {
+    if (!e.detail || !isCoarsePointer()) return; // detail 0: a key or a screen reader means the one it is on
+    const away = (el: Element): number => Math.min(...[...el.getClientRects()].map((r) => Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom))));
+    const hit = (e.target as Element).closest?.<HTMLElement>(PRESS);
+    let least = hit ? away(hit) : 0;
+    if (!hit || !least || least > 22) return; // on its words, or in a row that is its button as a whole
+    const layer = hit.closest('[role="dialog"], .pane') ?? document.body;
+    let best = hit;
+    for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+      const other = el.closest<HTMLElement>(PRESS);
+      if (!other || !layer.contains(other) || away(other) >= least) continue;
+      best = other;
+      least = away(other);
+    }
+    if (best === hit) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    best.click();
+  }, true);
+}
+
 /** A touch-first device: the primary pointer is a finger, not a mouse. */
 export function isCoarsePointer(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;

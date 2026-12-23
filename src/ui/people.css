@@ -208,25 +208,17 @@
 }
 
 @media (pointer: coarse) {
-  /* links within a sentence: more room between its lines, and the space above and below counts as the link */
+  /* links within a sentence: more room between its lines */
   .needs {
     line-height: 2;
   }
-  .needs-go {
-    position: relative;
-  }
-  .needs-go::after {
-    content: '';
-    position: absolute;
-    inset: -11px -4px;
-  }
   .find-item,
-  .find-back,
-  .insp-find {
+  .find-back {
     min-height: 44px;
   }
+  /* (its area is taller: styles.css, "What a press can hit") */
   .insp-find {
-    margin-block: -12px;
+    min-height: 20px;
     padding-left: 12px;
   }
   /* iOS zooms the page into a text box or list with smaller text */
