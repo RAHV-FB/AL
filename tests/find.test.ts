@@ -8,7 +8,7 @@ import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { NONE, type AgentId, type LineageRecord } from '../src/sim/types';
 import { setFavorite } from '../src/ui/favorites';
-import { EVERYBODY, SORTS, countText, find, livingDescendants, recordText, worldRecords, type Found, type Query } from '../src/ui/find';
+import { EVERYBODY, SORTS, countText, find, livingDescendants, recordText, stillKnown, worldRecords, type Found, type Query } from '../src/ui/find';
 import { hungerOf } from '../src/ui/kindness';
 import { descendantsOf } from '../src/ui/story';
 
@@ -121,6 +121,15 @@ describe('the records of a world', () => {
       else expect([r?.value, r?.others], kind).toEqual([top, values.filter((v) => v === top).length - 1]);
     }
     expect(recordText(sim, { ...all[0], name: 'Tigyr', kind: 'children', value: 5, alive: false, others: 3 })).toBe('Tigyr (dead) and 3 others, 5 each');
+  });
+
+  it('say so when they are counted among those still on record only', () => {
+    const sim = world();
+    expect(stillKnown(sim)).toBeNull();
+    sim.state.nextAgentId += 5; // as if five had been forgotten
+    expect(stillKnown(sim)).toBe(sim.state.lineage.length);
+    sim.state.nextAgentId -= 5;
+    expect(countText(sim, q({ who: 'dead' }), find(sim, q({ who: 'dead' })))).toMatch(/^[\d,]+ dead creatures on record\.$/);
   });
 
   it('there are none in a world without anything to record', () => {

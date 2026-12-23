@@ -8,9 +8,9 @@ import { NONE, type AgentId } from '../sim/types';
 import { recordOf } from '../sim/lifelog';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 import { liveRegion, rovingIndex } from './a11y';
-import { forPointer, h, icon, isCoarsePointer } from './dom';
+import { fmtInt, forPointer, h, icon, isCoarsePointer } from './dom';
 import { isFavorite } from './favorites';
-import { EVERYBODY, RECORD_LABELS, SORTS, SORT_LABELS, WHO, WHO_LABELS, countText, find, recordText, valueText, worldRecords, type Found, type Query, type Sort, type Who } from './find';
+import { EVERYBODY, RECORD_LABELS, SORTS, SORT_LABELS, WHO, WHO_LABELS, countText, find, recordText, stillKnown, valueText, worldRecords, type Found, type Query, type Sort, type Who } from './find';
 
 export interface FinderHost {
   /** Open this creature and show it on the map. */
@@ -63,7 +63,8 @@ export function createFinder(host: FinderHost): Finder {
   const favNone = h('p', { class: 'find-note' }, "The star in a creature's panel keeps it here, marks it on the map and tells you what happens to it.");
   const favMore = h('button', { type: 'button', class: 'link find-link', hidden: true, onclick: () => ask({ who: 'favorites' }) });
   const recList = h('ul', { class: 'find-list find-records', 'aria-label': 'Records of this world' });
-  const start = h('div', null, h('h4', { class: 'find-h' }, 'Your favorites'), favList, favNone, favMore, h('h4', { class: 'find-h' }, 'Records of this world'), recList);
+  const recNote = h('p', { class: 'find-note', hidden: true });
+  const start = h('div', null, h('h4', { class: 'find-h' }, 'Your favorites'), favList, favNone, favMore, h('h4', { class: 'find-h' }, 'Records of this world'), recNote, recList);
   const count = h('span');
   const clear = h('button', { type: 'button', class: 'link find-link', hidden: true, onclick: () => { ask({ ...EVERYBODY }); search.focus(); } }, 'Show everyone');
   const list = h('ul', { class: 'find-list', 'aria-label': 'Creatures' });
@@ -223,6 +224,9 @@ export function createFinder(host: FinderHost): Finder {
       favNone.hidden = favs.length > 0;
       favMore.hidden = all;
       favMore.textContent = `Show all ${favs.length} favorites`;
+      const known = stillKnown(s);
+      recNote.hidden = known === null;
+      if (known !== null) recNote.textContent = `Among the ${fmtInt(known)} creatures still on record.`;
       const recs = worldRecords(s);
       while (recList.children.length > recs.length) recList.lastElementChild!.remove();
       recs.forEach((r, i) => {
