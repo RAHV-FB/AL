@@ -256,7 +256,6 @@ function clearLists(): void {
 // food candidates, best first (think only); the chosen one is copied to fX/fY/...
 const fcX = new Float64Array(FOOD_CANDS);
 const fcY = new Float64Array(FOOD_CANDS);
-const fcFood = new Float64Array(FOOD_CANDS);
 const fcScore = new Float64Array(FOOD_CANDS);
 const fcDist = new Float64Array(FOOD_CANDS);
 const fcMem = new Uint8Array(FOOD_CANDS);
@@ -266,7 +265,6 @@ let localFood = 0;
 // chosen food target (think only; also written by adjacentFood for act)
 let fX = NaN;
 let fY = NaN;
-let fFood = 0;
 let fScore = 0;
 let fDist = 0;
 let fFromMemory = false;
@@ -579,7 +577,6 @@ function considerFood(a: Agent, x: number, y: number, food: number, bonus: numbe
   }
   fcX[i] = x;
   fcY[i] = y;
-  fcFood[i] = food;
   fcScore[i] = sc;
   fcDist[i] = d;
   fcMem[i] = fromMemory ? 1 : 0;
@@ -588,7 +585,6 @@ function considerFood(a: Agent, x: number, y: number, food: number, bonus: numbe
 function moveFoodCand(from: number, to: number): void {
   fcX[to] = fcX[from];
   fcY[to] = fcY[from];
-  fcFood[to] = fcFood[from];
   fcScore[to] = fcScore[from];
   fcDist[to] = fcDist[from];
   fcMem[to] = fcMem[from];
@@ -601,7 +597,7 @@ export const TREK_TICKS = 1800;
 const DETOUR_FOOD_FACTOR = 0.6;
 
 /**
- * Choose the best food candidate (fX/fY/fFood/fScore/fDist/fFromMemory). Candidates that can be walked to in
+ * Choose the best food candidate (fX/fY/fScore/fDist/fFromMemory). Candidates that can be walked to in
  * a straight line win; only when none can does the agent settle for food it must detour to (across a river
  * at a ford, round a lake — steering plans the route), at a discount. Food that cannot be reached at all
  * (another island, walled off) is skipped. Returns false (fScore 0) when no candidate is reachable.
@@ -614,7 +610,6 @@ function chooseFood(sim: Simulation, a: Agent): boolean {
       }
       fX = fcX[i];
       fY = fcY[i];
-      fFood = fcFood[i];
       fScore = pass === 0 ? fcScore[i] : fcScore[i] * DETOUR_FOOD_FACTOR;
       fDist = fcDist[i];
       fFromMemory = fcMem[i] === 1;
@@ -623,7 +618,6 @@ function chooseFood(sim: Simulation, a: Agent): boolean {
   }
   fX = NaN;
   fY = NaN;
-  fFood = 0;
   fScore = 0;
   fDist = 0;
   fFromMemory = false;
@@ -1243,7 +1237,6 @@ export function think(sim: Simulation, a: Agent): void {
   const env = s.env;
   const tick = s.tick;
   const tr = a.traits;
-  const rng = sim.rng;
 
   // ---- needs & state
   const maxFood = tr.maxFood > 0 ? tr.maxFood : 1;
