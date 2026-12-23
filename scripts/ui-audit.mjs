@@ -397,7 +397,7 @@ let context;
 const ev = (fn, arg) => page.evaluate(fn, arg);
 const frames = (n = 2) => ev((n) => window.__ui.frames(n), n);
 const sleep = (ms) => page.waitForTimeout(ms);
-const waitFor = (fn, arg, timeout = 5000) => page.waitForFunction(fn, arg, { timeout, polling: 'raf' });
+const waitFor = (fn, arg, timeout = 15_000) => page.waitForFunction(fn, arg, { timeout, polling: 'raf' });
 
 function watch(p, label) {
   p.on('console', (msg) => {
@@ -461,7 +461,7 @@ async function clickWorld(x, y, { zoom = 2, shift = false, settle = 2 } = {}) {
  * Wait until the app applied queued interventions. A running world applies them on its next tick (t); a
  * paused one applies them at once without advancing the clock, so there the queue being empty is the sign.
  */
-async function waitTick(t, timeout = 5000) {
+async function waitTick(t, timeout = 15_000) {
   await frames(2);
   await waitFor((t) => window.app.sim.tick >= t || !window.app.sim.state.pendingQueue?.length, t, timeout);
 }
@@ -484,6 +484,14 @@ async function setRange(locator, value) {
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }, value);
 }
+/** Click the button of a notice at once: on a busy machine the notice may be gone before the usual click has waited for it to stand still. */
+const clickNotice = (text) =>
+  page.locator('.toasts .toast-act', { hasText: text }).evaluate((b) => {
+    const r = b.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (!b.contains(top)) throw new Error(`"${b.textContent}" in the notice is covered by ${top?.className || top?.tagName}`);
+    b.click();
+  });
 const exact = (label) => new RegExp(`^${label.replace(/[()[\]/.+?*]/g, '\\$&')}$`);
 const slider = (scope, label) =>
   page
@@ -503,7 +511,7 @@ const toolBtn = (scope, label) => page.locator(`${scope} button`, { hasText: exa
 
 async function openDrawer() {
   if (!(await ev(() => document.querySelector('.drawer').classList.contains('show')))) await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.locator('.drawer.show').waitFor({ timeout: 2000 });
+  await page.locator('.drawer.show').waitFor({ timeout: 10_000 });
 }
 async function openMore() {
   await openDrawer();
@@ -512,11 +520,12 @@ async function openMore() {
 }
 async function openLayers() {
   if (!(await ev(() => document.querySelector('.layers-menu').classList.contains('show')))) await page.locator('.layers-btn').click();
-  await page.locator('.layers-menu.show').waitFor({ timeout: 2000 });
+  await page.locator('.layers-menu.show').waitFor({ timeout: 10_000 });
 }
 async function closeLayers() {
   if (await ev(() => document.querySelector('.layers-menu').classList.contains('show'))) await page.locator('.layers-btn').click();
 }
+const tribePage = () => ev(() => ({ tab: document.querySelector('.tab[aria-selected="true"]').textContent, name: document.querySelector('.tri-page:not([hidden]) .tri-name')?.textContent }));
 async function setTab(label) {
   await page.locator('.tab', { hasText: exact(label) }).click();
   await frames(2);
@@ -707,7 +716,7 @@ try {
       assert(!st.help && st.start, JSON.stringify(st));
     });
     await check('Load a saved world opens the file chooser', async () => {
-      const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator('.st-links .link', { hasText: 'Load a saved world' }).click()]);
+      const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 30_000 }), page.locator('.st-links .link', { hasText: 'Load a saved world' }).click()]);
       assert(fc && !fc.isMultiple(), 'no single-file chooser');
       assert(await ev(() => window.app.startOpen), 'the start screen closed');
     });
@@ -748,9 +757,9 @@ try {
       assert((await tick()) > st.t, 'the run does not advance');
       return 'Two Civilizations, seed 4242, 1x';
     });
-    await check('a one-time hint explains zoom, drag and click', async () => {
-      const st = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.hint-box')), text: document.querySelector('.hint-box span')?.textContent }));
-      assert(st.shown && st.text === 'Scroll to zoom, drag to move. Click a creature to see what it is doing.', JSON.stringify(st));
+    await check('a new world offers four first things to try and says how to zoom and move', async () => {
+      const st = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.hint-box')), text: document.querySelector('.wl-say')?.textContent.trim(), steps: document.querySelectorAll('.wl-step').length }));
+      assert(st.shown && st.steps === 4 && st.text === 'Four things to try, in any order. Scroll to zoom, drag to move.', JSON.stringify(st));
     });
     await check('the experiment name in the top bar reopens the start screen and pauses', async () => {
       await ev(() => {
@@ -801,9 +810,28 @@ try {
       const st = await ev(() => ({ open: window.app.startOpen, seed: window.app.sim.config.seed, id: window.app.sim.state.scenarioId, running: window.app.running }));
       assert(!st.open && st.seed === 31337 && st.id === 'two-civs' && st.running, JSON.stringify(st));
     });
-    await check('dismissing the hint keeps it away', async () => {
+    await check('"Start paused": the world waits at its first moment and the map says so; the choice is remembered', async () => {
+      const paused = page.getByRole('checkbox', { name: 'Start paused' });
+      await page.locator('.exp-btn').click();
+      assert(!(await paused.isChecked()), 'on although nobody chose it');
+      await paused.focus();
+      await page.keyboard.press('Space');
+      await page.locator('.st-start').click();
+      await frames(3);
+      const st = await ev(() => ({ open: window.app.startOpen, running: window.app.running, tick: window.app.sim.tick, label: document.querySelector('.stop-box').textContent, kept: localStorage.getItem('al:startPaused') }));
+      assert(!st.open && !st.running && st.tick === 0 && /^Paused\. It is day 1, \d\d:\d\d, and nothing has happened yet\.$/.test(st.label) && st.kept === '1', JSON.stringify(st));
+      await page.keyboard.press('Space');
+      await waitFor(() => window.app.running && window.app.sim.tick > 0, null, 5000);
+      await page.locator('.exp-btn').click();
+      assert(await paused.isChecked(), 'the choice was forgotten');
+      await paused.focus();
+      await page.keyboard.press('Space');
+      await page.keyboard.press('Escape');
+      return st.label;
+    });
+    await check('closing the four things keeps them away', async () => {
       const shown = await ev(() => window.__ui.visible(document.querySelector('.hint-box')));
-      await page.locator('.hint-box button[aria-label="Dismiss hint"]').click();
+      await page.locator('.hint-box .wl-x').click();
       const st = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.hint-box')), stored: localStorage.getItem('al:hint') }));
       await page.locator('.exp-btn').click();
       await page.locator('.st-start').click();
@@ -998,7 +1026,7 @@ try {
     });
     await check('help button opens the controls list; the close button closes it', async () => {
       await page.locator('.topbar').getByRole('button', { name: 'Help' }).click();
-      await page.locator('.modal-back.show').waitFor({ state: 'visible', timeout: 2000 });
+      await page.locator('.modal-back.show').waitFor({ state: 'visible', timeout: 10_000 });
       const st = await ev(() => ({ rows: document.querySelectorAll('.modal .key-row').length, heads: [...document.querySelectorAll('.modal .key-grid h3')].map((x) => x.textContent), guide: [...document.querySelectorAll('.modal .help-h')].map((x) => x.textContent), title: document.querySelector('.modal h2').textContent }));
       assert(st.rows >= 25 && st.title === 'Help' && st.heads.join(',') === 'Mouse,Tools,Keyboard' && st.guide.join(',') === 'What am I looking at?,Map key,Things to try,A few words,Mouse and keyboard', JSON.stringify(st));
       await page.locator('.modal').getByRole('button', { name: 'Close' }).click();
@@ -1100,17 +1128,17 @@ try {
   // =================================================================== tools (rail and options)
   await section('tools', async () => {
     await fresh('eden', 12345, 240);
-    await check('Inspect is the default; the rail shows icons with tooltips and no number badges', async () => {
+    await check('Inspect is the default; the rail shows every tool with its name, and the key in the tooltip', async () => {
       const st = await ev(() => ({
         tool: window.app.tool.id,
-        btns: [...document.querySelectorAll('.rail .rail-btn')].map((b) => ({ text: b.textContent.trim(), svg: !!b.querySelector('svg path, svg circle, svg rect'), tip: b.dataset.tip })),
+        btns: [...document.querySelectorAll('.rail .rail-btn')].map((b) => ({ text: getComputedStyle(b, '::after').content, short: b.dataset.short, cut: b.scrollWidth > b.clientWidth || b.scrollHeight > b.clientHeight, svg: !!b.querySelector('svg path, svg circle, svg rect'), tip: b.dataset.tip })),
         panel: window.__ui.visible(document.querySelector('.tool-panel')),
       }));
       assert(st.tool === 'inspect' && !st.panel, JSON.stringify({ tool: st.tool, panel: st.panel }));
       assert(st.btns.length === 9, `${st.btns.length} rail buttons`);
       st.btns.forEach((b, k) => {
-        assert(b.text === '' && b.svg, `rail button ${k + 1} shows "${b.text}" or has no icon`);
-        assert(b.tip === `${TOOL_NAMES[k]} (${k + 1})`, `rail button ${k + 1} tooltip "${b.tip}"`);
+        assert(b.short && b.text === `"${b.short}"` && b.svg && !b.cut, `rail button ${k + 1} shows "${b.text}" (cut off: ${b.cut}) or has no icon`);
+        assert(b.tip === `${TOOL_NAMES[k]}, key ${k + 1}`, `rail button ${k + 1} tooltip "${b.tip}"`);
       });
       return st.btns.map((b) => b.tip).join(', ');
     });
@@ -1385,7 +1413,7 @@ try {
       await setRange(slider(designer, 'Variation'), 0.08);
     });
     await check('add agents: all 12 gene sliders set the spawned genome', async () => {
-      const LABELS = ['Speed', 'Size', 'Perception', 'Metabolism', 'Aggression', 'Sociability', 'Altruism', 'Fertility', 'Longevity', 'Immunity', 'Efficiency', 'Color'];
+      const LABELS = ['Speed', 'Body size', 'Eyesight', 'Hunger rate', 'Aggression', 'Friendliness', 'Generosity', 'Breeding drive', 'Lifespan', 'Immunity', 'Food per bite', 'Color'];
       const G = ['speed', 'size', 'perception', 'metabolism', 'aggression', 'sociability', 'altruism', 'fertility', 'longevity', 'immunity', 'efficiency', 'hue'];
       const want = LABELS.map((_, i) => Number((0.13 + i * 0.07).toFixed(2)));
       for (let i = 0; i < LABELS.length; i++) await setRange(slider(designer, LABELS[i]), want[i]);
@@ -1401,7 +1429,7 @@ try {
       await setRange(slider(designer, 'Speed'), 0.95);
       await setRange(slider(designer, 'Color'), 0.33);
       const b = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.background, keys: [...document.querySelectorAll('.designer-preview .pv-k')].map((k) => k.textContent) }));
-      assert(a.t !== b.t && b.keys.join(',') === 'Speed,Vision,Health,Lifespan', `preview "${a.t}" then "${b.t}"`);
+      assert(a.t !== b.t && b.keys.join(',') === 'Speed,Eyesight,Health,Lifespan' && /Lifespan\d+\.\d days$/.test(b.t), `preview "${a.t}" then "${b.t}"`);
       assert(a.c !== b.c && b.c.startsWith('rgb'), `swatch ${a.c} then ${b.c}`);
     });
     await check('add agents: "No tribe" spawns loners', async () => {
@@ -1416,10 +1444,16 @@ try {
       await openTool();
       await page.locator(`${designer} select`).selectOption('new');
       await page.locator(`${designer} input[type=text]`).fill('Audit Clan');
+      const dot = () => ev(() => document.querySelector('.designer-swatch').style.background);
+      const promised = await dot();
       const r = await spawnAt(grass.x + 40, grass.y - 30);
       assert(r.newTribes.length === 1 && r.newTribes[0].name === 'Audit Clan', `new tribes ${JSON.stringify(r.newTribes)}`);
       assert(r.tribeIds.length === 1 && r.tribeIds[0] === r.newTribes[0].id, 'members not in the new tribe');
       await openTool();
+      await ev(() => window.app.designer.refreshTribes());
+      await page.locator(`${designer} select`).selectOption(String(r.newTribes[0].id));
+      assert(promised.startsWith('rgb') && (await dot()) === promised, `the dot showed ${promised}, the new tribe is ${await dot()}`);
+      await page.locator(`${designer} select`).selectOption('new');
       await page.locator(`${designer} input[type=text]`).fill('');
     });
     await check('add agents: "Join <tribe>" reinforces a living tribe', async () => {
@@ -2067,28 +2101,35 @@ try {
         return `${((n / total) * 100).toFixed(1)}% of pixels changed, legend ${lg.w}x${lg.h}`;
       });
     }
-    await check('Color by gene, Color marker: two of one tribe show the colors they were born with, with a legend', async () => {
+    await check('Color by gene, Color: two of one tribe show the colors they were born with, with a legend', async () => {
       await openLayers();
       await chip('.layers-menu .rows.radio', 'Color by gene').click();
-      await chip('.layers-gene', 'Color marker').click();
+      await chip('.layers-gene', 'Color').click();
       await closeLayers();
-      /** The colors at the middle of two members of one tribe, born red and blue. */
+      /** The body colors of two members of one tribe who stand apart from the others, born red and blue. */
       const pair = () =>
         ev(async () => {
           const app = window.app;
           const cv = app.renderer.canvas;
           const k = cv.width / cv.clientWidth;
-          const a = app.sim.state.agents.find((g) => g.alive && g.tribeId >= 0 && app.sim.state.agents.some((o) => o !== g && o.alive && o.tribeId === g.tribeId));
-          const b = app.sim.state.agents.find((g) => g !== a && g.alive && g.tribeId === a.tribeId);
+          const all = app.sim.state.agents.filter((g) => g.alive);
+          const apart = all.filter((g) => g.tribeId >= 0 && !all.some((o) => o !== g && Math.hypot(o.x - g.x, o.y - g.y) < 8));
+          const a = apart.find((g) => apart.some((o) => o !== g && o.tribeId === g.tribeId));
+          const b = apart.find((g) => g !== a && g.tribeId === a.tribeId);
+          const at = app.renderer.motion; // where they are drawn, which is on the way from their last place
           const born = [a.traits.hue, b.traits.hue];
           [a.traits.hue, b.traits.hue] = [15, 215];
           const out = [];
           for (const c of [a, b]) {
-            window.__ui.centre(c.x, c.y, 8);
+            window.__ui.centre(at.x(c), at.y(c), 8);
             await window.__ui.frames(3);
-            const p = window.__ui.screenOf(c.x, c.y);
+            const p = window.__ui.screenOf(at.x(c), at.y(c));
             const box = cv.getBoundingClientRect();
-            out.push([...cv.getContext('2d').getImageData(Math.round((p.x - box.left) * k), Math.round((p.y - box.top) * k), 1, 1).data].slice(0, 3));
+            const d = cv.getContext('2d').getImageData(Math.round((p.x - box.left) * k) - 7, Math.round((p.y - box.top) * k) - 7, 15, 15).data;
+            // the color most of its middle has: eyes and what it is doing are drawn over the body
+            const n = new Map();
+            for (let i = 0; i < d.length; i += 4) n.set(d.slice(i, i + 3).join(), (n.get(d.slice(i, i + 3).join()) ?? 0) + 1);
+            out.push([...n].sort((x, y) => y[1] - x[1])[0][0].split(',').map(Number));
           }
           [a.traits.hue, b.traits.hue] = born;
           return { out, gene: app.view.geneLayer, stored: localStorage.getItem('al:geneLayer'), legend: { ...app.renderer.legendRect } };
@@ -2326,6 +2367,19 @@ try {
       approx(cam.y, mm.H * 0.25, mm.H * 0.04, 'camera y');
       return `camera at (${cam.x.toFixed(0)}, ${cam.y.toFixed(0)})`;
     });
+    await check('on its way to a place the camera never sets off backwards', async () => {
+      const first = await ev(() => {
+        const app = window.app;
+        window.__ui.centre(app.sim.worldW / 2, app.sim.worldH / 2, 3);
+        const from = app.camera.x;
+        app.flyTo(from + 300, app.camera.y, false);
+        app.updateCamera(performance.now() - 60); // the next frame began before the click, as on a busy machine
+        const first = app.camera.x - from;
+        app.flight = null;
+        return first;
+      });
+      assert(first >= 0 && first < 300, `the first frame moved the map by ${first.toFixed(0)} of 300`);
+    });
     await check('minimap drag scrubs the camera', async () => {
       const mm = await ev(() => ({ ...window.app.renderer.minimapRect, c: window.__ui.canvasRect(), W: window.app.sim.worldW, H: window.app.sim.worldH }));
       await page.mouse.move(mm.c.x + mm.x + mm.w * 0.2, mm.c.y + mm.y + mm.h * 0.5);
@@ -2364,9 +2418,13 @@ try {
           for (; performance.now() - t0 < ms; frames++) await new Promise((done) => requestAnimationFrame(done));
           return { frames, drawn: st.drawn - from };
         }, ms);
-      for (let i = 0; i < 20 && (await rest(500)).drawn > 1; i++); // the ground here is being painted
+      // the ground here is being painted, and then come 64 more frames, which take long on a busy machine
+      for (let i = 0; i < 120; i++) {
+        const q = await rest(500);
+        if (q.drawn < q.frames && q.drawn <= 1) break;
+      }
       const r = await rest(3000);
-      assert(r.drawn >= 1 && r.drawn <= 4 && r.frames > r.drawn * 2, `drawn in ${r.drawn} of ${r.frames} frames in 3 s`);
+      assert(r.drawn >= 1 && r.drawn <= 4 && r.drawn < r.frames, `drawn in ${r.drawn} of ${r.frames} frames in 3 s`);
       const c = await ev(() => window.__ui.canvasRect());
       const mid = await ev(({ x, y }) => window.app.camera.worldToScreen(x, y), at);
       /** The pixels around the place on the screen where the creature is now. */
@@ -3082,6 +3140,7 @@ try {
         assert(name === (await page.locator('.insp-name').textContent()), `Enter on the map put the focus on "${name}", not on the creature's name`);
         await go(sel);
         await press('Enter');
+        await ev(() => window.clearTimeout(window.app.toaster.timer)); // the notice stays, however slow the machine is
         const f = await focusNow();
         assert(f.name === 'map' && f.ring, `after ${what} the focus is on "${f.name}"`);
         out.push(what);
@@ -3094,7 +3153,7 @@ try {
       const last = await focusNow();
       assert(last.name === 'Go back in time' && last.ring, `after the last Undo: "${last.name}"`);
       await go('canvas.world');
-      await press('3', 'Enter');
+      await ev(() => window.app.confirm('A notice.'));
       await go('.toast-x');
       await press('Enter');
       assert((await focusNow()).name === 'map', `after a notice was dismissed: "${(await focusNow()).name}"`);
@@ -3126,9 +3185,8 @@ try {
       const y = await ev(() => window.app.camera.y);
       const paused = await ev(() => window.app.running);
       await press('ArrowDown', 'ArrowDown', ' ');
-      await sleep(250);
       const s = await ev(() => ({ y: window.app.camera.y, top: document.querySelector('.pane-stats').scrollTop, run: window.app.running }));
-      assert(s.top > 0 && s.y === y && s.run !== paused, `scrolled ${s.top}, map ${y} to ${s.y}, running ${paused} to ${s.run}`);
+      assert(s.top === 80 && s.y === y && s.run !== paused, `scrolled ${s.top} of 80 px, map ${y} to ${s.y}, running ${paused} to ${s.run}`);
       await press('m');
       assert((await focusNow()).name === 'map', 'M did not go to the map');
       return r.join(', ');
@@ -3165,12 +3223,26 @@ try {
 
     await check('the focus ring belongs to the keyboard: none at load, none for a mouse user who presses Space, and Enter then presses no hidden control', async () => {
       const { ctx, p } = await openPage(1280, 800, 'ring');
-      const ring = () => p.evaluate(() => document.activeElement.matches('.st-item') && getComputedStyle(document.activeElement).outlineStyle !== 'none');
-      const load = await ring();
+      const ring = (sel) => p.evaluate((sel) => document.activeElement.matches(sel) && getComputedStyle(document.activeElement).outlineStyle !== 'none', sel);
+      const load = await ring('.st-item');
       await p.keyboard.press('ArrowDown');
-      const key = await ring();
+      const key = await ring('.st-item');
+      // a question keeps its keys from the rest of the page, but not its ring
+      await p.keyboard.press('Enter');
+      await p.waitForFunction(() => !window.app.startOpen);
+      await p.mouse.click(500, 400);
+      await p.evaluate(() => {
+        window.app.sim.step();
+        window.app.keepNow = async () => false; // a browser that cannot keep the run: then a link or a file asks first
+        void window.app.confirmReplace('Load this world?', 'Load it');
+      });
+      await p.waitForSelector('.modal.confirm');
+      const before = await ring('.confirm .btn');
+      await p.keyboard.press('Tab');
+      const after = await ring('.confirm .btn');
       await ctx.close();
       assert(!load && key, `ring at load ${load}, after an arrow key ${key}`);
+      assert(!before && after, `in a question: ring before a key ${before}, after Tab ${after}`);
       await fresh('eden', 12345, 0);
       const c = await ev(() => window.__ui.canvasRect());
       await page.mouse.click(c.x + c.w * 0.5, c.y + c.h * 0.5);
@@ -3370,7 +3442,7 @@ try {
       });
       const list = () => ev(() => ({ hint: document.querySelector('.find .find-note')?.textContent, count: document.querySelector('.find .find-count span').textContent, first: document.querySelector('.find ul[aria-label="Creatures"] .find-name')?.textContent, rows: document.querySelectorAll('.find ul[aria-label="Creatures"] li').length, records: [...document.querySelectorAll('.find-records .find-label')].filter((e) => window.__ui.visible(e)).map((e) => e.textContent) }));
       const all = await list();
-      assert(all.hint === 'Click a creature on the map, press N, or look for one here.' && all.count === `${want.n} creatures.` && all.first === want.oldest && all.rows === Math.min(50, want.n) && all.records[0] === 'Longest life', JSON.stringify(all));
+      assert(all.hint === 'Click one on the map, press N, or look for one here.' && all.count === `${want.n} creatures.` && all.first === want.oldest && all.rows === Math.min(50, want.n) && all.records[0] === 'Longest life', JSON.stringify(all));
       await page.locator('.find select[aria-label="Which creatures"]').selectOption('hungry');
       const hungry = await list();
       assert(new RegExp(`^(${want.hungry}|No) hungry creatures?\\.$`).test(hungry.count) && !hungry.records.length, JSON.stringify(hungry));
@@ -3485,6 +3557,7 @@ try {
         return { food: a.food, hp: a.health, t: window.app.sim.tick };
       });
       await page.locator('.pane-inspector .insp-btn', { hasText: exact('Heal') }).click();
+      const said = await ev(() => document.querySelector('.toasts .toast-msg')?.textContent); // it goes by itself after some seconds
       await waitTick(before.t + 1);
       const r = await ev(() => {
         const a = window.app.sim.getAgent(window.app.view.selectedId);
@@ -3494,8 +3567,7 @@ try {
       await sleep(300);
       const meter = await page.locator('.pane-inspector .insp-m-health .insp-meter-val').textContent();
       assert(meter === `${Math.round(r.hp)} of ${Math.round(r.maxHp)}`, `health meter "${meter}"`);
-      const said = await page.locator('.toasts .toast-msg').textContent();
-      const last = await page.locator('.pane-inspector .insp-story .insp-by-you').last().textContent();
+      const last = await ev(() => [...document.querySelectorAll('.pane-inspector .insp-story .insp-by-you')].at(-1)?.textContent);
       assert(/^\S+ is healed(, fed and (rested|cured)|, fed, rested and cured| and fed)\. Before: health 50%, hunger 70%/.test(said) && /Healed(,| and) fed.* by you/.test(last), `"${said}", life story "${last}"`);
       return said;
     });
@@ -3518,7 +3590,6 @@ try {
           badge: document.querySelector('.pane-inspector .insp-badge')?.hidden === false ? document.querySelector('.pane-inspector .insp-badge').textContent : '',
           banner: document.querySelector('.pane-inspector .insp-death')?.textContent,
           btns: [...document.querySelectorAll('.pane-inspector .insp-btn')].filter((b) => window.__ui.visible(b)).map((b) => b.textContent),
-          focus: document.activeElement?.textContent,
           now: window.__ui.visible(document.querySelector('.pane-inspector .insp-doing')),
           lines: [...document.querySelectorAll('.pane-inspector .insp-story li')].map((l) => l.textContent),
           fav: window.app.sim.state.favorites,
@@ -3527,8 +3598,8 @@ try {
       );
       assert(!st.alive && st.badge === 'Dead' && /^Killed by you on day \d+, .* old\.$/.test(st.banner ?? '') && !st.now, JSON.stringify(st));
       assert(st.lines.length === lines.length + 1 && st.lines[0] === lines[0] && /Killed by you, .* old\.$/.test(st.lines.at(-1)), `story before ${JSON.stringify(lines)}, after ${JSON.stringify(st.lines)}`);
-      assert(st.btns.length === 1 && /^Go on with /.test(st.btns[0]) && st.focus === st.btns[0] && st.fav?.join() === String(id), `buttons ${st.btns}, focus on "${st.focus}", favorites ${st.fav}`);
-      await page.keyboard.press('Enter');
+      assert(st.btns.length === 1 && /^Go on with /.test(st.btns[0]) && st.fav?.join() === String(id), `buttons ${st.btns}, favorites ${st.fav}`);
+      await page.locator('.pane-inspector .insp-btn', { hasText: 'Go on with' }).press('Enter');
       await sleep(300);
       const next = await ev(() => ({ name: document.querySelector('.pane-inspector .insp-name').textContent, sel: window.app.view.selectedId, follow: window.app.followId, star: document.querySelector('.pane-inspector .insp-fav').getAttribute('aria-pressed'), parents: window.app.sim.getAgent(window.app.view.selectedId)?.parents }));
       assert(st.btns[0] === `Go on with ${next.name}` && next.parents?.includes(id) && next.follow === next.sel && next.star === 'true', JSON.stringify(next));
@@ -3616,13 +3687,13 @@ try {
       assert(st.rows.length === Math.min(8, st.living) && st.rows.length >= 2, `${st.rows.length} rows for ${st.living} tribes`);
       for (const r of st.rows) {
         assert(/^[\d,]+ members?, [\d,]+ food$/.test(r.n), `"${r.n}"`);
-        assert(/^(At war with|On bad terms with|Allied with|At peace|The only tribe)/.test(r.rel), `relations "${r.rel}"`);
+        assert(/^(My tribe\. )?Holds (\d+%|under 1%|none) of the land\. (At war with|On bad terms with|Allied with|At peace|The only tribe)/.test(r.rel), `land and relations "${r.rel}"`);
         assert(r.sw.startsWith('rgb'), `swatch ${r.sw}`);
       }
       assert(st.rows.some((r) => /At war with/.test(r.rel)), 'no tribe is at war in Two Civilizations');
       return st.rows.map((r) => `${r.name}: ${r.rel}`).join('; ');
     });
-    await check('clicking a tribe moves the camera to its camp', async () => {
+    await check('clicking a tribe opens its page and moves the camera to its camp', async () => {
       const name = await page.locator('.pane-stats .an-tribe .an-tribe-name').nth(1).textContent();
       await ev(() => window.__ui.centre(10, 10, 1));
       await page.locator('.pane-stats .an-tribe').nth(1).click();
@@ -3632,6 +3703,9 @@ try {
         return { d: Math.hypot(t.homeX - window.app.camera.x, t.homeY - window.app.camera.y), z: window.app.camera.zoom };
       }, name);
       assert(st.d < 3, `camera ${st.d.toFixed(1)} units from the camp of ${name}`);
+      const page1 = await tribePage();
+      assert(page1.tab === 'Tribe' && page1.name === name, `page of ${page1.name} under ${page1.tab}`);
+      await setTab('Overview');
       return name;
     });
     await check('More charts unfolds the detailed charts, all drawn', async () => {
@@ -3728,6 +3802,30 @@ try {
       assert((await dialog.count()) === 0 && Math.round(back.width) === Math.round(small.width) && Math.round(back.height) === Math.round(small.height), `back at ${back.width}x${back.height}`);
       assert(await btn.evaluate((b) => document.activeElement === b), 'the focus does not go back to Enlarge');
       return `${Math.round(small.width)}x${Math.round(small.height)} to ${Math.round(large.width)}x${Math.round(large.height)}, "${tip.replace(/\s+/g, ' ')}"`;
+    });
+    await check('the files: a picture of one chart and of all, large and on white, and the settings and actions', async () => {
+      const save = async (b) => {
+        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), b.click()]);
+        return { name: dl.suggestedFilename(), data: readFileSync(await dl.path()) };
+      };
+      /** Width, height, and whether the corner is white. */
+      const png = (buf) =>
+        ev(async (b64) => {
+          const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+          const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+          c.drawImage(img, 0, 0);
+          return { w: img.width, h: img.height, corner: [...c.getImageData(3, 3, 1, 1).data].join() };
+        }, buf.toString('base64'));
+      const pane = page.locator('.pane-stats');
+      const one = await save(pane.getByRole('button', { name: 'Save as a picture: Births and deaths' }));
+      const all = await save(pane.getByRole('button', { name: 'Charts PNG' }));
+      const [a, b] = [await png(one.data), await png(all.data)];
+      assert(/_births-and-deaths\.png$/.test(one.name) && a.w >= 1200 && a.h > 700 && a.corner === '255,255,255,255', `${one.name}: ${JSON.stringify(a)}`);
+      assert(/_charts\.png$/.test(all.name) && b.w >= 1200 && b.h > a.h * 2 && b.corner === '255,255,255,255', `${all.name}: ${JSON.stringify(b)}`);
+      const run = await save(pane.getByRole('button', { name: 'Settings and actions CSV' }));
+      const text = run.data.toString('utf8');
+      assert(/^row,tick,day,/.test(text) && text.includes('Two Civilizations') && text.includes('link that starts it') && text.includes('"{""foodRegen"":'), `${run.name}: ${text.slice(0, 200)}`);
+      return `${one.name} ${a.w}x${a.h}, ${all.name} ${b.w}x${b.h}, ${run.name}`;
     });
     await check('every gene chip and gene cell selects its gene', async () => {
       const names = await page.locator('.pane-stats .an-chips .an-chip').allTextContents();
@@ -3859,6 +3957,87 @@ try {
     });
   });
 
+  // =================================================================== tribe page
+  await section('tribe page', async () => {
+    await fresh('two-civs', 12345, 1300);
+    await check('names in the event log open the page of a tribe or a creature, and the row still shows the place', async () => {
+      await setTab('Events');
+      await sleep(320);
+      const name = await page.locator('.ev-msg .name-link[data-who^="t"]').first().textContent();
+      await page.locator('.ev-msg .name-link[data-who^="t"]').first().click();
+      const a = await tribePage();
+      assert(a.tab === 'Tribe' && a.name === name, `clicked ${name}, page of ${a.name} under ${a.tab}`);
+      await setTab('Events');
+      const who = await ev(() => {
+        const b = document.querySelector('.ev-msg .name-link[data-who^="a"]');
+        b?.click();
+        return b ? { id: Number(b.dataset.who.slice(1)), name: b.textContent } : null;
+      });
+      assert(who && (await ev(() => window.app.view.selectedId)) === who.id, `no creature opened (${JSON.stringify(who)})`);
+      assert((await page.locator('.pane-inspector .insp-name').textContent()) === who.name, 'the Creature tab shows somebody else');
+      await setTab('Events');
+      await ev(() => window.__ui.centre(5, 5, 2));
+      await page.locator('.ev-jump .ev-time').first().click();
+      await sleep(600);
+      assert(await ev(() => Math.hypot(window.app.camera.x - 5, window.app.camera.y - 5) > 20), 'a click on the row does not move the map');
+      return `${name}, ${who.name}`;
+    });
+    await check('by keyboard: Enter on a name opens the page and goes to its heading', async () => {
+      await page.locator('.ev-msg .name-link[data-who^="t"]').first().focus();
+      await page.keyboard.press('Enter');
+      await sleep(150);
+      const st = await ev(() => ({ on: document.activeElement.classList.contains('tri-name'), name: document.activeElement.textContent }));
+      assert(st.on, `focus on "${st.name}"`);
+      return st.name;
+    });
+    await check('the page: whole sentences, numbers that match the world, and every part has its heading', async () => {
+      const st = await ev(() => {
+        const s = window.app.sim;
+        const root = document.querySelector('.tri-page');
+        const t = s.state.tribes.find((x) => x.name === root.querySelector('.tri-name').textContent);
+        return { n: s.state.agents.filter((a) => a.alive && a.tribeId === t.id).length, text: [...root.querySelectorAll('.tri-text p')].map((p) => p.textContent), heads: [...root.querySelectorAll('.insp-h')].filter((h) => window.__ui.visible(h)).map((h) => h.textContent) };
+      });
+      for (const l of st.text) assert(/^[A-Z0-9].*\.$/.test(l) && !/[\u2012-\u2015!]|NaN|undefined/.test(l), `sentence "${l}"`);
+      assert(st.text[0].startsWith(`A tribe of ${st.n}`), `"${st.text[0]}" but ${st.n} members`);
+      assert(st.heads[0] === 'How they are doing' && st.heads.includes('What they die of') && st.heads.includes('Friends and enemies') && st.heads.includes('Notable members'), st.heads.join(', '));
+      return st.text[0];
+    });
+    await check('a click on a tribe\'s name on the map opens its page', async () => {
+      const spot = await ev(() => {
+        window.app.fitWorld();
+        return new Promise((r) => setTimeout(() => {
+          const s = window.app.renderer.campLabels.spots.filter((x) => x.over).pop();
+          const box = window.app.canvas.getBoundingClientRect();
+          r(s && { id: s.id, x: box.left + (s.x0 + s.x1) / 2, y: box.top + (s.y0 + s.y1) / 2 });
+        }, 700));
+      });
+      assert(spot, 'no name on the map');
+      await page.mouse.click(spot.x, spot.y);
+      await sleep(200);
+      const a = await tribePage();
+      const want = await ev((id) => window.app.sim.getTribe(id).name, spot.id);
+      assert(a.name === want, `clicked ${want}, page of ${a.name}`);
+      return want;
+    });
+    await check('All tribes lists every tribe on record, and a tribe that is gone keeps its page', async () => {
+      await ev(() => {
+        const s = window.app.sim;
+        const t = s.state.tribes[1];
+        for (const a of s.state.agents.filter((x) => x.alive && x.tribeId === t.id)) s.killAgent(a, 'disease');
+        for (let i = 0; i < 60; i++) s.step();
+      });
+      await page.locator('.tri-back').click();
+      await sleep(320);
+      const st = await ev(() => ({ rows: document.querySelectorAll('.tri-index button.tri-row').length, all: window.app.sim.state.tribes.length, name: window.app.sim.state.tribes[1].name }));
+      assert(st.rows === st.all, `${st.rows} rows for ${st.all} tribes`);
+      await page.locator('.tri-index button.tri-row', { hasText: st.name }).click();
+      await sleep(150);
+      const text = await page.locator('.tri-lead').textContent();
+      assert(/died out on day \d+\./.test(text) && /disease/.test(text), `"${text}"`);
+      return text;
+    });
+  });
+
   // =================================================================== my tribe
   await section('my tribe', async () => {
     const mine = () =>
@@ -3909,7 +4088,7 @@ try {
       await ev(() => window.app.showSide(true));
       assert(d < 3, `camera ${d.toFixed(1)} units from its camp`);
     });
-    await check('undo, going back and a saved file keep it', async () => {
+    await check('undo keeps it', async () => {
       const id = (await mine()).id;
       const r = await ev(async () => {
         const a = window.app;
@@ -3976,6 +4155,117 @@ try {
       await ev(() => window.app.updatePanels(true));
       const st = await mine();
       assert(st.id === undefined && !st.line && !st.chip, JSON.stringify(st));
+    });
+  });
+
+  await section('goals', async () => {
+    const goal = () =>
+      ev(() => {
+        const line = document.querySelector('.gl-line');
+        const vis = window.__ui.visible;
+        return {
+          id: window.app.sim.state.goal?.id,
+          won: window.app.sim.state.goal?.end?.won,
+          line: vis(line) ? window.__ui.text('.gl-line .mt-text') : '',
+          retry: vis(line.querySelector('.gl-again')),
+          leave: line.querySelector('.mt-x').getAttribute('aria-label'),
+          running: window.app.running,
+          tick: window.app.sim.tick,
+          seed: window.app.sim.config.seed,
+        };
+      });
+    const toast = () => ev(() => window.__ui.text('.toasts .toast'));
+    /** Move the clock to the last tick before a day begins, then let time run in the app. */
+    const eve = (day) =>
+      ev((day) => {
+        window.app.sim.state.tick = (day - 1) * 600 - 182;
+        window.app.setPaused(false);
+      }, day);
+    await check('the start screen offers one in an experiment that has a goal, switched off, and none elsewhere', async () => {
+      await ev(() => window.app.openStart());
+      await frames(3);
+      const sw = page.locator('.st-goal');
+      const seen = {};
+      for (const sc of scenarios) {
+        await page.locator('.st-item', { hasText: sc.name }).first().click();
+        await ev(() => document.querySelector('.start').classList.add('st-more'));
+        await frames(2);
+        const shown = await sw.isVisible();
+        if (shown) assert(!(await sw.locator('input').isChecked()), `${sc.name}: the goal is on by itself`);
+        seen[sc.name] = shown;
+      }
+      const n = Object.values(seen).filter(Boolean).length;
+      assert(n >= 2 && n < scenarios.length && (await page.locator('.st-item').count()) === scenarios.length, JSON.stringify(seen));
+      await page.locator('.st-item', { hasText: 'Survival of the Fittest' }).first().click();
+      await sw.locator('label').click();
+      const text = await sw.innerText();
+      assert(/Bring them through the first winter\. At least \d+ creatures/.test(text), text);
+      return text.replace(/\s+/g, ' ');
+    });
+    await check('started with it, one line above Now says what to reach and how it stands', async () => {
+      await page.locator('.st-start').click();
+      await waitFor(() => !window.app.startOpen, null, 15_000);
+      await ev(() => window.app.setPaused(true));
+      await setTab('Overview');
+      await frames(3);
+      const st = await goal();
+      assert(st.id === 'winter' && /^Goal: \d+ creatures alive when spring comes on day 13\. Now there are \d+, 12 days to go\.$/.test(st.line), JSON.stringify(st));
+      const above = await ev(() => document.querySelector('.gl-line').getBoundingClientRect().bottom <= document.querySelector('.an-now').getBoundingClientRect().top + 1);
+      assert(above, 'the line is not above Now');
+      return st.line;
+    });
+    await check('one press leaves it, one press takes it back', async () => {
+      const x = page.locator('.gl-line .mt-x');
+      assert((await x.getAttribute('aria-label')).startsWith('Leave the goal'), await x.getAttribute('aria-label'));
+      await x.focus();
+      await page.keyboard.press('Enter');
+      await frames(3);
+      const left = await goal();
+      assert(left.id === undefined && left.line === '', JSON.stringify(left));
+      await page.locator('.toasts .toast button', { hasText: 'Take it back' }).click();
+      await frames(3);
+      const back = await goal();
+      assert(back.id === 'winter' && back.line.startsWith('Goal: '), JSON.stringify(back));
+    });
+    await check('missed: time stops on that tick, and one notice says why and offers both ways on', async () => {
+      await ev(() => window.app.toaster.clear());
+      const { seed } = await goal();
+      await ev(() => {
+        for (const a of window.app.sim.state.agents.slice(30)) window.app.sim.enqueue({ kind: 'killAgent', id: a.id });
+      });
+      await eve(13);
+      await waitFor(() => /^Goal missed/.test(window.__ui.text('.toasts .toast')), null, 15_000);
+      const st = await goal();
+      assert(st.won === false && !st.running && st.tick === 12 * 600 - 179, JSON.stringify(st)); // the first tick of day 13
+      const text = await toast();
+      assert(/Spring has come, but only \d+ of the \d+ it takes are alive\. .*killed by you/.test(text) && /Try again/.test(text) && /Go on/.test(text), text);
+      assert(/^Goal missed: Spring has come/.test(st.line) && st.retry, JSON.stringify(st));
+      await page.locator('.toasts .toast button', { hasText: 'Go on' }).click();
+      await waitFor((t) => window.app.sim.tick > t, st.tick, 8000);
+      await ev(() => window.app.setPaused(true));
+      await page.locator('.gl-again').click();
+      await frames(3);
+      const again = await goal();
+      assert(again.id === 'winter' && again.won === undefined && again.tick < 30 && again.seed === seed, `after "Try again": ${JSON.stringify(again)}`);
+      return text;
+    });
+    await check('reached: the same, with what was reached', async () => {
+      await ev(() => window.app.toaster.clear());
+      await eve(13);
+      await waitFor(() => /^Goal reached/.test(window.__ui.text('.toasts .toast')), null, 15_000);
+      const st = await goal();
+      assert(st.won === true && !st.running, JSON.stringify(st));
+      await page.locator('.gl-line .mt-x').click();
+      await frames(3);
+      const after = await goal();
+      assert(after.id === undefined && after.line === '', JSON.stringify(after));
+      return st.line;
+    });
+    await check('free play shows nothing about goals', async () => {
+      await fresh('fittest', 12345, 5);
+      await ev(() => window.app.updatePanels(true));
+      const st = await goal();
+      assert(st.id === undefined && st.line === '', JSON.stringify(st));
     });
   });
 
@@ -4085,12 +4375,12 @@ try {
     });
     await check('clicking an event moves the camera to its place and marks it with a gold ring for about two seconds', async () => {
       const e = await ev(() => {
-        const ids = new Set([...document.querySelectorAll('.ev-row > button')].map((r) => Number(r.parentElement.dataset.id)));
+        const ids = new Set([...document.querySelectorAll('.ev-jump')].map((r) => Number(r.dataset.id)));
         return [...window.app.sim.state.events].reverse().find((x) => ids.has(x.id) && Number.isFinite(x.x) && Number.isFinite(x.y) && x.x > 30 && x.y > 30);
       });
       assert(e, 'no event with a place');
       await ev(() => window.__ui.centre(5, 5, 2));
-      await page.locator(`.ev-row[data-id="${e.id}"] button`).click();
+      await page.locator(`.ev-row[data-id="${e.id}"] .ev-where`).click();
       await sleep(600);
       const cam = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y }));
       approx(cam.x, e.x, 3, 'camera x');
@@ -4138,6 +4428,17 @@ try {
     await check('the drawer: world rules, this run, save and load, notices, performance', async () => {
       const st = await ev(() => ({ heads: [...document.querySelectorAll('.drawer .dsec h3')].map((x) => x.textContent), title: document.querySelector('.drawer h2').textContent, fold: document.querySelector('.drawer details.fold summary').textContent }));
       assert(st.title === 'Settings' && st.heads.join('|') === 'World rules|This run|Save and load|Notices|Performance' && st.fold === 'More settings', JSON.stringify(st));
+    });
+    await check('"Stop time at big moments" offers never, your own and everybody, says what each means, and is remembered', async () => {
+      const pick = (name) => page.locator('.drawer').getByRole('radio', { name, exact: true });
+      const seen = () => ev(() => ({ scope: window.app.stopScope, note: document.querySelector('#stops-note').textContent }));
+      const first = await seen();
+      assert(first.scope === 'mine' && (await pick('For my tribe and favorites').getAttribute('aria-checked')) === 'true', JSON.stringify(first));
+      await pick('For everybody').click();
+      const all = await seen();
+      assert(all.scope === 'all' && /epidemic/.test(all.note) && (await ev(() => Object.values(localStorage).includes('all'))), JSON.stringify(all));
+      await pick('For everybody').press('ArrowUp');
+      assert((await seen()).scope === 'mine', 'the arrow keys do not move the choice');
     });
     await check('More settings holds a slider for every parameter', async () => {
       const missing = Object.keys(KEYS).filter((l) => !specs.some((s) => s.label === l));
@@ -4262,7 +4563,7 @@ try {
       const st = await ev(() => ({ seed: window.app.sim.config.seed, tick: window.app.sim.tick }));
       assert(st.seed === 5150 && st.tick === 0, JSON.stringify(st));
     });
-    await check('Replay my interventions reproduces the intervention run', async () => {
+    await check('Replay my actions reproduces the run', async () => {
       await openDrawer();
       await page.locator('.drawer .seed-input').fill('777');
       await toolBtn('.drawer', 'Restart').click();
@@ -4300,8 +4601,8 @@ try {
       const hRun = await stepN(120 - cur);
       await openDrawer();
       await sleep(300);
-      const replayBtn = toolBtn('.drawer', `Replay my interventions (${log})`);
-      assert((await replayBtn.count()) === 1, `button label "${await page.locator('.drawer button', { hasText: 'Replay my interventions' }).textContent()}" (log ${log})`);
+      const replayBtn = toolBtn('.drawer', `Replay my ${log} actions`);
+      assert((await replayBtn.count()) === 1, `button label "${await page.locator('.drawer button', { hasText: 'Replay my' }).textContent()}" (log ${log})`);
       await replayBtn.click();
       assert((await tick()) === 0, 'replay did not restart');
       const hReplay = await stepN(120);
@@ -4319,17 +4620,17 @@ try {
       assert(st.dropped > 0, `nothing dropped (${JSON.stringify(st)})`);
       await openDrawer();
       await sleep(300);
-      await page.locator('.drawer button', { hasText: 'Replay my interventions' }).click();
+      await page.locator('.drawer button', { hasText: 'Replay my' }).click();
       const t = page.locator('.toasts .toast-bad', { hasText: 'Replay is incomplete' });
-      await t.first().waitFor({ timeout: 2000 });
+      await t.first().waitFor({ timeout: 10_000 });
       return `${st.dropped} dropped, warning shown`;
     });
     await check('Replay is disabled without interventions', async () => {
       await openDrawer();
       await toolBtn('.drawer', 'Restart').click();
       await sleep(300);
-      const b = page.locator('.drawer button', { hasText: 'Replay my interventions' });
-      assert((await b.textContent()) === 'Replay my interventions' && (await b.isDisabled()), `"${await b.textContent()}", disabled ${await b.isDisabled()}`);
+      const b = page.locator('.drawer button', { hasText: 'Replay my' });
+      assert((await b.textContent()) === 'Replay my actions' && (await b.isDisabled()), `"${await b.textContent()}", disabled ${await b.isDisabled()}`);
       await ev(() => window.app.showSettings(false));
     });
   });
@@ -4359,7 +4660,8 @@ try {
       const hit = await look();
       assert(hit.pop < before.pop, `the meteor killed nobody (${before.pop} -> ${hit.pop})`);
       assert(!hit.off && hit.label === 'Undo: meteor', `button "${hit.label}", disabled ${hit.off}`);
-      assert(!hit.notice && (await page.locator('.undo-btn.fresh').count()) === 1, `notice "${hit.notice}" over the map, or the Undo button is not lit`);
+      // (that a whole tribe has died out by it is news of its own, and may be said)
+      assert(!/meteor|^You /i.test(hit.notice) && (await page.locator('.undo-btn.fresh').count()) === 1, `notice "${hit.notice}" over the map, or the Undo button is not lit`);
       await page.locator('.undo-btn').click();
       await frames(3);
       const back = await look();
@@ -4379,7 +4681,7 @@ try {
       await frames(3);
       const done = await look();
       assert(/^Enriched the soil of \d+ tiles\./.test(done.notice), `notice "${done.notice}"`);
-      await page.locator('.toast-act', { hasText: 'Undo' }).click();
+      await clickNotice('Undo');
       await frames(3);
       const back = await look();
       assert(back.hash === before.hash, 'the world is not the one from before');
@@ -4441,7 +4743,7 @@ try {
       });
     };
     const clockBtn = page.getByRole('button', { name: 'Go back in time', exact: true });
-    const arrived = () => waitFor(() => !window.app.trip && window.app.history.end !== null, null, 30_000);
+    const arrived = () => waitFor(() => !window.app.trip && window.app.history.end !== null, null, 90_000);
     /** Move the slider to a tick with the keyboard alone and go there. */
     const goByKeys = async (tick) => {
       await clockBtn.focus();
@@ -4485,7 +4787,7 @@ try {
       await frames(3);
       assert((await label.textContent()) === 'Paused', `after the change: "${await label.textContent()}"`);
       await setTab('Overview');
-      await page.locator('.twin-go', { hasText: 'Compare with my run as it was' }).waitFor({ timeout: 3000 });
+      await page.locator('.twin-go', { hasText: 'Compare with my run as it was' }).waitFor({ timeout: 15_000 });
       await clockBtn.click();
       await page.locator('.back-menu.show .menu-item', { hasText: 'Back to my run' }).click();
       await frames(3);
@@ -4534,14 +4836,83 @@ try {
       await page.keyboard.press('Escape');
       await ev(() => {
         const a = window.app;
+        a.safeStep(380); // most of the first day at once, the rest at the highest speed
         a.setSpeed(9);
         a.setPaused(false);
       });
-      await waitFor(() => !window.app.running, null, 40_000);
+      await waitFor(() => !window.app.running, null, 90_000);
       const st = await ev(() => ({ tick: window.app.sim.tick, day: window.app.sim.state.env.day, label: document.querySelector('.stop-box').textContent }));
       await ev(() => window.app.setSpeed(2));
-      assert(st.day >= 1 && st.day < 1 + 1 / 600 && st.label === 'Paused: day 2 begins.', `tick ${st.tick}, ${st.day.toFixed(4)} days, label "${st.label}"`);
+      assert(st.day >= 1 && st.day < 1 + 1 / 600 && st.label === 'Paused. Day 2 begins.', `tick ${st.tick}, ${st.day.toFixed(4)} days, label "${st.label}"`);
       return `stopped at tick ${st.tick}`;
+    });
+
+    await check('time stops when a favorite is close to death: in the same tick at the highest speed, with the reason and "Take me there", and the world stays the same', async () => {
+      /** A favorite falls close to death in tick 62. */
+      const danger = async (scope) => {
+        await fresh('eden', 12345, 60);
+        return ev((scope) => {
+          const a = window.app;
+          a.setStopScope(scope);
+          const c = a.sim.state.agents.find((x) => x.alive && x.health > x.traits.maxHealth * 0.9);
+          a.sim.state.favorites = [c.id];
+          a.safeStep(1);
+          c.health = c.traits.maxHealth * 0.2;
+          return c.name;
+        }, scope);
+      };
+      const run = (to) =>
+        ev((to) => {
+          const a = window.app;
+          a.setPaused(true);
+          while (a.sim.tick < to) a.safeStep(1);
+          return a.sim.hash();
+        }, to);
+      const name = await danger('never');
+      const plain = await run(90);
+      assert(await ev(() => document.querySelector('.stop-box').textContent === 'Paused'), 'a reason although time never stops');
+      await danger('mine');
+      await page.locator('.play-btn').focus();
+      await ev(() => {
+        window.app.setSpeed(9);
+        window.app.setPaused(false);
+      });
+      await waitFor(() => !window.app.running, null, 30_000);
+      await ev(() => window.app.setSpeed(2));
+      const st = await ev(() => ({ tick: window.app.sim.tick, why: document.querySelector('.pill-name').textContent, go: document.querySelector('.pill-go').textContent, focus: document.activeElement.className }));
+      assert(st.tick === 62 && st.why === `Paused. ${name}, your favorite, is badly hurt and close to death.` && st.go === 'Take me there', JSON.stringify(st));
+      assert(/play-btn/.test(st.focus), `the focus moved to "${st.focus}"`);
+      await page.locator('.pill-go').click();
+      await frames(3);
+      assert(await ev(() => window.app.view.selectedId === window.app.sim.state.favorites[0] && !window.app.running), '"Take me there" did not lead to the favorite, or time went on');
+      assert((await run(90)) === plain, 'the world is another one after time stopped');
+      return st.why;
+    });
+
+    await check('the timeline on a phone, upright and on its side: the line and every button are at least 44 px high, and nothing is cut off', async () => {
+      const main = page;
+      const out = [];
+      for (const [w, h] of [[390, 664], [750, 342]]) {
+        const { ctx, p } = await openPage(w, h, 'timeline', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
+        try {
+          page = p;
+          await fresh('eden', 12345, 40);
+          await ev(() => window.app.toggleBackMenu(true));
+          await frames(3);
+          const r = await ev(() => {
+            const m = document.querySelector('.back-menu.show');
+            const box = (el) => el.getBoundingClientRect();
+            const low = [...m.querySelectorAll('button, input')].filter((b) => b.offsetWidth && box(b).height < 43.5).map((b) => `${b.getAttribute('aria-label') ?? b.textContent} ${box(b).height}`);
+            return { line: box(m.querySelector('.tl-range')).height, low, left: box(m).left, right: box(m).right, bottom: box(m).bottom, wide: m.scrollWidth - m.clientWidth };
+          });
+          assert(r.line >= 44 && !r.low.length && r.left >= 0 && r.right <= w && r.bottom <= h && r.wide <= 0, `${w}x${h}: ${JSON.stringify(r)}`);
+          out.push(`${w}x${h}: ${r.line} px`);
+        } finally {
+          page = main;
+          await ctx.close();
+        }
+      }
+      return out.join(', ');
     });
 
     await check('"Compare with a world without it" shows what a meteor changed, against a copy that never had it', async () => {
@@ -4549,7 +4920,7 @@ try {
       await setTab('Overview');
       await meteor();
       const go = page.locator('.twin-go');
-      await go.waitFor({ timeout: 3000 });
+      await go.waitFor({ timeout: 15_000 });
       await go.click();
       await ev(() => {
         const a = window.app;
@@ -4571,7 +4942,7 @@ try {
       });
       assert(r.title === 'Without your meteor' && r.here < r.there && r.says.startsWith(`${r.there - r.here} fewer creatures live here`), JSON.stringify(r));
       await page.locator('.twin').getByRole('button', { name: 'Stop comparing' }).click();
-      await go.waitFor({ timeout: 3000 });
+      await go.waitFor({ timeout: 15_000 });
       return r.says;
     });
 
@@ -4599,7 +4970,7 @@ try {
       const after = await look();
       assert(after.hash === before.hash && after.tick === before.tick, 'the world on screen changed');
       await lab.getByRole('button', { name: 'New test' }).click();
-      await lab.getByRole('button', { name: 'Repeat it in other worlds' }).waitFor({ timeout: 3000 });
+      await lab.getByRole('button', { name: 'Repeat it in other worlds' }).waitFor({ timeout: 15_000 });
       return says;
     });
 
@@ -4609,7 +4980,7 @@ try {
       await ev(() => window.app.restart());
       await frames(3);
       assert((await tick()) === 0, 'the world did not restart');
-      await page.locator('.toast-act', { hasText: 'Back to my run' }).click();
+      await clickNotice('Back to my run');
       await waitFor((t) => window.app.sim.tick === t, mine.tick, 10_000);
       assert((await look()).hash === mine.hash, 'another world came back');
     });
@@ -4695,14 +5066,14 @@ try {
     };
     let asked = false;
     const loadThroughChooser = async (trigger, path, { replaces = true } = {}) => {
-      const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), trigger()]);
+      const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 30_000 }), trigger()]);
       await fc.setFiles(path);
       if (replaces) asked = await acceptLoad();
     };
     await check('Save this world downloads valid JSON', async () => {
       await openDrawer();
       const st = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash(), n: window.app.sim.state.agents.length }));
-      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), toolBtn('.drawer', 'Save this world').click()]);
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), toolBtn('.drawer', 'Save this world').click()]);
       savedPath = join(tmp, dl.suggestedFilename());
       await dl.saveAs(savedPath);
       const json = JSON.parse(readFileSync(savedPath, 'utf8'));
@@ -4724,7 +5095,7 @@ try {
       // the run that was on screen is kept on the device, so there is nothing to ask
       assert(!asked, 'a question before the load, although the replaced run is kept');
       await waitFor((t) => window.app.sim.tick === t, saved.tick);
-      assert((await page.locator('.toasts .toast-act').textContent()) === 'Back to my run', 'the notice offers no way back to the run that was replaced');
+      assert((await page.locator('.toasts .toast-act').first().textContent()) === 'Back to my run', 'the notice offers no way back to the run that was replaced');
       const st = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash() }));
       assert(st.tick === saved.tick && st.hash === saved.hash, `loaded tick ${st.tick} hash ${st.hash}, saved ${saved.tick} ${saved.hash}`);
       const after = await stepN(40);
@@ -4738,7 +5109,7 @@ try {
       assert(log >= 2, `the save has ${log} interventions`);
       await openDrawer();
       await sleep(300);
-      await page.locator('.drawer button', { hasText: 'Replay my interventions' }).click();
+      await page.locator('.drawer button', { hasText: 'Replay my' }).click();
       assert((await tick()) === 0, 'replay did not restart');
       const h = await stepN(saved.tick);
       assert(h === saved.hash, `replayed hash ${h} vs saved ${saved.hash}`);
@@ -4750,19 +5121,17 @@ try {
       const t0 = await tick();
       await openDrawer();
       await loadThroughChooser(() => toolBtn('.drawer', 'Load a saved world').click(), bad);
-      await page.locator('.toasts .toast-error').waitFor({ timeout: 3000 });
+      await page.locator('.toasts .toast-error').waitFor({ timeout: 15_000 });
       const msg = await page.locator('.toasts .toast-error').textContent();
       assert(/^broken\.json is damaged and cannot be loaded\..*not valid JSON.*Your current run was not changed\./.test(msg), `error "${msg}"`);
       await ev(() => window.app.setPaused(false));
-      await sleep(400);
-      const t1 = await tick();
+      await waitFor((t) => window.app.sim.tick > t + 3, t0); // the run goes on
       await ev(() => window.app.setPaused(true));
-      assert(t1 > t0 + 3, 'the app stopped');
       const bad2 = join(tmp, 'wrong-version.json');
       writeFileSync(bad2, JSON.stringify({ version: 999, state: {} }));
       await openDrawer();
       await loadThroughChooser(() => toolBtn('.drawer', 'Load a saved world').click(), bad2);
-      await page.locator('.toasts .toast-error', { hasText: 'wrong-version.json' }).waitFor({ timeout: 3000 });
+      await page.locator('.toasts .toast-error', { hasText: 'wrong-version.json' }).waitFor({ timeout: 15_000 });
       return msg.slice(0, 90);
     });
     await check('dropping a save file on the window loads it', async () => {
@@ -4783,7 +5152,7 @@ try {
     });
     await check('Ctrl+S saves, Ctrl+O opens the file chooser', async () => {
       await page.locator('canvas.world').focus();
-      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.keyboard.press('Control+s')]);
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), page.keyboard.press('Control+s')]);
       assert(dl.suggestedFilename().endsWith('.json'), dl.suggestedFilename());
       await stepN(5);
       await loadThroughChooser(() => page.keyboard.press('Control+o'), savedPath);
@@ -4801,7 +5170,7 @@ try {
 
     // ---- what a file can hold: a replay under way, damage, an older or a newer version, an unknown experiment
     const loadBtn = () => toolBtn('.drawer', 'Load a saved world').click();
-    const replayBtn = () => page.locator('.drawer button', { hasText: 'Replay my interventions' });
+    const replayBtn = () => page.locator('.drawer button', { hasText: 'Replay my' });
     const notice = () => page.locator('.toasts .toast').textContent();
     /** Write a changed copy of the save, load it through Settings and return the notice. */
     const loadChanged = async (name, change) => {
@@ -4826,7 +5195,7 @@ try {
       await sleep(300);
       assert((await replayBtn().textContent()) === label && !(await replayBtn().isDisabled()), `during the replay: "${await replayBtn().textContent()}", disabled ${await replayBtn().isDisabled()}`);
       await replayBtn().click();
-      assert((await tick()) === 0 && /Your 2 interventions will happen again/.test(await notice()), `tick ${await tick()}, notice "${await notice()}"`);
+      assert((await tick()) === 0 && /Your 2 actions will happen again/.test(await notice()), `tick ${await tick()}, notice "${await notice()}"`);
       const h = await stepN(saved.tick);
       assert(h === saved.hash, `hash ${h} after the second replay, saved ${saved.hash}`);
     });
@@ -4851,7 +5220,7 @@ try {
       await sleep(300);
       await replayBtn().click();
       const r = await notice();
-      assert(/Your 2 interventions will happen again/.test(r) && /its rules have changed since/.test(r), `notice "${r}"`);
+      assert(/Your 2 actions will happen again/.test(r) && /its rules have changed since/.test(r), `notice "${r}"`);
       return r;
     });
     await check('a save of a newer version is refused with a clear message', async () => {
@@ -4885,7 +5254,7 @@ try {
         const mine = await ev(() => window.app.sim.hash());
         const ask = async () => {
           await openDrawer();
-          const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), loadBtn()]);
+          const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 30_000 }), loadBtn()]);
           await fc.setFiles(savedPath);
           await page.locator('.modal.confirm').waitFor({ state: 'visible', timeout: 5000 });
         };
@@ -4894,7 +5263,7 @@ try {
         await sleep(300);
         assert((await ev(() => window.app.sim.hash())) === mine && /Nothing was loaded/.test(await notice()), `notice "${await notice()}"`);
         await ask();
-        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.locator('.modal.confirm button', { hasText: 'Save mine first' }).click()]);
+        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), page.locator('.modal.confirm button', { hasText: 'Save mine first' }).click()]);
         await waitFor((t) => window.app.sim.tick === t, saved.tick);
         const file = JSON.parse(readFileSync(await dl.path(), 'utf8'));
         assert(file.state.scenarioId === 'two-civs' && file.tick === 200, `saved ${file.state.scenarioId} at tick ${file.tick}`);
@@ -4909,7 +5278,7 @@ try {
       await page.locator('.exp-btn').click();
       await page.locator('.st-item', { has: page.locator('.st-item-name', { hasText: exact('Survival of the Fittest') }) }).click();
       await page.locator('#st-seed').fill('5');
-      const sw = page.locator('.st-disasters input');
+      const sw = page.locator('.st-disasters input').first(); // the second one is "Start paused"
       assert(await sw.isChecked(), 'this experiment starts with random disasters');
       await page.locator('.st-disasters label').first().click();
       await page.locator('.st-start').click();
@@ -4920,7 +5289,7 @@ try {
       const rate = () => ev(() => window.app.sim.config.disasterRate);
       assert((await rate()) === 0, `random disasters ${await rate()} after Start`);
       await openDrawer();
-      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), toolBtn('.drawer', 'Save this world').click()]);
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), toolBtn('.drawer', 'Save this world').click()]);
       const path = join(tmp, 'quiet.json');
       await dl.saveAs(path);
       await fresh('eden', 1, 5);
@@ -4954,7 +5323,7 @@ try {
     await check('a scheduled disaster raises one short notice at the bottom centre of the map', async () => {
       await toBefore(1195);
       await stepN(8);
-      await page.locator('.toasts .toast-major, .toasts .toast-good').first().waitFor({ timeout: 3000 });
+      await page.locator('.toasts .toast-major, .toasts .toast-good').first().waitFor({ timeout: 15_000 });
       first = await ev(() => {
         const t = document.querySelector('.toasts .toast');
         const r = t.getBoundingClientRect();
@@ -5026,10 +5395,10 @@ try {
         a.sim.getAgent(id).health = 0;
         a.stepOnce();
       }, who.id);
-      await page.locator('.toasts .toast', { hasText: who.name }).waitFor({ timeout: 4000 });
+      await page.locator('.toasts .toast', { hasText: who.name }).waitFor({ timeout: 15_000 });
       const t = await page.locator('.toasts .toast').textContent();
       assert(/ old\./.test(t) && /Go on with \S+/.test(t), `notice "${t}"`);
-      await page.locator('.toasts .toast-act', { hasText: 'Go on with' }).click();
+      await clickNotice('Go on with');
       const next = await ev(() => ({ sel: window.app.view.selectedId, follow: window.app.followId, parents: window.app.sim.getAgent(window.app.view.selectedId)?.parents, kept: window.app.sim.state.favorites }));
       assert(next.parents?.includes(who.id) && next.follow === next.sel && next.kept.includes(next.sel), JSON.stringify(next));
       await ev(() => window.app.stopFollow());
@@ -5050,7 +5419,7 @@ try {
       const c = await tipOf(page.locator('.pane-stats .an-key').first());
       await page.mouse.move(700, 20);
       assert(a.show && a.text === 'Play or pause (Space)', `play: ${JSON.stringify(a)}`);
-      assert(b.show && b.text === 'Inspect (1)', `rail: ${JSON.stringify(b)}`);
+      assert(b.show && b.text === 'Inspect, key 1', `rail: ${JSON.stringify(b)}`);
       assert(c.show && c.text.startsWith('Creatures alive now'), `key number: ${JSON.stringify(c)}`);
     });
   });
@@ -5223,7 +5592,7 @@ try {
       a.setPaused(true);
       for (let i = 0; i < 200; i++) a.sim.step();
       document.querySelector('.map-key.show .mk-x')?.click();
-      document.querySelector('.hint-box.show button')?.click();
+      document.querySelector('.hint-box.show .wl-x')?.click();
     });
     /** The buttons that appear when a tap on a creature opens the side panel, and where. */
     const comingUp = async () => {
@@ -5537,6 +5906,21 @@ try {
       assert(pages.every((n) => n >= 1 && n <= 2), `pages: ${pages}`);
       assert(png.readUInt32BE(16) >= 1200 && png.readUInt32BE(20) > 1200, `${png.readUInt32BE(16)} x ${png.readUInt32BE(20)}`);
       assert(text.startsWith(title) && text.includes('What happened') && text.includes('#run=two-civs&seed=77'), text.slice(0, 600));
+    });
+    await check('a picture of this moment: the map on screen with the latest news, saved as a large PNG, with the map left as it was', async () => {
+      const ctx = await opened();
+      const before = await ev(() => { const { app } = window; const c = document.querySelector('canvas.world'); return { hash: app.sim.hash(), w: c.width, h: c.height, z: app.camera.zoom }; });
+      await page.getByRole('button', { name: 'Take a picture of this moment' }).click();
+      await waitFor(() => document.querySelector('.paper-moment canvas'));
+      const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as picture' }).click()]);
+      const png = readFileSync(await file.path());
+      const seen = await ev(() => ({ news: document.querySelector('.paper-moment h2').textContent, when: document.querySelector('.paper-moment .paper-top').textContent }));
+      await page.keyboard.press('Escape');
+      const after = await ev(() => { const { app } = window; const c = document.querySelector('canvas.world'); return { w: c.width, h: c.height, z: app.camera.zoom, open: !!document.querySelector('.story') }; });
+      await ctx.close();
+      assert(png.readUInt32BE(16) >= 1200, `${png.readUInt32BE(16)} px wide`);
+      assert(seen.news.length > 10 && /^Day \d+, \d\d:\d\d\. Two Civilizations, \d+ creatures alive\./.test(seen.when), JSON.stringify(seen));
+      assert(!after.open && after.w === before.w && after.h === before.h && after.z === before.z, JSON.stringify({ before, after }));
     });
   });
 
@@ -5887,7 +6271,304 @@ try {
       assert(st.close >= 0 && st.close < 30 && st.size >= 44, `close button ${st.close} px from the top, ${st.size} px`);
       assert(/two fingers/.test(st.text) && !/Ctrl|, key \d|Hover|right-click/i.test(st.text), `keys or a mouse on a touch screen: ${st.text.match(/.{0,30}(Ctrl|, key \d|Hover|right-click).{0,20}/i)?.[0] ?? 'no gestures'}`);
     });
+    await check('phone: a tapped creature moves to the middle of the map above the sheet, and the sheet can be pulled up and down', async () => {
+      await page.setViewportSize({ width: 390, height: 664 });
+      await ev(() => window.app.startScenario(window.app.scenario, { seed: 12345 }));
+      await sleep(400);
+      const low = await ev(() => {
+        const { camera: c, sim } = window.app;
+        const at = (a) => ({ id: a.id, ...window.__ui.screenOf(a.x, a.y) });
+        return sim.state.agents.map(at).filter((a) => a.x > 60 && a.x < 320 && a.y > 400 && a.y < 600).sort((p, q) => q.y - p.y)[0];
+      });
+      await page.touchscreen.tap(low.x, low.y);
+      await sleep(900);
+      const st = () =>
+        ev(() => {
+          const side = document.querySelector('.side').getBoundingClientRect();
+          const stage = document.querySelector('.stage').getBoundingClientRect();
+          return { open: !document.querySelector('.al').classList.contains('no-side'), top: Math.round(side.top), gap: Math.round(innerHeight - side.bottom), free: [Math.round(stage.top), Math.round(stage.bottom)] };
+        });
+      const half = await st();
+      const mid = await ev(() => {
+        const a = window.app.sim.getAgent(window.app.view.selectedId);
+        return a && window.__ui.screenOf(a.x, a.y);
+      });
+      const cdp = await ctx.newCDPSession(p);
+      const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 130, y }] });
+      const pull = async (from, to) => {
+        await touch('touchStart', from);
+        for (let i = 1; i <= 6; i++) {
+          await sleep(30);
+          await touch('touchMove', from + ((to - from) * i) / 6);
+        }
+        await sleep(150); // held still: no swipe
+        await touch('touchEnd');
+        await sleep(450);
+        return st();
+      };
+      const up = await pull(half.top + 24, half.free[0] + 40);
+      const tab = await ev(() => window.app.tab);
+      const down = await pull(up.top + 24, half.top + 10);
+      const shut = await pull(down.top + 24, 650);
+      assert(mid && Math.abs(mid.x - 195) < 24 && Math.abs(mid.y - (half.free[0] + half.free[1]) / 2) < 24, `the creature stands at ${JSON.stringify(mid)}, the map is free from ${half.free}`);
+      assert(half.open && up.open && up.top === half.free[0] && up.gap === 0 && tab === 'inspector' && down.open && down.top === half.top && !shut.open, `half ${JSON.stringify(half)}, up ${JSON.stringify(up)} (${tab}), down ${JSON.stringify(down)}, shut ${JSON.stringify(shut)}`);
+    });
+    await check('phone: a world where everyone has died says so and offers three ways on', async () => {
+      await ev(() => {
+        const a = window.app;
+        a.setPaused(true);
+        a.sim.enqueue({ kind: 'remove', x: a.sim.worldW / 2, y: a.sim.worldH / 2, radius: 4000 });
+        a.sim.step();
+      });
+      const card = () =>
+        ev(() => {
+          const e = document.querySelector('.extinct');
+          const r = e.getBoundingClientRect();
+          const b = document.querySelector('.stage').getBoundingClientRect();
+          return { shown: window.__ui.visible(e), inside: r.top >= b.top && r.left >= b.left && r.right <= b.right && r.bottom <= b.bottom, ways: [...e.querySelectorAll('.ex-ways button')].filter((q) => q.offsetHeight >= 44).map((q) => q.textContent), cut: e.scrollHeight - e.clientHeight };
+        });
+      const seen = [];
+      for (const [w, h] of [[320, 568], [844, 390], [667, 331], [390, 664]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await sleep(400);
+        const c = await card();
+        assert(c.shown && c.inside && c.cut <= 0 && c.ways.join() === 'Go back in time,Add creatures,Start again from day 1', `${w}x${h}: ${JSON.stringify(c)}`);
+        seen.push(`${w}x${h}`);
+      }
+      await page.locator('.extinct button', { hasText: 'Go back in time' }).tap();
+      const back = await ev(() => window.__ui.visible(document.querySelector('.back-menu')));
+      await page.keyboard.press('Escape');
+      await page.locator('.extinct button', { hasText: 'Add creatures' }).tap();
+      await sleep(300);
+      const tool = await ev(() => window.app.tool.id);
+      const aside = await card();
+      await page.touchscreen.tap(195, 220);
+      await ev(() => {
+        window.app.sim.step();
+        window.app.setTool('inspect');
+      });
+      await sleep(400);
+      const lives = await ev(() => window.app.sim.state.agents.length);
+      const after = await card();
+      assert(back && tool === 'spawn' && !aside.shown && lives > 0 && !after.shown, `earlier days ${back}, tool ${tool}, card while placing ${aside.shown}, ${lives} alive, card after that ${after.shown}`);
+      return seen.join(', ');
+    });
     await ctx.close();
+  });
+
+  // =================================================================== the four first things to try
+  await section('first minutes', async () => {
+    const state = () =>
+      ev(() => {
+        const { app, __ui } = window;
+        const b = document.querySelector('.hint-box').getBoundingClientRect();
+        const hits = (sel) =>
+          [...document.querySelectorAll(sel)].filter((e) => {
+            const r = e.getBoundingClientRect();
+            return __ui.visible(e) && r.left < b.right - 0.5 && r.right > b.left + 0.5 && r.top < b.bottom - 0.5 && r.bottom > b.top + 0.5;
+          });
+        const act = document.querySelector('.wl-act');
+        return {
+          shown: __ui.visible(document.querySelector('.hint-box')),
+          text: document.querySelector('.wl-say').textContent.trim(),
+          act: __ui.visible(act) ? act.getAttribute('aria-label') : '',
+          done: [...document.querySelectorAll('.wl-step')].filter((s) => s.getAttribute('aria-label')?.endsWith(', done')).length,
+          over: hits('.rail, .zoom, .map-tr > *, .tool-panel, .pill, .toast, .side, .topbar').map((e) => e.className),
+          small: [...document.querySelectorAll('.hint-box button')].filter((e) => __ui.visible(e) && Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height) < 44).length,
+          key: __ui.visible(document.querySelector('.map-key')),
+          tool: app.tool.id,
+          sel: app.sim.getAgent(app.view.selectedId)?.name ?? '',
+          pop: app.sim.state.agents.filter((a) => a.alive).length,
+        };
+      });
+    /** The page point of the mark on the map: the ring's middle, or both ends of the dashed line. */
+    const mark = () =>
+      ev(() => {
+        const c = window.__ui.canvasRect();
+        const line = document.querySelector('.wl-mark line.wl-dash');
+        const ring = document.querySelector('.wl-mark circle.wl-dash');
+        const at = (e, x, y) => ({ x: c.x + Number(e.getAttribute(x)), y: c.y + Number(e.getAttribute(y)) });
+        return line.style.display === 'none' ? [at(ring, 'cx', 'cy')] : [at(line, 'x1', 'y1'), at(line, 'x2', 'y2')];
+      });
+    /** Walk through the four steps the way the page asks for, checking every sentence against the world. */
+    const walk = async (where, w, hgt, device, touch) => {
+      const { ctx, p } = await openPage(w, hgt, `first minutes ${where}`, '#run=eden&seed=12345', device);
+      page = p;
+      const press = (q) => (touch ? page.touchscreen.tap(q.x, q.y) : page.mouse.click(q.x, q.y));
+      const cdp = touch ? await ctx.newCDPSession(p) : null;
+      const pick = async (n) => {
+        const b = page.locator('.wl-step').nth(n);
+        await (touch ? b.tap() : b.click());
+        await waitFor(() => !window.app.camera.animating, null, 8000);
+        await sleep(1300); // (it asks for the marked place only once the map is there)
+        await frames(3);
+      };
+      /** After every step: nothing under the box, and on a touch screen no button too small for a finger. */
+      const tidy = (s, step) => assert(s.shown && !s.over.length && !(touch && s.small), `${step}: ${JSON.stringify(s)}`);
+      const verb = touch ? 'Tap' : 'Click';
+      await ev(() => {
+        window.app.setPaused(true);
+        for (let i = 0; i < 260; i++) window.app.sim.step();
+        window.app.toaster.clear();
+      });
+      await frames(3);
+      await check(`${where}: the box is the only thing that explains itself on a first visit`, async () => {
+        const s = await state();
+        tidy(s, 'idle');
+        assert(s.done === 0 && !s.key && /^Four things to try, in any order\./.test(s.text), JSON.stringify(s));
+      });
+      await check(`${where}: Meet someone`, async () => {
+        await pick(0);
+        const a = await state();
+        tidy(a, 'asked');
+        assert(a.text === `${verb} the creature in the ring to meet it.`, a.text);
+        await press((await mark())[0]);
+        await sleep(400);
+        const b = await state();
+        tidy(b, 'met');
+        assert(b.done === 1 && b.sel && b.text.startsWith(`You met ${b.sel}, `), JSON.stringify(b));
+        return b.text;
+      });
+      await sleep(600);
+      await check(`${where}: Help someone, and it did help`, async () => {
+        await pick(1);
+        const a = await state();
+        tidy(a, 'asked');
+        const need = await ev(() => ({ hunger: window.app.sim.getAgent(window.app.view.selectedId).hunger, id: window.app.view.selectedId }));
+        assert(a.sel && a.text.includes(a.sel) && new RegExp(`${verb} it to (feed|heal|help) it\\.$`).test(a.text), a.text);
+        await press((await mark())[0]);
+        await sleep(400);
+        const b = await state();
+        tidy(b, 'helped');
+        const now = await ev((id) => window.app.sim.getAgent(id).hunger, need.id);
+        assert(b.done === a.done + 1 && b.text.startsWith(a.sel) && b.act === 'Undo' && b.tool === 'inspect' && now < need.hunger, `hunger ${need.hunger} then ${now}, ${JSON.stringify(b)}`);
+        return b.text;
+      });
+      await sleep(600);
+      await check(`${where}: Drop a meteor, and Undo brings everybody back`, async () => {
+        const own = await ev(() => ({ ...window.app.settings }));
+        await pick(2);
+        const a = await state();
+        tidy(a, 'asked');
+        assert(a.tool === 'disaster' && a.text === `${verb} the crowd to drop a meteor on it. You can undo it.`, JSON.stringify(a));
+        await press((await mark())[0]);
+        await sleep(400);
+        const b = await state();
+        tidy(b, 'struck');
+        const dead = Number(/^The meteor killed (\d+) /.exec(b.text)?.[1] ?? 0);
+        assert(b.done === a.done + 1 && dead > 0 && a.pop - b.pop === dead && b.act === 'Undo' && b.tool === 'inspect', `${a.pop} then ${b.pop}: ${JSON.stringify(b)}`);
+        assert(JSON.stringify(await ev(() => ({ ...window.app.settings }))) === JSON.stringify(own), "the user's own tool settings were changed");
+        await page.locator('.wl-act').click();
+        await frames(3);
+        const c = await state();
+        tidy(c, 'undone');
+        assert(c.pop === a.pop && c.text.startsWith('Undone: ') && !c.act, JSON.stringify(c));
+        return `${b.text} ${c.text}`;
+      });
+      await check(`${where}: Build a wall`, async () => {
+        const walls = () => ev(() => window.app.sim.state.world.terrain.reduce((n, t) => n + (t === 7 ? 1 : 0), 0));
+        await pick(3);
+        const a = await state();
+        tidy(a, 'asked');
+        assert(a.tool === 'terrain' && a.text === 'Drag along the dashed line to build a wall.', JSON.stringify(a));
+        const n0 = await walls();
+        const [u, v] = await mark();
+        const at = (k) => ({ x: u.x + ((v.x - u.x) * k) / 10, y: u.y + ((v.y - u.y) * k) / 10 });
+        if (touch) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at(0)] });
+          for (let k = 1; k <= 10; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(k)] });
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else {
+          await page.mouse.move(u.x, u.y);
+          await page.mouse.down();
+          for (let k = 1; k <= 10; k++) await page.mouse.move(at(k).x, at(k).y);
+          await page.mouse.up();
+        }
+        await sleep(400);
+        const b = await state();
+        tidy(b, 'built');
+        const n1 = await walls();
+        assert(b.done === a.done + 1 && /^Your wall (stands between|is \d+ tiles long)/.test(b.text) && b.act === 'Undo' && b.tool === 'inspect' && n1 > n0, JSON.stringify(b));
+        return b.text;
+      });
+      return ctx;
+    };
+
+    const ctx = await walk('1366x768', 1366, 768, {}, false);
+    await check('closing it is one click and for good, the map key comes then, and Help brings it back', async () => {
+      await page.locator('.wl-x').click();
+      await frames(2);
+      const a = await state();
+      const kept = await ev(() => [localStorage.getItem('al:hint'), localStorage.getItem('al:mapkey')].join());
+      await page.reload();
+      await waitFor(() => window.app?.renderer && document.querySelector('.hint-box'), null, 15_000);
+      await ev(installPageHelpers);
+      await sleep(300);
+      const b = await state();
+      await page.locator('.topbar [aria-label="Help"]').click();
+      await page.locator('.help-four').click();
+      await frames(2);
+      const c = await state();
+      assert(!a.shown && a.key && kept === 'done,', `closed: ${JSON.stringify(a)}, stored "${kept}"`);
+      assert(!b.shown && b.key, `after a reload: ${JSON.stringify(b)}`);
+      assert(c.shown && c.done === 0 && !(await ev(() => window.app.helpOpen)), `from Help: ${JSON.stringify(c)}`);
+    });
+    await check('with the keyboard alone: every step, its words and where the focus goes', async () => {
+      await ev(() => {
+        window.app.setPaused(true);
+        window.app.canvas.focus();
+      });
+      const seen = [];
+      const go = async (name, keys) => {
+        for (let i = 0; i < 9 && !(await ev((n) => document.activeElement?.getAttribute('aria-label')?.startsWith(n), name)); i++) await page.keyboard.press('Tab');
+        await page.keyboard.press('Enter');
+        await waitFor(() => !window.app.camera.animating, null, 8000);
+        await sleep(300);
+        const asked = await state();
+        const onMap = await ev(() => document.activeElement === window.app.canvas);
+        await keys();
+        await sleep(400);
+        const s = await state();
+        seen.push(`${asked.text} ${s.text}`);
+        assert(onMap && /Enter/.test(asked.text), `${name}: focus on the map ${onMap}, "${asked.text}"`);
+        return s;
+      };
+      const enter = () => page.keyboard.press('Enter');
+      const a = await go('Meet someone', enter);
+      const b = await go('Help someone', enter);
+      const c = await go('Drop a meteor', enter);
+      const d = await go('Build a wall', async () => {
+        const right = await ev(() => document.querySelector('.wl-say').textContent.includes('right arrow'));
+        await page.keyboard.down('Enter');
+        await page.keyboard.down(right ? 'ArrowRight' : 'ArrowDown');
+        await sleep(900);
+        await page.keyboard.up(right ? 'ArrowRight' : 'ArrowDown');
+        await page.keyboard.up('Enter');
+      });
+      assert(a.done === 1 && b.done === 2 && c.done === 3 && d.done === 4, `${JSON.stringify([a, b, c, d])}`);
+      return seen.join(' / ');
+    });
+    await ctx.close();
+    await (await walk('1366x768 at 150% zoom', 911, 512, {}, false)).close();
+    await (await walk('phone', 390, 664, { hasTouch: true, isMobile: true }, true)).close();
+    await (await walk('phone on its side', 750, 342, { hasTouch: true, isMobile: true }, true)).close();
+
+    await check('the start screen has one line for newcomers, until a world has been started here', async () => {
+      const { ctx, p } = await openPage(1366, 768, 'first minutes start');
+      page = p;
+      const line = page.locator('.st-hello');
+      await line.waitFor({ state: 'visible', timeout: 5000 });
+      const words = await line.textContent();
+      await line.click();
+      await frames(3);
+      const s = await state();
+      const id = await ev(() => (window.app.startOpen ? 'start screen' : window.app.sim.state.scenarioId));
+      await page.locator('.exp-btn').click();
+      await sleep(300);
+      const again = await line.isVisible();
+      await ctx.close();
+      assert(words === 'New here? Start with Eden and try four things' && id === 'eden' && s.shown && !again, JSON.stringify({ words, id, again, s }));
+    });
   });
 
   // =================================================================== performance

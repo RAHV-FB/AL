@@ -1,10 +1,15 @@
-// Data export (src/ui/export.ts): the time-series and creatures CSVs have named columns with units,
-// one row per stats sample / living creature, and values that match the simulation.
+// Data export (src/ui/export.ts, src/ui/runfile.ts): the time-series and creatures CSVs have named columns with
+// units, one row per stats sample / living creature, and values that match the simulation; the settings and
+// actions CSV holds everything needed to run the same world again.
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import { getScenario } from '../src/sim/presets';
-import { GENES } from '../src/sim/types';
-import { csvField, creaturesCsv, creaturesHeader, exportFileName, timeSeriesBaseHeader, timeSeriesCsv, toCsv } from '../src/ui/export';
+import { DEATH_CAUSES, GENES, type Intervention, type SimConfig } from '../src/sim/types';
+import { lastDayFlows } from '../src/ui/analytics';
+import { csvBlob, csvField, creaturesCsv, creaturesHeader, exportFileName, timeSeriesBaseHeader, timeSeriesCsv, toCsv } from '../src/ui/export';
+import { inkOf, wrapText } from '../src/ui/picture';
+import { changesInWords, runCsv } from '../src/ui/runfile';
+import { samplesNow } from '../src/ui/samples';
 
 /** Minimal RFC 4180 parser (quoted fields, doubled quotes). */
 function parseCsv(text: string): string[][] {
@@ -37,6 +42,19 @@ describe('CSV helpers', () => {
     expect(csvField(true)).toBe('1');
     expect(parseCsv(toCsv(['x', 'y'], [['a,"b"', 2]]))).toEqual([['x', 'y'], ['a,"b"', '2']]);
   });
+
+  it('no name runs as a formula in a spreadsheet; numbers stay numbers', () => {
+    expect(['=1+1', '+a', '-b', '@SUM(A1)', '\tx'].map(csvField)).toEqual(["'=1+1", "'+a", "'-b", "'@SUM(A1)", "'\tx"]);
+    expect(csvField('=HYPERLINK("http://x","y")')).toBe(`"'=HYPERLINK(""http://x"",""y"")"`);
+    expect(csvField(-2.5)).toBe('-2.5');
+    expect(csvField('Daezar-ari')).toBe('Daezar-ari');
+  });
+
+  it('starts with its first column in plain English letters, and with the mark Excel needs only for accents', async () => {
+    const bytes = async (csv: string) => [...new Uint8Array(await csvBlob(csv).arrayBuffer())].slice(0, 4);
+    expect(await bytes('tick,day\r\n')).toEqual([0x74, 0x69, 0x63, 0x6b]);
+    expect(await bytes('id,name\r\n1,Zoë\r\n')).toEqual([0xef, 0xbb, 0xbf, 0x69]);
+  });
 });
 
 describe('time-series CSV', () => {
@@ -48,10 +66,10 @@ describe('time-series CSV', () => {
   const col = (name: string) => header.indexOf(name);
 
   it('has one row per stats sample and named columns with units', () => {
-    expect(body.length).toBe(sim.state.stats.samples.length);
+    expect(body.length).toBe(samplesNow(sim).length); // the samples, and a row for now between two of them
     expect(body.length).toBeGreaterThan(10);
     expect(header.slice(0, timeSeriesBaseHeader().length)).toEqual(timeSeriesBaseHeader());
-    for (const name of ['tick', 'day', 'time_of_day', 'population', 'births_since_last_row', 'deaths_starvation_since_last_row', 'deaths_removed_by_user_since_last_row', 'avg_age_days', 'food_on_map_units']) {
+    for (const name of ['tick', 'day', 'time_of_day', 'population', 'births_since_last_row', 'deaths_starvation_since_last_row', 'deaths_removed_by_user_since_last_row', 'births_last_day', 'deaths_last_day', 'added_since_last_row', 'new_infections_since_last_row', 'recoveries_since_last_row', 'immune', 'avg_age_days', 'food_on_map_units', 'experiment', 'seed', 'your_actions_so_far', 'setting_plant_regrowth']) {
       expect(header, name).toContain(name);
     }
     for (const g of GENES) {
@@ -65,10 +83,14 @@ describe('time-series CSV', () => {
   });
 
   it('matches the samples: day as a decimal, population, gene means', () => {
-    const s = sim.state.stats.samples;
-    const last = s[s.length - 1];
+    // the last row is this very moment, the one before it the last sample the world recorded
+    const recorded = sim.state.stats.samples;
+    const last = samplesNow(sim)[body.length - 1];
     const r = body[body.length - 1];
-    expect(Number(r[col('tick')])).toBe(last.tick);
+    expect(Number(r[col('tick')])).toBe(sim.tick);
+    expect(last.tick).toBe(sim.tick);
+    expect(Number(body[body.length - 2][col('tick')])).toBe(recorded[recorded.length - 1].tick);
+    expect(Number(body[body.length - 2][col('population')])).toBeCloseTo(recorded[recorded.length - 1].population, 3);
     expect(Number(r[col('population')])).toBeCloseTo(last.population, 3);
     expect(Number(r[col('gene_speed_mean_0to1')])).toBeCloseTo(last.geneMeans[0], 3);
     const day = Number(r[col('day')]);
@@ -80,6 +102,100 @@ describe('time-series CSV', () => {
     const tribeCols = header.map((h, i) => (/^tribe_/.test(h) ? i : -1)).filter((i) => i >= 0);
     const sum = tribeCols.reduce((k, i) => k + Number(r[i]), 0);
     expect(sum).toBeCloseTo(last.tribePops.reduce((k, [, m]) => k + m, 0), 3);
+  });
+});
+
+describe('the charts as a picture', () => {
+  it('wraps a long title instead of cutting it', () => {
+    const title = 'Survival of the Fittest, seed 12345, with a very long name of its own';
+    const lines = wrapText(title, 160, (t) => t.length * 8);
+    expect(lines.length).toBeGreaterThan(2);
+    expect(lines.join(' ')).toBe(title);
+    for (const l of lines) expect(l.length * 8).toBeLessThanOrEqual(160);
+  });
+
+  it("turns light tribe colors dark enough for white paper and keeps the palette's own steps", () => {
+    const light = (c: string) => c.match(/\d+/g)!.map(Number).reduce((a, v, i) => a + (v / 255) ** 2.2 * [0.2126, 0.7152, 0.0722][i], 0);
+    for (const c of ['#ffffff', '#d9dcc0', '#9fecec', 'rgb(250, 240, 90)']) expect(light(inkOf(c))).toBeLessThan(0.48);
+    expect(inkOf('rgb(58, 60, 190)')).toBe('rgb(58,60,190)');
+    expect(inkOf('#cf5b45')).toBe('#dd6a4e');
+  });
+});
+
+describe('what the files say about births, deaths, changes and an empty world', () => {
+  // the same world twice: the second with a slower regrowth from day 2 on, food from the user, and an end
+  const make = (): Simulation => Simulation.create({ scenario: getScenario('eden'), seed: 42 });
+  const control = make();
+  control.run(1010);
+  const sim = make();
+  sim.run(610);
+  sim.enqueue({ kind: 'setConfig', patch: { foodRegen: 0.3 } });
+  sim.run(200);
+  for (const x of [300, 320]) sim.enqueue({ kind: 'addFood', x, y: 300, radius: 30, amount: 3, stroke: 7 }); // one stroke
+  sim.run(200);
+  const table = (s: Simulation) => {
+    const [header, ...body] = parseCsv(timeSeriesCsv(s));
+    return { header, body, num: (r: string[], name: string) => Number(r[header.indexOf(name)]), text: (r: string[], name: string) => r[header.indexOf(name)] };
+  };
+
+  it('births are births, deaths are deaths, and the books balance in every row', () => {
+    const t = table(sim);
+    const sum = (name: string) => t.body.reduce((k, r) => k + t.num(r, name), 0);
+    const { births, deaths } = sim.state.stats.totals;
+    expect(births).not.toBe(deaths);
+    expect([sum('births_since_last_row'), sum('deaths_since_last_row')]).toEqual([births, deaths]);
+    const causes = t.header.filter((h) => /^deaths_.*_since_last_row$/.test(h));
+    expect(causes.length).toBe(DEATH_CAUSES.length);
+    t.body.forEach((r, i) => {
+      expect(causes.reduce((k, h) => k + t.num(r, h), 0)).toBe(t.num(r, 'deaths_since_last_row'));
+      if (i) expect(t.num(r, 'population')).toBe(t.num(t.body[i - 1], 'population') + t.num(r, 'births_since_last_row') + t.num(r, 'added_since_last_row') - t.num(r, 'deaths_since_last_row'));
+    });
+    const last = t.body[t.body.length - 1];
+    const f = lastDayFlows(sim)!;
+    expect([t.num(last, 'tick'), t.num(last, 'births_last_day'), t.num(last, 'deaths_last_day')]).toEqual([sim.tick, f.births, f.deaths]); // as in Key numbers
+  });
+
+  it('control and treatment differ in their names, and each row says what had been changed by then', () => {
+    expect(exportFileName(control, 'timeseries', 'csv')).toBe('artificial-life_eden_seed42_day2_timeseries.csv');
+    expect(exportFileName(sim, 'timeseries', 'csv')).toBe('artificial-life_eden_plant-regrowth-0.30_1-action_seed42_day2_timeseries.csv');
+    expect(changesInWords(sim)).toEqual(['plant regrowth 0.30', '1 action']);
+    const t = table(sim);
+    const at = (tick: number) => t.body.find((r) => t.num(r, 'tick') >= tick)!;
+    const told = (r: string[]) => [t.text(r, 'experiment'), t.num(r, 'seed'), t.num(r, 'your_actions_so_far'), t.num(r, 'setting_plant_regrowth')];
+    expect(told(at(600))).toEqual(['eden', 42, 0, control.config.foodRegen]);
+    expect(told(at(612))).toEqual(['eden', 42, 1, 0.3]);
+    expect(told(at(840))).toEqual(['eden', 42, 2, 0.3]); // both stamps of the stroke are one action
+  });
+
+  it('the same world runs again from its settings and actions file', () => {
+    const [header, ...body] = parseCsv(runCsv(sim, { url: 'https://example.org/#run=eden' }));
+    const get = (r: string[], name: string) => r[header.indexOf(name)];
+    const of = (row: string) => body.filter((r) => get(r, 'row') === row);
+    const exact = (r: string[]) => JSON.parse(get(r, 'exact'));
+    const run = Object.fromEntries(of('run').map((r) => [get(r, 'name'), r]));
+    expect(get(run['link that starts it'], 'value')).toBe('https://example.org/#run=eden');
+    const again = Simulation.create({
+      scenario: getScenario(get(run.experiment, 'exact')),
+      seed: exact(run.seed),
+      config: Object.assign({}, ...of('setting at the start').map(exact)) as Partial<SimConfig>,
+      replay: of('your action').map((r) => ({ tick: Number(get(r, 'tick')), intervention: exact(r) as Intervention })),
+    });
+    again.run(Number(get(run['this file was saved'], 'tick')));
+    expect(again.hash()).toBe(sim.hash());
+    const [setting, food] = of('your action');
+    expect([get(setting, 'name'), get(setting, 'value'), get(food, 'name'), get(food, 'x_units')]).toEqual(['Changed plant regrowth', '0.3', 'Added food', '300']);
+  });
+
+  it('leaves averages empty when nobody is alive', () => {
+    const gone = make();
+    gone.run(35);
+    gone.enqueue({ kind: 'remove', x: 800, y: 500, radius: 2000 });
+    gone.run(31);
+    const t = table(gone);
+    const last = t.body[t.body.length - 1];
+    expect(t.num(last, 'population')).toBe(0);
+    for (const h of ['avg_health_pct', 'avg_hunger_pct', 'avg_age_days', 'mean_generation', 'gene_speed_mean_0to1', 'gene_speed_sd_0to1']) expect(t.text(last, h), h).toBe('');
+    expect(parseCsv(creaturesCsv(gone)).length).toBe(1);
   });
 });
 
@@ -108,6 +224,10 @@ describe('creatures CSV', () => {
     expect(Number(at('gene_speed_0to1'))).toBeCloseTo(a.genes[0], 3);
     expect(Number(at('age_days'))).toBeCloseTo(a.age / sim.config.dayLength, 3);
     expect(Number(at('x_units'))).toBeCloseTo(a.x, 3);
+    // the first parent is the mother: a child joins her tribe
+    const child = sim.state.agents.find((x) => x.alive && x.parents[0] >= 0)!;
+    const c = body.find((x) => Number(x[0]) === child.id)!;
+    expect([c[header.indexOf('mother_id')], c[header.indexOf('father_id')]].map(Number)).toEqual(child.parents);
     for (const g of GENES) {
       const v = Number(at(`gene_${g}_0to1`));
       expect(v).toBeGreaterThanOrEqual(0);

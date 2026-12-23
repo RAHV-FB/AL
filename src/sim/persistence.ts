@@ -1449,7 +1449,7 @@ const STATE_KEYS = new Set([
   'openStroke', 'startVersion',
   'version', 'scenarioId', 'config', 'tick', 'rngState', 'disasterRngState', 'nextAgentId', 'nextTribeId', 'nextEventId', 'nextDisasterId',
   'world', 'env', 'agents', 'tribes', 'lineage', 'events', 'disasters', 'scheduled', 'interventionLog', 'stats',
-  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'told', 'startConfig', 'favorites', 'remembered', 'myTribe',
+  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'told', 'startConfig', 'favorites', 'remembered', 'myTribe', 'goal',
 ]);
 
 /** Optional fields that have no check yet, on the state and on the records it rebuilds. */
@@ -1776,6 +1776,17 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
   if (raw.myTribe !== undefined) {
     if (!isInt(raw.myTribe)) r.fix('myTribe');
     else if (refs.tribeIds.has(raw.myTribe)) state.myTribe = raw.myTribe;
+  }
+  // optional: the goal the user chose for this run, and how it ended
+  if (raw.goal !== undefined) {
+    const g = raw.goal;
+    const e = isObj(g) ? g.end : undefined;
+    if (isObj(g) && typeof g.id === 'string' && /^[a-z-]{1,24}$/.test(g.id) && isInt(g.first) && g.first >= 1 && g.first <= state.nextAgentId) {
+      state.goal = { id: g.id, first: g.first };
+      if (isInt(g.tribe) && refs.tribeIds.has(g.tribe)) state.goal.tribe = g.tribe;
+      if (isObj(e) && typeof e.won === 'boolean' && isInt(e.tick) && e.tick >= 0 && e.tick <= tick && typeof e.why === 'string') state.goal.end = { won: e.won, tick: e.tick, why: e.why.slice(0, 400) };
+      else if (e !== undefined) r.fix('goal.end');
+    } else r.fix('goal');
   }
   if (raw.pendingQueue !== undefined) {
     const pq = list(r, 'pendingQueue', raw.pendingQueue, MAX_PENDING, true, (e) => sanitizeIntervention(e, refs, r)) as unknown as Intervention[];

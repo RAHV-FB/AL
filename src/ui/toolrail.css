@@ -35,6 +35,12 @@
   .stage:not(.tools-folded) > .rail > .rail-btn { align-content: center; gap: 3px; width: 66px; height: 54px; }
   .stage:not(.tools-folded) > .rail > .rail-btn::after { content: attr(data-short); font-size: 0.75rem; line-height: 1.2; white-space: nowrap; }
 }
+/* with a mouse the rows are lower, so that all nine fit above the minimap of a laptop */
+@media (pointer: fine) and (min-width: 64em) and (min-height: 38em) {
+  .stage:not(.tools-folded) > .rail { grid-template-rows: repeat(auto-fit, 2.75rem); }
+  .stage:not(.tools-folded) > .rail > .rail-btn { align-content: center; gap: 1px; width: 3.75rem; height: 2.75rem; padding: 0; }
+  .stage:not(.tools-folded) > .rail > .rail-btn::after { content: attr(data-short); font-size: 0.6875rem; line-height: 1.2; white-space: nowrap; }
+}
 
 /* where no minimap is drawn, the button that shows the whole map is a tiny map (where.ts) */
 .where { display: none; overflow: visible; }

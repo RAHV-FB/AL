@@ -1,0 +1,92 @@
+/* The four first things to try (welcome.ts), at the bottom of the map in the place of the old one-time hint: one
+   sentence, and under it the four things to choose from, which keep their place while the sentence grows upwards. */
+.hint-box {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 3;
+  display: none;
+  grid-template: 'say act x' auto 'steps steps steps' auto / minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 6px 8px;
+  width: 580px;
+  max-width: calc(100% - 100px);
+  padding: 8px;
+  border: 1px solid var(--border-2);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+.hint-box.show { display: grid; }
+.hint-box.show.away, .hint-box.show.squeezed { display: none; }
+.wl-say { grid-area: say; margin: 0; padding: 4px 0 0 4px; min-height: 1.4em; text-wrap: pretty; }
+.wl-act { grid-area: act; padding: 0 12px; border-color: var(--accent); color: var(--accent); background: transparent; }
+.wl-x { grid-area: x; }
+.wl-steps { grid-area: steps; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.wl-step {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: max(34px, 2.125rem);
+  padding: 0 4px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.84375rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wl-step:hover { background: var(--raised); border-color: #4b473f; }
+.wl-step:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
+.wl-step[aria-pressed='true'] { border-color: var(--accent); background: var(--raised); }
+.wl-icon { display: inline-flex; color: var(--muted); }
+.wl-step.done { color: var(--muted); }
+.wl-step.done .wl-icon, .wl-step[aria-pressed='true'] .wl-icon { color: var(--accent); }
+.wl-short, .hint-box.narrow .wl-long { display: none; }
+.hint-box.narrow .wl-short { display: inline; }
+/* a narrow map: short words, Undo in their row, and the sentence runs around the cross */
+.hint-box.narrow { grid-template: 'say say' auto 'act steps' auto / auto minmax(0, 1fr); gap: 4px 0; padding: 4px 6px 6px; font-size: 0.875rem; }
+.hint-box.narrow .wl-say::before { content: ''; float: right; width: 34px; height: 26px; }
+.hint-box.narrow .wl-x { position: absolute; top: 4px; right: 4px; }
+.hint-box.narrow .wl-steps { display: flex; gap: 4px; }
+.hint-box.narrow .wl-step, .hint-box.narrow .wl-act { flex: 1 1 auto; gap: 5px; height: max(34px, 2.125rem); padding: 0 6px; font-size: 0.8125rem; }
+.hint-box.narrow .wl-act { margin-right: 4px; }
+/* a finger, or hardly any room: the words stand under their pictures */
+.hint-box.stack .wl-steps { display: grid; }
+.hint-box.stack .wl-step, .hint-box.stack .wl-act { flex-direction: column; gap: 1px; height: max(42px, 2.625rem); padding: 0; font-size: 0.75rem; line-height: 1.25; }
+.hint-box.stack .wl-act { width: 44px; }
+/* notices sit above it */
+.stage.hint-on .toasts { bottom: var(--hint-top, 64px); }
+
+/* where to click or drag: a ring round a creature, a dashed circle or line for a place */
+.wl-mark { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; pointer-events: none; }
+.wl-mark * { fill: none; stroke-linecap: round; }
+.wl-halo { stroke: rgba(19, 18, 16, 0.7); stroke-width: 6; }
+.wl-dash { stroke: var(--text); stroke-width: 2.5; animation: wl-mark 1s ease-in-out infinite alternate; }
+.wl-mark.place .wl-dash { stroke-dasharray: 9 8; }
+@keyframes wl-mark { from { stroke-opacity: 1; } to { stroke-opacity: 0.55; } }
+.al.start-open .wl-mark { display: none; }
+
+/* a phone held upright: the status pills stand above it */
+@media (max-width: 43.75em) and (min-height: 31.3125em) {
+  .stage.hint-on .pills { bottom: var(--hint-top, 18px); }
+}
+
+/* touch screens: every button at least 44 px */
+@media (pointer: coarse) {
+  .wl-step, .hint-box.narrow .wl-step, .hint-box.narrow .wl-act { height: max(44px, 2.75rem); }
+  .hint-box.narrow .wl-say { padding-top: 6px; }
+  .hint-box.narrow .wl-say::before { width: 40px; height: 36px; }
+}
+
+/* a low map (a phone on its side): all in one line, so that the middle of the map stays free */
+.hint-box.flat { grid-template: 'say act steps' auto / minmax(0, 1fr) auto auto; align-items: center; padding: 5px 52px 5px 6px; }
+.hint-box.flat .wl-say { padding: 0 6px 0 4px; line-height: 1.35; }
+.hint-box.flat .wl-say::before { display: none; }
+.hint-box.flat .wl-steps { grid-template-columns: repeat(4, 46px); }
+.hint-box.flat .wl-x { top: calc(50% - 22px); }

@@ -29,7 +29,11 @@ export interface ChartTheme {
   font: string;
   /** Size of text, marks and lines: 1 in the side panel, more where a chart is shown large. */
   scale: number;
+  /** Another background (picture.ts): the color to use there for a chart's own color, and the heat map's ramp. */
+  ink?(color: string): string;
+  ramp?: string[];
 }
+const inked = (th: ChartTheme, color: string): string => th.ink?.(color) ?? color;
 
 /**
  * Categorical slots from the app palette, used in fixed order: sage, ochre, rust, water, sand, moss, clay,
@@ -53,7 +57,7 @@ export const HEAT_RAMP = ['#131210', '#253021', '#3b5530', '#5e8c4a', '#97a874',
 /** Colour of the line drawn over a heatmap (the gene mean). */
 const HEAT_LINE = '#e8e3d8';
 
-const fontOf = (scale: number): string => `${10.5 * scale}px system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif`;
+export const fontOf = (scale: number): string => `${10.5 * scale}px system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif`;
 
 export function readTheme(el: Element): ChartTheme {
   const cs = getComputedStyle(el);
@@ -411,6 +415,24 @@ abstract class CanvasChart<D, O extends BaseOptions> {
     this.paint();
   }
 
+  markKinds(): MarkKind[] {
+    return [];
+  }
+
+  /** Draw the chart into another image, at this place and size and in this theme. False: it has nothing to show. */
+  drawInto(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, th: ChartTheme): boolean {
+    if (this.data === null || this.isEmpty(this.data)) return false;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.font = th.font;
+    this.u = th.scale;
+    this.drawBase(ctx, w, h, th, this.data);
+    ctx.restore();
+    this.invalidate(); // its lines and marks are where they are on the screen again
+    this.paint();
+    return true;
+  }
+
   protected paint(): void {
     if (this.cw < 8 || this.ch < 8) return; // hidden: stay dirty until visible
     if (this.dirty) {
@@ -524,7 +546,7 @@ export interface AxisMark {
 }
 
 const markPaths = new Map<MarkKind, Path2D>();
-function markPath(kind: MarkKind): Path2D {
+export function markPath(kind: MarkKind): Path2D {
   let p = markPaths.get(kind);
   if (!p) markPaths.set(kind, (p = new Path2D(MARK_SHAPES[kind])));
   return p;
@@ -588,6 +610,11 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
   /** The marks inside the time range shown, and how they are grouped on screen. */
   private shown: AxisMark[] = [];
   private groups: MarkGroup[] = [];
+
+  /** The kinds of marks inside the time range shown. */
+  override markKinds(): MarkKind[] {
+    return this.shown.map((m) => m.kind);
+  }
 
   /** What happened, in order of time (needs `lane`). Drawn with the next setData that has a new key. */
   setMarks(marks: AxisMark[]): void {
@@ -1045,7 +1072,7 @@ export class LineChart extends XYChart<LineData> {
           ctx.closePath();
         }
         ctx.globalAlpha = 0.16;
-        ctx.fillStyle = s.color;
+        ctx.fillStyle = inked(th, s.color);
         ctx.fill();
         ctx.globalAlpha = 1;
       }
@@ -1059,7 +1086,7 @@ export class LineChart extends XYChart<LineData> {
           ctx.closePath();
         }
         ctx.globalAlpha = 0.1;
-        ctx.fillStyle = s.color;
+        ctx.fillStyle = inked(th, s.color);
         ctx.fill();
         ctx.globalAlpha = 1;
       }
@@ -1070,12 +1097,12 @@ export class LineChart extends XYChart<LineData> {
       ctx.beginPath();
       if (n === 1) {
         ctx.arc(this.sx(d.x[0]), this.sy(s.values[0]), 2.5 * this.u, 0, Math.PI * 2);
-        ctx.fillStyle = s.color;
+        ctx.fillStyle = inked(th, s.color);
         ctx.fill();
         continue;
       }
       this.trace(ctx, d.x, s.values);
-      ctx.strokeStyle = s.color;
+      ctx.strokeStyle = inked(th, s.color);
       ctx.lineWidth = (s.width ?? 1.5) * this.u;
       ctx.setLineDash((s.dash ?? []).map((v) => v * this.u));
       ctx.stroke();
@@ -1164,7 +1191,7 @@ export class StackedAreaChart extends XYChart<StackData> {
         for (let i = n - 1; i >= 0; i--) ctx.lineTo(this.sx(d.x[i]), this.sy(bot[i]));
         ctx.closePath();
       }
-      ctx.fillStyle = d.series[k].color;
+      ctx.fillStyle = inked(th, d.series[k].color);
       ctx.fill();
     }
     // 1px surface separators between layers
@@ -1252,7 +1279,7 @@ export class BarChart extends CanvasChart<BarData, BarOptions> {
   protected drawBase(ctx: CanvasRenderingContext2D, w: number, h: number, th: ChartTheme, d: BarData): void {
     const o = this.opts;
     const fmt = o.valueFormat ?? formatNum;
-    const color = o.color ?? th.accent;
+    const color = o.color ? inked(th, o.color) : th.accent;
     const bars = d.bars;
     const n = bars.length;
     let max = 0;
@@ -1277,7 +1304,7 @@ export class BarChart extends CanvasChart<BarData, BarOptions> {
         ctx.fillStyle = th.muted;
         ctx.textAlign = 'right';
         ctx.fillText(b.label, x0 - 6, cy);
-        ctx.fillStyle = b.color ?? color;
+        ctx.fillStyle = b.color ? inked(th, b.color) : color;
         if (bw > 0) ctx.fillRect(x0, Math.round(cy - barH / 2), bw, barH);
         ctx.fillStyle = th.text;
         ctx.textAlign = 'left';
@@ -1320,7 +1347,7 @@ export class BarChart extends CanvasChart<BarData, BarOptions> {
       const x = fx + i * slot + gap / 2;
       const top = sy(Math.max(0, b.value));
       const bh = fy + fh - top;
-      ctx.fillStyle = b.color ?? color;
+      ctx.fillStyle = b.color ? inked(th, b.color) : color;
       if (bh > 0.5) ctx.fillRect(x, top, Math.max(1, slot - gap), bh);
       if (i % every === 0) {
         ctx.fillStyle = th.muted;
@@ -1427,6 +1454,7 @@ export class Heatmap extends XYChart<HeatmapData> {
     if (!octx) return;
     const img = octx.createImageData(pw, rows);
     const px = img.data;
+    const lut = th.ramp ? makeRamp(th.ramp) : this.lut;
     const span = f.x1 - f.x0;
     for (let p = 0; p < pw; p++) {
       const t = f.x0 + ((p + 0.5) / pw) * span;
@@ -1437,9 +1465,9 @@ export class Heatmap extends XYChart<HeatmapData> {
         const v = m > 0 ? d.values[c * rows + r] / m : 0;
         const li = Math.max(0, Math.min(255, Math.round(Math.sqrt(v > 0 ? v : 0) * 255)));
         const o = ((rows - 1 - r) * pw + p) * 4;
-        px[o] = this.lut[li * 3];
-        px[o + 1] = this.lut[li * 3 + 1];
-        px[o + 2] = this.lut[li * 3 + 2];
+        px[o] = lut[li * 3];
+        px[o + 1] = lut[li * 3 + 1];
+        px[o + 2] = lut[li * 3 + 2];
         px[o + 3] = 255;
       }
     }
@@ -1457,10 +1485,10 @@ export class Heatmap extends XYChart<HeatmapData> {
       ctx.beginPath();
       this.trace(ctx, d.x, d.overlay);
       // a crisp dark casing keeps the light line readable over the light end of the ramp
-      ctx.strokeStyle = 'rgba(19,18,16,0.8)';
+      ctx.strokeStyle = th.ramp ? th.panel : 'rgba(19,18,16,0.8)';
       ctx.lineWidth = 2.75 * this.u;
       ctx.stroke();
-      ctx.strokeStyle = HEAT_LINE;
+      ctx.strokeStyle = th.ramp ? th.text : HEAT_LINE;
       ctx.lineWidth = 1.25 * this.u;
       ctx.stroke();
       ctx.restore();

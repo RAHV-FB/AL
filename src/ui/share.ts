@@ -8,7 +8,7 @@ import type { App } from './app';
 import { askConfirm, type ConfirmChoice } from './confirm';
 import { fmtInt, h, plural } from './dom';
 import { actionLabel } from './history';
-import { changesMade, runLink, type RunRecipe } from './link';
+import { changesMade, OTHER_RULES, runLink, type RunRecipe } from './link';
 import { OLDER_RULES, olderRules } from './replay';
 import { listOf } from './story-base';
 import { settingName, settingValue } from './story-data';
@@ -96,13 +96,14 @@ export function changeLines(recipe: RunRecipe, sim: Simulation): string[] {
 
 /**
  * Before the first change of a link happens: say what it will do, and let the user leave it out. `opening`: the page
- * was opened on the link, so there is no other run to keep ('cancel' then means: start without the changes).
+ * was opened on the link, so there is no other run to keep ('cancel' then means: start without the changes). `other`:
+ * the link was made under other rules.
  */
-export function askAboutLink(recipe: RunRecipe, sc: ScenarioDef, sim: Simulation, opening: boolean): Promise<ConfirmChoice> {
+export function askAboutLink(recipe: RunRecipe, sc: ScenarioDef, sim: Simulation, opening: boolean, other: boolean): Promise<ConfirmChoice> {
   const n = changesMade(recipe.replay).length;
   return askConfirm({
     title: `This link replays ${plural(n, 'change')}.`,
-    message: `It starts ${sc.name} with seed ${sim.config.seed} on day 1${opening ? '' : ', in place of your current run'}. What its maker did to the world will happen again by itself, at the same moments:`,
+    message: `${other ? `${OTHER_RULES} ` : ''}It starts ${sc.name} with seed ${sim.config.seed} on day 1${opening ? '' : ', in place of your current run'}. What its maker did to the world will happen again by itself, at the same moments:`,
     list: changeLines(recipe, sim),
     ok: n === 1 ? 'Start with it' : 'Start with them',
     ...(opening ? { cancel: n === 1 ? 'Start without it' : 'Start without them' } : { alt: n === 1 ? 'Start without it' : 'Start without them', cancel: 'Keep my run' }),
