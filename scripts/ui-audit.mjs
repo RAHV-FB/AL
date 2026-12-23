@@ -5471,6 +5471,40 @@ try {
       return st.was;
     });
 
+    await check('the death of a favorite stops time also right after it stopped for "close to death", and only once', async () => {
+      await fresh('eden', 12345, 60);
+      const name = await ev(() => {
+        const a = window.app;
+        a.setStopScope('mine');
+        a.setSpeed(9);
+        const c = a.sim.state.agents.find((x) => x.alive && x.health > x.traits.maxHealth * 0.9);
+        a.sim.state.favorites = [c.id];
+        a.safeStep(1);
+        c.health = c.traits.maxHealth * 0.2;
+        return c.name;
+      });
+      const next = async () => {
+        await ev(() => window.app.setPaused(false));
+        await waitFor(() => !window.app.running, null, 30_000);
+        return ev(() => ({ tick: window.app.sim.tick, text: document.querySelector('.stop-box').textContent }));
+      };
+      const near = await next();
+      await ev(() => (window.app.sim.getAgent(window.app.sim.state.favorites[0]).health = 0));
+      const end = await next();
+      assert(near.text.startsWith(`Paused. ${name}, your favorite, is `) && / close to death\./.test(near.text), JSON.stringify(near));
+      assert(end.tick === near.tick + 1 && end.text.startsWith(`Paused. ${name}, your favorite, `) && / (died|killed) /.test(end.text), JSON.stringify([near, end]));
+      await page.locator('.pill-on').click();
+      await waitFor((t) => window.app.sim.tick > t + 40, end.tick, 30_000);
+      const st = await ev(() => {
+        const { running } = window.app;
+        window.app.setPaused(true);
+        window.app.setSpeed(2);
+        return running;
+      });
+      assert(st, 'time stopped for the same death again');
+      return end.text;
+    });
+
     await check('the timeline on a phone, upright and on its side: the line and every button are at least 44 px high, and nothing is cut off', async () => {
       const main = page;
       const out = [];
@@ -5613,6 +5647,28 @@ try {
       await clickNotice('Back to my world');
       await waitFor((t) => window.app.sim.tick === t, mine.tick, 10_000);
       assert((await look()).hash === mine.hash, 'another world came back');
+    });
+
+    await check('after Restart the panel behind the clock names the world that was left, and one press leads back to it', async () => {
+      await fresh('two-civs', 12345, 700);
+      const mine = await look();
+      await ev(() => {
+        window.app.restart();
+        window.app.setPaused(true);
+      });
+      await clockBtn.click();
+      const line = page.locator('.back-menu.show .tl-before');
+      const says = await line.innerText();
+      assert(says.replace(/\s+/g, ' ') === `The world you left: day 2, ${mine.pop} creatures. Back to it`, says);
+      const shut = () => page.keyboard.press('Escape');
+      await shut();
+      await ev(() => window.app.safeStep(80)); // the same with a time to go back in
+      await clockBtn.press('Enter');
+      await line.getByRole('button', { name: 'Back to it' }).press('Enter');
+      await waitFor((t) => window.app.sim.tick === t, mine.tick, 10_000);
+      const st = await ev(() => ({ open: document.querySelector('.back-menu').classList.contains('show'), left: window.app.leftRun?.day }));
+      assert((await look()).hash === mine.hash && !st.open && st.left === 1, `another world came back, or the panel stayed: ${JSON.stringify(st)}`);
+      return says;
     });
 
     await check('Restart from an earlier moment keeps the whole run: "Back to my world" leads to its end', async () => {
@@ -6169,6 +6225,139 @@ try {
         return here;
       });
     }
+    await check('a notice does not outlive the creature it is about: "is healed" goes, or says what is true while it is read; a button names a child that is alive', async () => {
+      await fresh('eden', 12345, 1500);
+      const notice = () => ev(() => ({ text: document.querySelector('.toasts .toast-body')?.textContent ?? '', acts: [...document.querySelectorAll('.toasts .toast-act')].map((b) => b.textContent) }));
+      const die = (id) =>
+        ev((id) => {
+          window.app.sim.getAgent(id).health = 0;
+          window.app.stepOnce();
+        }, id);
+      const heal = async () => {
+        await holdNotice('Undo');
+        return ev(() => {
+          const a = window.app;
+          const s = a.sim;
+          a.setStopScope('never');
+          a.toaster.clear();
+          a.favNews.clear();
+          a.lastEventToast = -Infinity;
+          const c = s.state.agents.find((x) => x.alive && x.health > 0.6 * x.traits.maxHealth && x.children.filter((k) => s.getAgent(k)).length > 1);
+          c.health *= 0.5;
+          a.enqueue({ kind: 'boostAgent', id: c.id });
+          return { id: c.id, name: c.name };
+        });
+      };
+      await page.mouse.move(700, 20);
+      const a = await heal();
+      const was = await notice();
+      await die(a.id);
+      await waitFor(() => !/ is healed/.test(document.querySelector('.toasts .toast')?.textContent ?? ''), null, 5000);
+      // then the news of its death, with the way on; that child dies as well
+      await holdNotice('Go on with');
+      await page.locator('.toasts .toast', { hasText: `${a.name}, whom you helped` }).waitFor({ timeout: 15_000 });
+      const told = await notice();
+      const child = await ev((name) => window.app.sim.state.agents.find((x) => x.alive && x.name === name)?.id, told.acts[0]?.replace('Go on with ', ''));
+      assert(was.text.startsWith(`${a.name} is healed`) && child !== undefined, JSON.stringify([was, told]));
+      await die(child);
+      await waitFor((t) => document.querySelector('.toasts .toast-act')?.textContent !== t, told.acts[0], 5000);
+      const after = await notice();
+      const alive = await ev((name) => window.app.sim.state.agents.some((x) => x.alive && x.name === name), after.acts[0]?.replace('Go on with ', ''));
+      assert(after.text === told.text && (alive || after.acts[0] === 'Read its story'), `${JSON.stringify(after)} after ${JSON.stringify(told)}`);
+      // the pointer over it: it stays, and says what is true
+      const b = await heal();
+      await page.locator('.toasts .toast-body').hover();
+      await die(b.id);
+      await waitFor(() => !/ is healed/.test(document.querySelector('.toasts .toast')?.textContent ?? ''), null, 5000);
+      const read = await notice();
+      await page.mouse.move(700, 20);
+      assert(new RegExp(`^${b.name} (died|was) .*\\. Undo goes back to before you helped it\\.$`).test(read.text) && read.acts.join() === 'Undo', JSON.stringify(read));
+      return read.text;
+    });
+    await check('a meteor of your own that hits somebody you met, or a favorite: Undo comes first, then the way on, and it brings them back', async () => {
+      await fresh('eden', 12345, 1500);
+      const who = await ev(() => {
+        const a = window.app;
+        const c = a.sim.state.agents.find((x) => x.alive && x.children.some((k) => a.sim.getAgent(k)));
+        a.setStopScope('mine');
+        a.setSpeed(2);
+        a.select(c.id);
+        a.settings.disaster = 'meteor';
+        a.setTool('disaster');
+        a.lastEventToast = -Infinity;
+        return { id: c.id, name: c.name };
+      });
+      const strike = async () => {
+        const at = await ev((id) => (({ x, y }) => ({ x, y }))(window.app.sim.getAgent(id)), who.id);
+        await clickWorld(at.x, at.y);
+        await waitFor((id) => !window.app.sim.getAgent(id), who.id, 10_000);
+      };
+      const back = () => waitFor((id) => Boolean(window.app.sim.getAgent(id)), who.id, 10_000);
+      await holdNotice('Undo');
+      await strike();
+      const notice = page.locator('.toasts .toast', { hasText: who.name });
+      await notice.waitFor({ timeout: 15_000 });
+      const met = { text: await notice.locator('.toast-body').textContent(), acts: await notice.locator('.toast-act').allTextContents() };
+      await clickNotice('Undo');
+      await back();
+      await ev((id) => {
+        window.app.markFavorite(id, true);
+        window.app.toaster.clear();
+        window.app.setPaused(false);
+      }, who.id);
+      await strike();
+      await waitFor(() => !window.app.running, null, 10_000);
+      const star = { text: await page.locator('.pill-name').textContent(), acts: await ev(() => [...document.querySelectorAll('.stop-ways button')].filter(window.__ui.visible).map((b) => b.textContent)) };
+      await page.locator('.pill-undo').click();
+      await back();
+      await ev(() => {
+        window.app.setPaused(true);
+        window.app.setTool('inspect');
+      });
+      assert(/, whom you met on day \d+, ?was killed by your meteor, /.test(met.text) && met.acts[0] === 'Undo' && /^(Go on with \S+|Read its story)$/.test(met.acts[1]) && met.acts.length === 2, JSON.stringify(met));
+      assert(star.text === `Paused. ${who.name}, your favorite, was killed by your meteor.` && star.acts[0] === 'Undo' && /^(Go on with \S+|Read its story)$/.test(star.acts[1]) && star.acts[2] === 'Go on' && star.acts.length === 3, JSON.stringify(star));
+      assert(await ev(() => document.querySelector('.stop-box').textContent === 'Paused'), 'the label still tells of a death that did not happen');
+      return `${met.text} ${met.acts.join(', ')}`;
+    });
+    await check('at 150% zoom the label with Undo is whole and clear of the options of the tool, in one line or open', async () => {
+      const main = page;
+      const { ctx, p } = await openPage(911, 512, 'label at 150%', '#run=eden&seed=12345');
+      try {
+        page = p;
+        await ev(() => {
+          const a = window.app;
+          const c = a.sim.state.agents.find((x) => x.alive);
+          a.setPaused(true);
+          a.dismissHint();
+          a.safeStep(1);
+          a.markFavorite(c.id, true);
+          a.setTool('disaster');
+          a.toolPanel.fold(true);
+          a.enqueue({ kind: 'disaster', disaster: 'meteor', x: c.x, y: c.y, radius: 40, intensity: 1, duration: 1 });
+          a.setPaused(false);
+        });
+        await waitFor(() => !window.app.running, null, 10_000);
+        const out = [];
+        for (const folded of [true, false]) {
+          await ev((f) => window.app.toolPanel.fold(f), folded);
+          await sleep(700);
+          const st = await ev(() => {
+            const box = (q) => document.querySelector(q).getBoundingClientRect();
+            const b = box('.stop-box');
+            const parts = [...document.querySelectorAll('.stop-box .pill, .stop-ways button')].filter(window.__ui.visible);
+            const cut = parts.filter((e) => ((r) => r.left < b.left - 1 || r.right > b.right + 1 || r.bottom > b.bottom + 1)(e.getBoundingClientRect())).map((e) => e.textContent);
+            const over = ['.tool-panel', '.rail', '.map-tr', '.zoom'].filter((q) => ((r) => r.width && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top)(box(q)));
+            return { parts: parts.length, cut, over, inside: b.right <= box('.stage').right && b.bottom <= box('.stage').bottom, width: Math.round(b.width) };
+          });
+          assert(st.parts === 4 && !st.cut.length && !st.over.length && st.inside, `options ${folded ? 'in one line' : 'open'}: ${JSON.stringify(st)}`);
+          out.push(st.width);
+        }
+        return `${out.join(' and ')} px wide`;
+      } finally {
+        page = main;
+        await ctx.close();
+      }
+    });
     await ev(() => window.app.setStopScope('mine'));
     await check('tooltips appear on hover', async () => {
       await fresh('eden', 12345, 30);
