@@ -111,6 +111,19 @@ One tribe can be yours. Click the flag beside it in the list of tribes, or "Make
 - You are told when it goes to war or makes peace, splits, loses a third of its members within a day, becomes the largest tribe, is down to fewer than five, dies out, or is the last tribe left, each time with the cause: "The Wolf Pack are gone: 61 of 62 died in fights". Settings, Pop-up notices turns this off. When your tribe splits, the larger part stays yours.
 - The choice belongs to the world: it is saved with it and survives Undo and going back in time. It never affects the simulation, and another world starts without one.
 
+### Goals
+
+Two experiments can be played for a goal. The switch "With a goal" stands in their description on the start screen and is off unless you turn it on. Without it, nothing about goals appears anywhere.
+
+| Experiment | Goal | What counts |
+|---|---|---|
+| Survival of the Fittest | Bring them through the first winter | At least 100 creatures alive when spring comes on day 13; those you add, and their descendants, do not count |
+| Two Civilizations | Let a small tribe of your own last 20 days | Place at most 20 creatures as a new tribe; 20 days later it must still have members, and those you add later do not count |
+
+- One line above "Now" in the Overview says what to reach and how it stands. The x beside it leaves the goal, and the world goes on.
+- Once the goal is decided, time stops and one notice says how and why, with "Try again" (the same world from its first day) and "Go on".
+- Every tool is allowed. The simulation knows nothing of the goal and never helps: a run with a goal goes exactly like the same run without one. The goal is saved with the world, going back in time opens a decided one again, and a link to a run leaves it out.
+
 ### Undo, going back and continuing
 
 - **Undo** (the curved arrow in the top bar, `Ctrl`+`Z`, or the button in a notice) takes back the last thing you did to the world: a disaster, a kill, a brush stroke, a changed setting. The world returns to the moment just before it, creatures and random numbers included, and goes on as if you had never done it. Where the map itself shows what you did (a meteor, new creatures, painted land), the arrow lights up for a moment instead of a notice that would cover the place.

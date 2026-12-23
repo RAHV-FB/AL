@@ -8,10 +8,16 @@ import { deserializeState, serializeSim } from '../src/sim/persistence';
 import { SCENARIOS, findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { foundTribe } from '../src/sim/social';
-import type { Agent, DeathCause, ScenarioDef, Tribe } from '../src/sim/types';
+import type { Agent, DeathCause, Tribe } from '../src/sim/types';
 import { copyState } from '../src/ui/history';
-import { GOALS, OWN, PLAGUE, RAIDS, WINTER, carryGoal, goalIn, goalOf, judge, natives, startGoal } from '../src/ui/goals';
+import { GOALS, OWN, WINTER, carryGoal, goalIn, goalOf, judge, natives, startGoal } from '../src/ui/goals';
 import { makeSim, spawn } from './behavior-helpers';
+
+interface FsLike {
+  readFileSync(path: URL, encoding: 'utf8'): string;
+}
+const FS_MODULE = 'node:fs'; // (tsconfig has no @types/node)
+const README = ((await import(/* @vite-ignore */ FS_MODULE)) as FsLike).readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 
 const DAY = 600;
 
@@ -29,9 +35,9 @@ const people = (sim: Simulation, n: number, x: number, y: number, name: string):
 };
 const of = (sim: Simulation, t: Tribe): Agent[] => sim.state.agents.filter((a) => a.alive && a.tribeId === t.id);
 const kill = (sim: Simulation, list: Agent[], n: number, cause: DeathCause): void => list.slice(0, n).forEach((a) => sim.killAgent(a, cause));
-/** Move the clock to just before a day begins (days change at midnight; the run begins at 07:12). */
+/** Move the clock to the end of the last tick before a day begins (days change at midnight; the run begins at 07:12). */
 const eve = (sim: Simulation, day: number): void => {
-  sim.state.tick = (day - 1) * DAY - 180 - 1;
+  sim.state.tick = (day - 1) * DAY - 180;
 };
 const plain = (text: string): void => {
   expect(text, text).toMatch(/[.]$/);
@@ -51,11 +57,22 @@ describe('goals and the world', () => {
     expect(goalIn('no such experiment')).toBeUndefined();
   });
 
+  it('the README lists them with their experiments and numbers', () => {
+    const lines = README.split('\n').filter((l) => GOALS.some((g) => l.includes(` | ${g.title} | `)));
+    expect(lines.length).toBe(GOALS.length);
+    const numbers = { 'own-tribe': [OWN.size, OWN.days], winter: [WINTER.need, WINTER.day] } as Record<string, number[]>;
+    for (const g of GOALS) {
+      const line = lines.find((l) => l.includes(g.title))!;
+      expect(line).toContain(`| ${findScenario(g.scenario)!.name} |`);
+      for (const n of numbers[g.id]) expect(line, g.id).toMatch(new RegExp(`\\b${n}\\b`));
+    }
+  });
+
   it('is kept with the world, copied and saved, and is no part of the hash', () => {
     const sim = world('fittest');
     group(sim, 5, 100, 100);
     const hash = sim.hash();
-    startGoal(sim, 'raids'); // belongs to another experiment
+    startGoal(sim, 'own-tribe'); // belongs to another experiment
     expect(sim.state.goal).toBeUndefined();
     startGoal(sim, 'winter');
     expect(goalOf(sim)?.id).toBe('winter');
@@ -170,6 +187,16 @@ describe('the winter goal', () => {
     }
   });
 
+  it('says so when it was reached with other world rules', () => {
+    const sim = world('fittest');
+    group(sim, WINTER.need, 100, 100);
+    startGoal(sim, 'winter');
+    sim.enqueue({ kind: 'setConfig', patch: { foodRegen: 3 } });
+    eve(sim, WINTER.day);
+    sim.step();
+    expect(judge(sim)).toMatchObject({ won: true, why: `Spring has come and ${WINTER.need} creatures are alive. It took ${WINTER.need}. You changed the world's rules on the way.` });
+  });
+
   it('is missed at once when nobody is left', () => {
     const sim = world('fittest');
     group(sim, 3, 100, 100);
@@ -180,79 +207,14 @@ describe('the winter goal', () => {
   });
 });
 
-describe('the goal about the two peoples', () => {
-  const start = (a = RAIDS.each + 20, b = RAIDS.each): { sim: Simulation; meek: Tribe; fierce: Tribe } => {
-    const sim = world('two-civs');
-    const meek = people(sim, a, 100, 100, RAIDS.meek);
-    const fierce = people(sim, b, 780, 480, RAIDS.fierce);
-    startGoal(sim, 'raids');
-    return { sim, meek, fierce };
-  };
-
-  it('counts the killed of the foragers and of the tribes that split off from them, and is missed on the tick it is one too many', () => {
-    const { sim, meek, fierce } = start();
-    const some = of(sim, meek).slice(0, 12);
-    foundTribe(sim, some[0], some.slice(1), 'Hare Folk', undefined, meek.id);
-    kill(sim, some, 2, 'combat');
-    kill(sim, of(sim, meek), RAIDS.killed - 2, 'combat');
-    kill(sim, of(sim, meek), 1, 'old_age');
-    kill(sim, of(sim, fierce), 3, 'combat');
-    sim.step();
-    expect(judge(sim)).toBeUndefined();
-    const { text } = goalOf(sim)!.look(sim, sim.state.goal!);
-    plain(text);
-    expect(text).toMatch(new RegExp(`^${RAIDS.killed} of at most ${RAIDS.killed} `));
-    kill(sim, of(sim, meek), 1, 'combat');
-    sim.step();
-    const end = judge(sim)!;
-    plain(end.why);
-    expect(end).toMatchObject({ won: false, why: `${RAIDS.killed + 1} of the ${RAIDS.meek} have been killed in fights, on day 1. ${RAIDS.killed} was the most.` });
-  });
-
-  it('is reached in spring with both peoples alive, and missed when one has dwindled or is gone', () => {
-    for (const [a, b] of [[RAIDS.each, RAIDS.each], [RAIDS.each + 9, RAIDS.each - 1]]) {
-      const { sim } = start(a, b);
-      eve(sim, RAIDS.day);
-      sim.run(31); // members are counted every 30 ticks
-      const end = judge(sim)!;
-      plain(end.why);
-      expect(end.won).toBe(b >= RAIDS.each);
-      expect(end.why).toContain(`${a} ${RAIDS.meek} and ${b} ${RAIDS.fierce} are alive`);
-    }
-    const { sim, fierce } = start();
-    kill(sim, of(sim, fierce), 99, 'removed');
-    sim.run(31);
-    expect(judge(sim)).toMatchObject({ won: false, why: `The ${RAIDS.fierce} are gone.` });
-  });
-});
-
-describe('the plague goal', () => {
-  it('is missed with one dead too many and reached when the day begins', () => {
-    const sim = world('plague-island');
-    group(sim, PLAGUE.dead + 9, 100, 100);
-    startGoal(sim, 'plague');
-    kill(sim, sim.state.agents, PLAGUE.dead, 'disease');
-    sim.step();
-    expect(judge(sim)).toBeUndefined();
-    const again = Simulation.fromState(copyState(sim));
-    kill(sim, sim.state.agents, 1, 'disease');
-    sim.step();
-    expect(judge(sim)).toMatchObject({ won: false, why: `${PLAGUE.dead + 1} have died of the plague, on day 1. ${PLAGUE.dead} was the most.` });
-    eve(again, PLAGUE.day);
-    again.step();
-    expect(judge(again)).toMatchObject({ won: true });
-    plain(again.state.goal!.end!.why);
-  });
-});
-
 describe('the goal about a tribe of your own', () => {
   const LONERS = { fertility: 0, aggression: 0, longevity: 1, spread: 0 };
   const place = (sim: Simulation, count: number, tribeName: string, x = 400, y = 300): void =>
     applyIntervention(sim, { kind: 'spawn', x, y, count, radius: 40, template: LONERS, tribe: 'new', tribeName });
 
   it('waits for a small tribe the user places, and is played with the first one', () => {
-    const sim = world('eden');
-    people(sim, 10, 100, 100, 'Edenites');
+    const sim = world('two-civs');
+    people(sim, 10, 100, 100, 'Verdant Foragers');
     startGoal(sim, 'own-tribe');
     sim.step();
     expect(judge(sim)).toBeUndefined();
@@ -277,7 +239,7 @@ describe('the goal about a tribe of your own', () => {
   });
 
   it('does not count creatures added to it later', () => {
-    const sim = world('eden');
+    const sim = world('two-civs');
     startGoal(sim, 'own-tribe');
     place(sim, 5, 'Wolf Pack');
     judge(sim);
@@ -293,7 +255,7 @@ describe('the goal about a tribe of your own', () => {
   });
 
   it('is missed when the tribe is gone, and says of what', () => {
-    const sim = world('eden');
+    const sim = world('two-civs');
     startGoal(sim, 'own-tribe');
     place(sim, 5, 'Wolf Pack');
     judge(sim);

@@ -5,7 +5,7 @@
 import type { Simulation } from '../sim/simulation';
 import { theTribe } from '../sim/social';
 import { CAUSE_WORDS } from '../sim/words';
-import { DEATH_CAUSES, NONE, type AgentId, type GoalState, type SimState, type Tribe, type TribeId } from '../sim/types';
+import { DEATH_CAUSES, NONE, type AgentId, type GoalState, type SimState, type TribeId } from '../sim/types';
 import { dayOfTick } from './analytics';
 import { fmtInt, plural } from './dom';
 import { endCause } from './mytribe';
@@ -32,9 +32,12 @@ export interface Goal {
 
 // ------------------------------------------------------------------ what the rules count
 
-/** "3 days to go", "less than a day to go": until `day` begins. */
+/** The day the clock shows: that of the tick just played. */
+const today = (sim: Simulation): number => dayOfTick(sim, sim.tick - 1);
+
+/** "3 days to go", "the last day": until `day` begins. */
 function toGo(sim: Simulation, day: number): string {
-  const n = day - dayOfTick(sim, sim.tick);
+  const n = day - today(sim);
   return n > 1 ? `${n} days to go` : 'the last day';
 }
 
@@ -63,16 +66,7 @@ export function natives(sim: Simulation, g: GoalState, tribe?: TribeId): number 
   return n;
 }
 
-/** A people: the founding tribe with this name and every tribe that split off from it, living or gone. */
-function people(sim: Simulation, name: string): Tribe[] {
-  const ids = new Set<TribeId>();
-  // tribes are listed in the order they were founded, so a parent comes before its daughters
-  return sim.state.tribes.filter((t) => (t.name === name && t.parentTribeId === NONE) || ids.has(t.parentTribeId) ? ids.add(t.id) : false);
-}
-
-const membersOf = (tribes: Tribe[]): number => tribes.reduce((n, t) => n + (t.extinctTick === -1 ? t.members : 0), 0);
-
-/** What happened to everybody since the run began: "184 were born since day 1; 213 died of old age, 61 of hunger." */
+/** What happened since the run began: "184 were born since day 1; 213 died of old age, 61 of hunger." */
 function balance(sim: Simulation): string {
   const { births } = sim.state.stats.totals;
   const dead = DEATH_CAUSES.map((c) => ({ c, n: deathsBy(sim, c) })).filter((e) => e.n > 0);
@@ -83,10 +77,8 @@ function balance(sim: Simulation): string {
 
 // ------------------------------------------------------------------ the goals
 
-/** The first day of the second spring: the founders' first winter is over. */
-const SPRING = 13;
-
-export const WINTER = { need: 100, day: SPRING };
+/** Day 13 is the first day of the second spring: the founders' first winter is over. */
+export const WINTER = { need: 100, day: 13 };
 
 const winter: Goal = {
   id: 'winter',
@@ -95,7 +87,7 @@ const winter: Goal = {
   rules: `At least ${WINTER.need} creatures must be alive when spring comes on day ${WINTER.day}. Those you add do not count, nor do their descendants.`,
   look(sim, g) {
     const n = natives(sim, g);
-    const spring = dayOfTick(sim, sim.tick) >= WINTER.day;
+    const spring = today(sim) >= WINTER.day;
     if (!n || spring) {
       const won = n >= WINTER.need;
       const alive = `${n ? `only ${fmtInt(n)}` : 'none'} of the ${WINTER.need} it takes ${n === 1 ? 'is' : 'are'} alive`;
@@ -105,57 +97,13 @@ const winter: Goal = {
   },
 };
 
-export const RAIDS = { killed: 15, each: 50, day: SPRING, meek: 'Verdant Foragers', fierce: 'Crimson Raiders' };
-
-const raids: Goal = {
-  id: 'raids',
-  scenario: 'two-civs',
-  title: 'Protect the foragers, and keep both peoples alive',
-  rules: `No more than ${RAIDS.killed} of the ${RAIDS.meek} may be killed in fights before spring comes on day ${RAIDS.day}, and then each people must still have ${RAIDS.each} members. Tribes that split off count with their people.`,
-  look(sim) {
-    const meek = people(sim, RAIDS.meek);
-    const fierce = people(sim, RAIDS.fierce);
-    const killed = meek.reduce((n, t) => n + (t.books?.deaths.combat ?? 0), 0);
-    const [a, b] = [membersOf(meek), membersOf(fierce)];
-    const lost = (why: string): GoalLook => ({ text: '', end: { won: false, why } });
-    if (killed > RAIDS.killed) return lost(`${killed} of the ${RAIDS.meek} have been killed in fights, on day ${dayOfTick(sim, sim.tick)}. ${RAIDS.killed} was the most.`);
-    if (!a || !b) return lost(`The ${a ? RAIDS.fierce : RAIDS.meek} are gone.`);
-    if (dayOfTick(sim, sim.tick) >= RAIDS.day) {
-      const won = a >= RAIDS.each && b >= RAIDS.each;
-      const both = `${fmtInt(a)} ${RAIDS.meek} and ${fmtInt(b)} ${RAIDS.fierce} are alive`;
-      return { text: '', end: { won, why: won ? `Spring has come, ${both}, and ${killed ? `only ${killed}` : 'none'} of the foragers ${killed === 1 ? 'was' : 'were'} killed in fights.` : `Spring has come, but ${both}. It takes ${RAIDS.each} of each.` } };
-    }
-    return { text: `${killed} of at most ${RAIDS.killed} ${RAIDS.meek} killed so far. ${fmtInt(a)} of them and ${fmtInt(b)} ${RAIDS.fierce} are alive, ${toGo(sim, RAIDS.day)}.` };
-  },
-};
-
-export const PLAGUE = { dead: 40, day: 10 };
-
-const plague: Goal = {
-  id: 'plague',
-  scenario: 'plague-island',
-  title: 'Save the island people from the plague',
-  rules: `It breaks out on day 4. No more than ${PLAGUE.dead} may have died of it when day ${PLAGUE.day} begins. Creatures you kill or remove count as well.`,
-  look(sim) {
-    const ill = deathsBy(sim, 'disease');
-    const yours = deathsBy(sim, 'smitten') + deathsBy(sim, 'removed');
-    const dead = ill + yours;
-    const day = dayOfTick(sim, sim.tick);
-    const count = `${dead ? fmtInt(ill) : 'nobody'} ${ill === 1 || !dead ? 'has' : 'have'} died of the plague${yours ? ` and ${fmtInt(yours)} by your hand` : ''}`;
-    if (dead > PLAGUE.dead) return { text: '', end: { won: false, why: `${cap(count)}, on day ${day}. ${PLAGUE.dead} was the most.` } };
-    if (!sim.state.agents.length) return { text: '', end: { won: false, why: `Nobody is left. ${balance(sim)}` } };
-    if (day >= PLAGUE.day) return { text: '', end: { won: true, why: `Day ${PLAGUE.day} begins, and ${count}. ${PLAGUE.dead} was the most.` } };
-    return { text: `${count}. At most ${PLAGUE.dead} may, ${toGo(sim, PLAGUE.day)}.` };
-  },
-};
-
 export const OWN = { size: 20, days: 20 };
 
 const own: Goal = {
   id: 'own-tribe',
-  scenario: 'eden',
+  scenario: 'two-civs',
   title: `Let a small tribe of your own last ${OWN.days} days`,
-  rules: `Place at most ${OWN.size} creatures as a new tribe. ${OWN.days} days later it must still have members. Creatures you add to it later do not count.`,
+  rules: `Use Add creatures to place at most ${OWN.size} as a new tribe. ${OWN.days} days later it must still have members. Creatures you add to it later do not count.`,
   tribe(sim) {
     const evs = sim.state.events;
     // an action is logged on the tick it is applied, which is over when this is asked, or not when time stands still
@@ -168,7 +116,7 @@ const own: Goal = {
   },
   look(sim, g) {
     const t = g.tribe === undefined ? undefined : sim.getTribe(g.tribe);
-    if (!t) return { text: `place at most ${OWN.size} creatures as a new tribe. It must last ${OWN.days} days.` };
+    if (!t) return { text: `use Add creatures to place at most ${OWN.size} as a new tribe. It must last ${OWN.days} days.` };
     const until = dayOfTick(sim, t.foundedTick) + OWN.days;
     const name = theTribe(t);
     if (t.extinctTick !== -1) {
@@ -177,12 +125,12 @@ const own: Goal = {
     }
     const left = natives(sim, g, t.id);
     if (!left) return { text: '', end: { won: false, why: `Of the creatures you placed first and their descendants, none is left among ${name}.` } };
-    if (dayOfTick(sim, sim.tick) >= until) return { text: '', end: { won: true, why: `${cap(name)} have lasted ${OWN.days} days. They have ${plural(left, 'member')} now.` } };
+    if (today(sim) >= until) return { text: '', end: { won: true, why: `${cap(name)} have lasted ${OWN.days} days. They have ${plural(left, 'member')} now.` } };
     return { text: `${name} must last until day ${until}. ${plural(left, 'member')}, ${toGo(sim, until)}.` };
   },
 };
 
-export const GOALS: readonly Goal[] = [own, winter, raids, plague];
+export const GOALS: readonly Goal[] = [winter, own];
 
 /** The goal an experiment can be played for (undefined: it has none). */
 export const goalIn = (scenarioId: string): Goal | undefined => GOALS.find((g) => g.scenario === scenarioId);
@@ -214,7 +162,10 @@ export function judge(sim: Simulation): GoalState['end'] {
     }
   }
   const { end } = goal.look(sim, g);
-  if (end) g.end = { ...end, tick: sim.tick };
+  if (end) {
+    const bent = end.won && sim.state.interventionLog.some((r) => r.intervention.kind === 'setConfig');
+    g.end = { won: end.won, tick: sim.tick, why: `${end.why}${bent ? " You changed the world's rules on the way." : ''}` };
+  }
   return g.end;
 }
 

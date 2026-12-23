@@ -24,6 +24,8 @@ export interface StartHandlers {
   onContinue(id: string): void;
   /** Remove a kept world from this device. */
   onForget(id: string): void;
+  /** The details took more or less room: fit the island into what is left. */
+  onResize(): void;
 }
 
 export interface StartScreen {
@@ -154,7 +156,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     onChange: () => paintDisasterNote(),
   });
   /** Settings of the experiment you are about to start: one row each, a switch with its sentence. */
-  const goal = goalSwitch();
+  const goal = goalSwitch(() => handlers.onResize());
   const options = h('div', { class: 'st-options', role: 'group', 'aria-label': 'Options' }, h('div', { class: 'st-disasters' }, disasters.el, disasterNote), goal.el);
   const paintDisasterNote = () => (disasterNote.textContent = disasterNoteText(selected, disasters.input.checked));
   const backBtn = h('button', { type: 'button', class: 'btn st-back', onclick: () => leave(handlers.onBack) }, 'Back to current run');

@@ -372,7 +372,11 @@ export class App {
         this.mine.news.clear(); // the goal's own notice says it
       },
       goOn: () => this.setPaused(false),
-      again: () => this.restart(),
+      again: () => {
+        this.restart();
+        this.setSpeed(2); // as after Start: at Max the first days would be over before anything can be done
+        this.setPaused(false);
+      },
       changed: () => this.markChanged(),
       say: (m, o) => this.toaster.show(m, o),
     });
@@ -389,6 +393,7 @@ export class App {
       onHelp: (part) => this.showHelp(true, part),
       onContinue: (id) => void this.continueKept(id),
       onForget: (id) => void forgetKept(id).then(() => this.refreshKept()),
+      onResize: () => this.fitStart(this.shownSim),
     });
     const top = this.buildTopbar();
     const side = this.buildSide();

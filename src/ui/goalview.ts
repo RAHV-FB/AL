@@ -31,7 +31,8 @@ export interface GoalSwitch {
   readonly chosen: string | undefined;
 }
 
-export function goalSwitch(): GoalSwitch {
+/** `resized`: the note opened or closed, so the switch takes more or less room. */
+export function goalSwitch(resized: () => void): GoalSwitch {
   let shown = '';
   const note = h('p', { class: 'st-note' });
   const paint = () => {
@@ -40,7 +41,7 @@ export function goalSwitch(): GoalSwitch {
     if (g) note.replaceChildren(h('b', null, `${g.title}.`), ` ${g.rules} Every tool is allowed, and nothing in the world helps you.`);
     note.hidden = !sw.input.checked;
   };
-  const sw = toggle({ label: 'With a goal', value: false, onChange: () => paint() });
+  const sw = toggle({ label: 'With a goal', value: false, onChange: () => (paint(), resized()) });
   const el = h('div', { class: 'st-goal' }, sw.el, note);
   return {
     el,

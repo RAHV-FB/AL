@@ -3574,7 +3574,7 @@ try {
     /** Move the clock to the last tick before a day begins, then let time run in the app. */
     const eve = (day) =>
       ev((day) => {
-        window.app.sim.state.tick = (day - 1) * 600 - 181;
+        window.app.sim.state.tick = (day - 1) * 600 - 182;
         window.app.setPaused(false);
       }, day);
     await check('the start screen offers one in an experiment that has a goal, switched off, and none elsewhere', async () => {
@@ -3591,7 +3591,7 @@ try {
         seen[sc.name] = shown;
       }
       const n = Object.values(seen).filter(Boolean).length;
-      assert(n >= 3 && n < scenarios.length && (await page.locator('.st-item').count()) === scenarios.length, JSON.stringify(seen));
+      assert(n >= 2 && n < scenarios.length && (await page.locator('.st-item').count()) === scenarios.length, JSON.stringify(seen));
       await page.locator('.st-item', { hasText: 'Survival of the Fittest' }).first().click();
       await sw.locator('label').click();
       const text = await sw.innerText();
@@ -3632,7 +3632,7 @@ try {
       await eve(13);
       await waitFor(() => /^Goal missed/.test(window.__ui.text('.toasts .toast')), null, 15_000);
       const st = await goal();
-      assert(st.won === false && !st.running && st.tick === 12 * 600 - 180, JSON.stringify(st));
+      assert(st.won === false && !st.running && st.tick === 12 * 600 - 179, JSON.stringify(st)); // the first tick of day 13
       const text = await toast();
       assert(/Spring has come, but only \d+ of the \d+ it takes are alive\. .*killed by you/.test(text) && /Try again/.test(text) && /Go on/.test(text), text);
       assert(/^Goal missed: Spring has come/.test(st.line) && st.retry, JSON.stringify(st));
