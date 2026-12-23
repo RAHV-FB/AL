@@ -134,6 +134,9 @@ export function buildSettings(app: App): SettingsDrawer {
   );
 
   // ---------------------------------------------------------------- notices and performance
+  const files = exportActions({ getSim: () => app.sim, notify: (m) => app.confirm(m) }).map((a, i) =>
+    h('button', { type: 'button', class: i < 2 ? 'btn grow' : 'btn wide mt6', onclick: () => a.run(), tip: a.tip }, icon('chart', 15), a.label),
+  );
   const notices = toggle({ label: 'Pop-up notices', value: app.notices, help: 'Short notices for wars, tribes dying out, epidemics, big disasters, population crashes and what happens to your tribe.', onChange: (v) => app.setNotices(v) });
   const tpsEl = h('span', { class: 'num' }, '0');
   const fpsEl = h('span', { class: 'num' }, '0');
@@ -170,13 +173,8 @@ export function buildSettings(app: App): SettingsDrawer {
         h('button', { type: 'button', class: 'btn wide', onclick: () => app.save(), tip: 'Download this world as a file: the land, every creature, the tribes, the history, the charts and your interventions (Ctrl+S).' }, icon('save', 15), 'Save this world'),
         h('button', { type: 'button', class: 'btn wide mt6', onclick: () => app.openLoadDialog(), tip: 'Open a saved world and carry on where it left off (Ctrl+O).' }, icon('load', 15), 'Load a saved world'),
         h('p', { class: 'note' }, 'You can also drop a save file onto the window.'),
-        h(
-          'div',
-          { class: 'row gap6 mt10' },
-          ...exportActions({ getSim: () => app.sim, notify: (m) => app.confirm(m) }).map((a) =>
-            h('button', { type: 'button', class: 'btn grow', onclick: () => a.run(), tip: a.tip }, icon('chart', 15), a.label),
-          ),
-        ),
+        h('div', { class: 'row gap6 mt10' }, ...files.slice(0, 2)),
+        ...files.slice(2),
         h('p', { class: 'note' }, 'Spreadsheet files for Excel, R or Python. The charts can be saved as an image from the Overview.'),
       ),
       h('section', { class: 'dsec' }, h('h3', null, 'Notices'), notices.el),
