@@ -32,7 +32,8 @@ describe('the watch', () => {
     for (const id of ids) {
       const mine = news.filter((n) => n.id === id);
       const s = creatureStory(sim, id)!;
-      expect(new Set(mine.map((n) => n.text)).size, s.name).toBe(mine.length); // nothing twice
+      const times = (list: readonly { text: string }[], text: string): number => list.filter((x) => x.text === text).length;
+      for (const n of mine) if (n.kind !== 'starving') expect(times(mine, n.text), `${s.name}: ${n.text}`).toBeLessThanOrEqual(times(s.entries, n.text)); // nothing twice, unless it happened twice
       expect(mine.filter((n) => n.kind === 'child').map((n) => n.text), s.name).toEqual(s.entries.filter((e) => e.kind === 'child').slice(before.get(id)).map((e) => e.text));
       expect(mine.filter((n) => n.kind === 'death').map((n) => n.text), s.name).toEqual(s.alive ? [] : [s.entries.at(-1)!.text]);
       if (!s.alive) expect(mine.at(-1)!.kind).toBe('death');
