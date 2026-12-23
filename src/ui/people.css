@@ -14,6 +14,29 @@
   vertical-align: -2px;
 }
 
+/* "Following Kal: storing food" over the map: what it does keeps its room, so that the box stands still when the word
+   changes, and where the line is too short for both it goes on the next one */
+.pill.follow-pill {
+  height: auto;
+  min-height: 30px;
+  padding-block: 4px;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+}
+.pill.follow-pill svg {
+  flex: none;
+}
+.follow-doing {
+  display: inline-block;
+  min-width: 7.5em;
+}
+@media (pointer: coarse) {
+  .pill.follow-pill {
+    min-height: max(44px, 2.75rem);
+  }
+}
+
 /* who needs help: a sentence whose numbers lead to the one worst off (needs.ts) */
 .needs {
   margin: 4px 0 0;
@@ -210,5 +233,76 @@
   .find-text,
   .find-by .select {
     font-size: 1rem;
+  }
+}
+
+/* the label that says why time stopped: the way there and "Go on" beside it, one above the other where the label is
+   narrow (the lines between them are the ground showing through) */
+.stop-ways {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 1px;
+  min-width: min-content; /* never narrower than the longer of the two */
+  margin-left: -1px;
+  border: 1px solid var(--border-2);
+  border-radius: 0 var(--r) var(--r) 0;
+  background: var(--border-2);
+  overflow: hidden;
+}
+.stop-ways button {
+  appearance: none;
+  flex: 1 0 auto;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--accent);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.stop-ways button:hover {
+  background: var(--raised);
+}
+.stop-ways button:focus-visible {
+  outline: 2px solid var(--ochre);
+  outline-offset: -3px;
+}
+/* (the same phones as in styles.css: there the label stands above its buttons) */
+@media (max-width: 43.75em) and (min-height: 31.3125em), (max-width: 35em) {
+  .stop-ways {
+    margin: -1px 0 0;
+    border-radius: 0 0 var(--r) var(--r);
+  }
+  .stop-ways button {
+    min-height: 44px;
+  }
+}
+@media (pointer: coarse) {
+  .stop-ways button {
+    min-height: 44px;
+  }
+}
+
+/* the search in Events: whoever has the searched text in their name, above the events */
+.ev-names[hidden] {
+  display: none;
+}
+.ev-names .find-item {
+  padding-block: 4px;
+}
+.ev-who {
+  min-width: 0;
+  color: var(--muted);
+}
+.ev-names .link {
+  min-height: 28px;
+}
+@media (pointer: coarse) {
+  .ev-names .link {
+    min-height: 44px;
   }
 }

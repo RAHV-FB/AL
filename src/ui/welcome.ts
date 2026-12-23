@@ -110,12 +110,14 @@ export interface Welcome {
 
 const SVG = 'http://www.w3.org/2000/svg';
 const nothing = (): string => '';
-const IDLE = 'Four things to try, in any order. Scroll to zoom, drag to move.';
 /** The box has had its time on this day of the world, or this many days after it was last used (or asked for in Help). */
 const LAST_DAY = 3;
 const DAYS_MORE = 2;
 /** What happened is news for a day of the world, and long enough (ms) to be read. */
 const NEWS_MS = 20000;
+const HINT = 'Four things to try, in any order.';
+/** What the box says at rest, and how to move the map, for the hand that is in use: keys, mouse or fingers. */
+const idleText = (): string => (usingPointer() ? forPointer(`${HINT} Scroll to zoom, drag to move.`) : `${HINT} Arrow keys move the map, plus and minus zoom.`);
 
 /** Write an attribute only when it changes: the mark is placed at every frame, and a page at rest should stay at rest. */
 const write = (e: Element, name: string, value: string): void => void (e.getAttribute(name) === value || e.setAttribute(name, value));
@@ -128,7 +130,9 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   let done = new Set<StepId>((store.get('welcome') ?? '').split(',').filter((s): s is StepId => STEPS.some((x) => x.id === s)));
 
   // what the box says: the sentence, what to look at next (it follows the world), and one button beside it
-  let said: () => string = () => forPointer(IDLE);
+  let said: () => string = nothing;
+  /** The words at rest were read out: from now on they are only shown when the box goes back to them. */
+  let hinted = false;
   let next: () => string = nothing;
   let offer: () => Offer | null = () => null;
   let mark: Mark | null = null;
@@ -226,7 +230,13 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     const first = said();
     const second = app.running ? next() : pausedText(app.sim, next());
     const fresh = first !== sentence.textContent;
-    if (fresh) sentence.textContent = first;
+    if (fresh) {
+      const hint = first.startsWith(HINT);
+      if (hint && hinted) sentence.setAttribute('aria-live', 'off');
+      else sentence.removeAttribute('aria-live');
+      hinted ||= hint;
+      sentence.textContent = first;
+    }
     if (second !== follow.textContent && (fresh || all || now - followedAt >= 800)) {
       follow.textContent = second;
       followedAt = now;
@@ -285,7 +295,8 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     letGo(keep);
     deed = null;
     mark = null;
-    say(() => forPointer(IDLE), nothing, back);
+    const words = idleText(); // (it stays as it is when the mouse is touched meanwhile: nothing is said again)
+    say(() => words, nothing, back);
   };
 
   /** Give up the step chosen: the map is the user's again. */
@@ -445,7 +456,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         else lookAt((l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2, 190, 190, false);
       }
       const arrow = p && Math.abs(p.line.x1 - p.line.x0) < 1 ? 'down' : 'right';
-      begin(id, () => (app.keyAim ? `Hold Enter and the ${arrow} arrow key to build a wall.` : p && inView() ? 'Drag along the dashed line to build a wall.' : 'Drag across the map to build a wall.'), p ? p.line : null, keys);
+      begin(id, () => (app.keyAim ? `Press Enter, draw a wall with the ${arrow} arrow key, and press Enter again.` : p && inView() ? 'Drag along the dashed line to build a wall.' : 'Drag across the map to build a wall.'), p ? p.line : null, keys);
     }
   };
 
@@ -453,7 +464,8 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
 
   const nobody = (why = ''): void => {
     idle();
-    say(() => (app.sim.state.agents.some((a) => a.alive) ? why || forPointer(IDLE) : 'Nobody is alive in this world any more.'));
+    const words = why || idleText();
+    say(() => (app.sim.state.agents.some((a) => a.alive) ? words : 'Nobody is alive in this world any more.'));
     if (why) news = { at: performance.now(), tick: app.sim.tick };
   };
 
@@ -629,7 +641,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         const d = sim.state.disasters[sim.state.disasters.length - 1];
         const dead = missing(sim, b.roll);
         const hurt = wounded(sim, b.roll);
-        finish(struckText(sim, d, b.roll, dead, hurt, friend, myTribe(sim)?.id), () => aftermathText(app.sim, hurt), NONE, undo);
+        finish(struckText(sim, d, b.roll, dead, hurt, friend), () => aftermathText(app.sim, hurt), NONE, undo);
         deed = { actions, at, undone: () => undoneText(app.sim, b.roll, dead) };
       } else if (b.terrain) {
         const tiles = newWall(sim, b.terrain);
@@ -718,8 +730,12 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         // whom the step is about has died, or needs no help any more: find somebody else
         if ((step === 'meet' && !app.sim.getAgent(aim.id)) || (step === 'help' && !needText(app.sim, aim as Needy))) {
           const id = step;
-          letGo();
-          choose(id);
+          // on a small screen that would close the panel or the map key: not one that was opened since, to be read
+          if (mediaMatches(COMPACT_QUERY) && (app.el.sideBtn.classList.contains('on') || host.mapKey.isOpen)) cancel();
+          else {
+            letGo();
+            choose(id);
+          }
         }
         paint(now);
         makeWay();

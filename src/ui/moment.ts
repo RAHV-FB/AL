@@ -37,7 +37,10 @@ function takeMap(sim: Simulation, canvas: HTMLCanvasElement, renderer: Renderer,
   try {
     canvas.width = Math.round(cam.viewW * k);
     canvas.height = Math.round(cam.viewH * k);
-    renderer.render(sim, { ...view, hoverId: -1, brush: null, showMinimap: false, tiesLegend: false, insets: undefined, covers: undefined }, now);
+    // with the sun up: a night is nearly black on a picture
+    const { state } = sim;
+    const lit = Object.create(sim, { state: { value: { ...state, env: { ...state.env, daylight: 1 } } } }) as Simulation;
+    renderer.render(lit, { ...view, hoverId: -1, brush: null, showMinimap: false, tiesLegend: false, insets: undefined, covers: undefined }, now);
     out.getContext('2d')!.drawImage(canvas, Math.round(left * k), Math.round(top * k), Math.round((right - left) * k), Math.round((bottom - top) * k), 0, 0, out.width, out.height);
   } finally {
     canvas.width = was.w;
@@ -57,7 +60,7 @@ export function openMoment(app: Host & { renderer: Renderer; view: ViewOptions }
   const address = bareAddress(link.replace(/#.*$/, ''));
   map.className = 'paper-map';
   map.setAttribute('role', 'img');
-  map.setAttribute('aria-label', `The map as it was on screen. ${when}`);
+  map.setAttribute('aria-label', `The part of the map that was on screen. ${when}`);
   const doc: Doc = {
     name: 'This moment',
     windowTitle: news,

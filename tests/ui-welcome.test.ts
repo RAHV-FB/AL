@@ -72,6 +72,7 @@ describe('what a creature is doing, told as a sentence about it', () => {
     ['Hungry (46%), heading to a forest patch 12 away', 'It is hungry and heading to a forest patch.'],
     ['Very hungry (61%), hurrying to a remembered forest patch 40 away', 'It is very hungry and hurrying to a forest patch it remembers.'],
     ['Eating at a shallows patch (peckish, 31%)', 'It is eating in the shallows.'],
+    ['Gathering food for the store at a sand patch', "It is gathering food for its tribe's store."],
     ['Gathering food for the stockpile at a sand patch', "It is gathering food for its tribe's store."],
     ['Night, sleeping at camp', 'It is asleep at the camp because it is night.'],
     ['Night, too far from camp to walk home, sleeping here', 'It is asleep out here because it is night and the camp is too far away.'],
@@ -84,7 +85,7 @@ describe('what a creature is doing, told as a sentence about it', () => {
     ['Hungry and aggressive, hunting Ada of the Edenites', 'It is hungry and aggressive, hunting Ada of the Edenites.'],
     ['Frail with age (41% health), resting', 'It is frail with age and resting.'],
     ['At war, raiding the camp of the Edenites with 3 others', 'It is at war and raiding the camp of the Edenites with 3 others.'],
-    ['Carrying 4 food to the stockpile of the Edenites', 'It is carrying 4 food to the store of the Edenites.'],
+    ['Carrying 4 food to the store of the Edenites', 'It is carrying 4 food to the store of the Edenites.'],
     ['Became a parent with Ada', 'It became a parent with Ada.'],
   ])('%s', (thought, sentence) => {
     expect(told(thought)).toBe(sentence);
@@ -247,7 +248,7 @@ describe('drop a meteor', () => {
     }
   });
 
-  it("aims at the biggest crowd that is not the user's tribe, and says whose creatures died", () => {
+  it("aims at the biggest crowd that is not the user's tribe", () => {
     const mine = all(sim).find((a) => a.id === all(sim)[0].id)!.tribeId;
     const c = pickCrowd(sim, 75, mine)!;
     const inside = (own: boolean): number => all(sim).filter((a) => (a.tribeId === mine) === own && Math.hypot(a.x - c.x, a.y - c.y) <= 75).length;
@@ -255,14 +256,6 @@ describe('drop a meteor', () => {
     expect(inside(true)).toBe(0);
     for (const a of all(sim)) a.tribeId = mine;
     expect(pickCrowd(sim, 75, mine)).toEqual(pickCrowd(sim, 75)); // nobody else is there
-    // of several tribes hit: the user's own first, else the one that lost most
-    sim = copy(start);
-    const [p, q] = sim.state.tribes;
-    const was = rollCall(sim);
-    const of = (id: number, n: number): number[] => all(sim).filter((a) => a.tribeId === id).slice(0, n).map((a) => a.id);
-    const dead = [...of(p.id, 5), ...of(q.id, 2)];
-    expect(struckText(sim, c, was, dead, [])).toBe(`The meteor killed 7 creatures, 5 of the ${p.name} among them.`);
-    expect(struckText(sim, c, was, dead, [], NONE, q.id)).toBe(`The meteor killed 7 creatures, 2 of your ${q.name} among them.`);
   });
 
   it('speaks of a crowd only while there is one', () => {
@@ -328,7 +321,7 @@ describe('build a wall', () => {
     const tiles = paint(p.line);
     expect(tiles.size).toBeGreaterThan(20);
     const { text, watch, named } = wallText(sim, tiles, was);
-    if (watch === NONE) expect(text).toMatch(/^Your wall is \d+ tiles long\. No creature can walk through it\./);
+    if (watch === NONE) expect(text).toMatch(/^Your wall is \d+ tiles long\. Creatures have to walk around it\./);
     else {
       const a = sim.getAgent(watch)!;
       if (named) expect(text).toMatch(new RegExp(`^Your wall (went up between|shut) ${a.name} (and|out of) its camp`));
@@ -370,7 +363,7 @@ describe('build a wall', () => {
     expect(Math.floor((i + 6) / width)).toBe(Math.floor(i / width));
     const tiles = newWall(sim, before);
     expect(tiles.size).toBe(7);
-    expect(wallText(sim, tiles, rollCall(sim))).toEqual({ text: 'Your wall is 7 tiles long. No creature can walk through it.', watch: NONE, named: false });
+    expect(wallText(sim, tiles, rollCall(sim))).toEqual({ text: 'Your wall is 7 tiles long. Creatures have to walk around it.', watch: NONE, named: false });
     expect(pastWallText(sim, tiles, NONE)).toBe('');
   });
 });

@@ -61,6 +61,22 @@ describe('names that repeat', () => {
   });
 });
 
+describe('what became of it after it was helped', () => {
+  it('calls the first child that, and counts more of them', () => {
+    const sim = make('eden', 0);
+    const [a, b, c] = sim.state.agents;
+    const then = (x: Agent) => creatureStory(sim, x.id)!.entries.find((e) => e.kind === 'kindness')!.then;
+    for (const x of [a, b]) addHistory(sim, x, 'Healed and fed by you');
+    sim.state.tick = 10;
+    birth(sim, a, c, 'Um');
+    sim.state.tick = DAY + 10;
+    expect(then(a)).toBe('Has lived 1 more day since and had its first child.');
+    expect(then(b)).toBe('Has lived 1 more day since.');
+    birth(sim, a, c, 'Ku');
+    expect(then(a)).toBe('Has lived 1 more day since and had 2 children.');
+  });
+});
+
 describe('a life told', () => {
   // Seix and Ly are here from the start, 3 days old; Ba and Ge are their children
   const sim = make('eden', 0);
@@ -125,7 +141,7 @@ describe('a life told', () => {
     sim.killAgent(seix, 'old_age');
     const s = creatureStory(sim, seix.id)!;
     expect(s).toMatchObject({ alive: false, died: 8 * DAY, diedOnDay: 9, age: '11 days old', death: 'Died of old age on day 9, 11 days old.', complete: true });
-    expect(s.descendants).toEqual({ living: 2, total: 3, ids: [expect.any(Number), grandchild.id] });
+    expect(s.descendants).toEqual({ living: 2, total: 3, ids: [expect.any(Number), grandchild.id], whole: true });
     expect(lines(s).slice(-6)).toEqual([
       '4: Recovered from the illness.',
       '4: Attacked by Toa, Gym, Ver and 2 others.',

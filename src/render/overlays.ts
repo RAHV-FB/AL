@@ -111,9 +111,20 @@ const LEGENDS: Record<Exclude<OverlayKind, 'none' | 'territory' | 'gene'>, Legen
   food: { title: 'Food', ramp: RAMP.food, lo: 'bare', hi: 'abundant' },
   fertility: { title: 'Soil fertility', ramp: RAMP.fertility, lo: 'degraded', hi: 'fertile' },
   density: { title: 'Population density', ramp: RAMP.density, lo: 'empty', hi: 'crowded' },
-  disease: { title: 'Disease', ramp: RAMP.disease, lo: 'healthy', hi: 'outbreak', note: 'Ringed creatures are infected' },
+  disease: { title: 'Disease', ramp: RAMP.disease, lo: 'healthy', hi: 'outbreak', note: 'A cross marks the sick' },
   climate: { title: 'Climate effect on regrowth', ramp: null, lo: 'slower', hi: 'faster' },
 };
+
+/** A data layer in the words and colors of its legend, for the map key (null: it has no scale of its own). */
+export function layerScale(kind: OverlayKind): { title: string; lo: string; hi: string; colors: string[] } | null {
+  if (kind === 'none' || kind === 'gene' || kind === 'territory') return null;
+  const { title, ramp, lo, hi } = LEGENDS[kind];
+  const at = (r: Ramp, v: number): string => {
+    const i = classOfs(v);
+    return `rgb(${r[i]} ${r[i + 1]} ${r[i + 2]})`;
+  };
+  return { title, lo, hi, colors: ramp ? [0.1, 0.3, 0.5, 0.7, 0.9].map((v) => at(ramp, v)) : [at(RAMP.climateDown, 0.9), at(RAMP.climateDown, 0.4), at(RAMP.climateUp, 0.4), at(RAMP.climateUp, 0.9)] };
+}
 
 export class OverlayLayer {
   private tileC = canvas(1, 1);

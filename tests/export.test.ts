@@ -8,6 +8,7 @@ import { DEATH_CAUSES, GENES, type Intervention, type SimConfig } from '../src/s
 import { lastDayFlows } from '../src/ui/analytics';
 import { csvBlob, csvField, creaturesCsv, creaturesHeader, exportFileName, timeSeriesBaseHeader, timeSeriesCsv, toCsv } from '../src/ui/export';
 import { inkOf, wrapText } from '../src/ui/picture';
+import { changesOf } from '../src/ui/link';
 import { changesInWords, runCsv } from '../src/ui/runfile';
 import { samplesNow } from '../src/ui/samples';
 
@@ -195,6 +196,15 @@ describe('what the files say about births, deaths, changes and an empty world', 
     long.run(35);
     long.state.interventionLogDropped = 3; // the log keeps the newest 5,000
     expect(notes(long, 'incomplete')).toBe('This link starts the run without your actions. The 3 oldest entries of what you did are no longer on record, so this run cannot be made again from this file.');
+  });
+
+  it('lists what is still to come in a run that is repeated, as its link does', () => {
+    const again = Simulation.create({ scenario: getScenario('eden'), seed: 42, replay: sim.state.interventionLog });
+    again.run(700); // the setting has changed, the food is still to come
+    const rows = parseCsv(runCsv(again, null)).filter((r) => /^(setting you|your)/.test(r[0]));
+    expect(rows.map((r) => r[0])).toEqual(['setting you changed', 'your action, still to come', 'your action, still to come']);
+    expect(rows.map((r) => ({ tick: Number(r[1]), intervention: JSON.parse(r[10]) }))).toEqual(changesOf(again));
+    expect(changesOf(again)).toEqual(sim.state.interventionLog);
   });
 
   it('leaves empty what the forgotten entries would have told: how much you did, and a setting before the entries left', () => {

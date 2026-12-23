@@ -5,7 +5,8 @@
 import type { Simulation } from '../sim/simulation';
 import { DEATH_CAUSES, GENES, NONE, type Role } from '../sim/types';
 import { ACTION_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, dayPosOfTick, overLastDay } from './analytics';
-import { changesMade, runLink } from './link';
+import { icon } from './dom';
+import { changesMade, changesOf, runLink } from './link';
 import { chartsPicture, type PictureChart } from './picture';
 import { changesInName, changesInWords, experimentName, runColumns, runCsv, runHeader } from './runfile';
 import { samplesNow } from './samples';
@@ -319,7 +320,7 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
         if (!sim) return;
         const name = exportFileName(sim, 'timeseries', 'csv');
         downloadCsv(name, timeSeriesCsv(sim));
-        done(`Saved ${name} (${samplesNow(sim).length} rows).`);
+        done(`The file goes to your Downloads folder as ${name} (${samplesNow(sim).length} rows).`);
       },
     },
     {
@@ -332,7 +333,7 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
         const name = exportFileName(sim, 'creatures', 'csv');
         const n = sim.state.agents.reduce((k, a) => k + (a.alive ? 1 : 0), 0);
         downloadCsv(name, creaturesCsv(sim));
-        done(`Saved ${name} (${n} creatures).`);
+        done(`The file goes to your Downloads folder as ${name} (${n} creatures).`);
       },
     },
     {
@@ -343,10 +344,10 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
         const sim = o.getSim();
         if (!sim) return;
         const name = exportFileName(sim, 'settings-and-actions', 'csv');
-        const n = changesMade(sim.state.interventionLog).length; // a brush stroke is one, as in the file's name
+        const n = changesMade(changesOf(sim)).length; // a brush stroke is one, as in the file's name
         void runLink(sim, location.href).then((l) => {
           downloadCsv(name, runCsv(sim, l));
-          done(`Saved ${name} (${n === 0 ? 'you changed nothing so far' : `${n} ${n === 1 ? 'change' : 'changes'}`}).`);
+          done(`The file goes to your Downloads folder as ${name} (${n === 0 ? 'you changed nothing so far' : `${n} ${n === 1 ? 'change' : 'changes'}`}).`);
         });
       },
     },
@@ -368,7 +369,7 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
             return;
           }
           downloadBlob(name, blob);
-          done(`Saved ${name}.`);
+          done(`The picture goes to your Downloads folder as ${name}.`);
         });
       },
     });
@@ -376,12 +377,14 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
   return acts;
 }
 
-/** A compact row of export buttons (the tooltips say what each file holds). */
-export function buildExportBar(o: ExportOptions): HTMLElement {
+/** One button, "Download", that opens the files there are to save (the tooltips say what each holds). */
+export function buildDownload(o: ExportOptions): HTMLElement {
   const bar = document.createElement('div');
   bar.className = 'an-export';
+  bar.id = 'an-files';
+  bar.hidden = true;
   bar.setAttribute('role', 'group');
-  bar.setAttribute('aria-label', 'Export data');
+  bar.setAttribute('aria-label', 'Files to download');
   for (const a of exportActions(o)) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -391,5 +394,20 @@ export function buildExportBar(o: ExportOptions): HTMLElement {
     b.addEventListener('click', () => a.run());
     bar.append(b);
   }
-  return bar;
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'btn an-download-btn';
+  open.append(icon('save', 15), 'Download');
+  open.dataset.tip = 'Files for a spreadsheet or a report: the history, the creatures, your settings and actions, and the charts as a picture.';
+  open.setAttribute('aria-controls', bar.id);
+  open.setAttribute('aria-expanded', 'false');
+  open.addEventListener('click', () => {
+    bar.hidden = !bar.hidden;
+    open.setAttribute('aria-expanded', String(!bar.hidden));
+    if (!bar.hidden) bar.scrollIntoView({ block: 'nearest' });
+  });
+  const root = document.createElement('div');
+  root.className = 'an-download';
+  root.append(open, bar);
+  return root;
 }

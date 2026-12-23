@@ -52,6 +52,8 @@ describe('goals and the world', () => {
       expect(SCENARIOS.some((s) => s.id === g.scenario), g.scenario).toBe(true);
       expect(g.id).toMatch(/^[a-z-]{1,24}$/); // what a save may hold
       plain(`${g.title}.`);
+      plain(`Goal: ${g.brief}.`);
+      expect(g.brief.length, g.brief).toBeLessThan(60); // one or two lines of the list
       plain(g.ask);
       plain(g.rules);
     }
@@ -61,7 +63,7 @@ describe('goals and the world', () => {
   it('the README lists them with their experiments and numbers', () => {
     const lines = README.split('\n').filter((l) => GOALS.some((g) => l.includes(` | ${g.title} | `)));
     expect(lines.length).toBe(GOALS.length);
-    const numbers = { 'own-tribe': [OWN.size, OWN.days], winter: [WINTER.need, WINTER.day] } as Record<string, number[]>;
+    const numbers = { 'own-tribe': [OWN.size, OWN.days, OWN.need], winter: [WINTER.need, WINTER.day] } as Record<string, number[]>;
     for (const g of GOALS) {
       const line = lines.find((l) => l.includes(g.title))!;
       expect(line).toContain(`| ${findScenario(g.scenario)!.name} |`);
@@ -220,7 +222,7 @@ describe('the winter goal', () => {
       const end = judge(sim)!;
       plain(end.why);
       expect(end.won).toBe(n >= WINTER.need);
-      expect(end.why).toBe(end.won ? `Spring has come and ${n} creatures are alive. It took ${WINTER.need}.` : `Spring has come, but only ${n} of the ${WINTER.need} it takes are alive. 0 were born since day 1; 4 died of hunger.`);
+      expect(end.why).toBe(end.won ? `Spring has come and ${n} creatures are alive. It took ${WINTER.need}.` : `Spring has come, but only ${n} of the ${WINTER.need} it takes are alive: 4 died of hunger.`);
       expect(sim.state.goal!.end).toEqual(end);
       sim.step();
       expect(judge(sim)).toBeUndefined(); // said once
@@ -244,7 +246,7 @@ describe('the winter goal', () => {
     (['old_age', 'starvation', 'combat', 'disaster', 'disease'] as const).forEach((c, i) => kill(sim, sim.state.agents.filter((a) => a.alive), 6 - i, c));
     eve(sim, WINTER.day);
     sim.step();
-    expect(judge(sim)!.why).toBe(`Spring has come, but only 4 of the ${WINTER.need} it takes are alive. 0 were born since day 1; 6 died of old age, 5 of hunger, 4 in fights, 5 of other causes.`);
+    expect(judge(sim)!.why).toBe(`Spring has come, but only 4 of the ${WINTER.need} it takes are alive: 6 died of old age, 5 of hunger, 4 in fights.`);
   });
 
   it('says who was killed by the user and who died', () => {
@@ -254,7 +256,7 @@ describe('the winter goal', () => {
     (['old_age', 'smitten', 'disease', 'combat'] as const).forEach((c, i) => kill(sim, sim.state.agents.filter((a) => a.alive), 6 - i, c));
     eve(sim, WINTER.day);
     sim.step();
-    expect(judge(sim)!.why).toBe(`Spring has come, but only 6 of the ${WINTER.need} it takes are alive. 0 were born since day 1; 6 died of old age, 5 were killed by you, 4 died of disease, 3 in fights.`);
+    expect(judge(sim)!.why).toBe(`Spring has come, but only 6 of the ${WINTER.need} it takes are alive: 6 died of old age, you killed 5 creatures yourself, 4 died of disease.`);
   });
 
   it('is missed at once when nobody is left', () => {
@@ -263,7 +265,7 @@ describe('the winter goal', () => {
     startGoal(sim, 'winter');
     kill(sim, sim.state.agents, 3, 'smitten');
     sim.step();
-    expect(judge(sim)).toMatchObject({ won: false, why: 'Nobody is left. 0 were born since day 1; 3 were killed by you.' });
+    expect(judge(sim)).toMatchObject({ won: false, why: 'Nobody is left: you killed 3 creatures yourself.' });
   });
 });
 
@@ -291,11 +293,15 @@ describe('the goal about a tribe of your own', () => {
     sim.step();
     judge(sim);
     expect(sim.state.goal!.tribe).toBe(t.id);
-    expect(goalOf(sim)!.look(sim, sim.state.goal!).text).toMatch(/^the Wolf Pack must last until day 21\. 20 members, 20 days to go\.$/);
+    expect(goalOf(sim)!.look(sim, sim.state.goal!).text).toBe('the Wolf Pack must have at least 40 members on day 21. 20 members now, 20 days to go.');
     eve(sim, 1 + OWN.days);
     sim.step();
-    const end = judge(sim)!;
-    expect(end).toMatchObject({ won: true, why: `The Wolf Pack have lasted ${OWN.days} days. They have 20 members now.` });
+    expect(judge(sim)).toMatchObject({ won: false, why: 'The Wolf Pack have lasted 20 days, but have only 20 of the 40 members it takes.' });
+    sim.state.goal = { id: 'own-tribe', first: sim.state.nextAgentId, tribe: t.id }; // the same with as many as it takes
+    applyIntervention(sim, { kind: 'spawn', x: 400, y: 300, count: OWN.need - OWN.size, radius: 40, template: LONERS, tribe: t.id });
+    sim.state.goal.first = sim.state.nextAgentId;
+    sim.step();
+    expect(judge(sim)).toMatchObject({ won: true, why: 'The Wolf Pack have lasted 20 days and have 40 members. It took 40.' });
   });
 
   it('does not count creatures added to it later', () => {
@@ -307,7 +313,7 @@ describe('the goal about a tribe of your own', () => {
     const t = sim.state.tribes[0];
     const first = of(sim, t);
     applyIntervention(sim, { kind: 'spawn', x: 400, y: 300, count: 4, radius: 40, template: LONERS, tribe: t.id });
-    expect(goalOf(sim)!.look(sim, sim.state.goal!).text).toContain(' 5 members,');
+    expect(goalOf(sim)!.look(sim, sim.state.goal!).text).toContain(' 5 members now,');
     kill(sim, first, 5, 'old_age');
     sim.run(31);
     expect(t.members).toBe(4);

@@ -1,14 +1,40 @@
-/* OWNER: goals. The switch on the start screen and the line above the Overview's "Now" (its parts are those of the
-   "My tribe" line, mytribe.css). */
+/* OWNER: goals. The goal in the list and in an experiment's description on the start screen, the line at the top of
+   the map, and the line above the Overview's "Now" (its parts are those of the "My tribe" line, mytribe.css). */
 
-.st-goal .st-note { margin: 0 0 0 26px; }
+.st-item-goal { display: block; color: var(--text); }
+.st-goal { margin-top: 10px; padding: 8px 10px 10px; border: 1px solid var(--border-2); border-radius: var(--r); }
+.st-goal .st-note { margin: 0; }
+.st-goal .st-goal-go { margin-top: 8px; }
 .st-goal .st-note b { font-weight: 600; color: var(--text); }
-.st-goal[hidden], .gl-again[hidden] { display: none; }
+.st-actions .st-goal-go { width: 100%; margin-top: 8px; }
+.st-goal[hidden], .st-goal-go[hidden], .gl-again[hidden], .gl-map[hidden], .al.start-open .gl-map { display: none; }
+
+/* on the map (the app sets where) */
+.gl-map { position: absolute; top: var(--goal-y, 10px); left: var(--goal-x, 50%); z-index: 3; width: max-content; max-width: min(28rem, var(--goal-w, 100%)); transform: translateX(-50%); border: 1px solid var(--border-2); border-radius: var(--r); background: var(--panel); color: var(--text); font-size: 0.8125rem; line-height: 1.4; }
+.gl-short { appearance: none; display: block; min-height: 28px; padding: 4px 11px; border: 0; border-radius: var(--r); background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-align: center; cursor: pointer; }
+.gl-short:hover { background: var(--raised); }
+.gl-short:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
+.gl-map.end { z-index: 7; padding: 10px 12px 12px; box-shadow: var(--pop-shadow); }
+.gl-map.end p { margin: 0 0 10px; text-wrap: pretty; }
+.gl-ways { display: flex; flex-wrap: wrap; gap: 8px; }
+/* with a tool in hand, a press on the line is meant for the map under it */
+.stage.tool-open .gl-map:not(.end) { pointer-events: none; }
+/* a phone with the panel open has the line in the Overview */
+.stage.shallow .gl-map:not(.end) { display: none; }
+/* notices at the top of a narrow map come under it */
+.stage .toasts.toasts.high { margin-top: max(0px, var(--goal-foot, 0px) - 48px); }
 
 .gl-line { padding: 3px 0; margin-bottom: 8px; }
 .gl-line .mt-text { flex: 1 1 auto; }
 .gl-again { flex: none; height: 26px; padding: 0 10px; }
+/* a phone on its side: both ways to start in one row */
+@media (max-height: 31.25em) {
+  .st-actions { display: flex; gap: 8px; }
+  .st-actions .btn, .st-actions .st-goal-go { flex: 1 1 auto; width: auto; min-width: 0; margin-top: 0; padding: 0 10px; white-space: nowrap; }
+}
 @media (pointer: coarse) {
   .gl-line { align-items: center; }
   .gl-again { height: 44px; }
+  .gl-short { min-height: 44px; }
+  .stage .toasts.toasts.high { margin-top: max(0px, var(--goal-foot, 0px) - 62px); }
 }

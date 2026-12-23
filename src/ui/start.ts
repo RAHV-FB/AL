@@ -1,5 +1,5 @@
 // OWNER: UI shell. Start screen: pick an experiment, optionally a seed, then Start.
-// The map behind it shows a paused preview of the chosen world (App renders it in the room() this screen leaves free).
+// The map behind it shows the chosen world, living (preview.ts); App renders it in the room() this screen leaves free.
 // Large windows: the experiments on the left, the island beside them, and everything about the chosen experiment under
 // the island. Phones and small windows: the island on top or on the right, and the details open under the chosen row.
 import { DEFAULT_CONFIG, PARAM_SPECS } from '../sim/config';
@@ -8,7 +8,8 @@ import type { DisasterKind, ScenarioDef } from '../sim/types';
 import { fill, fmtInt, fold, h, icon, isCoarsePointer, mediaMatches, plural, store, toggle } from './dom';
 import { plainText } from './analytics';
 import { rovingIndex } from './a11y';
-import { goalSwitch } from './goalview';
+import { goalIn } from './goals';
+import { goalOffer } from './goalview';
 import { agoText, type KeptMeta } from './keep';
 import './start.css';
 
@@ -24,8 +25,8 @@ export interface StartHandlers {
   onStory(): void;
   /** Continue a world kept on this device. */
   onContinue(id: string): void;
-  /** Remove a kept world from this device. */
-  onForget(id: string): void;
+  /** Remove a kept world from this device. Resolves to what puts it back (null: it was not there). */
+  onForget(id: string): Promise<(() => Promise<void>) | null>;
   /** The details took more or less room: fit the island into what is left. */
   onResize(): void;
 }
@@ -33,11 +34,13 @@ export interface StartHandlers {
 export interface StartScreen {
   el: HTMLElement;
   /**
-   * Show the screen with `sc` selected and the seed box set (null = default seed); the random-disasters
-   * switch shows `disasterRate` (the current run's) or, when undefined, the experiment's own. `goal`: the current
-   * run is played for the experiment's goal.
+   * Show the screen with `sc` selected and the seed box set (null = default seed). `mine`: the world it was opened
+   * from, in a few words ('': there is none to go back to). The random-disasters switch shows `disasterRate` (the
+   * current run's) or, when undefined, the experiment's own.
    */
-  show(sc: ScenarioDef, seed: number | null, canGoBack: boolean, disasterRate?: number, goal?: boolean): void;
+  show(sc: ScenarioDef, seed: number | null, mine: string, disasterRate?: number): void;
+  /** The filled button that goes on with the user's own world (null: there is none, and Start is the filled one). */
+  readonly own: HTMLButtonElement | null;
   readonly selected: ScenarioDef;
   /** Seed in the box, or undefined for the experiment's default seed (or when the box holds no valid seed). */
   readonly seed: number | undefined;
@@ -51,10 +54,13 @@ export interface StartScreen {
   readonly startPaused: boolean;
   /** Random-disaster rate chosen with the "Random disasters" switch for the selected experiment. */
   readonly disasterRate: number;
-  /** The goal to play for (undefined: none, unless it is switched on). */
+  /** The goal to play for: while a press on "Start with the goal" starts the world (undefined: none). */
   readonly goal: string | undefined;
-  /** Worlds kept on this device that can be continued, newest first (none: the section is hidden). */
-  setKept(worlds: readonly KeptMeta[]): void;
+  /**
+   * Worlds kept on this device that can be continued, newest first, without the one it was opened from: `mineKept`
+   * tells whether that one is kept, too (undefined: it is too young to be worth it).
+   */
+  setKept(worlds: readonly KeptMeta[], mineKept?: boolean): void;
   /** The part of the window this screen leaves to the island, in CSS px. */
   room(): { left: number; top: number; right: number; bottom: number };
 }
@@ -149,7 +155,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       'button',
       { type: 'button', class: 'st-item', role: 'radio', 'aria-checked': 'false', onclick: () => choose(sc) },
       h('span', { class: 'st-item-name' }, sc.name),
-      h('span', { class: 'st-item-tag' }, plainText(sc.tagline)),
+      h('span', { class: 'st-item-tag' }, plainText(sc.tagline), goalIn(sc.id) ? h('span', { class: 'st-item-goal' }, `Goal: ${goalIn(sc.id)!.brief}`) : null),
       icon('chevronDown', 16, 'st-item-more'),
     );
     rows.set(sc.id, b);
@@ -167,6 +173,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
   const seedWarn = h('span', { role: 'status' });
   const seedNote = h('p', { class: 'st-note', id: 'st-seed-note' }, seedHint, seedWarn);
   const startName = h('span');
+  // the filled button of this page, unless there is a world of one's own to go on with (paintOwn)
   const startBtn = h('button', { type: 'button', class: 'btn primary st-start', onclick: () => leave(handlers.onStart) }, icon('play', 16), startName);
   const disasterNote = h('p', { class: 'st-note st-dis-note' });
   const disasters = toggle({
@@ -182,16 +189,15 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     onChange: (v) => store.set('startPaused', v ? '1' : '0'),
   });
   /** Settings of the experiment you are about to start: one row each, a switch with its sentence. */
-  const goal = goalSwitch(() => handlers.onResize());
+  const goal = goalOffer(() => leave(handlers.onStart));
+  const actions = h('div', { class: 'st-actions' }, startBtn);
   const options = h(
     'div',
     { class: 'st-options', role: 'group', 'aria-label': 'Options' },
     h('div', { class: 'st-disasters' }, disasters.el, disasterNote),
     h('div', { class: 'st-disasters' }, paused.el, h('p', { class: 'st-note st-dis-note' }, 'The world waits at its first moment until you press Play.')),
-    goal.el,
   );
   const paintDisasterNote = () => (disasterNote.textContent = disasterNoteText(selected, disasters.input.checked));
-  const backBtn = h('button', { type: 'button', class: 'btn st-back', onclick: () => leave(handlers.onBack) }, 'Back to current run');
 
   let seedTimer = 0;
   let lastSeed: number | undefined;
@@ -209,6 +215,8 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     seedInput.setAttribute('aria-invalid', String(bad));
     seedHint.textContent = bad ? '' : "The world's recipe number: same seed, same world.";
     seedWarn.textContent = bad ? SEED_RULE : '';
+    // a seed of one's own counts for Start, so the closed fold names it
+    moreName.textContent = v === undefined ? 'More options' : `More options (seed ${v})`;
   };
   seedInput.addEventListener('input', () => {
     paintSeedNote();
@@ -254,11 +262,13 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     'New seed',
   );
 
-  /** The numbers behind the words: closed until somebody looks for them, then open for every experiment. */
-  const numbers = fold('In numbers', 'start-numbers');
-  const numbersNote = h('p', { class: 'st-note' });
-  numbers.body.append(numbersNote);
-  numbers.el.addEventListener('toggle', () => handlers.onResize());
+  /** The seed and the numbers behind the words: closed until somebody looks for them, then open for every experiment. */
+  const more = fold('More options', 'start-more');
+  const moreName = more.el.querySelector('summary > span')!;
+  const numbersNote = h('span');
+  const seedRow = h('div', { class: 'seed-row' }, h('label', { class: 'ctl-label', for: 'st-seed' }, 'Seed'), seedInput, newSeed);
+  more.body.append(seedRow, seedNote, h('p', { class: 'st-note' }, h('b', null, 'In numbers: '), numbersNote));
+  more.el.addEventListener('toggle', () => handlers.onResize());
 
   const paintDetail = () => {
     const sc = selected;
@@ -268,23 +278,24 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       detail,
       h('h2', { class: 'st-name' }, sc.name),
       h('p', { class: 'st-desc', id: 'st-desc' }, plainText(sc.description)),
+      goal.el,
       look.length ? h('div', { class: 'st-watch' }, h('h3', null, 'What to watch for'), h('ul', { class: 'st-look' }, ...look.map((l) => h('li', null, plainText(l))))) : null,
       options,
-      numbers.el,
+      more.el,
     );
     paintDisasterNote();
     goal.show(sc.id);
   };
 
   const small = () => mediaMatches(START_SMALL);
-  /** Put the details in view: under the island, or in a small window under the chosen row, together with the seed. */
+  /** Put the details in view: under the island, or in a small window under the chosen row. */
   const place = () => {
     if (small()) {
       entries.get(selected.id)!.append(detail);
-      options.append(seedRow, seedNote);
+      actions.append(goal.go);
     } else {
       el.insertBefore(detail, foot);
-      foot.prepend(seedRow, seedNote);
+      goal.el.append(goal.go);
     }
     seedInput.placeholder = `${defaultSeedOf(selected)} (default)`;
   };
@@ -325,7 +336,6 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       entries.get(id)?.classList.toggle('on', on);
     }
     disasters.set(defaultDisasterRateOf(sc) > 0);
-    goal.set(false);
     paintDetail();
     place();
     startName.textContent = `Start ${sc.name}`; // the button says which one is chosen, wherever the list is scrolled to
@@ -347,15 +357,22 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     rows.get(sc.id)!.focus({ preventScroll: true }); // the keyboard's frame goes along with the choice
   };
 
-  // worlds kept on this device from an earlier visit (or another run): one press continues them
-  const kept = h('section', { class: 'st-kept', 'aria-label': 'Continue a world', style: 'display:none' });
-  let showAllKept = false;
+  // the user's own world stands above the experiments, on the one filled button: back to the one this page was opened
+  // from, or on with the last one kept on this device. The others that are kept come in the list, on request.
+  const own = h('section', { class: 'st-kept', 'aria-label': 'Your world', style: 'display:none' });
+  const others = h('section', { class: 'st-kept-more', 'aria-label': 'Your other worlds', style: 'display:none' });
+  let mine = '';
+  let mineKept: boolean | undefined;
+  let worlds: readonly KeptMeta[] = [];
+  let showOthers = false;
+  /** The world removed last, until this page closes. */
+  let removed: { what: string; undo: () => Promise<void> } | null = null;
   // for people who never started a world here, in the place where the kept ones will be
   const hello = h(
     'button',
     {
       type: 'button',
-      class: 'st-kept-go st-hello',
+      class: 'st-hello',
       style: 'display:none',
       onclick: () => {
         const eden = SCENARIOS.find((s) => s.id === 'eden');
@@ -366,57 +383,72 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     icon('play', 15),
     h('span', { class: 'st-item-name' }, 'New here? Start with Eden and try four things'),
   );
-  const paintKept = (worlds: readonly KeptMeta[]) => {
-    hello.style.display = worlds.length || store.get('lastScenario') ? 'none' : '';
-    kept.style.display = worlds.length ? '' : 'none';
-    el.classList.toggle('st-has-kept', worlds.length > 0);
-    // the newest one, the rest on request: the experiments stay in view
-    const shown = showAllKept ? worlds : worlds.slice(0, 1);
-    const rest = worlds.length - shown.length;
-    fill(
-      kept,
-      h(
-        'div',
-        { class: 'st-kept-head' },
-        h('h3', { class: 'st-label' }, 'Continue where you left off'),
-        rest > 0
-          ? h(
-              'button',
-              {
-                type: 'button',
-                class: 'link',
-                onclick: () => {
-                  showAllKept = true;
-                  paintKept(worlds);
-                  kept.querySelectorAll<HTMLElement>('.st-kept-go')[1]?.focus();
-                },
-              },
-              `Show ${rest} more`,
-            )
-          : null,
-      ),
-      ...shown.map((w) => {
-        const what = `${w.name}, day ${w.day}`;
-        return h(
-          'div',
-          { class: 'st-kept-row' },
-          h(
-            'button',
-            { type: 'button', class: 'st-kept-go', onclick: () => handlers.onContinue(w.id) },
-            icon('play', 15),
-            h('span', { class: 'st-item-name' }, what),
-            h('span', { class: 'st-item-tag' }, `${w.creatures ? plural(w.creatures, 'creature') : 'nobody left'}, ${agoText(w.at)}`),
-          ),
-          h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': `Remove ${what} from this device`, tip: 'Remove this world from this device', onclick: () => handlers.onForget(w.id) }, icon('x', 14)),
-        );
-      }),
-    );
-    if (fresh) reveal(selected);
+  const go = (cls: string, name: string, about: string, press: () => void) =>
+    h('button', { type: 'button', class: `btn st-go ${cls}`, onclick: press }, icon('play', 16), h('span', { class: 'st-item-name' }, name), h('span', { class: 'st-item-tag' }, about));
+  const link = (label: string, press: () => void, attrs: Record<string, string>) => h('button', { type: 'button', class: 'link', onclick: press, ...attrs }, label);
+  const nameOf = (w: KeptMeta) => `${w.name}, day ${w.day}`;
+  const continueBtn = (w: KeptMeta, cls = '') => go(`${cls} st-kept-go`, `Continue: ${nameOf(w)}`, `${w.creatures ? plural(w.creatures, 'creature') : 'nobody left'}, ${agoText(w.at)}`, () => handlers.onContinue(w.id));
+  /** Small and away from the big button: nobody removes a world by accident, and Undo puts it back. */
+  const removeLink = (w: KeptMeta) => link('Remove', () => void forget(w), { 'aria-label': `Remove ${nameOf(w)} from this device` });
+  const forget = async (w: KeptMeta) => {
+    const undo = await handlers.onForget(w.id);
+    removed = undo && { what: nameOf(w), undo };
+    paintOwn();
+    own.querySelector<HTMLElement>('.st-undo')?.focus();
   };
+  const paintOwn = () => {
+    const last = mine ? undefined : worlds[0];
+    const rest = last ? worlds.slice(1) : worlds;
+    const has = !!mine || !!last;
+    hello.style.display = has || store.get('lastScenario') ? 'none' : '';
+    own.style.display = has || removed ? '' : 'none';
+    el.classList.toggle('st-has-kept', has);
+    startBtn.classList.toggle('primary', !has);
+    fill(
+      own,
+      mine ? go('primary st-back', 'Back to my world', mine, () => leave(handlers.onBack)) : null,
+      last ? continueBtn(last, 'primary') : null,
+      mine && mineKept !== undefined ? h('p', { class: 'st-note' }, mineKept ? 'Your world is kept, whatever you start here.' : 'This browser cannot keep your world. Go back to it and save it before you start another one.') : null,
+      last ? removeLink(last) : null,
+      removed
+        ? h(
+            'p',
+            { class: 'st-note', role: 'status' },
+            `Removed: ${removed.what}. `,
+            link(
+              'Undo',
+              () => {
+                const undo = removed?.undo;
+                removed = null;
+                void undo?.().then(() => own.querySelector<HTMLElement>('.st-go')?.focus());
+              },
+              { class: 'link st-undo', 'aria-label': `Undo: put ${removed.what} back` },
+            ),
+          )
+        : null,
+    );
+    showOthers &&= rest.length > 0;
+    others.style.display = showOthers ? '' : 'none';
+    fill(others, ...(showOthers ? rest.map((w) => h('div', { class: 'st-kept-row' }, continueBtn(w), removeLink(w))) : []));
+    othersBtn.style.display = rest.length ? '' : 'none';
+    othersBtn.textContent = showOthers ? 'Show fewer worlds' : `Show ${plural(rest.length, 'more world')}`;
+    othersBtn.setAttribute('aria-expanded', String(showOthers));
+    paintBelow();
+  };
+  const othersBtn = link(
+    '',
+    () => {
+      showOthers = !showOthers;
+      paintOwn();
+      scroll.scrollTop = 0;
+      if (showOthers) others.querySelector<HTMLElement>('.st-go')?.focus();
+    },
+    {},
+  );
 
   // keep the selected row in view; the first one scrolls to the top so the heading shows, and a row with its
   // details open below it goes to the top so that they show
-  const scroll = h('div', { class: 'st-scroll' }, hello, kept, h('h3', { class: 'st-label' }, 'Experiments'), list);
+  const scroll = h('div', { class: 'st-scroll' }, hello, others, h('div', { class: 'st-list-head' }, h('h3', { class: 'st-label' }, 'Experiments'), othersBtn), list);
   const reveal = (sc: ScenarioDef) => {
     const entry = entries.get(sc.id);
     if (!entry || !scroll.isConnected) return;
@@ -431,6 +463,22 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     else if (er.top < br.top) scroll.scrollTop += er.top - br.top - 6;
     else if (er.bottom > br.bottom) scroll.scrollTop += er.bottom - br.bottom + 6;
   };
+
+  /** The list goes on under its lower edge: say how many experiments are down there. */
+  const below = h('div', { class: 'st-below', 'aria-hidden': 'true' });
+  const paintBelow = () => {
+    const edge = scroll.getBoundingClientRect().bottom - 26; // the height of this line
+    let n = 0;
+    for (const b of rows.values()) if (b.querySelector('.st-item-name')!.getBoundingClientRect().bottom > edge) n++;
+    below.textContent = n === rows.size ? `${n} experiments below` : `${n} more below`;
+    below.style.display = n ? '' : 'none';
+  };
+  scroll.addEventListener('scroll', paintBelow, { passive: true });
+  if (typeof ResizeObserver === 'function') {
+    const watch = new ResizeObserver(paintBelow);
+    watch.observe(scroll);
+    watch.observe(list);
+  }
 
   // arrow keys, Home and End move through the list
   list.addEventListener('keydown', (e) => {
@@ -457,41 +505,46 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     rows.get(next.id)?.focus();
   });
 
-  const seedRow = h('div', { class: 'seed-row' }, h('label', { class: 'ctl-label', for: 'st-seed' }, 'Seed'), seedInput, newSeed);
-  const link = (name: string, label: string, go: () => void) => h('button', { type: 'button', class: 'link', onclick: go }, icon(name, 15), label);
+  const footLink = (name: string, label: string, press: () => void) => h('button', { type: 'button', class: 'link', onclick: press }, icon(name, 15), label);
   const head = h(
     'div',
     { class: 'st-head' },
-    h('div', { class: 'st-brand' }, icon('logo', 22), h('h1', null, 'Artificial Life'), backBtn),
+    h('div', { class: 'st-brand' }, icon('logo', 22), h('h1', null, 'Artificial Life')),
     h(
       'p',
       { class: 'st-lead' },
       'Each dot on the island is a creature. They look for food, make friends and enemies, raise families and grow old.',
       h('span', { class: 'st-lead-more' }, " Children inherit their parents' genes with small changes, so over the generations the whole population evolves."),
     ),
+    own,
   );
-  const storyBtn = link('book', "Read this run's story", () => handlers.onStory());
+  const storyBtn = footLink('book', "My world's story", () => handlers.onStory());
   const foot = h(
     'div',
     { class: 'st-foot' },
-    h('div', { class: 'st-actions' }, startBtn),
+    actions,
     h(
       'div',
       { class: 'st-links' },
       storyBtn,
-      link('load', 'Load a saved world', () => handlers.onLoad()),
-      link('help', 'Help', () => handlers.onHelp()),
-      isCoarsePointer() ? null : link('keyboard', 'Keyboard shortcuts', () => handlers.onHelp('keys')),
+      footLink('load', 'Load a saved world', () => handlers.onLoad()),
+      footLink('help', 'Help', () => handlers.onHelp()),
+      isCoarsePointer() ? null : footLink('keyboard', 'Keyboard shortcuts', () => handlers.onHelp('keys')),
     ),
   );
-  const el = h('div', { class: 'start', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Choose an experiment' }, head, scroll, foot);
+  const el = h('div', { class: 'start', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Choose an experiment' }, head, scroll, below, foot);
   if (typeof window.matchMedia === 'function') window.matchMedia(START_SMALL).addEventListener?.('change', place);
 
   return {
     el,
-    show(sc, seed, canGoBack, disasterRate, withGoal = false) {
+    show(sc, seed, mineNow, disasterRate) {
       window.clearTimeout(seedTimer);
       el.classList.remove('st-more');
+      mine = mineNow;
+      mineKept = undefined;
+      removed = null;
+      showOthers = false;
+      paintOwn();
       seedInput.value = seed === null ? '' : String(seed);
       lastSeed = seed === null ? undefined : seed;
       paintSeedNote();
@@ -500,9 +553,10 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
         disasters.set(disasterRate > 0);
         paintDisasterNote();
       }
-      goal.set(withGoal);
-      backBtn.style.display = canGoBack ? '' : 'none';
-      storyBtn.style.display = canGoBack ? '' : 'none';
+      storyBtn.style.display = mine ? '' : 'none';
+    },
+    get own() {
+      return own.querySelector<HTMLButtonElement>('.st-go');
     },
     get selected() {
       return selected;
@@ -514,7 +568,8 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       return seedInput.value.trim() !== '' && readSeed() === undefined;
     },
     focusSeed() {
-      el.classList.add('st-more'); // in a small window the seed is among the details
+      el.classList.add('st-more'); // in a small window the details are closed
+      more.open();
       seedInput.focus();
       seedInput.select();
     },
@@ -528,7 +583,15 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     get goal() {
       return goal.chosen;
     },
-    setKept: paintKept,
+    setKept(list, kept) {
+      const a = document.activeElement;
+      const waiting = own.contains(a) || (fresh && a === rows.get(selected.id));
+      worlds = list;
+      mineKept = kept;
+      paintOwn();
+      if (fresh) reveal(selected);
+      if (waiting) this.own?.focus({ preventScroll: true }); // Enter goes on with the user's world, too
+    },
     room() {
       settle();
       const all = el.getBoundingClientRect();
