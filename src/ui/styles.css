@@ -454,7 +454,7 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .tp-title svg { color: var(--accent); }
 .tp-title kbd { margin-left: 2px; font-weight: 400; color: var(--muted); }
 .tp-x { margin-right: -6px; }
-.tp-how { margin: 4px 0 2px; color: var(--muted); font-size: 0.78125rem; line-height: 1.5; }
+.tp-how { margin: 4px 0 2px; color: var(--muted); font-size: 0.78125rem; line-height: 1.5; text-wrap: pretty; }
 .tp-note { margin: 8px 0 0; color: var(--muted); font-size: 0.75rem; line-height: 1.5; }
 .tp-size { margin-top: 2px; }
 .tp-whole { margin-top: 4px; padding-top: 2px; }

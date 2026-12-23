@@ -2302,6 +2302,118 @@ try {
     });
   });
 
+  // =================================================================== everything without a mouse
+  await section('keyboard only', async () => {
+    /** The map with keyboard focus, as after Tab or the start screen (no mouse in the way). */
+    const mapFocus = async () => {
+      await ev(() => document.activeElement?.blur());
+      await page.keyboard.press('Shift'); // the keyboard is in use, nothing else happens
+      await page.locator('canvas.world').focus();
+      await frames(2);
+    };
+    const onMap = () => ev(() => document.activeElement === document.querySelector('canvas.world'));
+    const campInMiddle = () =>
+      ev(() => {
+        const t = window.app.sim.state.tribes[0];
+        window.__ui.centre(t.homeX, t.homeY, 1.5);
+      });
+
+    await check('a tool from the keyboard: 8, choose Meteor, aim with the arrow keys, Enter drops it in the circle in the middle of the map', async () => {
+      await fresh('eden', 12345, 300);
+      await mapFocus();
+      await page.keyboard.press('8');
+      assert(await onMap(), 'choosing a tool took the focus off the map');
+      await chip('.tool-panel .rows.two', 'Drought').focus();
+      for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+      await mapFocus();
+      const how = await page.locator('.tool-panel .tp-how').textContent();
+      const read = await ev(() => document.getElementById(document.querySelector('canvas.world').getAttribute('aria-describedby')).textContent);
+      assert(how === 'Meteor ready. Arrow keys aim, Enter drops it.' && read === how, `the panel says "${how}", the map says "${read}"`);
+      await campInMiddle();
+      const x0 = await ev(() => window.app.camera.x);
+      await page.keyboard.press('ArrowRight');
+      await frames(3);
+      const aim = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y, b: window.app.view.brush, z: window.app.camera.zoom }));
+      assert(aim.x > x0 && (aim.x - x0) * aim.z < 60, `a tap on an arrow key moved the map ${((aim.x - x0) * aim.z).toFixed(1)} px`);
+      assert(aim.b && Math.hypot(aim.b.x - aim.x, aim.b.y - aim.y) < 1, `the circle is not in the middle: ${JSON.stringify(aim)}`);
+      const pop = await ev(() => window.app.sim.population);
+      await page.keyboard.press('Enter');
+      await frames(3);
+      const r = await ev(() => {
+        const a = window.app;
+        const d = a.sim.state.disasters.at(-1);
+        return { iv: a.sim.state.interventionLog.at(-1)?.intervention, killed: d?.killed, injured: d?.injured, pop: a.sim.population, sel: a.view.selectedId, notice: document.querySelector('.toast .toast-msg')?.textContent ?? '' };
+      });
+      assert(r.iv?.disaster === 'meteor' && Math.hypot(r.iv.x - aim.x, r.iv.y - aim.y) < 1, `last intervention ${JSON.stringify(r.iv)}, aimed at ${aim.x}, ${aim.y}`);
+      assert(r.killed > 0 && r.pop === pop - r.killed && r.sel === -1, `${pop} creatures, then ${JSON.stringify(r)}`);
+      assert(r.notice === `Meteor: ${r.killed} killed, ${r.injured} injured.`, `notice "${r.notice}"`);
+      return r.notice;
+    });
+
+    await check('holding Enter with a brush paints on while the arrow keys move the map; one Undo takes it all back', async () => {
+      await fresh('eden', 12345, 40);
+      await mapFocus();
+      await page.keyboard.press('5');
+      await campInMiddle();
+      await frames(2);
+      const before = await ev(() => window.app.sim.hash());
+      await page.keyboard.down('Enter');
+      await sleep(350);
+      await page.keyboard.down('Enter'); // the keyboard repeats a held key
+      await page.keyboard.down('ArrowRight');
+      await sleep(450);
+      await page.keyboard.up('ArrowRight');
+      await page.keyboard.up('Enter');
+      await frames(3);
+      const r = await ev(() => {
+        const a = window.app;
+        const l = a.sim.state.interventionLog.map((x) => x.intervention);
+        return { n: l.length, kinds: [...new Set(l.map((i) => i.kind))], strokes: new Set(l.map((i) => i.stroke)).size, w: Math.max(...l.map((i) => i.x)) - Math.min(...l.map((i) => i.x)), points: a.history.points.filter((p) => p.kind === 'action').length, notice: document.querySelector('.toast .toast-msg')?.textContent ?? '' };
+      });
+      assert(r.n >= 3 && r.kinds.join() === 'removeFood' && r.strokes === 1 && r.w > 20 && r.points === 1, JSON.stringify(r));
+      assert(/^Removed the food from \d[\d,]* tiles\.$/.test(r.notice), `notice "${r.notice}"`);
+      await page.keyboard.press('Control+z');
+      await frames(3);
+      assert((await ev(() => window.app.sim.hash())) === before, 'one Undo did not take back the whole stroke');
+      await page.keyboard.press('Enter'); // it can go on, and a circle without food says so
+      await page.keyboard.press('Enter');
+      await frames(2);
+      const again = await page.locator('.toast .toast-msg').textContent();
+      assert(again === 'There was no food inside the circle.' && (await ev(() => window.app.history.points.filter((p) => p.kind === 'action').length)) === 1, `notice "${again}"`);
+      return `${r.n} stamps, ${r.notice}`;
+    });
+
+    await check('Heal or kill from the keyboard: N chooses, Enter heals, Shift and Enter kills', async () => {
+      await fresh('eden', 12345, 40);
+      await mapFocus();
+      await page.keyboard.press('9');
+      await page.keyboard.press('n');
+      const id = await ev(() => window.app.view.selectedId);
+      const name = await ev((id) => window.app.sim.getAgent(id).name, id);
+      await page.keyboard.press('Enter');
+      const healed = await page.locator('.toast .toast-msg').textContent();
+      await page.keyboard.press('Shift+Enter');
+      await frames(2);
+      const killed = await page.locator('.toast .toast-msg').textContent();
+      const alive = await ev((id) => Boolean(window.app.sim.getAgent(id)), id);
+      assert(healed === `Healed ${name}.` && killed === `Killed ${name}.` && !alive, `"${healed}", then "${killed}", alive ${alive}`);
+      await page.keyboard.press('Escape');
+      return `${healed} ${killed}`;
+    });
+
+    await check('the mouse takes the circle back as soon as it moves over the map', async () => {
+      await page.keyboard.press('4');
+      const c = await ev(() => window.__ui.canvasRect());
+      await page.mouse.move(c.x + c.w * 0.7, c.y + c.h * 0.6);
+      await page.mouse.move(c.x + c.w * 0.7 + 5, c.y + c.h * 0.6);
+      await frames(3);
+      const r = await ev(() => ({ b: window.app.view.brush && window.app.camera.worldToScreen(window.app.view.brush.x, window.app.view.brush.y), how: document.querySelector('.tool-panel .tp-how').textContent }));
+      assert(r.b && Math.abs(r.b.x - (c.w * 0.7 + 5)) < 2 && Math.abs(r.b.y - c.h * 0.6) < 2, `circle at ${JSON.stringify(r.b)}`);
+      assert(/^Click or drag/.test(r.how), `the panel still says "${r.how}"`);
+      await page.keyboard.press('Escape');
+    });
+  });
+
   // =================================================================== Agent tab
   await section('agent tab', async () => {
     await fresh('eden', 12345, 1500);
