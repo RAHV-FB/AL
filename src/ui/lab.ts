@@ -10,7 +10,7 @@ import { COLORS, LineChart } from './charts';
 import { whatYouDid, whenYouDid } from './compare';
 import { fill, fmtInt, fold, h, icon } from './dom';
 import { downloadCsv } from './export';
-import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneHere, geneReading, geneRest, geneRows, geneText, labCsv, labSeeds, labVerdict, pairsOf, pointsOf, steered } from './lab-data';
+import { GENE_WORLDS, type LabRun, OUTCOMES, addsCreatures, bandOf, changesText, geneHere, geneReading, geneRest, geneRows, geneText, labCsv, labSeeds, labVerdict, pairsOf, pointsOf, steered } from './lab-data';
 import { LAB_EVERY, type LabJob } from './lab-run';
 import { olderRules } from './replay';
 import { samplesNow } from './samples';
@@ -317,7 +317,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
     const genes = !done()
       ? ''
       : rows.length > 1
-        ? `${geneReading(rows)} ${geneRest(rows)}${rows.some((r) => r.edge) ? ' * began near the end of its scale, where mutation alone pushes it inward.' : ''}`
+        ? `${geneReading(rows, addsCreatures(runs))} ${geneRest(rows)}${rows.some((r) => r.edge) ? ' * began near the end of its scale, where mutation alone pushes it inward.' : ''}`
         : survivors < GENE_WORLDS
           ? `Too few worlds with survivors to judge single traits: that takes at least ${GENE_WORLDS}.`
           : 'No trait changed the same way in nearly every world: so far that is chance, not selection.';

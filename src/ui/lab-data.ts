@@ -3,6 +3,7 @@
 // DOM and no worker, so it is tested in Node. What happens in nearly every world is an effect; the rest is luck.
 import { PARAM_SPECS } from '../sim/config';
 import { landDone } from '../sim/deeds';
+import { listText } from '../sim/logtext';
 import { GENES } from '../sim/types';
 import type { DeathCause, GeneName, InterventionRecord, StatsSample } from '../sim/types';
 import { CAUSE_WORDS } from '../sim/words';
@@ -262,23 +263,27 @@ export function geneText(r: GeneRow, group: LabGroup): string {
 
 /**
  * How to read the table. When even the neutral gene moved the same way everywhere, a whole people gained or lost
- * ground and all its traits with it: then the other genes say nothing about selection on single traits.
+ * ground and all its traits with it: then the other genes say nothing about selection on single traits. Nor do they
+ * where the user's changes brought in creatures (`added`), which come with genes of their own.
  */
-export function geneReading(rows: readonly GeneRow[]): string {
+export function geneReading(rows: readonly GeneRow[], added = false): string {
   const n = rows.find((r) => r.gene === NEUTRAL);
   const plain = Boolean(n?.plain?.clear);
   const mine = Boolean(n?.mine?.clear);
   const name = `the ${GENE_LABELS[NEUTRAL].toLowerCase()} gene`;
   if (plain || mine) return `Even ${name} moved the same way nearly everywhere${plain ? '' : ' with your changes'}, although nothing selects for it. So a whole group gained or lost ground, and all its traits with it; single traits were not picked out.`;
-  return `What moves the same way in nearly every world is natural selection at work. Nothing selects for ${name}, so its range shows what chance alone can do.`;
+  return `What moves the same way in nearly every ${added ? 'untouched ' : ''}world is natural selection at work. Nothing selects for ${name}, so its range shows what chance alone can do.${added ? ' With your changes, the creatures you added count as well: they came with genes of their own.' : ''}`;
 }
 
-/** How many genes the table leaves out, and where their numbers are: "" when it shows them all. */
+/** True when the user's changes brought more creatures into the worlds than the experiment does by itself. */
+export const addsCreatures = (runs: readonly LabRun[]): boolean => pairsOf(runs).some((p) => (last(p.mine)?.added ?? 0) > (last(p.plain)?.added ?? 0));
+
+/** Which genes the table leaves out, why, and where their numbers are: "" when it shows them all. */
 export function geneRest(rows: readonly GeneRow[]): string {
-  const rest = GENE_TESTS - rows.filter((r) => r.gene !== NEUTRAL).length;
-  if (rest <= 0) return '';
-  const which = rest === 1 ? 'The other gene' : `The other ${fmtInt(rest)} genes`;
-  return `${which} showed no clear change; ${rest === 1 ? 'its' : 'their'} averages are under "Numbers (CSV)".`;
+  const rest = GENES.filter((g) => !rows.some((r) => r.gene === g)).map((g) => GENE_LABELS[g].toLowerCase());
+  if (!rest.length) return '';
+  const [they, their] = rest.length === 1 ? ['it', 'Its'] : ['they', 'Their'];
+  return `The table leaves out ${listText(rest)}: ${they} did not move the same way in nearly every world, or no further than the color marker does by chance. ${their} averages are under "Numbers (CSV)".`;
 }
 
 /** What the changes did to the average creature, when that is clear: "" otherwise. */

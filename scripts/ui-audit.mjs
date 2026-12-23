@@ -4299,6 +4299,7 @@ try {
     const evolution = () =>
       ev(() => ({
         text: document.querySelector('.pane-stats .an-evo-text').textContent,
+        named: document.querySelectorAll('.pane-stats .an-evo-text .an-evo-link').length,
         rows: [...document.querySelectorAll('.pane-stats .an-evo-table tbody tr')].map((r) => [...r.children].map((c) => c.textContent)),
         button: document.querySelector('.pane-stats .an-evo-actions button').textContent,
         layer: window.app.view.overlay,
@@ -4314,8 +4315,12 @@ try {
       await page.locator('.pane-stats .an-evo-numbers summary').click();
       const st = await evolution();
       assert(/^Since day 1, creatures are \d+% faster/.test(st.text), `headline "${st.text}"`);
-      assert(st.rows.length >= 2 && st.rows[0][0] === 'Speed' && st.rows[st.rows.length - 1][0] === 'Color marker', JSON.stringify(st.rows));
-      assert(/^\+\d+ \(\d\.\d SD\)$/.test(st.rows[0][3]) && /^(up to \d+|mix of tribes)$/.test(st.rows[0][4]), JSON.stringify(st.rows[0]));
+      assert(st.rows.length === 12 && st.rows[0][0] === 'Speed' && st.rows[11][0] === 'Color marker', JSON.stringify(st.rows));
+      assert(/^\+\d+ \(\d\.\d SD\)$/.test(st.rows[0][3]) && st.rows.every((r) => /^up to \d+$/.test(r[4])), JSON.stringify(st.rows));
+      // the sentence names (or counts) exactly the rows that moved by more than chance could move them
+      const clear = st.rows.filter((r) => r[0] !== 'Color marker' && Math.abs(parseInt(r[3], 10)) > Number(r[4].slice(6))).length;
+      const others = st.text.match(/ (One|\d+) other traits? ha/)?.[1].replace('One', '1') ?? 0;
+      assert(clear === st.named + Number(others), `${clear} rows are larger than chance, the sentence has ${st.named} and ${others} more: ${st.text}`);
       await page.locator('.pane-stats .an-evo-actions button').first().focus();
       await page.keyboard.press('Enter');
       const on = await evolution();
