@@ -1701,10 +1701,9 @@ export class App {
 
   /** Asked again on each refresh: an action is in the log only once it has happened. */
   private offerTwin(): void {
-    const p = this.history.undoPoint;
-    // all that was done at one moment is one change: worth comparing if any part of it touched life
-    const worth = !!p && this.history.actionsAt(p.tick).some((q) => this.touchedLife.has(q.id));
-    this.twin?.offer(p && worth ? this.history.momentOf(p, this.sim) : null, this.history.branchPoint, this.sim);
+    // the latest change that touched life (a small wall painted later does not hide it), with all that was done at the same moment
+    const p = this.history.lastAction((q) => this.touchedLife.has(q.id));
+    this.twin?.offer(p && this.history.momentOf(p, this.sim), this.history.branchPoint, this.sim);
   }
 
   private updateUndo(): void {

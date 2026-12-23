@@ -285,9 +285,9 @@ export class History {
     return { ...p, state: { ...base.state, pendingReplay: [...log.slice(done(base.state) - gone, first - gone), ...(p.state.pendingReplay ?? [])] } };
   }
 
-  /** The points before what the user did at this tick. */
-  actionsAt(tick: number): RestorePoint[] {
-    return this.past().filter((q) => q.kind === 'action' && q.tick === tick);
+  /** The latest action of the run on screen for which `ok` holds: the point just before it (null: there is none). */
+  lastAction(ok: (p: RestorePoint) => boolean): RestorePoint | null {
+    return this.past().reverse().find((p) => p.kind === 'action' && ok(p)) ?? null;
   }
 
   point(id: number): RestorePoint | null {

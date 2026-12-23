@@ -105,7 +105,7 @@ describe('every experiment does what its description says', () => {
     let home = 0; // raiders back at their own camp with what they took, in both worlds
     for (const seed of SEEDS) {
       const sc = getScenario('two-civs');
-      sc.scheduled[1].tick = 3 * DAY; // the drought of day 10, a week early
+      sc.scheduled[1].tick = 6 * DAY; // the drought of day 10, a few days early, but after the first raiders are home
       const w = watch(sc, seed);
       const load = new Map<AgentId, number>(); // what a raider carried when last seen on the way out
       const back = new Set<AgentId>(); // who came near its own camp again, on the way home, with at least 5 more
@@ -119,9 +119,9 @@ describe('every experiment does what its description says', () => {
           }
         }
       };
-      w.run(3, follow);
+      w.run(6, follow);
       const there = whoIsIn(w.sim, sc, 1);
-      w.run(3, follow);
+      w.run(3);
       const still = w.sim.state.agents.filter((a) => there.has(a.id) && inside(sc.scheduled[1].intervention as { x: number; y: number; radius: number }, a)).length;
       const label = told(`two-civs, seed ${seed}: ${w.pop.join(' ')}, deaths ${JSON.stringify(w.deaths)}, in the drought ${there.size} then ${still}, came home with loot ${back.size}`);
       // the foragers, or a tribe that split off from them
