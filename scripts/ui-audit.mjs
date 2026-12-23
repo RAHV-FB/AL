@@ -4564,7 +4564,7 @@ try {
       const st = await ev(() => ({ seed: window.app.sim.config.seed, tick: window.app.sim.tick }));
       assert(st.seed === 5150 && st.tick === 0, JSON.stringify(st));
     });
-    await check('Replay my interventions reproduces the intervention run', async () => {
+    await check('Replay my actions reproduces the run', async () => {
       await openDrawer();
       await page.locator('.drawer .seed-input').fill('777');
       await toolBtn('.drawer', 'Restart').click();
@@ -4602,8 +4602,8 @@ try {
       const hRun = await stepN(120 - cur);
       await openDrawer();
       await sleep(300);
-      const replayBtn = toolBtn('.drawer', `Replay my interventions (${log})`);
-      assert((await replayBtn.count()) === 1, `button label "${await page.locator('.drawer button', { hasText: 'Replay my interventions' }).textContent()}" (log ${log})`);
+      const replayBtn = toolBtn('.drawer', `Replay my ${log} actions`);
+      assert((await replayBtn.count()) === 1, `button label "${await page.locator('.drawer button', { hasText: 'Replay my' }).textContent()}" (log ${log})`);
       await replayBtn.click();
       assert((await tick()) === 0, 'replay did not restart');
       const hReplay = await stepN(120);
@@ -4621,7 +4621,7 @@ try {
       assert(st.dropped > 0, `nothing dropped (${JSON.stringify(st)})`);
       await openDrawer();
       await sleep(300);
-      await page.locator('.drawer button', { hasText: 'Replay my interventions' }).click();
+      await page.locator('.drawer button', { hasText: 'Replay my' }).click();
       const t = page.locator('.toasts .toast-bad', { hasText: 'Replay is incomplete' });
       await t.first().waitFor({ timeout: 2000 });
       return `${st.dropped} dropped, warning shown`;
@@ -4630,8 +4630,8 @@ try {
       await openDrawer();
       await toolBtn('.drawer', 'Restart').click();
       await sleep(300);
-      const b = page.locator('.drawer button', { hasText: 'Replay my interventions' });
-      assert((await b.textContent()) === 'Replay my interventions' && (await b.isDisabled()), `"${await b.textContent()}", disabled ${await b.isDisabled()}`);
+      const b = page.locator('.drawer button', { hasText: 'Replay my' });
+      assert((await b.textContent()) === 'Replay my actions' && (await b.isDisabled()), `"${await b.textContent()}", disabled ${await b.isDisabled()}`);
       await ev(() => window.app.showSettings(false));
     });
   });
@@ -5110,7 +5110,7 @@ try {
       assert(log >= 2, `the save has ${log} interventions`);
       await openDrawer();
       await sleep(300);
-      await page.locator('.drawer button', { hasText: 'Replay my interventions' }).click();
+      await page.locator('.drawer button', { hasText: 'Replay my' }).click();
       assert((await tick()) === 0, 'replay did not restart');
       const h = await stepN(saved.tick);
       assert(h === saved.hash, `replayed hash ${h} vs saved ${saved.hash}`);
@@ -5173,7 +5173,7 @@ try {
 
     // ---- what a file can hold: a replay under way, damage, an older or a newer version, an unknown experiment
     const loadBtn = () => toolBtn('.drawer', 'Load a saved world').click();
-    const replayBtn = () => page.locator('.drawer button', { hasText: 'Replay my interventions' });
+    const replayBtn = () => page.locator('.drawer button', { hasText: 'Replay my' });
     const notice = () => page.locator('.toasts .toast').textContent();
     /** Write a changed copy of the save, load it through Settings and return the notice. */
     const loadChanged = async (name, change) => {
@@ -5198,7 +5198,7 @@ try {
       await sleep(300);
       assert((await replayBtn().textContent()) === label && !(await replayBtn().isDisabled()), `during the replay: "${await replayBtn().textContent()}", disabled ${await replayBtn().isDisabled()}`);
       await replayBtn().click();
-      assert((await tick()) === 0 && /Your 2 interventions will happen again/.test(await notice()), `tick ${await tick()}, notice "${await notice()}"`);
+      assert((await tick()) === 0 && /Your 2 actions will happen again/.test(await notice()), `tick ${await tick()}, notice "${await notice()}"`);
       const h = await stepN(saved.tick);
       assert(h === saved.hash, `hash ${h} after the second replay, saved ${saved.hash}`);
     });
@@ -5223,7 +5223,7 @@ try {
       await sleep(300);
       await replayBtn().click();
       const r = await notice();
-      assert(/Your 2 interventions will happen again/.test(r) && /its rules have changed since/.test(r), `notice "${r}"`);
+      assert(/Your 2 actions will happen again/.test(r) && /its rules have changed since/.test(r), `notice "${r}"`);
       return r;
     });
     await check('a save of a newer version is refused with a clear message', async () => {
