@@ -371,7 +371,7 @@ export class Simulation {
       s.interventionLog.shift();
       s.interventionLogDropped = (s.interventionLogDropped ?? 0) + 1;
       if (s.interventionLogDropped === 1) {
-        this.log('intervention', 'bad', `The intervention log is full (${LIMITS.interventionLog} entries): the oldest are being dropped, so a replay can no longer reproduce this run exactly.`);
+        this.log('intervention', 'bad', `You have changed this world more than ${LIMITS.interventionLog} times. The oldest of these changes are no longer kept, so a replay of this run is no longer exact.`);
       }
     }
     this.applyOne(n);
