@@ -3,6 +3,7 @@
 // simulation never reads it. No DOM in here, so it is tested in Node (what is shown: mytribeview.ts).
 import type { Simulation } from '../sim/simulation';
 import { SOCIAL_TUNING, theTribe } from '../sim/social';
+import { CAUSE_WORDS } from '../sim/words';
 import { DEATH_CAUSES, NONE, type Agent, type DeathCause, type LineageRecord, type Tribe, type TribeId } from '../sim/types';
 import { dayOfTick } from './analytics';
 
@@ -123,17 +124,9 @@ export function standingShort(s: Standing): string {
 
 // ------------------------------------------------------------------ causes
 
-/** Verb (one, many) and the rest: "12 died of hunger", "1 was removed by you". */
-const DIED: Record<DeathCause, [string, string, string]> = {
-  starvation: ['died', 'died', 'of hunger'],
-  old_age: ['died', 'died', 'of old age'],
-  combat: ['died', 'died', 'in fights'],
-  disease: ['died', 'died', 'of disease'],
-  disaster: ['died', 'died', 'in disasters'],
-  removed: ['was removed', 'were removed', 'by you'],
-  smitten: ['was killed', 'were killed', 'by you'],
-};
-const died = (c: DeathCause, n: number): string => `${DIED[c][n === 1 ? 0 : 1]} ${DIED[c][2]}`;
+/** What follows a number of dead: "12 died of hunger", "1 was removed by you"; for all of them "all died of hunger", "were all removed by you". */
+const died = (c: DeathCause, n: number, all = false): string =>
+  c === 'removed' || c === 'smitten' ? `${n === 1 ? 'was' : 'were'}${all ? ' all' : ''} ${CAUSE_WORDS[c].many}` : `${all ? 'all ' : ''}died ${CAUSE_WORDS[c].many}`;
 
 /** Who killed whom, where the tribe keeps books about it. */
 interface Books {
@@ -167,11 +160,7 @@ function causesOf(dead: LineageRecord[]): Causes {
 /** "12 died of hunger, 3 in fights": the two most frequent causes. */
 function causesText(c: Causes): string {
   const [a, b] = c.by;
-  if (!a) return '';
-  const first = `${a[1]} ${died(a[0], a[1])}`;
-  if (!b) return first;
-  const same = DIED[a[0]][1] === DIED[b[0]][1];
-  return `${first}, ${b[1]} ${same ? DIED[b[0]][2] : died(b[0], b[1])}`;
+  return a ? `${a[1]} ${died(a[0], a[1])}${b ? `, ${b[1]} ${CAUSE_WORDS[b[0]].many}` : ''}` : '';
 }
 
 /** The latest losses that tell how a tribe went down: half as many as it had at its largest, 3 to 24. */
@@ -206,7 +195,7 @@ export function endCause(sim: Simulation, t: Tribe): string {
     if (life.n === 1) return `its only member ${died(cause, 1)}${foe}`;
     return `${top[1] === life.n ? `all ${life.n}` : `${top[1]} of ${life.n}`} ${died(cause, top[1])}${foe}`;
   }
-  return n === last.n ? `the last ${n} all ${died(cause, n)}` : `${n} of the last ${last.n} ${died(cause, n)}`;
+  return n === last.n ? `the last ${n} ${died(cause, n, true)}` : `${n} of the last ${last.n} ${died(cause, n)}`;
 }
 
 // ------------------------------------------------------------------ news
@@ -235,6 +224,8 @@ const WEIGHT: Record<TribeNewsKind, number> = { gone: 8, few: 7, split: 6, war: 
 const NOTHING: TribeNews[] = [];
 /** Fewer members than this and a tribe is about to die out. */
 const FEW = 5;
+/** Days between two pieces of news about what happens to a big tribe again and again. */
+const OFTEN = 3;
 /** Smallest tribe whose loss of a third is news (below it a third is one or two creatures). */
 const LOSS_MIN = 9;
 
@@ -280,6 +271,8 @@ export class TribeWatch {
   /** When a war or a peace with a tribe was last told: neighbors who quarrel on and off are told once a day. */
   private told = new Map<TribeId, number>();
   private toldLast = -Infinity;
+  private toldTop = -Infinity;
+  private toldSplit = -Infinity;
   /** Members over the last day, since the last split. */
   private hist: { tick: number; n: number }[] = [];
 
@@ -292,8 +285,10 @@ export class TribeWatch {
     this.tick = s.tick;
     if (this.id === undefined) return NOTHING;
     const newest = s.events.length ? s.events[s.events.length - 1].id : 0;
-    const count = s.tick - this.counted >= SOCIAL_TUNING.tribePeriod;
+    let count = s.tick - this.counted >= SOCIAL_TUNING.tribePeriod;
     if (newest === this.event && !count) return NOTHING;
+    // a tribe that has just died out can make this one the last or the largest: count at once
+    for (let i = s.events.length - 1; i >= 0 && s.events[i].id > this.event; i--) if (s.events[i].category === 'tribe') count = true;
     this.event = newest;
     const t = sim.getTribe(this.id);
     if (!t) return NOTHING;
@@ -326,7 +321,7 @@ export class TribeWatch {
     this.event = s.events.length ? s.events[s.events.length - 1].id : 0;
     this.nextTribe = s.nextTribeId;
     this.told.clear();
-    this.toldLast = -Infinity;
+    this.toldLast = this.toldTop = this.toldSplit = -Infinity;
     this.foes = new Map([...(this.id === undefined ? [] : foesOf(sim, this.id))].map((f) => [f, -1]));
     const t = myTribe(sim);
     const n = headcount(sim);
@@ -364,7 +359,9 @@ export class TribeWatch {
         this.id = d.id;
         mine = d;
         this.foes = new Map([...foesOf(sim, d.id)].map((f) => [f, -1]));
-      } else {
+      } else if (this.tick - this.toldSplit >= OFTEN * dayLength(sim)) {
+        // a tribe that does well sends off a part of itself again and again
+        this.toldSplit = this.tick;
         news.push(this.item('split', mine, `${head} ${members(went)} left${leader ? ` with ${leader}` : ''} as ${theTribe(d)}. The larger part, ${members(stayed)}, stays yours.`, false, d.id));
       }
       this.hist = [{ tick: this.tick, n: Math.max(went, stayed) }];
@@ -411,7 +408,7 @@ export class TribeWatch {
       this.few = true;
       const last = causesOf(deadOf(sim, t.id, -1, latest(t)));
       const [top] = last.by;
-      const why = !top ? 'The others left for other tribes or to live alone.' : top[1] === last.n ? `The last ${last.n} they lost all ${died(top[0], last.n)}.` : `Of the last ${last.n} they lost, ${top[1]} ${died(top[0], top[1])}.`;
+      const why = !top ? 'The others left for other tribes or to live alone.' : top[1] === last.n ? `The last ${last.n} they lost ${died(top[0], last.n, true)}.` : `Of the last ${last.n} they lost, ${top[1]} ${died(top[0], top[1])}.`;
       news.push(this.item('few', t, `Only ${own} of ${the} ${own === 1 ? 'is' : 'are'} left. ${why}`, false));
     }
 
@@ -442,15 +439,12 @@ export class TribeWatch {
       }
     }
     const lead = Math.max(2, Math.ceil(own * 0.05));
+    const wasTop = this.top;
     if (own - most <= -lead) this.top = false;
-    else if (!this.top && rival && own - most >= lead) {
-      this.top = true;
-      const mineThen = membersSince(sim, t.id, s.tick - day);
-      const then = membersSince(sim, rival.id, s.tick - day);
-      const fell = then ? then.n - most : 0;
-      const grew = mineThen ? own - mineThen.n : 0;
-      const why = fell > grew && then ? `${cap(theTribe(rival))} fell from ${then.n} to ${most} within a day.` : `${grew > 0 && mineThen ? `It had ${mineThen.n} a day ago. ` : ''}${cap(theTribe(rival))} have ${most}.`;
-      news.push(this.item('largest', t, `${cap(the)} are now the largest tribe, with ${members(own)}. ${why}`, true));
+    else if (!this.top && rival && own - most >= lead) this.top = true;
+    if (this.top && !wasTop && rival && s.tick - this.toldTop >= OFTEN * day) {
+      this.toldTop = s.tick;
+      news.push(this.item('largest', t, `${cap(the)} are now the largest tribe, with ${members(own)}. ${leadCause(sim, t.id, own, rival, most)}`, true));
     }
 
     // the only one left
@@ -459,11 +453,26 @@ export class TribeWatch {
       if (end && end.peakMembers >= FEW) {
         this.toldLast = s.tick;
         const why = endCause(sim, end);
-        news.push(this.item('last', t, `${cap(the)} are the last tribe left. ${cap(theTribe(end))} are gone${why ? `: ${why}` : ''}.`, true));
+        news.push(this.item('last', t, `${cap(the)} are the last tribe left. ${cap(theTribe(end))} are gone${why ? `: ${why}` : ''}.`, true, end.id));
       }
     }
     this.others = others;
   }
+}
+
+/** Why a tribe is ahead of the next largest now: that one split or shrank, or this one grew more, within the last day. */
+function leadCause(sim: Simulation, id: TribeId, own: number, rival: Tribe, most: number): string {
+  const from = sim.tick - dayLength(sim);
+  const before = (t: TribeId): number | undefined => {
+    const m = membersSince(sim, t, from);
+    return m && m.at < from + SOCIAL_TUNING.tribePeriod * 2 ? m.n : undefined; // a run or a tribe younger than a day has no day ago
+  };
+  const they = cap(theTribe(rival));
+  if (sim.state.tribes.some((t) => t.parentTribeId === rival.id && t.foundedTick >= from)) return `${they} have split and have ${most} left.`;
+  const own0 = before(id);
+  const rival0 = before(rival.id);
+  if (rival0 !== undefined && rival0 - most > own - (own0 ?? own)) return `${they} fell from ${rival0} to ${most} within a day.`;
+  return `${own0 !== undefined && own > own0 ? `A day ago they had ${own0}. ` : ''}${they} have ${most}.`;
 }
 
 /**
@@ -515,6 +524,11 @@ export class NewsQueue {
     let best: TribeNews | null = null;
     for (const { n } of this.waiting) if (!best || WEIGHT[n.kind] > WEIGHT[best.kind]) best = n;
     return best;
+  }
+
+  /** Does news of this kind that names the tribe `other` wait? */
+  about(kind: TribeNewsKind, other: TribeId | undefined): boolean {
+    return other !== undefined && this.waiting.some((w) => w.n.kind === kind && w.n.other === other);
   }
 
   take(n: TribeNews): void {

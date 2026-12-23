@@ -1496,10 +1496,11 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
       };
     } else r.fix('epidemic');
   }
-  // optional: the tribe the user called their own, living or gone, while the world still has its record
+  // optional: the tribe the user called their own, living or gone, as long as the world has its record (the oldest
+  // of the gone ones are dropped, so an id without a tribe is no damage)
   if (raw.myTribe !== undefined) {
-    if (isInt(raw.myTribe) && refs.tribeIds.has(raw.myTribe)) state.myTribe = raw.myTribe;
-    else r.fix('myTribe');
+    if (!isInt(raw.myTribe)) r.fix('myTribe');
+    else if (refs.tribeIds.has(raw.myTribe)) state.myTribe = raw.myTribe;
   }
   if (raw.pendingQueue !== undefined) {
     const pq = list(r, 'pendingQueue', raw.pendingQueue, 1000, true, (e) => sanitizeIntervention(e, refs, r)) as unknown as Intervention[];

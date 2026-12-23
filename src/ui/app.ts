@@ -5,7 +5,7 @@ import { SCENARIOS } from '../sim/presets';
 import { DEFAULT_CONFIG } from '../sim/config';
 import { SEASON_NAMES, TERRAIN_INFO } from '../sim/constants';
 import { deserializeState, loadFailure, MAX_SAVE_CHARS, serializeSim, tooLarge } from '../sim/persistence';
-import type { Agent, DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType } from '../sim/types';
+import type { Agent, DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType, Tribe } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
 import { geneLayerIndex } from '../render/geneLayer';
@@ -29,6 +29,8 @@ import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, type RestorePoint } from './history';
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
 import { carryFavorites } from './favorites';
+import { carryMyTribe } from './mytribe';
+import { MyTribe, tribeMarkEl } from './mytribeview';
 import { createTwinCard, type TwinCard } from './twin';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
@@ -148,6 +150,8 @@ export class App {
   private readonly drawer: SettingsDrawer;
   private readonly analytics: AnalyticsPanel;
   private twin: TwinCard | null = null;
+  /** The user's own tribe: how it stands, the news about it, and the buttons that choose it. */
+  readonly mine: MyTribe;
   private readonly inspector: Inspector;
   private readonly eventlog: EventLogPanel;
   private readonly painter: Painter;
@@ -278,6 +282,16 @@ export class App {
     this.scenario = first;
     this.sim = Simulation.create({ scenario: first, seed: hash.seed });
     this.designer = new PopulationDesigner(() => this.sim);
+    this.mine = new MyTribe({
+      sim: () => this.sim,
+      show: (t) => this.showTribe(t),
+      changed: () => {
+        this.keptTick = -1; // part of the world that is kept, though the clock stands still
+        this.updatePanels(true);
+      },
+      say: (m, o) => this.confirm(m, o),
+      notices: () => this.notices,
+    });
 
     // ---------------------------------------------------------- layout
     this.toolPanel = buildToolPanel(this);
@@ -310,8 +324,10 @@ export class App {
       onKill: (id: number) => this.enqueue({ kind: 'killAgent', id }),
       onBoost: (id: number) => this.enqueue({ kind: 'boostAgent', id }),
       onShowOnMap: (id: number) => this.showAgent(id, true),
+      mineButton: () => this.mine.button(true),
     };
-    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.flyTo(x, y, true), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m) });
+    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.flyTo(x, y, true), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m), mineButton: () => this.mine.button(false) });
+    this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.prepend(this.mine.line);
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
     this.panes.get('stats')!.firstElementChild?.after(this.twin.el);
@@ -481,6 +497,7 @@ export class App {
       ),
       h('div', { class: 'clock', tip: '' }, el.dayIcon, el.clock),
       el.pop,
+      this.mine.chip,
       h('div', { class: 'tb-gap' }),
       el.settingsBtn,
       h('button', { type: 'button', class: 'btn ghost', 'aria-label': 'Help', tip: 'What you are looking at, things to try, and the controls (H)', onclick: () => this.showHelp(true) }, icon('help', 17), h('span', null, 'Help')),
@@ -882,6 +899,7 @@ export class App {
     const evs = sim.state.events;
     this.lastEventId = evs.length ? evs[evs.length - 1].id : 0;
     this.pendingEvent = null;
+    this.mine.otherWorld();
     this.el.expName.textContent = sc.name;
     document.title = `Artificial Life: ${sc.name}`;
     this.fitWorld();
@@ -1054,6 +1072,7 @@ export class App {
     const unknown = this.unknownScenario;
     const back = this.history.goTo(p, this.sim);
     carryFavorites(this.sim, back, p.kind === 'left');
+    carryMyTribe(this.sim, back, p.kind === 'left');
     this.setSim(back, this.scenario, true);
     this.unknownScenario = unknown;
     cam.setZoom(targetZoom, false);
@@ -1191,6 +1210,7 @@ export class App {
 
   /** Simulation events worth a pop-up: wars, tribes dying out, epidemics, scheduled or big disasters, crashes. */
   private isMajor(ev: SimEvent): boolean {
+    if (this.mine.tells(ev)) return false; // the user's own tribe: its news says it, with the cause
     switch (ev.category) {
       case 'conflict':
         return ev.severity === 'major' && ev.agentId === undefined; // war declared (kill counts carry an agent)
@@ -1243,9 +1263,10 @@ export class App {
         this.lastEventId = newest;
       }
     }
+    const now = performance.now();
+    if (this.tellTribeNews(now)) return;
     const p = this.pendingEvent;
     if (!p) return;
-    const now = performance.now();
     if (now - p.at > 20000) {
       this.pendingEvent = null;
       return;
@@ -1254,6 +1275,39 @@ export class App {
       this.pendingEvent = null;
       this.showEvent(p.ev);
     }
+  }
+
+  /** News about the user's own tribe goes before all other events, one piece at a time. True while some waits or was just told. */
+  private tellTribeNews(now: number): boolean {
+    const n = this.startOpen ? null : this.mine.news.peek(this.sim, now);
+    if (!n) return false;
+    // the end of the tribe does not wait until the last notice is long enough ago
+    if (this.toaster.visible || now - this.toaster.lastShown < 1500 || (n.kind !== 'gone' && now - this.lastEventToast < EVENT_TOAST_GAP)) return true;
+    this.mine.news.take(n);
+    this.lastEventToast = now;
+    const t = this.sim.getTribe(n.tribeId);
+    this.toaster.show(n.text, {
+      kind: n.good ? 'good' : 'major',
+      title: 'My tribe',
+      mark: t && tribeMarkEl(t),
+      timeout: n.kind === 'gone' ? 20000 : 9000,
+      action:
+        this.sim.population === 0 && this.history.points.length
+          ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) }
+          : { label: 'Take me there', run: () => this.goTo(n.x, n.y) },
+    });
+    return true;
+  }
+
+  /** Move the map to a place and mark it for a moment. */
+  private goTo(x: number, y: number): void {
+    this.flyTo(x, y, true);
+    this.ripple(x, y, 30, 'rgba(214,166,72,0.9)');
+  }
+
+  /** Show a tribe: its camp on the map. */
+  showTribe(t: Tribe): void {
+    this.goTo(t.homeX, t.homeY);
   }
 
   private maybeShowHint(): void {
@@ -1306,7 +1360,9 @@ export class App {
           this.confirm(`The population cap of ${fmtInt(sim.config.maxAgents)} is reached. Raise it under Settings, More settings.`, { kind: 'bad', timeout: 4500 });
           return;
         }
-        this.enqueue({ kind: 'spawn', ...this.designer.spec(w.x, w.y, this.settings.radius) });
+        const spec = this.designer.spec(w.x, w.y, this.settings.radius);
+        this.mine.placing(spec);
+        this.enqueue({ kind: 'spawn', ...spec });
         this.ripple(w.x, w.y, this.settings.radius, 'rgba(143,181,115,0.95)');
         break;
       }
@@ -1433,7 +1489,10 @@ export class App {
   private safeStep(n: number): number {
     let done = 0;
     try {
-      for (; done < n; done++) this.sim.step();
+      for (; done < n; done++) {
+        this.sim.step();
+        this.mine.tick(this.sim);
+      }
     } catch (err) {
       this.onSimError(err);
     }
@@ -2228,6 +2287,7 @@ export class App {
       } else if (this.needsApply) {
         // paused: the edit takes effect now, and the clock stays where it is
         this.sim.applyPending();
+        this.mine.tick(this.sim);
         // the panels refresh on tick changes, and the tick did not change: refresh them for the edit
         this.panelsStale = true;
       }
@@ -2243,6 +2303,7 @@ export class App {
   private stepTimed(): void {
     const t = performance.now();
     this.sim.step();
+    this.mine.tick(this.sim);
     const ms = performance.now() - t;
     this.tickCost += (Math.min(ms, 50) - this.tickCost) * 0.1;
   }
@@ -2529,6 +2590,7 @@ export class App {
     let alive = 0;
     for (const a of this.sim.state.agents) if (a.alive) alive++;
     this.setText('pop', plural(alive, 'creature'));
+    this.mine.refresh(this.sim);
     if (force) for (const t of this.panes.keys()) this.updatePanel(t, true);
     else if (!this.startOpen && !this.root.classList.contains('no-side')) this.updatePanel(this.tab, false);
     this.checkEvents();
