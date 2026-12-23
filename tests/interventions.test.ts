@@ -98,7 +98,7 @@ describe('spawn', () => {
     const p = landPoint(sim);
     applyIntervention(sim, { kind: 'spawn', x: p.x, y: p.y, count: 80, radius: 50 });
     expect(sim.state.agents.length).toBe(50);
-    expect(lastEvent(sim).message).toContain('population cap');
+    expect(lastEvent(sim).message).toContain('the world is full');
     applyIntervention(sim, { kind: 'spawn', x: p.x, y: p.y, count: 5, radius: 50 });
     expect(sim.state.agents.length).toBe(50);
     expect(lastEvent(sim).severity).toBe('bad');
@@ -328,7 +328,7 @@ describe('setConfig', () => {
     expect(c.dayLength).toBe(60);
     expect('bogus' in c).toBe(false);
     expect(Object.keys(c).sort()).toEqual(Object.keys(DEFAULT_CONFIG).sort());
-    expect(lastEvent(sim).message).toContain('Mutation rate');
+    expect(lastEvent(sim).message).toContain('Chance of mutation');
   });
 
   it('one entry for one drag of a slider, with the value before and after', () => {
@@ -351,7 +351,7 @@ describe('setConfig', () => {
     sim.state.tick += sim.config.dayLength / 2;
     set({ foodRegen: 1.5 });
     expect(lines().slice(1)).toEqual([
-      `Settings changed: Mutation rate from ${mutationRate} to 0.2.`,
+      `Settings changed: Chance of mutation from ${mutationRate} to 0.2.`,
       'Settings changed: Seasons off.',
       `Settings changed: Plant regrowth from ${from} to 2.`,
       'Settings changed: Plant regrowth from 2 to 1.5.',

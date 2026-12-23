@@ -72,7 +72,7 @@ describe('what a creature is doing, told as a sentence about it', () => {
     ['Hungry (46%), heading to a forest patch 12 away', 'It is hungry and heading to a forest patch.'],
     ['Very hungry (61%), hurrying to a remembered forest patch 40 away', 'It is very hungry and hurrying to a forest patch it remembers.'],
     ['Eating at a shallows patch (peckish, 31%)', 'It is eating in the shallows.'],
-    ['Gathering food for the stockpile at a sand patch', "It is gathering food for its tribe's store."],
+    ['Gathering food for the store, at a sand patch', "It is gathering food for its tribe's store."],
     ['Night, sleeping at camp', 'It is asleep at the camp because it is night.'],
     ['Night, too far from camp to walk home, sleeping here', 'It is asleep out here because it is night and the camp is too far away.'],
     ['Evening, lying down to sleep', 'It is lying down to sleep because it is evening.'],
@@ -84,7 +84,7 @@ describe('what a creature is doing, told as a sentence about it', () => {
     ['Hungry and aggressive, hunting Ada of the Edenites', 'It is hungry and aggressive, hunting Ada of the Edenites.'],
     ['Frail with age (41% health), resting', 'It is frail with age and resting.'],
     ['At war, raiding the camp of the Edenites with 3 others', 'It is at war and raiding the camp of the Edenites with 3 others.'],
-    ['Carrying 4 food to the stockpile of the Edenites', 'It is carrying 4 food to the store of the Edenites.'],
+    ['Carrying 4 food to the store of the Edenites', 'It is carrying 4 food to the store of the Edenites.'],
     ['Became a parent with Ada', 'It became a parent with Ada.'],
   ])('%s', (thought, sentence) => {
     expect(told(thought)).toBe(sentence);

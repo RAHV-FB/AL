@@ -1471,7 +1471,7 @@ try {
       const nameShown = await page.locator(`${designer} input[type=text]`).isVisible();
       assert(!nameShown, 'tribe name box shown for loners');
     });
-    await check('add agents: "Found a new tribe" with a custom name', async () => {
+    await check('add agents: "Start a new tribe" with a custom name', async () => {
       await openTool();
       await page.locator(`${designer} select`).selectOption('new');
       await page.locator(`${designer} input[type=text]`).fill('Audit Clan');
@@ -1519,7 +1519,7 @@ try {
       const st = await ev(() => ({ next: window.app.sim.state.nextAgentId, t: document.querySelector('.toasts .toast')?.textContent ?? '' }));
       await ev((c) => window.app.enqueue({ kind: 'setConfig', patch: { maxAgents: c } }), cap0);
       await frames(3);
-      assert(st.next === n0 && /population cap of 50 is reached/.test(st.t), JSON.stringify(st));
+      assert(st.next === n0 && /This world is full\. Allow more than 50 creatures/.test(st.t), JSON.stringify(st));
       return st.t;
     });
 
@@ -4362,7 +4362,7 @@ try {
     });
     await check('the oldest entry tells which experiment began, with how many creatures of which tribes', async () => {
       const first = await ev(() => [...document.querySelectorAll('.ev-row')].pop().querySelector('.ev-msg').textContent);
-      assert(/^Experiment "Two Civilizations" started \(seed 12345\) with 220 creatures in two tribes: the Verdant Foragers \(110\) and the Crimson Raiders \(110\)\.$/.test(first), first);
+      assert(/^Experiment "Two Civilizations" started with 220 creatures in two tribes: the Verdant Foragers \(110\) and the Crimson Raiders \(110\)\.$/.test(first), first);
       return first;
     });
     const eventsShown = () => ev(() => [...document.querySelectorAll('.ev-row')].filter((r) => window.__ui.visible(r)).map((r) => Number(r.dataset.id)));
@@ -4492,18 +4492,18 @@ try {
       }),
     );
     const KEYS = {
-      'Mutation rate': 'mutationRate',
-      'Mutation size': 'mutationSize',
-      'Reproduction rate': 'reproductionRate',
+      'Chance of mutation': 'mutationRate',
+      'Size of mutations': 'mutationSize',
+      'Urge to have children': 'reproductionRate',
       'Plant regrowth': 'foodRegen',
-      'Food capacity': 'foodCapacity',
-      'Environmental harshness': 'difficulty',
+      'Food the land can hold': 'foodCapacity',
+      Hardship: 'difficulty',
       'Random disasters': 'disasterRate',
-      'Disease virulence': 'diseaseVirulence',
-      'Aggression bias': 'aggressionBias',
-      'Cooperation bias': 'cooperationBias',
-      'Mate compatibility': 'mateCompatibility',
-      'Population cap': 'maxAgents',
+      'Strength of diseases': 'diseaseVirulence',
+      'Readiness to fight': 'aggressionBias',
+      'Readiness to share': 'cooperationBias',
+      'Difference between mates': 'mateCompatibility',
+      'Most creatures at once': 'maxAgents',
     };
     await check('the drawer: world rules, this run, save and load, notices, performance', async () => {
       const st = await ev(() => ({ heads: [...document.querySelectorAll('.drawer .dsec h3')].map((x) => x.textContent), title: document.querySelector('.drawer h2').textContent, fold: document.querySelector('.drawer details.fold summary').textContent }));

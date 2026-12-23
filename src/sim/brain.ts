@@ -2052,7 +2052,7 @@ function begin(sim: Simulation, a: Agent, t: Thought, choice: Choice): void {
       a.targetX = fX;
       a.targetY = fY;
       const terr = terrainName(sim, fX, fY);
-      if (gatherDrive > foodDrive && tribe) thought = `Gathering food for the stockpile at a ${terr} patch`;
+      if (gatherDrive > foodDrive && tribe) thought = `Gathering food for the store, at a ${terr} patch`;
       else
         thought = `${hl} (${pct(hunger)}%), ${hunger >= 0.7 ? 'hurrying' : 'heading'} to a ${fFromMemory ? 'remembered ' : ''}${terr} patch${
           fDist > 60 ? ` ${Math.round(fDist)} away` : ''
@@ -2219,15 +2219,15 @@ function begin(sim: Simulation, a: Agent, t: Thought, choice: Choice): void {
       a.targetX = tb.homeX;
       a.targetY = tb.homeY;
       thought = homeward
-        ? `Bringing ${Math.round(a.carried)} food home from a raid to the stockpile of ${theName(tb)}`
-        : `Carrying ${Math.round(a.carried)} food to the stockpile of ${theName(tb)}`;
+        ? `Bringing ${Math.round(a.carried)} food home from a raid to the store of ${theName(tb)}`
+        : `Carrying ${Math.round(a.carried)} food to the store of ${theName(tb)}`;
       break;
     }
     case I_WITHDRAW: {
       const tb = tribe as Tribe;
       a.targetX = tb.homeX;
       a.targetY = tb.homeY;
-      thought = `${hl} (${pct(hunger)}%), taking food from the stockpile of ${theName(tb)} (${Math.round(tb.stockpile)} stored)`;
+      thought = `${hl} (${pct(hunger)}%), taking food from the store of ${theName(tb)} (${Math.round(tb.stockpile)} stored)`;
       break;
     }
     case I_EXPLORE: {

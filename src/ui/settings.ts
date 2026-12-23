@@ -6,7 +6,8 @@ import type { App } from './app';
 import { CONFIG_TOGGLES } from './controls';
 import { exportActions } from './export';
 import { DialogFocus } from './a11y';
-import { chips, fmtInt, fold, h, icon, slider, toggle, type SliderCtl, type ToggleCtl } from './dom';
+import { chips, fmtInt, fmtNum, fold, h, icon, slider, toggle, type SliderCtl, type ToggleCtl } from './dom';
+import { lettersText } from './help';
 import type { StopScope } from './moments';
 import { countActions, replayKey, replayLog } from './replay';
 import { parseSeed, SEED_RULE } from './start';
@@ -62,6 +63,7 @@ export function buildSettings(app: App): SettingsDrawer {
       step: spec.step,
       value: Number(app.sim.config[spec.key]),
       help: spec.help,
+      fmt: (v) => `${spec.step >= 1 ? fmtInt(v) : fmtNum(v, spec.step)}${spec.unit ?? ''}`,
       onInput: (v) => queuePatch(spec.key, v, false),
       onChange: (v) => queuePatch(spec.key, v, true),
     });
@@ -178,6 +180,7 @@ export function buildSettings(app: App): SettingsDrawer {
     h(
       'div',
       { class: 'drawer-body' },
+      h('p', { class: 'note letters' }, lettersText()),
       h('section', { class: 'dsec' }, h('h3', null, 'World rules'), h('p', { class: 'note' }, 'Changes apply at once and count as something you did, so a replay repeats them.'), rules, more.el),
       h(
         'section',

@@ -67,7 +67,7 @@ export function changesInName(sim: Simulation): string {
 
 /** Columns that say which run a row belongs to and what had been set and done by then. */
 export function runHeader(): string[] {
-  return ['experiment', 'seed', 'your_actions_so_far', ...PARAM_SPECS.map((p) => `setting_${slug(p.label, '_')}`)];
+  return ['experiment', 'seed', 'your_actions_so_far', ...PARAM_SPECS.map((p) => `setting_${p.data ?? slug(p.label, '_')}`)];
 }
 
 /**

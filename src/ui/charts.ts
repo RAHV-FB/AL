@@ -66,11 +66,11 @@ export function readTheme(el: Element): ChartTheme {
   return {
     panel: v('--panel', '#1c1b18'),
     text: v('--text', '#e8e3d8'),
-    muted: v('--muted', '#aba596'),
+    muted: v('--muted', '#b8b2a3'),
     grid: v('--border', '#302e29'),
     axis: v('--border-2', '#3e3b34'),
     accent: v('--accent', '#8fb573'),
-    mark: v('--faint', '#938d7f'),
+    mark: v('--faint', '#a8a293'),
     mine: v('--ochre', '#d6a648'),
     font: fontOf(scale),
     scale,

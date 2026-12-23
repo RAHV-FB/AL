@@ -122,7 +122,7 @@ describe('its place among the others', () => {
     setMyTribe(sim, hare.id);
     let s = standing(sim)!;
     expect([s.members, s.rank, s.of]).toEqual([20, 2, 2]);
-    expect(standingText(sim, s)).toBe('20 members, 2nd of 2'); // too early to say in which direction
+    expect(standingText(sim, s)).toBe('20 members, 2nd of 2 tribes'); // too early to say in which direction
     expect(standingShort(s)).toBe('20, 2nd of 2');
     kill(sim, wolf, 15, 'starvation');
     s = standing(sim)!;

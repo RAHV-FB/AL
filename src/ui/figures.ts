@@ -68,7 +68,7 @@ export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onCl
   const saveButton = (cls: string, text: string, chart: ChartLike, info: FigureInfo): HTMLButtonElement => {
     const b = button(cls, text, () => {
       void o.save(pictureOf(chart, info)).then((ok) => {
-        b.textContent = ok ? 'Saved' : text;
+        b.textContent = ok ? 'In Downloads' : text;
         window.setTimeout(() => (b.textContent = text), 2500);
       });
     });

@@ -156,7 +156,7 @@ export function tribeMarks(sim: Simulation, t: Tribe): ChartMark[] {
   const b = t.books;
   if (!b) return [];
   const the = (id: TribeId, name: string): string => theTribe(sim.getTribe(id) ?? { name });
-  const out: ChartMark[] = b.splits.map((s) => ({ tick: s.tick, kind: 'split', text: `${count(s.n, 'member')} left to found ${the(s.id, s.name)}` }));
+  const out: ChartMark[] = b.splits.map((s) => ({ tick: s.tick, kind: 'split', text: `${count(s.n, 'member')} left to start ${the(s.id, s.name)}` }));
   for (const o of b.others) for (const [from] of o.wars) if (from > t.foundedTick) out.push({ tick: from, kind: 'war', text: `War with ${the(o.id, o.name)}` });
   return out.sort((a, z) => a.tick - z.tick);
 }
@@ -404,7 +404,7 @@ function familyRows(sim: Simulation, t: Tribe): TieRow[] {
     out.push({ id, name: tribeName(sim, id, name).slice(1), hue: sim.getTribe(id)?.hue ?? null, text: `${text} ${status(id)}` });
   };
   const b = t.books;
-  if (t.parentTribeId !== NONE) add(t.parentTribeId, b?.parent ?? '', `Where they come from: ${b?.founders ? count(b.founders, 'member') : 'some'} left to found this tribe on day ${dayOfTick(sim, t.foundedTick)}.`);
+  if (t.parentTribeId !== NONE) add(t.parentTribeId, b?.parent ?? '', `Where they come from: ${b?.founders ? count(b.founders, 'member') : 'some'} left to start this tribe on day ${dayOfTick(sim, t.foundedTick)}.`);
   if (b) for (const s of b.splits) add(s.id, s.name, `Founded by ${count(s.n, 'member')} of this tribe on day ${dayOfTick(sim, s.tick)}.`);
   else for (const o of sim.state.tribes) if (o.parentTribeId === t.id) add(o.id, o.name, `Founded by members of this tribe on day ${dayOfTick(sim, o.foundedTick)}.`);
   return out;

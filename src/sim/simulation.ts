@@ -178,7 +178,7 @@ export class Simulation {
         .sort((p, q) => p.tick - q.tick);
       if (replay.length) state.pendingReplay = replay;
     }
-    sim.log('scenario', 'info', `Experiment "${scenario.name}" started (seed ${config.seed})${foundersText(sim)}.`, state.tribes.length ? { tribes: state.tribes.slice(0, 12).map((t) => t.id) } : undefined);
+    sim.log('scenario', 'info', `Experiment "${scenario.name}" started${foundersText(sim)}.`, state.tribes.length ? { tribes: state.tribes.slice(0, 12).map((t) => t.id) } : undefined);
     // old rivalries between founding tribes (by name): a starting attitude whose enmity cools only slowly
     for (const rv of scenario.rivalries ?? []) {
       if (!rv || typeof rv.a !== 'string' || typeof rv.b !== 'string') continue;

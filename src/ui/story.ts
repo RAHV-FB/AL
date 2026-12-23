@@ -350,7 +350,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     text = plainText(kind === 'disaster' ? text.replace('a meteor strike', meteorOf(sim, e.tick)) : text);
     // a group that came as a new tribe has it in every log, and its page names the one who founded it
     const own = /^Founded (.+)$/.exec(text);
-    if (own && sim.state.tribes.some((t) => t.founderId !== id && Math.abs(t.foundedTick - e.tick) <= 1 && theTribe(t) === own[1])) text = `Helped found ${own[1]}`;
+    if (own && sim.state.tribes.some((t) => t.founderId !== id && Math.abs(t.foundedTick - e.tick) <= 1 && theTribe(t) === own[1])) text = `Helped start ${own[1]}`;
     // nobody arrives in a world that has just begun: who was put into a tribe there was one of them all along
     const member = e.tick <= 1 ? /^Arrived to join (.+)$/.exec(text) : null;
     if (member) text = `A member of ${member[1]} from the start`;

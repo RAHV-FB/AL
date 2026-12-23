@@ -65,7 +65,7 @@ export class PopulationDesigner {
 
   constructor(private getSim: () => Simulation) {
     for (const g of GENES) this.genes[g] = 0.5;
-    const countSlider = slider({ label: 'Group size', min: 1, max: 100, step: 1, value: this.count, help: 'Creatures placed per click, spread over the circle. Nothing is added once the population cap is reached.', onInput: (v) => (this.count = v) });
+    const countSlider = slider({ label: 'Group size', min: 1, max: 100, step: 1, value: this.count, help: 'Creatures placed per click, spread over the circle. Nothing is added once the world is full.', onInput: (v) => (this.count = v) });
     this.presetChips = chips(
       PRESETS.map((p) => ({ value: p.id, label: p.name, tip: p.tip })),
       'balanced',
@@ -105,7 +105,7 @@ export class PopulationDesigner {
       'div',
       { class: 'designer' },
       countSlider.el,
-      h('div', { class: 'ctl', tip: 'New creatures can found a tribe with a camp where you click, join a living tribe, or stay on their own and maybe join one later.' }, h('div', { class: 'ctl-row' }, h('span', { class: 'ctl-label' }, 'Tribe'), this.color), h('div', { class: 'stack' }, this.tribeSelect, this.nameInput)),
+      h('div', { class: 'ctl', tip: 'New creatures can start a tribe with a camp where you click, join a living tribe, or stay on their own and maybe join one later.' }, h('div', { class: 'ctl-row' }, h('span', { class: 'ctl-label' }, 'Tribe'), this.color), h('div', { class: 'stack' }, this.tribeSelect, this.nameInput)),
       h('div', { class: 'sub-title' }, h('span', null, 'Genes')),
       this.presetChips.el,
       this.preview,
@@ -147,7 +147,7 @@ export class PopulationDesigner {
       sim = null;
     }
     const cur = this.tribeSelect.value || String(this.tribe);
-    const opts: HTMLOptionElement[] = [h('option', { value: 'new' }, 'Found a new tribe'), h('option', { value: 'none' }, 'No tribe')];
+    const opts: HTMLOptionElement[] = [h('option', { value: 'new' }, 'Start a new tribe'), h('option', { value: 'none' }, 'No tribe')];
     if (sim) {
       const members = new Map<number, number>();
       for (const a of sim.state.agents) if (a.alive) members.set(a.tribeId, (members.get(a.tribeId) ?? 0) + 1);

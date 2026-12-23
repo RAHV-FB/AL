@@ -418,7 +418,7 @@ export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
       const blob = await picture(false);
       if (!blob) return say('The picture could not be made.', 'This browser did not have enough memory for it. Printing still works.', 'bad');
       downloadBlob(doc.file, blob);
-      say('Picture saved.', `It is called ${doc.file}.`);
+      say('Saving the picture.', `It goes to your Downloads folder as ${doc.file}.`);
     }),
     button('Copy as text', 'Text', 'copy', async () => ((await copyText(doc.text())) ? say('Copied as text.', 'Paste it into a message or a letter.') : say('The text could not be copied.', 'This browser does not let the page copy. Printing and the picture still work.', 'bad'))),
     button('Copy link', 'Link', 'link', () => void copyRunLink({ sim, toaster, save: sim === app.sim ? () => app.save() : undefined })),

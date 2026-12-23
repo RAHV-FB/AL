@@ -112,7 +112,7 @@ describe('describeNow', () => {
     expect(living(sim)).toBe(100);
     const lines = describeNow(sim);
     checkSentences(lines);
-    expect(lines.some((l) => l.includes('reached the cap of 100'))).toBe(true);
+    expect(lines.some((l) => l.includes('This world is full: 100 creatures'))).toBe(true);
   });
 
   it('an empty world says so, who was last, and how to go on', () => {

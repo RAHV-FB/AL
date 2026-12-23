@@ -263,7 +263,7 @@ describe('what an action did, in one sentence', () => {
     act(sim, { kind: 'setConfig', patch: { maxAgents: sim.population + 5 } });
     const o = act(sim, spawn(20));
     expect(o.short).toBe(true);
-    expect(o.text(sim)).toBe(`Added 5 of 20 creatures: the population cap of ${sim.config.maxAgents} is reached. Raise it under Settings, More settings.`);
+    expect(o.text(sim)).toBe(`Added 5 of 20 creatures: now the world is full. Allow more than ${sim.config.maxAgents} under Settings, More settings.`);
     expect(act(sim, { kind: 'paintTerrain', x: t.homeX, y: t.homeY, radius: 20, terrain: TERRAIN.Wall }).text(sim)).toMatch(/^Painted \d+ tiles of wall\.$/);
   });
 
@@ -308,6 +308,8 @@ describe('theme contrast', () => {
     const surfaces = [token('bg'), token('bg-2'), token('panel'), token('panel-2'), '#111824'];
     for (const fg of ['faint', 'muted', 'text']) {
       for (const bg of surfaces) expect(contrast(token(fg), bg), `--${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      // the explanations in the panels are whole sentences: they need more than a label does
+      for (const bg of ['panel', 'panel-2']) expect(contrast(token(fg), token(bg)), `--${fg} on --${bg}`).toBeGreaterThanOrEqual(6);
     }
   });
 });

@@ -108,16 +108,16 @@ export function ordinal(n: number): string {
 
 const members = (n: number): string => `${n} ${n === 1 ? 'member' : 'members'}`;
 
-/** "31 members, 2nd of 6, growing", or how it ended: "gone since day 7: 61 of 62 died in fights". */
+/** "31 members, 2nd of 6 tribes, growing", or how it ended: "gone since day 7: 61 of 62 died in fights". */
 export function standingText(sim: Simulation, s: Standing): string {
   if (!s.members && s.tribe.extinctTick !== -1) {
     const why = endCause(s.tribe);
     return `gone since day ${dayOfTick(sim, s.tribe.extinctTick)}${why ? `: ${why}` : ''}`;
   }
-  return [members(s.members), s.of > 1 ? `${ordinal(s.rank)} of ${s.of}` : 'the only tribe', s.trend].filter(Boolean).join(', ');
+  return [members(s.members), s.of > 1 ? `${ordinal(s.rank)} of ${s.of} tribes` : 'the only tribe', s.trend].filter(Boolean).join(', ');
 }
 
-/** The same in the shortest form, for the top bar: "31, 2nd of 6". */
+/** The same in the shortest form, for the top bar: "31, 2nd of 6". The tip there has the whole sentence. */
 export function standingShort(s: Standing): string {
   if (!s.members && s.tribe.extinctTick !== -1) return 'gone';
   return s.of > 1 ? `${s.members}, ${ordinal(s.rank)} of ${s.of}` : String(s.members);

@@ -319,7 +319,7 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
         if (!sim) return;
         const name = exportFileName(sim, 'timeseries', 'csv');
         downloadCsv(name, timeSeriesCsv(sim));
-        done(`Saved ${name} (${samplesNow(sim).length} rows).`);
+        done(`The file goes to your Downloads folder as ${name} (${samplesNow(sim).length} rows).`);
       },
     },
     {
@@ -332,7 +332,7 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
         const name = exportFileName(sim, 'creatures', 'csv');
         const n = sim.state.agents.reduce((k, a) => k + (a.alive ? 1 : 0), 0);
         downloadCsv(name, creaturesCsv(sim));
-        done(`Saved ${name} (${n} creatures).`);
+        done(`The file goes to your Downloads folder as ${name} (${n} creatures).`);
       },
     },
     {
@@ -346,7 +346,7 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
         const n = changesMade(sim.state.interventionLog).length; // a brush stroke is one, as in the file's name
         void runLink(sim, location.href).then((l) => {
           downloadCsv(name, runCsv(sim, l));
-          done(`Saved ${name} (${n === 0 ? 'you changed nothing so far' : `${n} ${n === 1 ? 'change' : 'changes'}`}).`);
+          done(`The file goes to your Downloads folder as ${name} (${n === 0 ? 'you changed nothing so far' : `${n} ${n === 1 ? 'change' : 'changes'}`}).`);
         });
       },
     },
@@ -368,7 +368,7 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
             return;
           }
           downloadBlob(name, blob);
-          done(`Saved ${name}.`);
+          done(`The picture goes to your Downloads folder as ${name}.`);
         });
       },
     });

@@ -562,7 +562,7 @@ export function nowSentences(sim: Simulation): NowSentence[] {
 
   // the hard population cap (a setting): births and spawns stop there, whatever the food, until somebody dies
   const maxAgents = s.config.maxAgents;
-  if (maxAgents > 0 && pop >= maxAgents) add(0.5, 1.5, `The population has reached the cap of ${fmtInt(maxAgents)} set for this world: a baby can be born only when another creature has died.`);
+  if (maxAgents > 0 && pop >= maxAgents) add(0.5, 1.5, `This world is full: ${fmtInt(maxAgents)} creatures are the most that can live here at once, so a baby can be born only when another creature has died.`);
 
   // 3. food against what the land can hold, and how many its regrowth could feed
   const { food, capacity: cap } = landFood(sim);
@@ -966,7 +966,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       const picture = await chartsPicture(c.title, `${run.title}. ${run.about}`, [c]);
       if (!picture) return false;
       downloadBlob(name, picture);
-      opts.onNotify?.(`Saved ${name}.`);
+      opts.onNotify?.(`The picture goes to your Downloads folder as ${name}.`);
       return true;
     },
   });
@@ -1470,7 +1470,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
 
     // population, with the cap once the population comes near it
     const pop = series((v) => v.population);
-    const capLine = pop.some((v) => v >= s.config.maxAgents * 0.6) ? [{ y: s.config.maxAgents, label: `Cap ${fmtInt(s.config.maxAgents)}` }] : [];
+    const capLine = pop.some((v) => v >= s.config.maxAgents * 0.6) ? [{ y: s.config.maxAgents, label: `Full at ${fmtInt(s.config.maxAgents)}` }] : [];
     popChart.setOptions({ refLines: capLine });
     popChart.setData({ x, series: [{ name: 'Population', color: COLORS.sage, values: pop, fill: true }] }, key);
 
