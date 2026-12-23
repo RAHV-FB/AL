@@ -110,7 +110,7 @@ export class Goals {
     this.hush = this.host.say(end.why, {
       kind: end.won ? 'good' : 'bad',
       title: end.won ? 'Goal reached.' : 'Goal missed.',
-      timeout: 10 * 60_000, // time stands still: it stays until it is answered
+      timeout: Infinity, // time stands still: it stays until it is answered
       action: { label: 'Try again', run: () => this.host.again() },
       also: { label: 'Go on', run: () => this.host.goOn() },
     });

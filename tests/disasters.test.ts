@@ -5,6 +5,7 @@ import { randomGenes } from '../src/sim/genetics';
 import { foundTribe } from '../src/sim/social';
 import { tileCapacity } from '../src/sim/ecology';
 import { DISASTER_INFO, DISASTER_TUNING, disasterForce, startDisaster, temperatureAt, updateDisasters } from '../src/sim/disasters';
+import { getScenario } from '../src/sim/presets';
 import { DISASTER_KINDS, TERRAIN, type Agent, type Disaster, type ScenarioDef, type SimConfig } from '../src/sim/types';
 
 const SCENARIO: ScenarioDef = {
@@ -441,4 +442,38 @@ describe('disasters: random events & robustness', () => {
     for (let i = 0; i < f.length; i++) if (!(f[i] >= 0) || !Number.isFinite(f[i])) throw new Error(`bad food ${f[i]}`);
     expect(Number.isFinite(a.state.env.tempOffset)).toBe(true);
   });
+});
+
+describe('disasters: many at one moment', () => {
+  const world = (): Simulation => {
+    const sim = Simulation.create({ scenario: getScenario('eden'), seed: 3 });
+    sim.run(20);
+    return sim;
+  };
+
+  it('make the world that the same ones make one after the other', () => {
+    const together = world();
+    const single = world();
+    for (let i = 0; i < 24; i++) {
+      const iv = { kind: 'disaster', disaster: DISASTER_KINDS[i % DISASTER_KINDS.length], x: 300 + i * 9, y: 300, radius: i % 5 ? 90 : 0, intensity: 0.4 + (i % 7) / 10, duration: 200 } as const;
+      together.enqueue(iv);
+      single.enqueue(iv);
+      single.applyPending(); // the climate is worked out after each
+    }
+    together.applyPending();
+    expect(together.state.env.tempOffset).toBeLessThan(0);
+    expect(together.state.env.tempOffset).toBe(single.state.env.tempOffset);
+    expect(together.state.world.climateMod).toEqual(single.state.world.climateMod);
+    together.run(40);
+    single.run(40);
+    expect(together.hash()).toBe(single.hash());
+  });
+
+  it('do not hold the page: 1,200 across the whole map took most of a minute when each worked out the climate', () => {
+    const sim = world();
+    for (let i = 0; i < 1200; i++) sim.enqueue({ kind: 'disaster', disaster: 'drought', x: 0, y: 0, radius: 0, intensity: 0.7, duration: 600 });
+    sim.applyPending();
+    expect(sim.state.disasters).toHaveLength(DISASTER_TUNING.maxDisasters);
+    expect(sim.state.events.filter((e) => / is over/.test(e.message))).toHaveLength(0); // the same goes on: nothing is over
+  }, 10_000);
 });

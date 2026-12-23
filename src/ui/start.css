@@ -130,9 +130,12 @@
   .st-head, .st-scroll, .st-foot { border-right: 0; }
   .st-more .st-lead { display: none; }
 }
-/* a phone on its side: the list needs the height */
+/* a short phone held upright, and a phone on its side: the list needs the height */
+@media (max-width: 43.75em) and (min-height: 35.01em) and (max-height: 37.5em) {
+  .start { grid-template-rows: 24% auto minmax(0, 1fr) auto; }
+}
 @media (max-height: 31.25em) {
-  .st-lead { display: none; }
+  .st-lead, .st-has-kept .st-brand { display: none; }
 }
 
 /* touch screens: 44 px targets and text to read at arm's length */
