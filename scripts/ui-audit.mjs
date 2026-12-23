@@ -2341,8 +2341,10 @@ try {
         }
         const c = window.__ui.canvasRect();
         for (const d of dots) {
-          // the middle of a creature that another one stands on
-          const here = dots.filter((o) => Math.hypot(o.x - d.x, o.y - d.y) <= o.r - 1);
+          // the middle of a creature that another one stands on, with nobody's edge right under the pointer
+          const far = (o) => Math.hypot(o.x - d.x, o.y - d.y) - o.r;
+          if (dots.some((o) => Math.abs(far(o)) < 1)) continue;
+          const here = dots.filter((o) => far(o) < 0);
           const top = here[here.length - 1];
           if (top && top.id !== d.id && d.x > 200 && d.x < c.w - 200 && d.y > 120 && d.y < c.h - 200) return { x: c.x + d.x, y: c.y + d.y, top: top.id, under: d.id, here: here.length };
         }
