@@ -828,7 +828,7 @@ function createEvolutionView(body: HTMLElement, genBody: HTMLElement, onGene: (g
       const top = e.changes[0];
       view.changes = e.changes.length;
       const shown = geneShown?.() ?? -1;
-      const table = e.rows.map((r) => evolutionRow(r).join('|')).join('/');
+      const table = `${e.rows.map((r) => evolutionRow(r).join('|')).join('/')}|${e.notes.join('|')}`;
       const k = `${e.text}|${e.yardstick}|${table}|${e.generation}|${top ? top.index : -1}|${shown}`;
       if (k === key) return;
       key = k;
@@ -882,9 +882,8 @@ function createEvolutionView(body: HTMLElement, genBody: HTMLElement, onGene: (g
 }
 
 /** One row of the numbers behind the headline: trait, then, now, change, and what chance alone could do. */
-function evolutionRow(r: EvolutionRow): string[] {
-  const d = Math.round(r.to) - Math.round(r.from);
-  return [GENE_WORDS[r.gene].name, String(Math.round(r.from)), String(Math.round(r.to)), `${d > 0 ? '+' : ''}${d} (${Math.abs(r.sd).toFixed(1)} SD)`, r.source === 'mix' && Math.abs(r.to - r.from) > r.chance ? 'mix of tribes' : `up to ${Math.round(r.chance)}`];
+export function evolutionRow(r: EvolutionRow): string[] {
+  return [GENE_WORDS[r.gene].name, String(r.from), String(r.to), `${r.points > 0 ? '+' : ''}${r.points} (${Math.abs(r.sd).toFixed(1)} SD)`, `up to ${r.upTo}`];
 }
 
 function evolutionTable(e: EvolutionSummary): HTMLElement[] {
@@ -899,7 +898,7 @@ function evolutionTable(e: EvolutionSummary): HTMLElement[] {
   headPart.append(headRow);
   const rows = h('tbody');
   for (const r of e.rows) {
-    const tr = h('tr');
+    const tr = h('tr', r.clear && r.gene !== 'hue' ? '' : 'an-evo-weak');
     evolutionRow(r).forEach((t, i) => {
       const cell = i === 0 ? h('th', '', t) : h('td', '', t);
       if (cell instanceof HTMLTableCellElement && i === 0) cell.scope = 'row';
@@ -908,12 +907,7 @@ function evolutionTable(e: EvolutionSummary): HTMLElement[] {
     rows.append(tr);
   }
   table.append(headPart, rows);
-  const note = h(
-    'p',
-    'an-evo-gen',
-    'Averages of the living, from 0 to 100. By chance: who has children and who dies is partly luck, so an average moves even when nothing favors it, in about 99 of 100 cases by no more than this. That was measured here, by passing made-up genes that do nothing down the real family tree. Only larger changes are named above. SD: standard deviations, which measure a change by how much the creatures differ from each other.',
-  );
-  return [table, note];
+  return [table, ...e.notes.map((t) => h('p', 'an-evo-gen', t))];
 }
 
 // ------------------------------------------------------------------ panel
