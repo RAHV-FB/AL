@@ -2514,6 +2514,7 @@ try {
   await section('keyboard only', async () => {
     /** The map with keyboard focus, as after Tab or the start screen (no mouse in the way). */
     const mapFocus = async () => {
+      await page.mouse.move(700, 4);
       await ev(() => document.activeElement?.blur());
       await page.keyboard.press('Shift'); // the keyboard is in use, nothing else happens
       await page.locator('canvas.world').focus();
@@ -2560,6 +2561,21 @@ try {
       await waitFor((t) => [...document.querySelectorAll('.stage > .sr-only[aria-live]')].some((e) => e.textContent === t), said, 3000);
       assert(!r.notice && r.folded && (await page.locator('.undo-btn.fresh').count()) === 1, `notice "${r.notice}" over the map, options folded ${r.folded}`);
       return said;
+    });
+
+    await check('N puts the circle on a creature: Enter strikes there, even while the map is still gliding to it', async () => {
+      await fresh('eden', 12345, 40);
+      await mapFocus();
+      await page.keyboard.press('8');
+      await page.keyboard.press('n');
+      await page.keyboard.press('Enter');
+      const r = await ev(() => {
+        const a = window.app.sim.getAgent(window.app.view.selectedId);
+        const iv = window.app.sim.state.interventionLog.at(-1)?.intervention;
+        return { far: iv ? Math.hypot(iv.x - a.x, iv.y - a.y) : -1, r: iv?.radius };
+      });
+      assert(r.far >= 0 && r.far < 5, `struck ${r.far.toFixed(1)} units from the creature (circle ${r.r})`);
+      await page.keyboard.press('Escape');
     });
 
     await check('holding Enter with a brush paints on while the arrow keys move the map; one Undo takes it all back', async () => {
@@ -2632,6 +2648,7 @@ try {
 
     await check('Escape goes back one step: a menu or panel closes, then the map, then the tool goes, then the selection; the focus is never lost', async () => {
       await fresh('eden', 12345, 40);
+      await page.mouse.move(700, 4); // a mouse on the map keeps the tool options folded
       const steps = [];
       const expect = async (what, focus, more = () => true) => {
         await frames(2);
@@ -2824,8 +2841,10 @@ try {
       await sleep(200);
       await once(['Shift+Enter'], /^Killed \S+\.$/);
       await once(['Control+z'], /^Undone: killed [A-Z]\S+\. It is day 1, \d\d:\d\d again\.$/);
-      await press('Escape', 'Escape');
-      await once(['f'], /^Following \S+\.$|selected/);
+      await press('Escape', 'Escape', 'n');
+      await sleep(200);
+      await once(['f'], /^Following [A-Z]\S+\.$/);
+      await once(['f'], /^No longer following\.$/);
       await ev(() => window.app.toggleBackMenu(true));
       await frames(2);
       await go('.back-menu .menu-item');

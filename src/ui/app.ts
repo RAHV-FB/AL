@@ -2857,6 +2857,7 @@ export class App {
   /** Enter on the map: use the tool where its circle shows. A brush paints on until Enter is released. */
   private useTool(shift: boolean): void {
     this.toolPanel.fold(true);
+    this.arrive();
     const p = this.aimPoint() ?? (this.view.brush && this.pointer.inside ? this.pointer : null);
     if (!p) {
       // nobody is aiming (the mouse rests elsewhere): show the circle first, never act in a place nobody saw
@@ -2912,6 +2913,14 @@ export class App {
     this.panByKeys(((PAN_SLOW + (PAN_FULL - PAN_SLOW) * Math.min(1, this.panHeld / PAN_RAMP_MS)) * dt) / 1000, this.keys);
   }
 
+  /** The map is gliding to a creature that N chose: be there at once, so that the keys aim from it and not from somewhere on the way. */
+  private arrive(): void {
+    if (!this.flight || !this.keyAim || this.tool.id === 'inspect') return;
+    this.camera.x = this.flight.tx;
+    this.camera.y = this.flight.ty;
+    this.flight = null;
+  }
+
   /** Move the map by `s` CSS px in the direction of the keys `k`. */
   private panByKeys(s: number, k: ReadonlySet<string>): void {
     let x = 0;
@@ -2921,6 +2930,7 @@ export class App {
     if (k.has('KeyW') || k.has('ArrowUp')) y += 1;
     if (k.has('KeyS') || k.has('ArrowDown')) y -= 1;
     if (!x && !y) return;
+    this.arrive();
     this.camera.panBy(x * s, y * s);
     this.stopFollow();
     this.flight = null;
