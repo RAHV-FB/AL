@@ -20,7 +20,7 @@ import { DisasterFx } from './effects';
 import { AgentPainter, DETAIL_ZOOM, MIN_DOT_PX, agentRadius, type AgentColorMode } from './agents';
 import { CampLabels, spotAt } from './campLabels';
 import { LifeMarks } from './marks';
-import { Minimap } from './minimap';
+import { Minimap, minimapFits } from './minimap';
 import { Motion } from './motion';
 import { GENE_LEGEND_HEIGHT, GENE_LEGEND_WIDTH, drawGeneLegend, drawGeneWash, geneLayerIndex, geneScale, isColorMarker } from './geneLayer';
 import { GENE_WORDS } from '../ui/evolution';
@@ -400,7 +400,7 @@ export class Renderer {
     const covers = view.covers ?? [];
     for (let i = 0; i + 3 < covers.length; i += 4) this.painter.block(covers[i], covers[i + 1], covers[i + 2], covers[i + 3]);
     const mm = this.minimap.rect;
-    mm.visible = view.showMinimap !== false && vw > 480 && vh > 320;
+    mm.visible = view.showMinimap !== false && minimapFits(vw, vh);
     if (mm.visible) {
       mm.w = Math.round(Math.max(130, Math.min(220, vw * 0.15)));
       mm.h = Math.round((mm.w * WH) / WW);
