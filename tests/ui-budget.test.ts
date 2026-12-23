@@ -80,6 +80,24 @@ describe('the part of a frame the simulation gets', () => {
     expect(new Set(run(20, () => ({ rest: ++n % 40 === 7 ? 180 : 3 })).ms)).toEqual(new Set([STEP_MS]));
   });
 
+  it('is short while the user is at work, whose taps wait for the end of a frame, and grows again when they only watch', () => {
+    for (const rest of [10, 200]) {
+      const b = new StepBudget();
+      let now = 0;
+      const frames = (n: number): number[] =>
+        Array.from({ length: n }, () => {
+          const gap = Math.ceil((b.ms + rest) / FRAME) * FRAME;
+          b.frame((now += gap), gap, rest, b.ms);
+          return b.ms;
+        });
+      expect(frames(40).at(-1), `drawing ${rest} ms`).toBeGreaterThan(STEP_MS);
+      b.touched(now);
+      expect(new Set(frames(8))).toEqual(new Set([STEP_MS]));
+      now += 2000;
+      expect(frames(40).at(-1)).toBeGreaterThan(STEP_MS);
+    }
+  });
+
   it('gives it back soon after drawing has become quick again', () => {
     for (const rest of [12, 200]) {
       const { ms } = run(30, (t) => ({ rest: t < 10_000 ? rest : 2 }));

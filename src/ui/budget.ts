@@ -19,6 +19,8 @@ const SPARE_MOST = 24;
 const LOOK = 10;
 /** After this long (ms) with the larger part, a look whether the screen keeps up again. */
 const AGAIN_MS = 5000;
+/** So long (ms) after a tap, a key or a move of the mouse there is only the fixed part: whoever is at work waits for each picture. */
+const AT_WORK_MS = 2000;
 
 export class StepBudget {
   /** What the simulation may use of the frame that has just begun (ms). */
@@ -33,8 +35,19 @@ export class StepBudget {
   private rests = 0;
   private n = 0;
 
+  private atWork = -Infinity;
+  /** The user has just done something. */
+  touched(now: number): void {
+    this.atWork = now;
+  }
+
   /** A frame begins, `gap` ms after the one before, which took `stepped` ms for the simulation and `rest` ms for all else. */
   frame(now: number, gap: number, rest: number, stepped: number): void {
+    if (now - this.atWork < AT_WORK_MS) {
+      this.ms = STEP_MS;
+      this.gaps = this.rests = this.n = this.picture = 0;
+      return;
+    }
     // the picture took what the app did for it, or longer: all the time that went by, but for one wait for the screen
     const picture = Math.max(rest, gap - stepped - FRAME);
     const slow = Math.min(picture, this.picture); // (a single slow one is an accident)

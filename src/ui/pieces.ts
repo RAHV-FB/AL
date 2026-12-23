@@ -14,59 +14,71 @@ export interface Piece {
   value: unknown;
 }
 
-/** About as large (bytes) as a piece may become. Sizes are estimated, so this stays well below the limit of the browsers. */
-const PIECE = 24_000;
-/** So many members of a list are looked at to estimate its size. */
-const SAMPLE = 12;
+/** As large (bytes) as a piece may become, by a count that is never too low: well below the limit of the browsers. */
+const PIECE = 48_000;
 
 type Fields = Record<string, unknown>;
 type Numbers = Float32Array | Int32Array | Uint8Array;
 const isNumbers = (v: unknown): v is Numbers => ArrayBuffer.isView(v) && !(v instanceof DataView);
 
-/** About how many bytes the browser's copy of a value has. */
-function bytes(v: unknown): number {
-  if (typeof v === 'string') return 6 + v.length;
-  if (typeof v !== 'object' || v === null) return 9;
-  if (ArrayBuffer.isView(v)) return 40 + v.byteLength;
-  let sum = 12;
+/** What is left of `room` (bytes) beside the browser's copy of `v`, which is taken for no smaller than it is. Below 0: too large, and not counted to the end. */
+function roomBeside(v: unknown, room: number): number {
+  if (typeof v === 'string') return room - 8 - 2 * v.length;
+  if (typeof v !== 'object' || v === null) return room - 9;
+  if (ArrayBuffer.isView(v)) return room - 48 - v.byteLength;
+  room -= 16;
   if (Array.isArray(v)) {
-    const n = Math.min(v.length, SAMPLE);
-    for (let i = 0; i < n; i++) sum += (bytes(v[Math.floor((i * v.length) / n)]) + 2) * (v.length / n);
-    return sum;
+    for (let i = 0; i < v.length && room >= 0; i++) room = roomBeside(v[i], room);
+    return room;
   }
-  for (const k of Object.keys(v)) sum += 4 + k.length + bytes((v as Fields)[k]);
-  return sum;
+  const keys = Object.keys(v);
+  for (let i = 0; i < keys.length && room >= 0; i++) room = roomBeside((v as Fields)[keys[i]], room - 4 - 2 * keys[i].length);
+  return room;
 }
 
 /** `value` (plain data) in pieces; put together in this order by joined(). Nothing is copied but long lists of numbers. */
 export function inPieces(value: unknown): Piece[] {
   const out: Piece[] = [];
   const cut = (v: unknown, path: readonly string[]): void => {
-    const size = bytes(v);
-    if (size <= PIECE || typeof v !== 'object' || v === null) return void out.push({ path, value: v });
-    if (Array.isArray(v) || isNumbers(v)) {
-      const n = Math.max(1, Math.floor((v.length * PIECE) / size));
+    if (roomBeside(v, PIECE) >= 0 || typeof v !== 'object' || v === null) return void out.push({ path, value: v });
+    if (isNumbers(v)) {
+      const n = Math.floor(PIECE / v.BYTES_PER_ELEMENT);
       for (let from = 0; from < v.length; from += n) out.push({ path, from, of: v.length, value: v.slice(from, from + n) });
       return;
+    }
+    if (Array.isArray(v)) {
+      let from = 0;
+      let room = PIECE;
+      const add = (to: number): void => void out.push({ path, from, of: v.length, value: v.slice(from, to) });
+      for (let i = 0; i < v.length; i++) {
+        let left = roomBeside(v[i], room);
+        if (left < 0 && i > from) {
+          add(i);
+          from = i;
+          left = roomBeside(v[i], PIECE);
+        }
+        room = left;
+      }
+      return add(v.length);
     }
     // the small fields together, each large one for itself (an empty place keeps the order of the fields)
     const large: string[] = [];
     let some: Fields = {};
-    let sum = 0;
+    let room = PIECE;
     for (const [k, x] of Object.entries(v)) {
-      const b = bytes(x);
-      if (b > PIECE) {
+      const alone = roomBeside(x, PIECE);
+      if (alone < 0) {
         large.push(k);
         some[k] = null;
         continue;
       }
-      if (sum && sum + b > PIECE) {
+      room -= PIECE - alone + 2 * k.length + 4;
+      if (room < 0) {
         out.push({ path, value: some });
         some = {};
-        sum = 0;
+        room = alone;
       }
       some[k] = x;
-      sum += b;
     }
     out.push({ path, value: some });
     for (const k of large) cut((v as Fields)[k], [...path, k]);

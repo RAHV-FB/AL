@@ -35,6 +35,19 @@ describe('a world in pieces (what a closing page can still hand over)', () => {
     expect(again.hash()).toBe(sim.hash());
   });
 
+  it('no piece of a grown world is too large either, however different the members of a list are', () => {
+    const sim = Simulation.create({ scenario: SCENARIOS.find((s) => s.id === 'collapse')!, seed: 5 });
+    sim.run(5400); // (its early dead have long stories, and stand together in one list)
+    const pieces = inPieces(sim.state);
+    expect(Math.max(...pieces.map((p) => serialize(p).length))).toBeLessThan(60_000);
+    expect(joined(travel(pieces))).toEqual(sim.state);
+
+    const list = Array.from({ length: 900 }, (_, i) => ({ i, text: '\u2192'.repeat(i < 60 ? 3000 : 3), few: i % 7 ? [] : [i, { i }] }));
+    const cut = inPieces({ list });
+    expect(Math.max(...cut.map((p) => serialize(p).length))).toBeLessThan(60_000);
+    expect(joined(travel(cut))).toEqual({ list });
+  });
+
   it('keeps small values, empty lists, fields without a value and lists of numbers as they are', () => {
     const numbers = Float32Array.from({ length: 50_000 }, (_, i) => i / 3);
     const value = { a: 1, none: undefined, nothing: null, list: [], text: 'x'.repeat(200), many: Array.from({ length: 9000 }, (_, i) => ({ i, name: `n${i}` })), deep: { numbers, bytes: new Uint8Array(3), few: [1, 2], more: { big: Int32Array.from({ length: 20_000 }, (_, i) => -i) } } };
