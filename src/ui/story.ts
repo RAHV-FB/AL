@@ -332,7 +332,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
   } else {
     // without parents: already grown up when it came, and the first thing in its log is its arrival
     const first = log?.[0];
-    const came = first && /^(Arrived|Founded)/.test(first.text) ? first.tick : Math.max(0, rec.birthTick);
+    const came = first && /^(Arrived|Founded|Helped)/.test(first.text) ? first.tick : Math.max(0, rec.birthTick);
     if (!log) push(came, 'birth', [{ text: 'Came into this world already grown up.' }]);
     else if (came <= 1) push(0, 'birth', [{ text: `Here when this world began, ${old(0)}.` }]);
     else if (!/^Arrived/.test(first?.text ?? '')) push(came, 'birth', [{ text: `Came into this world, ${old(came)}.` }]);
