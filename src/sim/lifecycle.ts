@@ -15,7 +15,7 @@
  *  - juveniles burn less (smaller body) and grow from 50 % to 100 % size by maturityAge.
  */
 import type { Simulation } from './simulation';
-import { LIMITS } from './constants';
+import { logLife } from './lifelog';
 import { basalBurn, expressTraits, sanitizeGenome } from './genetics';
 import { plentyAt, temperatureAt, thirstAt } from './disasters';
 import { NONE, type Agent, type AgentId, type DeathCause, type TribeId } from './types';
@@ -162,7 +162,9 @@ function fallbackCause(a: Agent): DeathCause {
 function die(sim: Simulation, a: Agent, cause: DeathCause): void {
   const text =
     cause === 'old_age' ? 'Died of old age' : cause === 'starvation' ? 'Starved to death' : cause === 'disease' ? 'Died of illness' : cause === 'combat' ? 'Died of wounds' : 'Died';
-  addHistory(sim, a, `${text} at age ${Math.floor(a.age)}`);
+  const day = sim.state.config.dayLength > 0 ? sim.state.config.dayLength : 600;
+  const days = Math.floor(a.age / day);
+  addHistory(sim, a, `${text}, ${days < 1 ? 'less than a day' : days === 1 ? '1 day' : `${days} days`} old`);
   sim.killAgent(a, cause);
 }
 
@@ -285,8 +287,7 @@ export function updateVitals(sim: Simulation, a: Agent): void {
   }
 }
 
-/** Append to an agent's personal life log (capped). */
+/** Append to an agent's personal life log (capped, see lifelog.ts). */
 export function addHistory(sim: Simulation, a: Agent, text: string): void {
-  a.history.push({ tick: sim.state.tick, text });
-  if (a.history.length > LIMITS.history) a.history.splice(0, a.history.length - LIMITS.history);
+  logLife(sim, a, text);
 }

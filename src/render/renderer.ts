@@ -10,20 +10,21 @@
  * The simulation is read-only here; every cache is renderer-side and rebuilt lazily.
  */
 import type { Simulation } from '../sim/simulation';
-import type { Agent, EnvState, Tribe } from '../sim/types';
+import type { Agent, EnvState } from '../sim/types';
 import { SOCIAL_TUNING } from '../sim/social';
 import { isAdult } from '../sim/lifecycle';
 import { Camera } from './camera';
 import { TerrainLayer, type GroundView } from './terrainLayer';
 import { LEGEND_WIDTH, OverlayLayer } from './overlays';
 import { DisasterFx } from './effects';
-import { AgentPainter, DETAIL_ZOOM, agentRadius, type AgentColorMode } from './agents';
+import { AgentPainter, DETAIL_ZOOM, MIN_DOT_PX, agentRadius, type AgentColorMode } from './agents';
+import { CampLabels, spotAt } from './campLabels';
 import { Minimap } from './minimap';
 import { GENE_LEGEND_WIDTH, drawGeneLegend, drawGeneWash, geneLayerIndex, geneScale } from './geneLayer';
 import { GENE_WORDS } from '../ui/evolution';
 import { GENES } from '../sim/types';
 import { PICK_PX, pickAgentAt } from './pick';
-import { PAL, TIE, drawTribeMark, flatPanel, tribeColor, tribeShade } from './colors';
+import { NIGHT_WASH, PAL, TIE, flatPanel, tribeColor, tribeOutline } from './colors';
 
 export type OverlayKind = 'none' | 'food' | 'fertility' | 'density' | 'territory' | 'disease' | 'climate' | 'gene';
 
@@ -72,8 +73,6 @@ export interface RenderStats {
 const TAU = Math.PI * 2;
 const TRAIL_N = 240;
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
-/** Room (CSS px) for the tribe marker drawn before a camp name; the name shifts right by this much. */
-const CAMP_MARK_GAP = 7;
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 /** Lines between agents per frame at most (the selected agent's ties come on top). */
 const MAX_LINES = 600;
@@ -129,7 +128,7 @@ export class Renderer {
   private tieSeen = new Set<number>();
   // territory edges per tribe (reused segment lists)
   private edgeSegs = new Map<number, number[]>();
-  private campOrder: Tribe[] = [];
+  private readonly campLabels = new CampLabels();
   // camera snapshot for screen-space helpers
   private camX = 0;
   private camY = 0;
@@ -320,7 +319,8 @@ export class Renderer {
     const ins = view.insets ?? NO_INSETS;
     this.painter.beginLabels();
     this.painter.drawSelectedName(ctx, sim, z, cam.x, cam.y, vw, vh, view.showLabels, sel ? sel.id : -1);
-    if (view.showCamps) this.drawCampLabels(ctx, sim, z, vw, vh);
+    if (view.showCamps) this.campLabels.draw(ctx, sim, z, this.campSize(z) * z, this.toSX, this.toSY, vw, vh, this.reserveLabel);
+    else this.campLabels.spots.length = 0;
     this.fx.drawLabels(ctx, time, this.toSX, this.toSY, z, vw, vh, vr, WW, WH, ins.top, this.reserveLabel);
     const hov = view.hoverId >= 0 && view.hoverId !== view.selectedId ? sim.getAgent(view.hoverId) : undefined;
     if (hov) this.drawRing(ctx, hov, false);
@@ -358,6 +358,14 @@ export class Renderer {
     return pickAgentAt(this.camera, sim.state.agents, sx, sy, maxPx);
   }
 
+  /**
+   * Tribe whose camp or name on the map is within `reach` px of a point (CSS px), or -1.
+   * For clicks and hints: a creature under the pointer should win over it.
+   */
+  tribeAt(sx: number, sy: number, reach = 0): number {
+    return spotAt(this.campLabels.spots, sx, sy, reach);
+  }
+
   // ------------------------------------------------------------ lighting
 
   /** Light frost in winter and during strong cold (flat, very faint). */
@@ -384,7 +392,8 @@ export class Renderer {
     let n = 1 - day;
     n = n * n * (3 - 2 * n);
     if (n < 0.01) return 0;
-    ctx.fillStyle = `rgba(10,11,14,${(n * 0.52).toFixed(3)})`;
+    const [r, g, b, a] = NIGHT_WASH;
+    ctx.fillStyle = `rgba(${r},${g},${b},${(n * a).toFixed(3)})`;
     ctx.fillRect(0, 0, WW, WH);
     return n;
   }
@@ -417,54 +426,12 @@ export class Renderer {
       ctx.closePath();
       ctx.fillStyle = tribeColor(t.hue);
       ctx.fill();
-      ctx.strokeStyle = tribeShade(t.hue);
+      ctx.strokeStyle = tribeOutline(t.hue);
       ctx.lineWidth = Math.max(1.5 * px, s * 0.13);
       ctx.stroke();
-      ctx.fillStyle = tribeShade(t.hue);
+      ctx.fillStyle = tribeOutline(t.hue);
       ctx.fillRect(x - s * 0.2, y + s * 0.18, s * 0.4, s * 0.54);
     }
-  }
-
-  /** Tribe name and stored food under each camp (screen space); bigger tribes first, overlapping labels skipped. */
-  private drawCampLabels(ctx: CanvasRenderingContext2D, sim: Simulation, z: number, vw: number, vh: number): void {
-    if (z < 0.33) return;
-    const s = this.campSize(z) * z;
-    const order = this.campOrder;
-    order.length = 0;
-    for (const t of sim.state.tribes) if (t.extinctTick === -1 && Number.isFinite(t.homeX) && Number.isFinite(t.homeY)) order.push(t);
-    order.sort((a, b) => (b.members || 0) - (a.members || 0) || a.id - b.id);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = PAL.ink;
-    const second = z >= 0.9;
-    for (const t of order) {
-      const sx = this.toSX(t.homeX);
-      const sy = this.toSY(t.homeY) + s * 0.72 + 5;
-      if (sx < -120 || sx > vw + 120 || sy < -40 || sy > vh + 20) continue;
-      ctx.font = `600 12px ${FONT}`;
-      const w = ctx.measureText(t.name).width;
-      const stock = Math.round(Math.max(0, t.stockpile || 0));
-      const line = stock > 0 ? `${stock.toLocaleString('en-US')} food stored` : 'No food stored';
-      // the tribe's marker shape before the name: a second cue besides colour
-      const half = Math.max(w + 2 * CAMP_MARK_GAP, second ? line.length * 5.8 : 0) / 2 + 3;
-      if (!this.painter.reserve(sx - half, sy - 2, sx + half, sy + (second ? 29 : 16))) continue;
-      ctx.lineWidth = 3.2;
-      ctx.strokeText(t.name, sx + CAMP_MARK_GAP, sy);
-      ctx.fillStyle = PAL.text;
-      ctx.fillText(t.name, sx + CAMP_MARK_GAP, sy);
-      drawTribeMark(ctx, t.hue, sx - w / 2 - 1, sy + 7, 5);
-      ctx.strokeStyle = PAL.ink;
-      if (second) {
-        ctx.font = `400 11px ${FONT}`;
-        ctx.lineWidth = 3;
-        ctx.strokeText(line, sx, sy + 15);
-        ctx.fillStyle = '#cbc4b4';
-        ctx.fillText(line, sx, sy + 15);
-      }
-    }
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
   }
 
   /**
@@ -718,7 +685,7 @@ export class Renderer {
         if (tk[i] !== kind) continue;
         const o = ta[i];
         if (o.x < vr.x0 || o.x > vr.x1 || o.y < vr.y0 || o.y > vr.y1) continue;
-        const r = Math.max(agentRadius(o), 1.6 * px) * 1.1 + 3 * px;
+        const r = Math.max(agentRadius(o), MIN_DOT_PX * px) * 1.1 + 3 * px;
         ctx.moveTo(o.x + r, o.y);
         ctx.arc(o.x, o.y, r, 0, TAU);
         any = true;
@@ -972,7 +939,7 @@ export class Renderer {
     const vw = this.camera.viewW;
     const vh = this.camera.viewH;
     if (sx < -40 || sy < -40 || sx > vw + 40 || sy > vh + 40) return;
-    const rs = Math.max(1.6, agentRadius(a) * this.camZ) * 1.1;
+    const rs = Math.max(MIN_DOT_PX, agentRadius(a) * this.camZ) * 1.1;
     ctx.setLineDash(this.noDash);
     ctx.beginPath();
     ctx.arc(sx, sy, rs + (selected ? 4.5 : 3.5), 0, TAU);

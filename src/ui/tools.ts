@@ -2,6 +2,7 @@
 // throttled drag-painting. Every world change goes through sim.enqueue().
 import { TERRAIN_INFO } from '../sim/constants';
 import { DISASTER_INFO } from '../sim/disasters';
+import { disasterOutlook } from './outlook';
 import * as ivModule from '../sim/interventions';
 import { TERRAIN, type DisasterKind, type Intervention, type TerrainType } from '../sim/types';
 
@@ -84,7 +85,7 @@ export interface ToolSettings {
 
 export const DEFAULT_SETTINGS: ToolSettings = {
   radius: 40,
-  sizes: { spawn: 40, remove: 40, addFood: 40, removeFood: 40, fertilize: 40, terrain: 40, disaster: 160, meteor: 90 },
+  sizes: { spawn: 40, remove: 40, addFood: 40, removeFood: 40, fertilize: 40, terrain: 40, disaster: 160, meteor: 100 },
   foodAmount: 6,
   fertilizeAmount: 0.3,
   terrain: TERRAIN.Wall,
@@ -111,6 +112,32 @@ export function brushColor(tool: ToolDef, s: ToolSettings): string {
   return tool.color || 'rgba(255,255,255,0.8)';
 }
 
+/** What the keys do with the tool while the map has keyboard focus: in the tool panel, and spoken when the tool is chosen. */
+export function readyText(tool: ToolDef, s: ToolSettings): string {
+  const aim = 'Arrow keys aim, Enter';
+  const hold = 'Hold Enter to keep going.';
+  switch (tool.id) {
+    case 'inspect':
+      return 'Inspect ready. N chooses a creature, Enter opens it.';
+    case 'spawn':
+      return `${tool.name} ready. ${aim} places a group.`;
+    case 'remove':
+      return `${tool.name} ready. ${aim} removes everyone inside the circle. ${hold}`;
+    case 'addFood':
+      return `${tool.name} ready. ${aim} adds it. ${hold}`;
+    case 'removeFood':
+      return `${tool.name} ready. ${aim} clears the circle. ${hold}`;
+    case 'fertilize':
+      return `${tool.name} ready. ${aim} enriches the soil. ${hold}`;
+    case 'terrain':
+      return `${TERRAIN_INFO[s.terrain].name} ready. ${aim} paints it. Hold Enter and move to paint a line.`;
+    case 'disaster':
+      return `${DISASTER_INFO[s.disaster].label} ready. ${aim} ${s.disaster === 'meteor' ? 'drops' : 'starts'} it.`;
+    case 'bless':
+      return `${tool.name} ready. N chooses a creature, Enter heals it, Shift and Enter kills it.`;
+  }
+}
+
 /** Help text for the active tool: how to use it, what it does, and the current choice. */
 export function toolHelp(tool: ToolDef, s: ToolSettings): { title: string; lines: string[] } {
   const lines: string[] = [tool.how];
@@ -128,10 +155,7 @@ export function choiceHelp(tool: ToolDef, s: ToolSettings): string {
     const speed = info.passable ? ` Walking speed ${Math.round(info.moveCost * 100)}%.` : '';
     return `${info.name}: ${info.description}${speed}`;
   }
-  if (tool.id === 'disaster') {
-    const d = DISASTER_INFO[s.disaster];
-    return `${d.label}: ${d.help}`;
-  }
+  if (tool.id === 'disaster') return `${DISASTER_INFO[s.disaster].label}: ${disasterOutlook(s.disaster, s.intensity, s.radius)}`;
   if (tool.id === 'remove') return 'Removed creatures count as removed in the death statistics.';
   return '';
 }

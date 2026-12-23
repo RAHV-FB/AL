@@ -47,8 +47,10 @@ Wording: the app calls the simulated individuals **creatures** and their groups 
 | `W` `A` `S` `D` or arrow keys | Move the map |
 | `+` `-` | Zoom in or out, toward the selected creature or the nearest group of creatures |
 | `0` | Show the whole map |
-| `N`, `Shift`+`N` | Select the creature nearest the centre of the map, then the next one out from there; `Shift`+`N` goes back |
-| `Enter` | Open the selected creature in the Creature tab and move keyboard focus there (selects the nearest creature if none is selected) |
+| `N`, `Shift`+`N` | Select the creature nearest the center of the map, then the next one out from there; `Shift`+`N` goes back. With a brush tool the creature also comes to the middle of the map, under the circle |
+| `Enter` (Inspect) | Open the selected creature in the Creature tab and move keyboard focus there (selects the nearest creature if none is selected) |
+| `Enter` (any other tool) | Use the tool in the middle of the map, where its circle shows; hold it to keep a brush painting, and move the map with the arrow keys meanwhile. One hold is one action for Undo |
+| `Enter`, `Shift`+`Enter` (Heal or kill) | Heal or kill the selected creature, or the ringed one nearest the middle of the map |
 | `F` | Follow the selected creature (press again to stop) |
 | `[` `]` | Shrink or grow the brush |
 | `O`, `Shift`+`O` | Next or previous data layer |
@@ -57,7 +59,7 @@ Wording: the app calls the simulated individuals **creatures** and their groups 
 | `Ctrl`+`Z` (`⌘` on macOS) | Undo what you did last |
 | `Ctrl`+`S`, `Ctrl`+`O` (`⌘` on macOS) | Save the world, or load a saved one |
 
-Everything works from the keyboard. `Tab` moves between controls, and `Space` or `Enter` presses the one with keyboard focus; on the map, or after a mouse click, `Space` pauses as usual. The other shortcuts work everywhere except in text boxes. The arrow keys move between the side panel tabs, the options of a choice and the experiments on the start screen, where `Enter` starts the highlighted experiment. The start screen and the list of controls keep focus inside them until closed, and focus goes back to where it was. Screen readers hear a short summary of new events at most every 10 seconds, the charts describe their latest values and trend, and with the system's reduce-motion setting the camera jumps instead of gliding and animations stop.
+Everything works from the keyboard. Choosing a tool with its number key (or its button) puts keyboard focus on the map with the tool's circle in the middle; the arrow keys move the map under it, a tap a little and a held key faster. The circle goes back to the mouse as soon as the mouse moves over the map. Every use of a tool says what it did ("Meteor: 26 killed, 64 injured."), in a notice with an Undo button and to screen readers. `Tab` moves between controls, and `Space` or `Enter` presses the one with keyboard focus; on the map, or after a mouse click, `Space` pauses as usual. The other shortcuts work everywhere except in text boxes. The arrow keys move between the side panel tabs, the options of a choice and the experiments on the start screen, where `Enter` starts the highlighted experiment. The start screen and the list of controls keep focus inside them until closed, and focus goes back to where it was. Screen readers hear a short summary of new events at most every 10 seconds, the charts describe their latest values and trend, and with the system's reduce-motion setting the camera jumps instead of gliding and animations stop.
 
 ### Mouse
 
@@ -98,6 +100,7 @@ Add creatures, Disaster and the painting tools draw a circle that shows where th
 - **Undo** (the curved arrow in the top bar, `Ctrl`+`Z`, or the button in the notice) takes back the last thing you did to the world: a disaster, a kill, a brush stroke, a changed setting. The world returns to the moment just before it, creatures and random numbers included, and goes on as if you had never done it.
 - **Go back in time** (the clock next to it) lists the start of each of the last days and each of your last actions. Pick one to continue from there. The world you left is in the list too, so going back loses nothing.
 - **Compare with a world without it** (in the Overview, after you did something) runs a second copy of the world, from the moment before your action, in the background. A card then shows both side by side: a plain sentence, a chart, and the creatures, births, deaths, tribes and genes that differ.
+- **Would it happen again?** (a fold in the Overview) repeats the experiment in 6, 10 or 20 other worlds in the background, each once untouched and once with your changes, until now or until a later day. You choose beforehand what to compare: creatures alive, births, deaths, their causes or tribes. The answer leads with the size ("fewer creatures alive in 9 of 10 other worlds, typically 54 fewer") and says whether luck alone could explain it (a sign test over the pairs of worlds, clear at p = 0.05 or less). A table lists the genes that moved the same way in nearly every world, corrected for looking at all of them at once and measured against the neutral color gene. "Numbers (CSV)" saves one row per world, group and day.
 - **Continue where you left off:** the app keeps your last eight worlds on your device. It stores the current one every 20 seconds while it runs, when you leave the page, and before another run replaces it. The start screen lists them, and after Restart, New seed, Replay or loading a file a notice offers "Back to my run". Only when the browser cannot store the world (private windows, a full disk) does the app ask before a run is replaced, and offers to save it as a file first.
 
 How far back you can go depends on the device: up to 12 actions and 10 days on a computer, 6 and 5 on a touch screen, and fewer when the world holds many creatures, so that memory stays small.
@@ -114,7 +117,7 @@ The side panel has three tabs:
 
 - Overview: a few sentences about what is happening now; "How they're changing", a plain sentence comparing the creatures alive now with the founders (for example "Since day 1, creatures are 11% faster and more peaceful, and breed more often"), which names only changes clearly larger than chance, links each trait to its Genes chart and can color the map by it; key numbers with trend lines, the population chart with export buttons under it, and the list of tribes. More charts open below it: births and deaths, health, energy and hunger, food and soil, tribe sizes, causes of death, gene distributions over time and behavior, over all days or the last 20, 5 or 1.
 - Creature: the selected creature's current action and needs, the options it weighed (as bars, with words from strongest to faint), the creatures it knows, its family, genes (each raw value from 0 to 1 next to the trait it gives), skills and life story, with buttons to follow, heal or kill it.
-- Events: a chronicle you can filter by kind of event. Click an event to see where it happened. Your own interventions are filed under You, and the experiment's setup and scripted events under Scenario. A brush drag is one entry with its totals, and actions with no effect (such as removing food from bare ground) are not logged. Each disaster has one entry when it starts, with its area, and one when it ends, with the deaths of its kind in its area. From the first minute the log also notes firsts (the first birth, the first grandchildren, the first deaths from hunger, fights and disease), population doublings and halvings, and a short summary of each day.
+- Events: a chronicle, newest first, of the latest 400 events. Click a kind (Fights, Tribes, Births and deaths, Disasters, Disease, Evolution, World, You) to see only that kind, and click it again to see all; the number on a kind is the number of events it shows. The search box finds a name or a word. Click an event to see where it happened. Everything you did is under You, and a disaster you started is under Disasters as well. The seasons and the experiment's own setup and scheduled events are under World. A brush drag is one entry with its totals, and actions with no effect (such as removing food from bare ground) are not logged. Each disaster has one entry when it starts, with its place and width, and one when it ends, with the deaths of its kind in its area. A death inside several disasters is counted once, for the strongest of them. The entry says so when another disaster of the same kind goes on there. After a disaster you started, it says what came of it: who starved, how many of the creatures there moved away, or that everyone got through it. A plague ends in the log when nobody is ill any more, with the number of cases, recoveries and deaths. From the first minute the log also notes firsts (the first birth, the first grandchildren, the first deaths from hunger, fights and disease), population doublings and halvings, and a short summary of each day.
 
 The Settings drawer holds:
 
@@ -161,7 +164,7 @@ Agents also have:
 - a trek it keeps to through detours: to greener land when it is starving on spent land, or out to an enemy camp and home again on a raid
 - skills (forage, combat, social) that improve with practice
 - an emergent role (forager, warrior, caretaker or explorer), chosen by comparative advantage
-- a capped personal life log
+- a personal life log of up to 20 entries (brawls make way for milestones). When it dies, the log stays with its lineage record, together with its genes, role, skills, lifetime counts and closest friends and enemies
 
 Agents die of starvation, old age, combat, disease or disasters, or when you remove them.
 
@@ -239,7 +242,7 @@ Disasters happen at random (`disasterRate`, switched on or off on the start scre
 - meteor: everyone in the middle of the impact circle dies and those around it are wounded (at 100% intensity the inner four fifths of the circle is deadly, at 30% a little under half), and the land is scorched into a crater. The map shows a flash, a shockwave and a crater that cools to a scorch mark, with the number killed and injured over it
 - cold snap: the temperature plunges
 
-On the map each local disaster is a tinted, outlined circle with a texture for its kind, and its label counts the deaths it caused in the area ("Drought: 12 starved"). The label stays for a few seconds after the disaster is over.
+On the map each local disaster is a tinted, outlined circle with a texture for its kind, and its label counts the deaths in the area that are credited to it ("Drought: 12 starved"; where disasters overlap, to the strongest one). The label stays for a few seconds after the disaster is over.
 
 Random disasters are scheduled from their own random stream (`Simulation.disasterRng`), derived from the seed and saved with the world. Nothing else draws from it, so for a given seed they start at the same ticks with the same kind, size, intensity and duration whatever you do; your interventions cannot add or remove one. Only the place of one that strikes near an agent follows where the agents are. This keeps a controlled experiment (the same seed with and without one intervention) down to the change you made.
 
@@ -274,7 +277,7 @@ src/
     spatial.ts       uniform-grid spatial hash; names.ts generates names
   render/          Canvas 2D: camera, cached terrain and vegetation layer, overlays, agents, disaster effects, minimap
   ui/              app shell and frame loop, start screen, top bar, tools and their options, Layers menu, Settings, side panel (Overview, Creature, Events), population designer, charts;
-                   history.ts (undo and restore points), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker)
+                   history.ts (undo and restore points), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker), lab.ts, lab-data.ts and lab-run.ts (the experiment repeated in other worlds, run in workers)
 tests/             vitest (node): a unit test per module plus smoke, determinism, invariants, long-run, perf, balance and spec tests
 scripts/           QA helpers and the Playwright browser smoke test
 release/           committed single-file build (artificial-life.html)
@@ -378,7 +381,8 @@ The `github-pages` environment only deploys from the default branch, so publish 
 - Population is capped: the default is 1,000 living agents, adjustable from 50 to 2,000. The simulation is single-threaded and grid-based (2D, with tiles 8 world units wide), so the cap keeps the frame rate up.
 - Agents decide with hand-tuned utility functions over their needs and genes. There is no learning neural network, and "culture" is limited to relationships, tribes, roles and practiced skills.
 - Plant food is the only resource. Exchange means gifts between agents and a shared tribe stockpile; there is no trade between different goods.
-- Statistics are sampled every 30 ticks, and old history is merged to save space during long runs. The lineage registry holds at most 6,000 records; when it is full, the oldest dead ancestors are dropped first, so very deep family trees are cut short.
+- Statistics are sampled every 30 ticks. From day 61 on, neighboring rows of old history are merged to save space, the shortest first; counts of births and deaths are added up, so none is lost. The first row, which every "since day 1" compares with, and the newest 15 days are never merged. The lineage registry holds at most 6,000 records; when it is full, the oldest dead ancestors are dropped first, so very deep family trees are cut short.
+- The full life story is kept for 1,500 dead creatures, the latest first and one day longer for every child they had, and always for your favorites, their parents and their children. Of anyone else only the lineage record remains: birth, death, parents and children.
 - The intervention log keeps only the latest 5,000 interventions. Drag-painting records a stamp about every 40 ms, so after a long editing session the earliest interventions are dropped and Replay my interventions is no longer exact. The app warns when you replay a log that has lost entries.
 - Routes are planned only to places, so agents do not chase moving adults across water. Searches are capped per tick, so in a pile-up an agent may wait a few ticks for its route, walking on while the way ahead is open (one long-refused agent per tick may overdraw the budget). A very large dead-end pocket, such as a cup of walls open only on the far side, can defeat the capped search; the agent then gives up on that goal for a while instead of searching forever. Agents do not avoid each other or queue at a crowded ford.
 - Wars between neighboring warlike tribes cool only slowly, and within a 12-day run they rarely end in a formal peace.

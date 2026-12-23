@@ -6,7 +6,8 @@ import { DISASTER_KINDS, type DisasterKind } from '../sim/types';
 import type { OverlayKind, ViewOptions } from '../render/renderer';
 import type { App } from './app';
 import { chips, forPointer, h, icon, slider, toggle, type ToggleCtl } from './dom';
-import { MAX_RADIUS, MIN_RADIUS, TERRAIN_ORDER, choiceHelp, maxRadius, takeSize, terrainColor, type ToolId } from './tools';
+import { wholeMapOutlook } from './outlook';
+import { MAX_RADIUS, MIN_RADIUS, TERRAIN_ORDER, choiceHelp, maxRadius, readyText, takeSize, terrainColor, type ToolId } from './tools';
 import { GENES } from '../sim/types';
 import { EVOLVING_GENES, GENE_WORDS } from './evolution';
 
@@ -93,9 +94,16 @@ export function buildToolPanel(app: App): ToolPanel {
 
   // one line about the current choice; each tool has its own element so blocks never share a node
   const notes: Partial<Record<ToolId, HTMLElement>> = { terrain: h('p', { class: 'tp-note' }), disaster: h('p', { class: 'tp-note' }), remove: h('p', { class: 'tp-note' }) };
+  /** How to use the tool: with the mouse, or with the keys once they have taken over. */
+  const showHow = () => {
+    const text = app.keyAim ? readyText(app.tool, app.settings) : forPointer(app.tool.how);
+    if (how.textContent !== text) how.textContent = text;
+  };
   const refreshChoice = () => {
     const n = notes[app.tool.id];
     if (n) n.textContent = choiceHelp(app.tool, app.settings);
+    showHow();
+    app.describeMap();
   };
 
   // --- per-tool blocks
@@ -127,7 +135,7 @@ export function buildToolPanel(app: App): ToolPanel {
     },
     'rows two',
   );
-  const intensity = slider({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, value: app.settings.intensity, help: 'How strong the disaster is: below 50% is mild, 50 to 75% is serious and 80% or more is severe. The note above says what it does at full strength.', fmt: (v) => `${Math.round(v * 100)}%`, onInput: (v) => (app.settings.intensity = v) });
+  const intensity = slider({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, value: app.settings.intensity, help: 'How strong the disaster is: below 50% is mild, 50 to 75% is serious and 80% or more is severe. The note above says what to expect at this strength.', fmt: (v) => `${Math.round(v * 100)}%`, onInput: (v) => { app.settings.intensity = v; refreshChoice(); refreshDisaster(); } });
   const duration = slider({ label: 'Duration', min: 0.25, max: 12, step: 0.25, value: app.settings.durationDays, help: 'How long it lasts, in days.', fmt: fmtDays, onInput: (v) => (app.settings.durationDays = v) });
   const wholeLabel = h('span');
   const whole = h(
@@ -141,7 +149,7 @@ export function buildToolPanel(app: App): ToolPanel {
     icon('globe', 15),
     wholeLabel,
   );
-  const wholeNote = h('p', { class: 'tp-note' }, 'A meteor always strikes one spot.');
+  const wholeNote = h('p', { class: 'tp-note' });
   blocks.disaster = h('div', null, h('div', { class: 'sub-title' }, 'Type'), disasterPick.el, notes.disaster, intensity.el, duration.el);
   const wholeBlock = h('div', { class: 'tp-whole' }, whole, wholeNote);
   // meteors strike at once (the simulation ignores their duration) and never cover the whole map
@@ -149,7 +157,8 @@ export function buildToolPanel(app: App): ToolPanel {
     const meteor = app.settings.disaster === 'meteor';
     duration.el.style.display = meteor ? 'none' : '';
     whole.style.display = meteor ? 'none' : '';
-    wholeNote.style.display = meteor ? '' : 'none';
+    wholeNote.textContent = wholeMapOutlook(app.settings.disaster, app.settings.intensity);
+    wholeNote.style.display = wholeNote.textContent ? '' : 'none';
     wholeLabel.textContent = `${DISASTER_INFO[app.settings.disaster].label} on the whole map`;
   };
   refreshDisaster();
@@ -162,7 +171,6 @@ export function buildToolPanel(app: App): ToolPanel {
     el.classList.toggle('show', show);
     if (!show) return;
     title.replaceChildren(icon(t.icon, 18), h('span', null, t.name), h('kbd', { tip: 'Shortcut' }, t.key));
-    how.textContent = forPointer(t.how);
     refreshChoice();
     const block = blocks[t.id];
     body.replaceChildren();
@@ -175,9 +183,11 @@ export function buildToolPanel(app: App): ToolPanel {
   };
 
   const sync = () => {
+    showHow();
     sizeOpts.max = maxRadius(app.tool.id, app.settings);
     radius.input.max = String(sizeOpts.max);
     radius.set(app.settings.radius);
+    if (app.tool.id === 'disaster') notes.disaster!.textContent = choiceHelp(app.tool, app.settings); // the chill of a cold snap depends on its size
   };
 
   return { el, onToolChanged, sync };
@@ -194,8 +204,7 @@ export function wholeMap(app: App, kind: DisasterKind, intensity: number, days: 
     radius: 0,
     intensity,
     duration: Math.max(1, Math.round(days * sim.config.dayLength)),
-  });
-  app.confirm(`${DISASTER_INFO[kind].label} started on the whole map for ${fmtDays(days)}.`);
+  }); // the notice about it, with Undo, comes from there
 }
 
 // ================================================================ layers menu

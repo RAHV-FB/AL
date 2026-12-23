@@ -1,11 +1,20 @@
-// OWNER: UI shell ("without you"). A second copy of the world, run in a background thread: it starts from the
-// restore point the app sends and follows the world on screen, never running ahead of it. It sends back the
-// statistics samples it took, which is all the comparison needs.
+// OWNER: UI shell ("without you" and "Would it happen again?"). Worlds that run in a background thread. Either a
+// second copy of the world on screen: it starts from the restore point the app sends and follows that world, never
+// running ahead of it. Or other worlds of the same experiment, one after another, as fast as they go. It sends
+// back statistics only. One file for both, because the whole simulation core is inside it.
 import { simFromClone } from '../sim/persistence';
-import type { Simulation } from '../sim/simulation';
+import { Simulation } from '../sim/simulation';
 import type { SimState, StatsSample } from '../sim/types';
+import { type LabJob, type LabPoint, pointCollector } from './lab-run';
 
 export type TwinRequest = { kind: 'start'; state: SimState } | { kind: 'until'; tick: number };
+/** `points` comes with the last report of a run. */
+export interface LabReport {
+  id: number;
+  tick: number;
+  points?: LabPoint[];
+  error?: string;
+}
 export interface TwinReport {
   tick: number;
   /** Samples taken since the last report (the first one also carries those of the copied state). */
@@ -18,7 +27,7 @@ const SLICE_MS = 40;
 /** At most this often (ms) a report is sent while catching up. */
 const REPORT_MS = 250;
 
-const ctx = self as unknown as { onmessage: ((e: MessageEvent<TwinRequest>) => void) | null; postMessage(m: TwinReport): void };
+const ctx = self as unknown as { onmessage: ((e: MessageEvent<TwinRequest | LabJob>) => void) | null; postMessage(m: TwinReport | LabReport): void };
 let sim: Simulation | null = null;
 let until = 0;
 let sentTick = -1;
@@ -47,8 +56,34 @@ function work(): void {
   else busy = false;
 }
 
+/** Run one other world from its start to `until`. The app ends the thread to stop it early. */
+function runJob(job: LabJob): void {
+  try {
+    const s = Simulation.create({ scenario: job.scenario, seed: job.seed, config: job.config, replay: job.replay });
+    const samples = s.state.stats.samples;
+    const c = pointCollector();
+    let next = performance.now() + REPORT_MS;
+    // one tick more than asked: the sample of a tick is taken while that tick is processed
+    while (s.tick <= job.until) {
+      s.step();
+      if (samples.length) c.add(samples[samples.length - 1]);
+      if (s.tick % 20 === 0 && performance.now() >= next) {
+        next = performance.now() + REPORT_MS;
+        ctx.postMessage({ id: job.id, tick: s.tick });
+      }
+    }
+    ctx.postMessage({ id: job.id, tick: job.until, points: c.points });
+  } catch (err) {
+    ctx.postMessage({ id: job.id, tick: job.until, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
 ctx.onmessage = (e) => {
   const m = e.data;
+  if (m.kind === 'lab') {
+    runJob(m);
+    return;
+  }
   if (m.kind === 'start') {
     sim = simFromClone(m.state);
     until = sim.tick;
