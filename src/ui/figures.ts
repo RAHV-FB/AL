@@ -18,8 +18,9 @@ type ChartLike = PictureChart['chart'] & {
 export interface FigureInfo {
   /** Its title in full ("Genes: Speed. Average and spread"); read when the view opens. */
   title(): string;
-  /** One sentence on how to read it. */
+  /** One sentence on how to read it; `paper`: the same for the picture, where it differs on white. */
   note?: string;
+  paper?: string;
   /** Shown with the chart when it is large. */
   legend?: HTMLElement;
   /** What the legend shows, for the picture. */
@@ -62,7 +63,7 @@ const TIME_KEYS = new Set([' ', '.', '<', '>']);
  */
 export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onClose?(): void; save(c: PictureChart): Promise<boolean> }): Figures {
   const all: { chart: ChartLike; info: FigureInfo }[] = [];
-  const pictureOf = (chart: ChartLike, info: FigureInfo): PictureChart => ({ chart, title: info.title(), legend: info.items?.() });
+  const pictureOf = (chart: ChartLike, info: FigureInfo): PictureChart => ({ chart, title: info.title(), note: info.paper ?? info.note, legend: info.items?.() });
   /** The button says when it is done: over an enlarged chart the notice on the map cannot be seen. */
   const saveButton = (cls: string, text: string, chart: ChartLike, info: FigureInfo): HTMLButtonElement => {
     const b = button(cls, text, () => {
