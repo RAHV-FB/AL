@@ -1003,12 +1003,7 @@ function sanitizeAgent(a: Obj, refs: Refs, r: Repairs): void {
   mem.food = list(r, 'agent.memory', mem.food ?? [], AGENT_CAPS.foodMemory, false, (e) => memorySpot(r, 'agent.memory', e));
   mem.danger = list(r, 'agent.memory', mem.danger ?? [], AGENT_CAPS.dangerMemory, false, (e) => memorySpot(r, 'agent.memory', e));
   a.memory = mem;
-  a.history = list(r, 'agent.history', a.history ?? [], AGENT_CAPS.history, true, (e) => {
-    if (!isObj(e) || typeof e.text !== 'string') return null;
-    e.tick = num(r, 'agent.history', e.tick, 0);
-    if (e.text.length > 300) e.text = e.text.slice(0, 300);
-    return e;
-  });
+  a.history = lifeLog(r, 'agent.history', a.history ?? []);
   const st = isObj(a.stats) ? a.stats : (r.fix('agent.stats'), {} as Obj);
   for (const k of ['foodEaten', 'distance', 'kills', 'shared', 'received', 'fights']) st[k] = num(r, 'agent.stats', st[k] ?? 0, 0, 0, BIG);
   a.stats = st;
@@ -1135,17 +1130,52 @@ function sanitizeTribe(t: Obj, refs: Refs, r: Repairs): void {
   t.parentTribeId = tribeRef(r, 'tribe.parentTribeId', refs, t.parentTribeId ?? NONE);
 }
 
-/** Cap lineage like Simulation.pruneLineage: drop the oldest *dead* records first. */
-function capLineage(lineage: Obj[], r: Repairs): Obj[] {
+/** Cap lineage like Simulation.pruneLineage: drop the oldest *dead* records first, never a favorite's. */
+function capLineage(lineage: Obj[], favorites: unknown, r: Repairs): Obj[] {
   if (lineage.length <= LIMITS.lineage) return lineage;
   let excess = lineage.length - LIMITS.lineage;
   r.note(`Lineage registry trimmed to ${LIMITS.lineage} records.`);
+  const spared = new Set<unknown>(Array.isArray(favorites) ? favorites.slice(0, LIMITS.favorites) : []);
   const keep: Obj[] = [];
   for (const rec of lineage) {
-    if (excess > 0 && rec.deathTick !== -1) excess--;
+    if (excess > 0 && rec.deathTick !== -1 && !spared.has(rec.id)) excess--;
     else keep.push(rec);
   }
   return excess > 0 ? keep.slice(excess) : keep;
+}
+
+/** A personal life log (of a living creature, or in the kept story of a dead one). */
+function lifeLog(r: Repairs, field: string, v: unknown): Obj[] {
+  return list(r, field, v, AGENT_CAPS.history, true, (e) => {
+    if (!isObj(e) || typeof e.text !== 'string') return null;
+    e.tick = num(r, field, e.tick, 0);
+    if (e.text.length > 300) e.text = e.text.slice(0, 300);
+    return e;
+  });
+}
+
+/** The kept story of a dead creature (lifelog.keepStory); undefined when there is none or it is unusable. */
+function keptStory(v: unknown, dead: boolean, refs: Refs, r: Repairs): Obj | undefined {
+  if (v === undefined) return undefined;
+  if (!isObj(v) || !dead) {
+    r.fix('lineage.story');
+    return undefined;
+  }
+  const f = 'lineage.story';
+  const ids = (x: unknown) => list(r, f, x ?? [], 3, false, (id) => (isInt(id) && id >= 1 && id < refs.nextAgentId ? id : null));
+  const stats = isObj(v.stats) ? v.stats : (r.fix(f), {} as Obj);
+  const skills = isObj(v.skills) ? v.skills : (r.fix(f), {} as Obj);
+  return {
+    role: typeof v.role === 'string' && ROLE_SET.has(v.role) ? v.role : (r.fix(f), 'none'),
+    genes: fixedNumArray(r, f, v.genes, GENE_COUNT, 0.5, 0, 1),
+    history: lifeLog(r, f, v.history ?? []),
+    stats: Object.fromEntries(['foodEaten', 'distance', 'kills', 'shared', 'received', 'fights'].map((k) => [k, num(r, f, stats[k] ?? 0, 0, 0, BIG)])),
+    skills: Object.fromEntries(['forage', 'combat', 'social'].map((k) => [k, num(r, f, skills[k] ?? 0, 0, 0, 1)])),
+    friends: ids(v.friends),
+    enemies: ids(v.enemies),
+    x: num(r, f, v.x, 0, 0, refs.W),
+    y: num(r, f, v.y, 0, 0, refs.H),
+  };
 }
 
 function sanitizeLineage(l: Obj, refs: Refs, r: Repairs): void {
@@ -1161,6 +1191,7 @@ function sanitizeLineage(l: Obj, refs: Refs, r: Repairs): void {
   l.hue = num(r, 'lineage.hue', l.hue, 0, 0, 360);
   l.tribeId = tribeRef(r, 'lineage.tribeId', refs, l.tribeId ?? NONE);
   l.offspring = num(r, 'lineage.offspring', l.offspring, 0, 0, BIG);
+  l.story = keptStory(l.story, l.deathTick !== -1, refs, r);
 }
 
 // ---------------------------------------------------------------- interventions
@@ -1247,7 +1278,7 @@ function sanitizeStats(raw: unknown, r: Repairs): StatsState {
 const STATE_KEYS = new Set([
   'version', 'scenarioId', 'config', 'tick', 'rngState', 'disasterRngState', 'nextAgentId', 'nextTribeId', 'nextEventId', 'nextDisasterId',
   'world', 'env', 'agents', 'tribes', 'lineage', 'events', 'disasters', 'scheduled', 'interventionLog', 'stats',
-  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'startConfig',
+  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'startConfig', 'favorites',
 ]);
 
 /** Next free id: the saved counter when it is sane, but always above every id in use. */
@@ -1298,7 +1329,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
 
   // --- pass 1: identities, then id counters (references are validated against them)
   const agents = collectAgents(raw.agents, r, config.maxAgents);
-  const lineage = capLineage(collectById(raw.lineage, 'lineage', Number.MAX_SAFE_INTEGER, r), r);
+  const lineage = capLineage(collectById(raw.lineage, 'lineage', Number.MAX_SAFE_INTEGER, r), raw.favorites, r);
   const tribes = collectById(raw.tribes, 'tribe', MAX_TRIBES_HARD, r);
   let maxAgentId = 0;
   for (const a of agents) maxAgentId = Math.max(maxAgentId, a.id as number);
@@ -1468,6 +1499,12 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
   if (raw.pendingQueue !== undefined) {
     const pq = list(r, 'pendingQueue', raw.pendingQueue, 1000, true, (e) => sanitizeIntervention(e, refs, r)) as unknown as Intervention[];
     if (pq.length) state.pendingQueue = pq;
+  }
+  // optional: the user's favorites, each once and still known (living, or in the lineage registry)
+  if (raw.favorites !== undefined) {
+    const known = new Set(lineage.map((l) => l.id));
+    const favorites = list(r, 'favorites', raw.favorites, LIMITS.favorites, false, (id) => (known.delete(id) ? (id as number) : null));
+    if (favorites.length) state.favorites = favorites;
   }
   return state;
 }

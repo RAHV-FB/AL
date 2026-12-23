@@ -28,6 +28,7 @@ import { DialogFocus, liveRegion, ownsActivationKeys, ownsArrowKeys, reducedMoti
 import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, type RestorePoint } from './history';
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
+import { carryFavorites } from './favorites';
 import { createTwinCard, type TwinCard } from './twin';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
@@ -1051,7 +1052,9 @@ export class App {
     const selected = this.view.selectedId;
     const followed = this.followId;
     const unknown = this.unknownScenario;
-    this.setSim(this.history.goTo(p, this.sim), this.scenario, true);
+    const back = this.history.goTo(p, this.sim);
+    carryFavorites(this.sim, back, p.kind === 'left');
+    this.setSim(back, this.scenario, true);
     this.unknownScenario = unknown;
     cam.setZoom(targetZoom, false);
     cam.x = x;

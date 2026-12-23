@@ -19,7 +19,7 @@
  * epidemic event logging, never the simulation trajectory, so save/load is exact.
  */
 import type { Simulation } from './simulation';
-import { LIMITS } from './constants';
+import { logLife } from './lifelog';
 import type { Agent } from './types';
 
 /** Tunable disease constants. */
@@ -100,8 +100,7 @@ function vulnerability(a: Agent): number {
 }
 
 function pushHistory(sim: Simulation, a: Agent, text: string): void {
-  a.history.push({ tick: sim.state.tick, text });
-  if (a.history.length > LIMITS.history) a.history.splice(0, a.history.length - LIMITS.history);
+  logLife(sim, a, text);
 }
 
 // ---------------------------------------------------------------- epidemic tracking (logging only)

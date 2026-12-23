@@ -161,7 +161,7 @@ Agents also have:
 - a trek it keeps to through detours: to greener land when it is starving on spent land, or out to an enemy camp and home again on a raid
 - skills (forage, combat, social) that improve with practice
 - an emergent role (forager, warrior, caretaker or explorer), chosen by comparative advantage
-- a capped personal life log
+- a personal life log of up to 20 entries (brawls make way for milestones). When it dies, the log stays with its lineage record, together with its genes, role, skills, lifetime counts and closest friends and enemies
 
 Agents die of starvation, old age, combat, disease or disasters, or when you remove them.
 
@@ -379,6 +379,7 @@ The `github-pages` environment only deploys from the default branch, so publish 
 - Agents decide with hand-tuned utility functions over their needs and genes. There is no learning neural network, and "culture" is limited to relationships, tribes, roles and practiced skills.
 - Plant food is the only resource. Exchange means gifts between agents and a shared tribe stockpile; there is no trade between different goods.
 - Statistics are sampled every 30 ticks. From day 61 on, neighboring rows of old history are merged to save space, the shortest first; counts of births and deaths are added up, so none is lost. The first row, which every "since day 1" compares with, and the newest 15 days are never merged. The lineage registry holds at most 6,000 records; when it is full, the oldest dead ancestors are dropped first, so very deep family trees are cut short.
+- The full life story is kept for 1,500 dead creatures, the latest first and one day longer for every child they had, and always for your favorites, their parents and their children. Of anyone else only the lineage record remains: birth, death, parents and children.
 - The intervention log keeps only the latest 5,000 interventions. Drag-painting records a stamp about every 40 ms, so after a long editing session the earliest interventions are dropped and Replay my interventions is no longer exact. The app warns when you replay a log that has lost entries.
 - Routes are planned only to places, so agents do not chase moving adults across water. Searches are capped per tick, so in a pile-up an agent may wait a few ticks for its route, walking on while the way ahead is open (one long-refused agent per tick may overdraw the budget). A very large dead-end pocket, such as a cup of walls open only on the far side, can defeat the capped search; the agent then gives up on that goal for a while instead of searching forever. Agents do not avoid each other or queue at a crowded ford.
 - Wars between neighboring warlike tribes cool only slowly, and within a 12-day run they rarely end in a formal peace.
