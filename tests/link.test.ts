@@ -4,7 +4,8 @@ import { bytesToBase64 } from '../src/sim/persistence';
 import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import type { Intervention, InterventionRecord, SimConfig } from '../src/sim/types';
-import { MAX_LINK, PUBLIC_URL, changesMade, changesOf, LinkError, linkRules, onGrid, otherRules, packLog, readRecipe, runLink, unpackLog } from '../src/ui/link';
+import { MAX_LINK, PUBLIC_URL, changesMade, changesOf, LinkError, linkRules, NO_WISHES, onGrid, otherRules, packLog, plainLink, readRecipe, readWishes, runLink, stopDayOf, unpackLog } from '../src/ui/link';
+import { changeLines, LEAD_TICKS, letterText, LinkShow, type Stage } from '../src/ui/linkshow';
 
 const PAGE = 'http://localhost:4173/AL/index.html?x=1#run=eden';
 const BOUNDS = { worldW: 1600, worldH: 1000 };
@@ -206,5 +207,102 @@ describe('a link from a stranger', () => {
     const older = rules((await runLink(sim, PAGE))!.url);
     expect([older, otherRules(older)]).toEqual([1, true]);
     for (const text of [null, '', 'two', '-1', '1e9', '99999999']) expect(linkRules(text)).toBe(1);
+  });
+});
+
+describe('what a link asks of whoever opens it', () => {
+  const hash = (url: string) => new URLSearchParams(url.slice(url.indexOf('#') + 1));
+
+  it('start paused and stop on a day travel in the link, and the world is the same', async () => {
+    const mine = busy();
+    const url = (await runLink(mine, PAGE, { paused: true, stopDay: 10 }))!.url;
+    expect(readWishes(hash(url))).toEqual({ paused: true, stopDay: 10 });
+    expect(url.replace('&paused=1&stop=10', '')).toBe((await runLink(mine, PAGE))!.url);
+    expect((await open(url)).hash()).toBe((await open((await runLink(mine, PAGE))!.url)).hash());
+    expect(readWishes(hash(plainLink(mine, PAGE, { paused: false, stopDay: 3 })))).toEqual({ paused: false, stopDay: 3 });
+  });
+
+  it('an old link asks for nothing, and nonsense in one is ignored', () => {
+    expect(readWishes(hash(`${PAGE}&seed=7&log=zAbc`))).toEqual(NO_WISHES);
+    for (const t of ['1', '0', '-4', '2.5', 'ten', '123456', '']) expect(stopDayOf(t)).toBe(0);
+    expect(stopDayOf(' 12 ')).toBe(12);
+  });
+});
+
+describe('a link shows what was done', () => {
+  const meteor = (tick: number, x = 800, y = 500): InterventionRecord => ({ tick, intervention: { kind: 'disaster', disaster: 'meteor', x, y, radius: 90, intensity: 1, duration: 60 } });
+  const spawn = (tick: number, count: number): InterventionRecord => ({ tick, intervention: { kind: 'spawn', x: 300, y: 300, count, radius: 40 } });
+  const world = (replay: InterventionRecord[] = []): Simulation => Simulation.create({ scenario: getScenario('eden'), seed: 12345, replay });
+
+  /** A page on which the world runs a tick per frame. `moveAt`: the tick at which whoever watches drags the map away. */
+  function watch(replay: InterventionRecord[], ticks: number, moveAt = -1) {
+    const sim = world(replay);
+    const cam = { x: 100, y: 100, targetZoom: 1, viewW: 390, viewH: 600, worldToScreen: (x: number, y: number) => ({ x: (x - cam.x) * cam.targetZoom + 195, y: (y - cam.y) * cam.targetZoom + 300 }) };
+    const went: { tick: number; x: number; y: number }[] = [];
+    const told: { tick: number; text: string; there: boolean }[] = [];
+    const stage: Stage = {
+      sim,
+      cam,
+      pace: 30,
+      moving: false,
+      inUse: false,
+      lookAt: (p, zoom) => {
+        Object.assign(cam, { x: p.x, y: p.y, targetZoom: zoom });
+        went.push({ tick: sim.tick, x: p.x, y: p.y });
+      },
+      tell: (text, place) => told.push({ tick: sim.tick, text, there: place === null }),
+    };
+    const show = new LinkShow(replay);
+    for (let i = 0; i < ticks; i++) {
+      show.frame(sim.tick * 33, stage);
+      sim.step();
+      if (sim.tick === moveAt) cam.x += 50;
+    }
+    show.frame(sim.tick * 33, stage);
+    return { sim, went, told };
+  }
+
+  it('the map is at the place three seconds before the meteor falls, and a notice counts the dead', () => {
+    const { sim, went, told } = watch([meteor(200)], 240);
+    expect(went).toEqual([{ tick: 200 - LEAD_TICKS, x: 800, y: 500 }]);
+    const { killed } = sim.state.disasters.find((d) => d.startTick === 200)!;
+    expect(told).toEqual([{ tick: 201, text: killed ? `The sender dropped a meteor here: ${killed} killed.` : 'The sender dropped a meteor here. Nobody was killed.', there: true }]);
+  });
+
+  it('it does not take the map from somebody who moved it: the notice names the place instead', () => {
+    const { went, told } = watch([meteor(200)], 240, 90);
+    expect(went).toEqual([]);
+    expect(told).toHaveLength(1);
+    expect(told[0].text).toMatch(/^The sender dropped a meteor in the (center|north|south|east|west)/);
+    expect(told[0].there).toBe(false);
+  });
+
+  it('what happens at one moment is told in one notice, a stroke counts once', () => {
+    const stroke = (tick: number, x: number): InterventionRecord => ({ tick, intervention: { kind: 'addFood', x, y: 480, radius: 40, amount: 4, stroke: 3 } });
+    const { told } = watch([stroke(100, 700), stroke(101, 730), stroke(102, 760), spawn(105, 9), meteor(110)], 200);
+    expect(told.length).toBeLessThanOrEqual(2);
+    const all = told.map((t) => t.text).join(' ');
+    expect(all.match(/food/g)).toHaveLength(1);
+    expect(all).toContain('added 9 creatures');
+    expect(all).toContain('dropped a meteor');
+  });
+
+  it('after a step back in time it is shown again', () => {
+    const show = new LinkShow([meteor(200), spawn(900, 5)]);
+    const sim = world([meteor(200), spawn(900, 5)]);
+    sim.run(260);
+    expect(show.happened(sim).map((s) => s.tick)).toEqual([200]);
+    expect(show.happened(sim)).toEqual([]);
+    show.goTo(150);
+    expect(show.happened(sim).map((s) => s.tick)).toEqual([200]);
+  });
+
+  it('the box speaks to a friend', () => {
+    const sim = world();
+    expect(letterText([meteor(200)], sim, NO_WISHES)).toBe('They dropped a meteor on it on day 1. Watch what happens.');
+    expect(letterText([meteor(200), meteor(2000)], sim, NO_WISHES)).toBe('They dropped 2 meteors on it, the first on day 1. Watch what happens.');
+    expect(letterText([spawn(20, 9), meteor(2000)], sim, NO_WISHES)).toBe('They added 9 creatures on day 1 and dropped a meteor on it on day 4. Watch what happens.');
+    expect(letterText([spawn(20, 9), spawn(700, 3), meteor(2000)], sim, { paused: true, stopDay: 10 })).toBe('They did 3 things to it. First they added 9 creatures on day 1. Time waits until you press Play. Time stops on day 10.');
+    expect(changeLines([meteor(200)], sim)).toEqual([expect.stringMatching(/^Day 1, \d\d:\d\d: dropped a meteor in the center$/)]);
   });
 });

@@ -213,7 +213,9 @@ function yourActs(r: Reading): string[] {
     const text =
       rec.deathTick === -1
         ? `On ${day(tick)} you ${did}, who is still alive${since ? ` and has had ${since} since` : ''}.`
-        : `On ${day(tick)} you ${did}, who lived for another ${spanText(sim, span).replace(/^an? /, '')}${since ? `, had ${since} in that time` : ''} and ${rec.deathCause ? DIED[rec.deathCause] : 'died'} on ${day(rec.deathTick)}.`;
+        : spanText(sim, span).startsWith('less')
+          ? `On ${day(tick)} you ${did}, who ${rec.deathCause ? DIED[rec.deathCause] : 'died'} less than an hour later.`
+          : `On ${day(tick)} you ${did}, who lived for another ${spanText(sim, span).replace(/^an? /, '')}${since ? `, had ${since} in that time` : ''} and ${rec.deathCause ? DIED[rec.deathCause] : 'died'} on ${day(rec.deathTick)}.`;
     acts.push({ tick, weight: 24 + Math.min(14, 4 * kids), text });
   }
   if (healed.length > 3) {
@@ -622,8 +624,9 @@ export function headlineNow(sim: Simulation): string {
   // a meteor of the user's own is the news, also when the log has said since what became of those it hit
   const blows = beats.filter((b) => b.you && b.kind === 'meteor' && (b.dead ?? 0) > 0 && b.tick >= sim.state.tick - day / 2);
   const last = blows[blows.length - 1];
-  // unless everybody is gone or the user did something greater since
-  if (last && r.n.now > 0 && !beats.some((b) => b.you && b.tick > last.tick && b.weight > last.weight)) return `I dropped ${blows.length === 1 ? 'a meteor' : `${count(blows.length)} meteors`}: ${fmtInt(blows.reduce((a, b) => a + (b.dead ?? 0), 0))} killed.`;
+  const over = r.n.now === 0;
+  // unless the others died of something else, or the user did something greater since
+  if (last && (!over || lastOnes(r).tick - last.tick <= 1) && !beats.some((b) => b.you && b.tick > last.tick && b.weight > last.weight)) return `I dropped ${blows.length === 1 ? 'a meteor' : `${count(blows.length)} meteors`}: ${fmtInt(blows.reduce((a, b) => a + (b.dead ?? 0), 0))} killed.${over ? ' Nobody is left.' : ''}`;
   const news = beats
     .filter((b) => !past(b) && b.tick >= sim.state.tick - (/^The first child\b/.test(b.text) ? 0.5 : b.weight >= 40 ? 3 : 1) * day && (b.you || b.weight >= 24))
     .sort((a, b) => b.tick - a.tick || b.weight - a.weight)[0];
@@ -710,7 +713,7 @@ export function linkNote(s: WorldStory, link: RunLink | null): string {
   const did = s.you.some((t) => !/^(You changed nothing|Your goal was to)\b/.test(t));
   const own = s.startedWith !== null;
   if (link && !link.short) {
-    const what = [...(own ? ['its settings'] : []), ...(link.changes ? [`your ${plural(link.changes, 'change')}`] : [])];
+    const what = [...(own ? ['its settings'] : []), ...(link.changes ? [link.changes === 1 ? 'your change' : `your ${fmtInt(link.changes)} changes`] : [])];
     return what.length ? `, with ${listOf(what)}` : '';
   }
   const without = [...(own ? ['its settings'] : []), ...(did ? ['what you did'] : [])];

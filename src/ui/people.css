@@ -243,6 +243,7 @@
   flex: 0 1 auto;
   flex-wrap: wrap;
   gap: 1px;
+  min-width: min-content; /* never narrower than the longer of the two */
   margin-left: -1px;
   border: 1px solid var(--border-2);
   border-radius: 0 var(--r) var(--r) 0;
@@ -282,6 +283,26 @@
 }
 @media (pointer: coarse) {
   .stop-ways button {
+    min-height: 44px;
+  }
+}
+
+/* the search in Events: whoever has the searched text in their name, above the events */
+.ev-names[hidden] {
+  display: none;
+}
+.ev-names .find-item {
+  padding-block: 4px;
+}
+.ev-who {
+  min-width: 0;
+  color: var(--muted);
+}
+.ev-names .link {
+  min-height: 28px;
+}
+@media (pointer: coarse) {
+  .ev-names .link {
     min-height: 44px;
   }
 }

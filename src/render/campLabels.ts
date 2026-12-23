@@ -7,6 +7,7 @@
  */
 import type { Simulation } from '../sim/simulation';
 import type { Tribe } from '../sim/types';
+import { ACTION_LABEL_ZOOM } from './agents';
 import { PAL, drawTribeMark } from './colors';
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -17,7 +18,7 @@ const PAD = 3;
 /** Below this zoom (a small map showing the whole world) names are written one size smaller. */
 const SMALL_ZOOM = 0.45;
 /** From this zoom on a second line tells the food in store. */
-const STORE_ZOOM = 0.9;
+const STORE_ZOOM = ACTION_LABEL_ZOOM;
 
 /** Screen area (CSS px) that belongs to a tribe: its camp, its name or its row in a legend. */
 export interface TribeSpot {

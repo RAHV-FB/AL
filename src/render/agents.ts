@@ -5,6 +5,7 @@
  * fills per bucket: an outline disc and the body. From DETAIL_ZOOM on, every agent gets its
  * own outline (so a crowd stays a pile of distinct bodies) and a few marks: a small snout in the
  * outline colour, a bundle behind it while carrying food and a thin health arc while clearly hurt.
+ * The sick have a bright cross on the body at every zoom.
  * From EYE_ZOOM on two plain eyes look where it is heading; asleep, they are closed. The screen
  * pass adds an action glyph and outlined labels placed where they do not collide.
  * No glows, gradients or additive blending.
@@ -30,6 +31,8 @@ export const ACTION_LABEL_ZOOM = 6;
 /** Names are written while fewer agents than this are on screen (and always from ACTION_LABEL_ZOOM on). */
 export const LABEL_MAX_AGENTS = 120;
 const MAX_LABELS = 160;
+/** Names written in a crowd besides those of the selected creature and the favorites; more when fewer creatures are on screen. */
+const FEW_NAMES = 8;
 /** Smallest drawn body radius (CSS px): the whole-map view keeps every creature a visible dot. */
 export const MIN_DOT_PX = 2.4;
 /** Outline of a small dot (CSS px). */
@@ -43,8 +46,8 @@ export function smallMap(zoom: number): number {
 /** Health fraction below which an agent gets a health arc at close zoom. */
 const HURT = 0.75;
 
-/** Colour of the ring around infected agents: pale yellow-green, on a dark band that sets it off from yellow and green tribes. */
-export const INFECTED_COLOR = '#e2e886';
+/** Color of the cross on the sick: a strong yellow-green, with a dark rim that sets it off from yellow and green tribes. */
+export const SICK_COLOR = '#eaff3b';
 
 /** What an agent is doing, in two or three plain words (map labels, and the box "Following Kal: storing food"). */
 export const ACTION_TEXT: Record<ActionKind, string> = {
@@ -306,8 +309,8 @@ export class AgentPainter {
     return -1;
   }
 
-  /** World-space pass (ctx in world units). `diseaseMode` thickens the infected rings. */
-  draw(ctx: CanvasRenderingContext2D, sim: Simulation, zoom: number, diseaseMode: boolean): void {
+  /** World-space pass (ctx in world units). */
+  draw(ctx: CanvasRenderingContext2D, sim: Simulation, zoom: number): void {
     const n = this.visN;
     if (!n) return;
     const agents = sim.state.agents;
@@ -343,6 +346,13 @@ export class AgentPainter {
         }
         ctx.fill();
       }
+      // the crosses of the sick on top of all dots, larger than the smallest ones
+      for (const rim of [1.2 * px, 0]) {
+        ctx.beginPath();
+        for (let k = 0; k < n; k++) if (agents[vis[k]].infection > 0) addCross(ctx, xs[k], ys[k], rad[k], px, rim);
+        ctx.fillStyle = rim ? PAL.ink : SICK_COLOR;
+        ctx.fill();
+      }
     } else {
       this.drawLoads(ctx, agents, px);
       const eyes = zoom >= EYE_ZOOM;
@@ -376,6 +386,16 @@ export class AgentPainter {
           ctx.arc(x, y, r - half, 0, TAU);
           ctx.fillStyle = fill;
           ctx.fill();
+          if (agents[vis[k]].infection > 0) {
+            // on its body, before the next one covers it, and set back from the eyes
+            const back = eyes ? r * 0.22 : 0;
+            for (const rim of [1.5 * px, 0]) {
+              ctx.beginPath();
+              addCross(ctx, x - c * back, y - sn * back, r, px, rim);
+              ctx.fillStyle = rim ? PAL.ink : SICK_COLOR;
+              ctx.fill();
+            }
+          }
           ctx.beginPath();
           if (eyes) addEyes(ctx, x, y, c, sn, r, px, agents[vis[k]].action === 'rest');
         }
@@ -386,30 +406,6 @@ export class AgentPainter {
       this.healthArcs(ctx, agents, zoom);
     }
 
-    // infected agents: a pale ring on a dark band, broken into dashes up close (a solid gold one means selected)
-    ctx.beginPath();
-    let sick = false;
-    const gap = (detail ? 4.2 : 1.6) * px;
-    for (let k = 0; k < n; k++) {
-      const a = agents[vis[k]];
-      if (!(a.infection > 0)) continue;
-      sick = true;
-      const r = rad[k] * (detail ? 1 : 1.12) + gap;
-      ctx.moveTo(xs[k] + r, ys[k]);
-      ctx.arc(xs[k], ys[k], r, 0, TAU);
-    }
-    if (sick) {
-      const lw = (detail ? 2 : 1.4) + (diseaseMode ? 0.6 : 0);
-      ctx.lineCap = 'butt';
-      ctx.strokeStyle = PAL.ink;
-      ctx.lineWidth = (lw + 1.8) * px;
-      ctx.stroke();
-      ctx.strokeStyle = INFECTED_COLOR;
-      ctx.lineWidth = lw * px;
-      if (detail) ctx.setLineDash([4 * px, 2.6 * px]);
-      ctx.stroke();
-      ctx.setLineDash(NO_DASH);
-    }
   }
 
   /**
@@ -523,10 +519,14 @@ export class AgentPainter {
     const lname = this.lname;
     const lact = this.lact;
     for (const v of huts) boxes.push(v);
+    const stars = sim.state.favorites ?? [];
     let m = 0;
-    for (let k = 0; k < n && m < MAX_LABELS; k++) {
+    // favorites first, then the others where a name covers nobody: everyone in the open, a few in a crowd
+    let few = Math.max(FEW_NAMES, 4 * FEW_NAMES - n);
+    for (let i = 0; i < 2 * n && m < MAX_LABELS && few > 0; i++) {
+      const k = i % n;
       const a = agents[this.vis[k]];
-      if (a.id === selId) continue;
+      if (a.id === selId || stars.includes(a.id) !== i < n) continue;
       const sx = (this.xs[k] - camX) * zoom + hx;
       const sy = (this.ys[k] - camY) * zoom + hy;
       if (sx < -40 || sx > vw + 40 || sy < -20 || sy > vh + 20) continue;
@@ -544,8 +544,9 @@ export class AgentPainter {
       const bx1 = sx + half;
       const by0 = ty - 1;
       const by1 = ty + (act ? 27 : 14);
-      if (overlaps(boxes, bx0, by0, bx1, by1)) continue;
+      if (overlaps(boxes, bx0, by0, bx1, by1) || (i >= n && this.coversOther(k, zoom, hx - camX * zoom, hy - camY * zoom, bx0, by0, bx1, by1))) continue;
       boxes.push(bx0, by0, bx1, by1);
+      if (i >= n) few--;
       lx[m] = sx;
       ly[m] = ty;
       lname[m] = name;
@@ -613,6 +614,20 @@ export class AgentPainter {
     this.labelsDrawn++;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
+  }
+
+  /** Whether a box on screen lies over the body of a creature other than the `k`th on screen; `ox`, `oy`: where the corner of the world is. */
+  private coversOther(k: number, zoom: number, ox: number, oy: number, x0: number, y0: number, x1: number, y1: number): boolean {
+    for (let j = 0; j < this.visN; j++) {
+      if (j === k) continue;
+      const x = this.xs[j] * zoom + ox;
+      const y = this.ys[j] * zoom + oy;
+      const r = this.rad[j] * zoom * 0.85; // a touch is fine
+      const dx = Math.max(x0 - x, 0, x - x1);
+      const dy = Math.max(y0 - y, 0, y - y1);
+      if (dx * dx + dy * dy < r * r) return true;
+    }
+    return false;
   }
 
   /**
@@ -725,6 +740,17 @@ export class AgentPainter {
       ctx.stroke(mate);
     }
   }
+}
+
+/**
+ * Add the upright cross of a sick creature to the current path, `rim` wider on every side. A cross and not a ring: the
+ * selected one has a ring, the dark tribes a light edge, and to weak eyes every rim is the same.
+ */
+function addCross(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, px: number, rim: number): void {
+  const long = Math.max(r * 0.6, 4.5 * px) + rim;
+  const half = Math.max(r * 0.2, 1.5 * px) + rim;
+  ctx.rect(x - long, y - half, 2 * long, 2 * half);
+  ctx.rect(x - half, y - long, 2 * half, 2 * long);
 }
 
 /**

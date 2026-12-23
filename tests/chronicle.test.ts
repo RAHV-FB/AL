@@ -16,7 +16,7 @@ import { G, GENE_COUNT, NONE, type Agent, type DeathCause, type StatsSample } fr
 function fake() {
   const log: { category: string; message: string; tick: number }[] = [];
   const sim = {
-    config: { dayLength: 600 },
+    config: { dayLength: 600, maxAgents: 2000 },
     lineageById: new Map(),
     state: {
       tick: 0,
@@ -75,6 +75,20 @@ describe('daily entries', () => {
     w.sampleAt(300, { births: 100, added: 200, deaths: { old_age: 1 } });
     w.sampleAt(600, { births: 103, deaths: { starvation: 2 } });
     expect(w.said(/^The first day/)).toEqual(['The first day: 203 born, 200 added, 3 died (2 of hunger, 1 of old age). Population from 150 to 550 (+400).']);
+  });
+
+  it('say when the world is full, which is why few are born', () => {
+    const w = fake();
+    w.sim.config.maxAgents = 100;
+    w.founders(90);
+    w.sampleAt(600, { births: 12, deaths: { old_age: 2 } });
+    w.sampleAt(1200, { births: 3, deaths: { old_age: 3 } });
+    w.sampleAt(1800, { births: 1, deaths: { old_age: 4 } });
+    expect(w.said(/^The /)).toEqual([
+      'The first day: 12 born, 2 died of old age. Population from 90 to 100 (+10): that is the limit.',
+      'The past day: 3 born, 3 died of old age. Population still 100: that is the limit.',
+      'The past day: 1 born, 4 died of old age. Population from 100 to 97 (-3).',
+    ]);
   });
 
   it('cover several days after two weeks, unless much changes, and still add up', () => {

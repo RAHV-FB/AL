@@ -3,14 +3,15 @@
 // before the action as if the user had done nothing since. On demand only: it costs a second processor core.
 import { DISASTER_INFO } from '../sim/disasters';
 import type { Simulation } from '../sim/simulation';
-import type { SimState, StatsSample } from '../sim/types';
+import type { InterventionRecord, SimState, StatsSample } from '../sim/types';
 import { usingPointer } from './a11y';
-import { clockOfDayPos, clockOfTick, dayPosOfTick, dayTickLabel, dayTicks } from './analytics';
+import { clockOfDayPos, clockOfTick, dayOfTick, dayPosOfTick, dayTickLabel, dayTicks } from './analytics';
 import { COLORS, LineChart } from './charts';
-import { compareRows, compareRuns, geneVerdict, verdict } from './compare';
-import { fill, fmtInt, h, icon } from './dom';
-import { inSentence, type RestorePoint } from './history';
-import { countActions } from './replay';
+import { compareRows, compareRuns, geneVerdict, verdict, whatYouDid, whenYouDid, type TribeWho } from './compare';
+import { fill, fmtInt, h, icon, plural } from './dom';
+import type { RestorePoint } from './history';
+import { changesMade } from './link';
+import { samplesNow } from './samples';
 import TwinWorker from './twin.worker?worker&inline';
 import type { TwinReport, TwinRequest } from './twin.worker';
 
@@ -19,21 +20,28 @@ export interface TwinCard {
   /** Where the running comparison parted from the run on screen (null: none is running). */
   readonly point: RestorePoint | null;
   /**
-   * Offer to compare the user's latest action (null: nothing to offer), and, when the world on screen is a branch
-   * of a run (History.branchPoint), that run as it was: its state does again what the user did later in it.
+   * Offer to compare what the user did last (History.momentOf; null: nothing to offer), and, when the world on screen
+   * is a branch of a run (History.branchPoint), that run as it was: its state does again what the user did later in it.
    */
-  offer(p: RestorePoint | null, branch: RestorePoint | null): void;
+  offer(p: RestorePoint | null, branch: RestorePoint | null, sim: Simulation): void;
   /** Call now and then while the Overview shows: keeps the twin going and repaints the numbers. */
   update(sim: Simulation): void;
   stop(): void;
 }
 
-/** "your meteor", "what you did" */
-function whatText(p: RestorePoint, more: boolean): string {
-  if (more) return 'what you did';
-  const l = p.label;
-  const named = !Object.values(DISASTER_INFO).some((d) => d.label === l);
-  return named ? 'that' : `your ${l.toLowerCase()}`;
+const doneBy = (s: SimState): number => s.interventionLog.length + (s.interventionLogDropped ?? 0);
+
+/**
+ * What the world on screen has and the other one has not: everything done since they parted, but for what the other
+ * world does again as well (the rest of a link's or a repeated run's changes). `kept`: how many things done before are
+ * in both.
+ */
+function leftOut(sim: Simulation, p: RestorePoint): { log: InterventionRecord[]; kept: number } {
+  const { interventionLog, interventionLogDropped: gone = 0 } = sim.state;
+  const again = new Set(p.state.pendingReplay?.map((r) => JSON.stringify(r)));
+  const from = Math.max(0, doneBy(p.state) - gone);
+  const log = interventionLog.slice(from).filter((r) => !again.has(JSON.stringify(r)));
+  return { log, kept: changesMade(interventionLog.slice(0, interventionLog.length - log.length)).length };
 }
 
 /** Said when the browser gives no reason (strict settings, or a page opened from the disk in some browsers). */
@@ -46,12 +54,15 @@ export const threadError = (e: { message?: string }, worked: boolean): string =>
 export function createTwinCard(onError: (message: string) => void): TwinCard {
   const el = h('section', { class: 'an-block twin', style: 'display:none', 'aria-label': 'Compare with a world without your action' });
   let offered: RestorePoint | null = null;
+  let offeredWhat = '';
   let branch: RestorePoint | null = null;
   let point: RestorePoint | null = null;
   let worker: Worker | null = null;
   let samples: StatsSample[] = [];
-  let names = new Map<number, string>();
+  let now: StatsSample | undefined; // the other world at twinTick
+  let tribes: TribeWho[] = [];
   let twinTick = 0;
+  let offerKey = '';
   let asked = 0;
   let painted = '';
   let latest: Simulation | null = null;
@@ -84,7 +95,7 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
       h('h3', { class: 'an-h' }, 'Did it matter?'),
       b ? h('p', { class: 'twin-note' }, 'You are in a new branch of your run. The run as it was can go on beside it, so you see where they part.') : null,
       b ? go(b, 'Compare with my run as it was') : null,
-      p !== b ? h('p', { class: 'twin-note' }, `Your latest change: ${inSentence(p.label)}. A second copy of this world can go on without it, so you see what it changed.`) : null,
+      p !== b ? h('p', { class: 'twin-note' }, `A second copy of this world can go on without ${offeredWhat}, so you see the difference.`) : null,
       p !== b ? go(p, 'Compare with a world without it') : null,
     );
   };
@@ -94,6 +105,8 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     worker = null;
     point = null;
     samples = [];
+    now = undefined;
+    tribes = [];
     painted = '';
     chart?.destroy();
     chart = null;
@@ -121,7 +134,8 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
       worked = true;
       twinTick = e.data.tick;
       samples.push(...e.data.samples);
-      names = new Map(e.data.tribes);
+      now = e.data.now;
+      tribes = e.data.tribes;
       if (latest) paint(latest);
     };
     w.onerror = (e) => {
@@ -153,22 +167,22 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
   const paint = (sim: Simulation) => {
     if (!point) return;
     const from = point.tick;
-    // did anything else after the action? then the twin is a world without all of it
-    // (counted from the point on, not by the clock: what was done just before it at the same tick is in both worlds)
-    const done = (s: SimState) => s.interventionLog.length + (s.interventionLogDropped ?? 0);
-    const log = sim.state.interventionLog;
-    const more = countActions(log.slice(Math.max(0, log.length - (done(sim.state) - done(point.state))))) > 1;
     const run = point.watched !== 0; // the other world is the user's own run
-    const what = run ? '' : whatText(point, more);
     const [here, there] = run ? ['This branch', 'Your run'] : ['This world', 'Without'];
-    const c = compareRuns(sim.state.stats.samples, samples, from);
+    // both worlds at this very moment, not at the last sample: time may stand still while somebody is removed
+    const at0 = now?.tick ?? Infinity;
+    const c = compareRuns(samplesNow(sim), now ? [...samples.filter((s) => s.tick < at0), now] : samples, from);
     const lag = sim.tick - twinTick;
-    const key = `${c?.tick ?? -1}:${twinTick}:${more}`;
+    const key = `${c?.tick ?? -1}:${twinTick}:${doneBy(sim.state)}:${c ? [c.with.population, c.with.births, c.with.deaths, c.without.population] : ''}`;
     if (key === painted) return;
     painted = key;
-    title.textContent = run ? 'Your run as it was' : what === 'that' ? 'Without your change' : `Without ${what}`;
+    // everything the user did since is left out, not only the first of it
+    const { log, kept } = leftOut(sim, point);
+    const thing = run ? '' : whatYouDid(log, c ? c.with.added - c.without.added : Infinity);
+    const what = run ? '' : `${thing}${whenYouDid(log, (t) => dayOfTick(sim, t))}`;
+    title.textContent = run ? 'Your run as it was' : `Without ${thing}`;
     const at = clockOfTick(sim, Math.max(0, from - 1)).replace(/^Day/, 'day');
-    about.textContent = `${run ? `Both are the same up to ${at}. In your run, what you did after that happens as it did` : `The other world is the same up to ${at}, and nobody touches it after that`}. Chance plays a part too: the longer both run, the more small things differ.`;
+    about.textContent = `${run ? `Both are the same up to ${at}. In your run, what you did after that happens as it did` : `The other world is the same up to ${at}, and nobody touches it after that`}.${!run && kept ? ` ${kept === 1 ? 'The one change' : `The ${plural(kept, 'change')}`} made before that ${kept === 1 ? 'is' : 'are'} in both worlds.` : ''} Chance plays a part too: the longer both run, the more small things differ.`;
     const behind = c !== null && lag > 90;
     const text = !c ? 'The other world is being set up. Let time run to see the difference.' : behind ? 'The other world is catching up.' : '';
     if (stateText.textContent !== text) stateText.textContent = text;
@@ -183,14 +197,14 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     line.textContent = verdict(c, what);
     genes.textContent = geneVerdict(c);
     genes.style.display = genes.textContent ? '' : 'none';
-    const tribe = (id: number) => sim.state.tribes.find((t) => t.id === id)?.name ?? names.get(id) ?? 'Another tribe';
+    const cell = (n: number | null) => h('td', { class: n === null ? 'twin-none' : '' }, n === null ? 'not there' : fmtInt(n));
     fill(
       table,
       h('thead', null, h('tr', null, h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'What')), h('th', { scope: 'col', class: 'twin-a' }, here), h('th', { scope: 'col', class: 'twin-b' }, there))),
       h(
         'tbody',
         null,
-        ...compareRows(c, tribe).map((r) => h('tr', null, h('th', { scope: 'row' }, r.label), h('td', null, fmtInt(r.with)), h('td', null, fmtInt(r.without)))),
+        ...compareRows(c, sim.state.tribes, tribes).map((r) => h('tr', null, h('th', { scope: 'row' }, r.label), cell(r.with), cell(r.without))),
       ),
     );
     chart?.setData(
@@ -201,7 +215,7 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
           { name: here, color: COLORS.sage, values: c.popWith, width: 2 },
         ],
       },
-      `${c.tick}`,
+      `${c.tick}:${c.with.population}`,
     );
   };
 
@@ -220,10 +234,14 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     get point() {
       return worker ? point : null;
     },
-    offer(p, b) {
-      if (p?.id === offered?.id && b?.id === branch?.id) return;
+    offer(p, b, sim) {
+      const key = `${p?.id}:${b?.id}:${doneBy(sim.state)}`;
+      if (key === offerKey) return;
+      offerKey = key;
       offered = p;
       branch = b;
+      const log = p ? leftOut(sim, p).log : [];
+      offeredWhat = `${whatYouDid(log)}${whenYouDid(log, (t) => dayOfTick(sim, t))}`;
       paintOffer();
     },
     update,
