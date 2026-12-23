@@ -3493,6 +3493,8 @@ try {
         return { n: s.state.agents.length, oldest: by((a) => a.age), hungry: s.state.agents.filter((a) => a.food <= 0.65 * a.traits.maxFood).length, name: s.state.agents[7].name };
       });
       const list = () => ev(() => ({ hint: document.querySelector('.find .find-note')?.textContent, count: document.querySelector('.find .find-count span').textContent, first: document.querySelector('.find ul[aria-label="Creatures"] .find-name')?.textContent, rows: document.querySelectorAll('.find ul[aria-label="Creatures"] li').length, records: [...document.querySelectorAll('.find-records .find-label')].filter((e) => window.__ui.visible(e)).map((e) => e.textContent) }));
+      // (the list is written with the panels, a few times a second)
+      await page.waitForFunction((n) => document.querySelector('.find .find-count span')?.textContent === `${n} creatures.`, want.n, { timeout: 3000 }).catch(() => {});
       const all = await list();
       assert(all.hint === 'Click one on the map, press N, or look for one here.' && all.count === `${want.n} creatures.` && all.first === want.oldest && all.rows === Math.min(50, want.n) && all.records[0] === 'Longest life', JSON.stringify(all));
       await page.locator('.find select[aria-label="Which creatures"]').selectOption('hungry');
