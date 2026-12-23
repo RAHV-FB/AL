@@ -8,7 +8,7 @@ import { deserializeState, loadFailure, MAX_SAVE_CHARS, saveFileName, serializeS
 import type { Agent, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType, Tribe } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
-import { DETAIL_ZOOM } from '../render/agents';
+import { DETAIL_ZOOM, actionText } from '../render/agents';
 import { geneLayerIndex, isColorMarker } from '../render/geneLayer';
 import { ageDays } from '../sim/logtext';
 import { GENE_WORDS } from '../sim/words';
@@ -16,7 +16,7 @@ import { GENES, NONE, type GeneName, type TribeId } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
 import { clockOfTick, createAnalyticsPanel, dayOfTick, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
-import { createInspector, describeAction, doingShort, nowLines, type Inspector, type InspectorHandlers } from './inspector';
+import { createInspector, describeAction, nowLines, type Inspector, type InspectorHandlers } from './inspector';
 import type { NameOpener } from './namelinks';
 import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
@@ -2444,7 +2444,7 @@ export class App {
     }
     // while time runs a word stays long enough to be read; standing still, it says what the panel says
     const now = performance.now();
-    const doing = doingShort(a);
+    const doing = actionText(a).toLowerCase(); // the words of the label under its name
     const who = `${a.id} ${a.name}`;
     if (who === this.chip.who && (doing === this.chip.doing || (this.running && now - this.chip.at < 1500))) return;
     this.chip = { who, doing, at: now };

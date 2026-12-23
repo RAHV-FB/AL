@@ -49,22 +49,22 @@ const HURT = 0.75;
 /** Color of the cross on the sick: a strong yellow-green, with a dark rim that sets it off from yellow and green tribes. */
 export const SICK_COLOR = '#eaff3b';
 
-/** What an agent is doing, in plain words (map labels). */
+/** What an agent is doing, in two or three plain words (map labels, and the box "Following Kal: storing food"). */
 export const ACTION_TEXT: Record<ActionKind, string> = {
   idle: 'Idling',
   wander: 'Wandering',
   explore: 'Exploring',
-  forage: 'Foraging',
+  forage: 'Looking for food',
   eat: 'Eating',
   rest: 'Resting',
   flee: 'Fleeing',
-  attack: 'Attacking',
+  attack: 'Fighting',
   share: 'Sharing food',
   mate: 'Courting',
   socialize: 'Socializing',
-  gohome: 'Heading home',
+  gohome: 'Going home',
   deposit: 'Storing food',
-  withdraw: 'Taking from store',
+  withdraw: 'Taking food',
 };
 
 /** Action label, naming the journey while an agent walks on a raid or a migration. */
