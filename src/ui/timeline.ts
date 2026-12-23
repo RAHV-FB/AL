@@ -324,7 +324,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
     });
     fill(shapes, ...buttons.map((x) => x.b));
     const kinds = MARK_KINDS.filter((k) => marks.some((m) => m.kind === k));
-    fill(key, ...kinds.map((k) => h('span', null, markIcon(k), MARK_LABELS[k])), h('span', null, h('i', { class: 'tl-dot' }), 'kept moment, reached at once'));
+    fill(key, ...kinds.map((k) => h('span', null, markIcon(k), MARK_LABELS[k])), h('span', null, h('i', { class: 'tl-dot' }), 'a moment that opens at once'));
   };
 
   const paintAxis = () => {
