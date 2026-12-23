@@ -216,7 +216,7 @@ Hover over a control to see what it does, or press `H` for Help: what the map sh
 | `0` | Show the whole map |
 | `N`, `Shift`+`N` | Select the creature nearest the center of the map, then the next one out from there; `Shift`+`N` goes back. With a brush tool the creature also comes to the middle of the map, under the circle |
 | `Enter` (Inspect) | Open the selected creature in the Creature tab and move keyboard focus there (selects the nearest creature if none is selected) |
-| `Enter` (any other tool) | Use the tool in the middle of the map, where its circle shows; hold it to keep a brush painting, and move the map with the arrow keys meanwhile. One hold is one action for Undo |
+| `Enter` (any other tool) | Use the tool in the middle of the map, where its circle shows; hold it to keep a brush painting, and move the map with the arrow keys meanwhile. One hold is one action for Undo. For a wall or other ground nothing needs to be held: `Enter` starts a line, the arrow keys draw it, `Enter` ends it and `Esc` takes it back |
 | `Enter`, `Shift`+`Enter` (Heal or kill) | Heal or kill the selected creature, or the ringed one nearest the middle of the map |
 | `F` | Follow the selected creature (press again to stop) |
 | `[` `]` | Shrink or grow the brush |

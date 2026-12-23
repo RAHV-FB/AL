@@ -413,7 +413,7 @@ export function wallText(sim: Simulation, tiles: ReadonlySet<number>, was: Roll)
   let most: Agent[] = [];
   for (const list of behind.values()) if (list.length > most.length) most = list;
   const tribe = most.length ? aliveTribe(sim, most[0].tribeId) : undefined;
-  if (!tribe) return { text: `Your wall is ${fmtInt(long)} ${long === 1 ? 'tile' : 'tiles'} long. No creature can walk through it.${died}`, watch: NONE, named: false };
+  if (!tribe) return { text: `Your wall is ${fmtInt(long)} ${long === 1 ? 'tile' : 'tiles'} long. Creatures have to walk around it.${died}`, watch: NONE, named: false };
   const shut = most.filter((a) => was.get(a.id)?.home && !canGoHome(sim, a));
   if (shut.length) most = shut;
   const named = most.length === 1;

@@ -296,7 +296,7 @@ describe('build a wall', () => {
     const tiles = paint(p.line);
     expect(tiles.size).toBeGreaterThan(20);
     const { text, watch, named } = wallText(sim, tiles, was);
-    if (watch === NONE) expect(text).toMatch(/^Your wall is \d+ tiles long\. No creature can walk through it\./);
+    if (watch === NONE) expect(text).toMatch(/^Your wall is \d+ tiles long\. Creatures have to walk around it\./);
     else {
       const a = sim.getAgent(watch)!;
       if (named) expect(text).toMatch(new RegExp(`^Your wall (went up between|shut) ${a.name} (and|out of) its camp`));
@@ -338,7 +338,7 @@ describe('build a wall', () => {
     expect(Math.floor((i + 6) / width)).toBe(Math.floor(i / width));
     const tiles = newWall(sim, before);
     expect(tiles.size).toBe(7);
-    expect(wallText(sim, tiles, rollCall(sim))).toEqual({ text: 'Your wall is 7 tiles long. No creature can walk through it.', watch: NONE, named: false });
+    expect(wallText(sim, tiles, rollCall(sim))).toEqual({ text: 'Your wall is 7 tiles long. Creatures have to walk around it.', watch: NONE, named: false });
     expect(pastWallText(sim, tiles, NONE)).toBe('');
   });
 });
