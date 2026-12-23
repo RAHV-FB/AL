@@ -10,7 +10,7 @@
  */
 import type { Simulation } from '../sim/simulation';
 import type { ActionKind, Agent } from '../sim/types';
-import { HUE_BUCKETS, PAL, bucketPalette, hueBucket, tribeColor, tribeShade } from './colors';
+import { HUE_BUCKETS, PAL, bucketPalette, hueBucket, tribeColor, tribeOutline } from './colors';
 import { GENE_RAMP, GENE_RAMP_LINE, GENE_STEPS, geneStep } from './geneLayer';
 import { Motion } from './motion';
 
@@ -27,6 +27,8 @@ export const ACTION_LABEL_ZOOM = 6;
 /** Names are written while fewer agents than this are on screen (and always from ACTION_LABEL_ZOOM on). */
 export const LABEL_MAX_AGENTS = 120;
 const MAX_LABELS = 160;
+/** Smallest drawn body radius (CSS px): the whole-map view keeps every creature a visible dot. */
+export const MIN_DOT_PX = 2.4;
 
 /** Health fraction below which an agent gets a health arc at close zoom. */
 const HURT = 0.75;
@@ -157,7 +159,7 @@ export class AgentPainter {
         if (slot.has(t.id)) continue;
         slot.set(t.id, nb);
         fills[nb] = tribeColor(t.hue);
-        lines[nb] = tribeShade(t.hue);
+        lines[nb] = tribeOutline(t.hue);
         nb++;
       }
     }
@@ -176,7 +178,7 @@ export class AgentPainter {
     }
     const counts = this.counts;
     counts.fill(0);
-    const minR = 1.6 / zoom;
+    const minR = MIN_DOT_PX / zoom;
     const at = this.motion.sync(sim);
     const ix0 = x0 + margin;
     const iy0 = y0 + margin;
@@ -235,7 +237,7 @@ export class AgentPainter {
     }
     const counts = this.counts;
     counts.fill(0);
-    const minR = 1.6 / zoom;
+    const minR = MIN_DOT_PX / zoom;
     const at = this.motion.sync(sim);
     let n = 0;
     let on = 0;
@@ -281,8 +283,8 @@ export class AgentPainter {
     ctx.setLineDash(NO_DASH);
 
     if (!detail) {
-      // far and mid zoom: per bucket, a darker outline disc then the body
-      const ow = 0.85 * px;
+      // far and mid zoom: per bucket, an outline disc then the body
+      const ow = 1.1 * px;
       for (let b = 0; b < this.nb; b++) {
         const s = counts[b];
         const e = counts[b + 1];
@@ -334,7 +336,7 @@ export class AgentPainter {
         for (let j = s; j < e; j++) {
           const k = order[j];
           const r = rad[k];
-          ctx.lineWidth = Math.max(px, r * 0.16);
+          ctx.lineWidth = Math.min(2 * px, Math.max(1.2 * px, r * 0.16));
           ctx.beginPath();
           ctx.arc(xs[k], ys[k], r, 0, TAU);
           ctx.fill();
@@ -525,7 +527,7 @@ export class AgentPainter {
     const sx = (at.x(sel) - camX) * zoom + vw / 2;
     const sy = (at.y(sel) - camY) * zoom + vh / 2;
     if (sx < -80 || sx > vw + 80 || sy < -40 || sy > vh + 40) return;
-    const rs = Math.max(1.6, agentRadius(sel) * zoom);
+    const rs = Math.max(MIN_DOT_PX, agentRadius(sel) * zoom);
     ctx.lineJoin = 'round';
     ctx.globalAlpha = 1;
     this.drawSelectedLabel(ctx, sel, sx, sy + rs * 1.1 + 8, zoom >= 1.4);

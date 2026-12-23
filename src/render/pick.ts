@@ -1,7 +1,7 @@
 /**
  * Picking agents under the pointer, measured in screen pixels so the reach is the same at every zoom.
  *
- * A dot is drawn with radius max(1.6 px, agentRadius × zoom) (see AgentPainter.collect), so the gap
+ * A dot is drawn with radius max(MIN_DOT_PX, agentRadius × zoom) (see AgentPainter.collect), so the gap
  * between the pointer and a dot is the distance to that drawn edge (0 when the pointer is on the dot).
  * An agent is pickable when the gap is at most `maxPx` (default PICK_PX). Candidates are ordered by gap,
  * then by distance to the centre, so the dot actually under the pointer wins over a bigger neighbour.
@@ -9,14 +9,11 @@
  */
 import type { Agent } from '../sim/types';
 import type { Camera } from './camera';
-import { agentRadius } from './agents';
+import { MIN_DOT_PX, agentRadius } from './agents';
 import type { Motion } from './motion';
 
 /** Reach of a click or hover beyond a dot's drawn edge, in CSS pixels (independent of zoom). */
 export const PICK_PX = 12;
-
-/** Smallest drawn dot radius in CSS pixels (mirrors AgentPainter.collect). */
-const MIN_DOT_PX = 1.6;
 
 /** Drawn radius of an agent's dot in CSS pixels. */
 export function dotRadiusPx(cam: Camera, a: Agent): number {

@@ -1575,6 +1575,68 @@ try {
       const r1 = await ev(() => ({ r: window.app.settings.radius, z: window.app.camera.targetZoom }));
       assert(r1.r > r0.r && r1.z === r0.z, `${JSON.stringify(r0)} to ${JSON.stringify(r1)}`);
     });
+    await check('an edit while paused shows at once, on the ground, the minimap and the Food layer', async () => {
+      const was = await ev(() => {
+        const app = window.app;
+        const was = { paused: !app.running, overlay: app.view.overlay };
+        app.setPaused(true);
+        app.setOverlay('none');
+        app.settings.radius = 40;
+        return was;
+      });
+      const g = await ev(() => window.__ui.findTerrain(window.__ui.TERRAIN.Grass, 5, undefined, undefined, 50));
+      assert(g, 'no empty grass');
+      const t0 = await tick();
+      const look = () =>
+        ev(({ x, y }) => {
+          const app = window.app;
+          const mean = (c, cx, cy, r) => {
+            const d = c.getContext('2d').getImageData(Math.round(cx - r), Math.round(cy - r), 2 * r, 2 * r).data;
+            const m = [0, 0, 0];
+            for (let i = 0; i < d.length; i++) if (i % 4 < 3) m[i % 4] += (d[i] * 4) / d.length;
+            return m;
+          };
+          const at = app.camera.worldToScreen(x, y);
+          const k = app.renderer.dpr;
+          const mm = app.renderer.minimap;
+          return { map: mean(app.renderer.canvas, at.x * k, at.y * k, 6), mini: mean(mm.c, (x / app.sim.worldW) * mm.pw, (y / app.sim.worldH) * mm.ph, 1) };
+        }, g);
+      const far = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+      /** Use tool `key` on the spot, then wait (at most 3 s) until the map there looks different. */
+      const edit = async (key, from) => {
+        await page.keyboard.press(key);
+        await clickWorld(g.x, g.y, { zoom: 2 });
+        await page.mouse.move(700, 20); // the brush circle is not what is measured
+        let now = await look();
+        for (let i = 0; i < 30 && (far(now.map, from.map) < 15 || (from.mini && far(now.mini, from.mini) < 6)); i++) {
+          await sleep(100);
+          now = await look();
+        }
+        return now;
+      };
+      await ev(({ x, y }) => window.__ui.centre(x, y, 2), g);
+      await page.mouse.move(700, 20);
+      await sleep(300);
+      const grass = await look();
+      const bare = await edit('5', grass);
+      await ev(() => window.app.setOverlay('food'));
+      await sleep(300);
+      const layerBare = await look();
+      const layerFed = await edit('4', { map: layerBare.map });
+      const t1 = await tick();
+      await ev((was) => {
+        const app = window.app;
+        app.setOverlay(was.overlay);
+        app.setTool('inspect');
+        app.setPaused(was.paused);
+      }, was);
+      const d = { ground: far(grass.map, bare.map), minimap: far(grass.mini, bare.mini), layer: far(layerBare.map, layerFed.map) };
+      assert(t1 === t0, `the clock moved from ${t0} to ${t1}`);
+      assert(d.ground >= 15 && d.minimap >= 6 && d.layer >= 15, `color change after the edit: ${JSON.stringify(d)}`);
+      return Object.entries(d)
+        .map(([k, v]) => `${k} ${v.toFixed(0)}`)
+        .join(', ');
+    });
   });
 
   // =================================================================== disasters on the whole map
@@ -1824,6 +1886,24 @@ try {
       assert(off.lines === 0 && (!off.legend || off.h < on.h - 30), `with Connections off: ${off.lines} lines, legend ${off.legend} (${off.h} px tall, ${on.h} px with connections)`);
       assert(far.z >= 2.5 || far.lines === 0, `${far.lines} lines drawn with nobody selected at zoom ${far.z.toFixed(2)}`);
       return `${on.lines} lines at ${t}`;
+    });
+    await check('tribe names and marker shapes show on the whole map', async () => {
+      const r = await ev(() => {
+        const a = window.app;
+        a.view.showCamps = true;
+        a.fitWorld();
+        a.renderer.render(a.sim, a.view, 987654);
+        const R = a.renderer;
+        const living = a.sim.state.tribes.filter((t) => t.extinctTick === -1);
+        const named = new Set();
+        const seen = new Set();
+        for (const s of R.campLabels.spots) (seen.has(s.id) ? named : seen).add(s.id);
+        const at = living.map((t) => { const p = R.camera.worldToScreen(t.homeX, t.homeY); return R.tribeAt(p.x, p.y) >= 0; });
+        return { z: R.camera.zoom, living: living.length, camps: seen.size, named: named.size, found: at.filter(Boolean).length };
+      });
+      assert(r.camps === r.living && r.found === r.living, `${r.camps} camps drawn, ${r.found} found under the pointer, of ${r.living} tribes`);
+      assert(r.named >= Math.min(r.living, 6), `only ${r.named} of ${r.living} tribes have their name on the map at zoom ${r.z.toFixed(2)}`);
+      return `${r.named} of ${r.living} named at zoom ${r.z.toFixed(2)}`;
     });
     await check('minimap click moves the camera there', async () => {
       const mm = await ev(() => ({ ...window.app.renderer.minimapRect, c: window.__ui.canvasRect(), W: window.app.sim.worldW, H: window.app.sim.worldH }));

@@ -15,7 +15,7 @@ function setup(ticks = 60, view: Partial<ViewOptions> = {}) {
   sim.run(ticks);
   renderer.resize();
   renderer.camera.setWorld(sim.worldW, sim.worldH);
-  renderer.camera.fit();
+  renderer.camera.fit(sim.worldW, sim.worldH);
   const v = { ...VIEW, ...view };
   let t = 1000;
   /** `n` frames at 60 Hz. */

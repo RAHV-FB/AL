@@ -53,16 +53,19 @@ const RAMP = {
     [0.6, 160, 170, 76, 165],
     [1, 138, 154, 58, 215],
   ]),
-  // rust where growth is suppressed, green where it is boosted
+  // dark orange where growth is held back, light blue where it is boosted: apart for every kind of colour
+  // vision, and in lightness too (darker is slower, lighter is faster)
   climateDown: makeRamp([
-    [0, 207, 91, 69, 0],
-    [0.1, 207, 91, 69, 70],
-    [1, 190, 70, 52, 190],
+    [0, 214, 128, 52, 0],
+    [0.4, 214, 128, 52, 225],
+    [0.8, 150, 60, 14, 235],
+    [1, 134, 50, 10, 238],
   ]),
   climateUp: makeRamp([
-    [0, 120, 168, 96, 0],
-    [0.1, 120, 168, 96, 70],
-    [1, 84, 150, 78, 190],
+    [0, 126, 178, 214, 0],
+    [0.4, 126, 178, 214, 225],
+    [0.8, 196, 230, 250, 235],
+    [1, 210, 238, 252, 238],
   ]),
 };
 
@@ -472,19 +475,20 @@ export class OverlayLayer {
     // the scale as five flat steps
     const bw = w - pad * 2;
     const by = y + 28;
-    const steps = 5;
+    const colors = legendSteps(kind);
+    const steps = colors.length;
     for (let s = 0; s < steps; s++) {
-      const t = (s + 0.5) / steps;
       const sx = x + pad + Math.round((s * bw) / steps);
       const ex = x + pad + Math.round(((s + 1) * bw) / steps);
-      if (kind === 'climate' && s === 2) {
+      const color = colors[s];
+      if (!color) {
         // normal regrowth has no colour on the map: an empty box
         ctx.strokeStyle = C_BORDER;
         ctx.lineWidth = 1;
         ctx.strokeRect(sx + 0.5, by + 0.5, ex - sx - 1, 7);
         continue;
       }
-      ctx.fillStyle = stepColor(spec.ramp, t);
+      ctx.fillStyle = color;
       ctx.fillRect(sx, by, ex - sx, 8);
     }
     ctx.font = `11px ${FONT}`;
@@ -503,21 +507,12 @@ export class OverlayLayer {
   }
 }
 
-/** Opaque colour of a ramp at t (climate: rust below the middle, green above). */
-function stepColor(ramp: Ramp | null, t: number): string {
-  let lut: Ramp;
-  let v: number;
-  if (ramp) {
-    lut = ramp;
-    v = t;
-  } else {
-    const u = t * 2 - 1;
-    if (Math.abs(u) < 0.25) return '#6e6a5e';
-    lut = u < 0 ? RAMP.climateDown : RAMP.climateUp;
-    v = Math.abs(u);
-  }
-  const li = Math.max(0, Math.min(255, Math.round(v * 255))) * 4;
-  return `rgb(${lut[li]},${lut[li + 1]},${lut[li + 2]})`;
+/** The five colours of a layer's scale from low to high, as its legend shows them (null: no colour on the map). */
+export function legendSteps(kind: keyof typeof LEGENDS): (string | null)[] {
+  const css = (lut: Ramp, o: number): string => `rgb(${lut[o]},${lut[o + 1]},${lut[o + 2]})`;
+  const { ramp } = LEGENDS[kind];
+  if (ramp) return CLASS_OFS.map((o) => css(ramp, o));
+  return [css(RAMP.climateDown, CLIMATE_STRONG), css(RAMP.climateDown, CLIMATE_MILD), null, css(RAMP.climateUp, CLIMATE_MILD), css(RAMP.climateUp, CLIMATE_STRONG)];
 }
 
 function clip(s: string, n: number): string {

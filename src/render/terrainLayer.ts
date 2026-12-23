@@ -161,6 +161,9 @@ const C_ROCK_HIGH: RGB = [156, 151, 142];
 const C_WALL: RGB = [98, 92, 84];
 const C_DRY: RGB = [150, 133, 98];
 
+/** Ground creatures walk on, every season: marks on the map must stand out on each (tests/map-colors.test.ts). */
+export const GROUND_COLORS: readonly RGB[] = [...SEASONS.flatMap((s) => [s.grass, s.grassBare, s.forest, s.forestBare]), C_SAND];
+
 const CSS_SHORE = 'rgba(178,204,216,0.9)';
 const CSS_SAND_DARK = 'rgb(160,143,104)';
 const CSS_SAND_LIGHT = 'rgb(206,192,154)';
