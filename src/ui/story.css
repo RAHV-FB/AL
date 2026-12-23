@@ -124,6 +124,7 @@
   .story .toasts { left: 10px; right: 10px; bottom: calc(68px + env(safe-area-inset-bottom)); }
   .paper { padding: 26px 20px 40px; }
   .paper h2 { font-size: 32px; }
+  .paper-moment h2 { font-size: 25px; }
   .paper-lead { font-size: 19px; }
   .paper-figure { margin: 22px -20px 0 !important; }
   .paper-figure figcaption { padding: 8px 20px 0; }

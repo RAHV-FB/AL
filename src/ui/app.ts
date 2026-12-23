@@ -324,7 +324,7 @@ export class App {
   /** The day of the last tick, as the clock counts it. */
   private today = 1;
   /** What the "Paused" label on the map says when it was not the user who paused (null), and its button. `at`: the events of this tick are told by it. */
-  private stopped: { text: string; go?: { label: string; run: () => void }; at?: number } | null = null;
+  private stopped: { text: string; go?: { label: string; run: () => void }; at?: number; untouched?: boolean } | null = null;
   /** Whose big moments stop time (Settings, Notices). */
   stopScope: StopScope = STOP_SCOPES.find((s) => s === store.get('stops')) ?? 'mine';
   private readonly moments = new MomentWatch();
@@ -516,9 +516,13 @@ export class App {
     this.needs = createNeedsCard((id) => this.showAgent(id, true));
     stats.querySelector('.an-now .an-block-body')?.append(this.needs.el);
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
+    const show = (x: number, y: number): void => {
+      this.showPlace(x, y);
+      this.speaker.say('Shown on the map.', 'place');
+    };
     const names: NameOpener = { onTribe: (id) => this.openTribe(id), onAgent: (id) => this.openAgent(id) };
-    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => this.showPlace(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button(true) });
-    this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => this.showPlace(x, y), names);
+    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => show(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button(true) });
+    this.eventlog = createEventLog(this.panes.get('events')!, show, names);
 
     // ---------------------------------------------------------- input
     this.bindCanvas(top);
@@ -1027,7 +1031,7 @@ export class App {
     this.setSpeed(2);
     this.setPaused(this.start.startPaused);
     if (!this.running) {
-      this.stopped = { text: `Paused. It is ${this.clockWords(this.sim.tick)}, and nothing has happened yet.` };
+      this.stopped = { text: `Paused. It is ${this.clockWords(this.sim.tick)}, and nothing has happened yet.`, untouched: true };
       this.updateTransport();
     }
     this.welcome.open();
@@ -1811,6 +1815,10 @@ export class App {
     // the world as it is now is what Undo goes back to (one point per brush stroke or slider drag)
     const label = actionLabel(iv, this.sim);
     this.trip = null; // it is for the world on screen
+    if (this.stopped?.untouched && iv.kind !== 'setConfig') {
+      this.stopped = null; // "nothing has happened yet" is no longer true
+      this.updateTransport();
+    }
     const left = this.history.end;
     const fresh = this.history.before(this.sim, iv, performance.now());
     if (left && !this.history.end) this.branched();
@@ -1868,10 +1876,11 @@ export class App {
     const sim = this.sim;
     switch (tool) {
       case 'inspect': {
-        const named = this.tribeUnder(sx, sy, false);
+        // the first steps wait for a creature: the one in the ring is meant even under a tribe's name, and a click
+        // beside it is no question about the tribe
+        const named = this.welcome.asked(sx, sy) ? undefined : this.tribeUnder(sx, sy, false);
         const a = named ? null : this.agentAtClick(sx, sy, true, reach);
-        // the first steps wait for a creature: a click beside one is no question about the tribe's land
-        if (!a && !named && this.welcome.missed()) break;
+        if (!a && this.welcome.missed()) break;
         const tribe = named ?? (a ? undefined : this.tribeUnder(sx, sy, true, reach > PICK_PX ? reach / 2 : 0));
         if (tribe) {
           this.openTribe(tribe.id, false);
@@ -2690,6 +2699,7 @@ export class App {
       // the double-click of a mouse has an event of its own, at the speed chosen in the system settings
       if (!t.mouse) this.doubleTap(t.x, t.y);
     } else {
+      this.lastPick.id = -1; // a tap on a tribe's name picks nobody: a second one must not follow whoever was picked before
       if (!this.startOpen) this.clickAt(t.x, t.y, t.shift, t.tool, t.finger ? TOUCH_REACH : PICK_PX);
       this.firstTap = select ? { x: t.px, y: t.py, t: t.t, id: this.startOpen ? -1 : this.lastPick.id } : null;
     }
@@ -3827,6 +3837,8 @@ export class App {
     const o = this.canvas.getBoundingClientRect();
     for (const e of this.stage.querySelectorAll(':scope > :not(canvas, .sr-only, .hover-card, .ripple, .pills, .map-tr, .toasts), .pills > *, .map-tr > *, .toasts > *')) {
       const r = e.getBoundingClientRect();
+      // a frame or a drawing laid over all of the map hides nothing
+      if (r.width > o.width - 4 && r.height > o.height - 4) continue;
       if (r.width > 1 && r.height > 1) out.push(r.left - o.left - 2, r.top - o.top - 2, r.right - o.left + 2, r.bottom - o.top + 2);
     }
     return out;

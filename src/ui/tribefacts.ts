@@ -283,13 +283,14 @@ function sizeLines(sim: Simulation, t: Tribe, own: readonly Agent[]): Line[] {
   const then = membersBefore(sim, t, dl);
   const most = Math.max(t.peakMembers, n);
   const change = then === null ? '' : n === then ? ', as many as a day ago' : `, ${fmt(Math.abs(n - then))} ${n > then ? 'more' : 'fewer'} than a day ago`;
-  const out = [say`${count(n, 'member')}${change}. ${n === most ? 'They were never more.' : `At their largest they were ${fmt(most)}.`}`];
+  const peak = n < most ? ` At their largest they were ${fmt(most)}.` : then === null ? '' : ' They were never more.';
+  const out = [say`${count(n, 'member')}${change}.${peak}`];
   // births and deaths by calendar day, as the chart shows them
   if (b && b.flow.span === dl) {
     const i = Math.floor((sim.tick - b.flow.from) / b.flow.span);
     const born = (k: number) => b.flow.born[k] ?? 0;
     const lost = (k: number) => b.flow.died[k] ?? 0;
-    const today = `today so far: ${fmt(born(i))} born, ${fmt(lost(i))} died`;
+    const today = `today so far ${some(born(i), 'was born', 'were born')} and ${some(lost(i), 'died', 'died')}`;
     if (i > 0) out.push(say`Yesterday ${some(born(i - 1), 'was born', 'were born')} and ${some(lost(i - 1), 'died', 'died')}; ${today}.`);
     else out.push(cap(say`${today}.`));
   } else if (b) out.push(say`Since day ${dayOfTick(sim, b.since)}, ${some(b.births, 'was born', 'were born')} and ${some(deathsOf(b), 'died', 'died')}.`);

@@ -375,7 +375,7 @@ function between(sim: Simulation, tiles: ReadonlySet<number>, a: Agent): boolean
  * What a new wall means right now: how many have it between them and their camp, or else how long it is. `watch` is
  * one of those, to look at next (awake, and near its camp; NONE when the wall is in nobody's way).
  */
-export function wallText(sim: Simulation, tiles: ReadonlySet<number>, was: Roll): { text: string; watch: AgentId } {
+export function wallText(sim: Simulation, tiles: ReadonlySet<number>, was: Roll): { text: string; watch: AgentId; named: boolean } {
   const width = sim.state.world.width;
   const xs = [...tiles].map((i) => i % width);
   const ys = [...tiles].map((i) => Math.floor(i / width));
@@ -389,20 +389,29 @@ export function wallText(sim: Simulation, tiles: ReadonlySet<number>, was: Roll)
   let most: Agent[] = [];
   for (const list of behind.values()) if (list.length > most.length) most = list;
   const tribe = most.length ? aliveTribe(sim, most[0].tribeId) : undefined;
-  if (!tribe) return { text: `Your wall is ${fmtInt(long)} ${long === 1 ? 'tile' : 'tiles'} long. No creature can walk through it.${died}`, watch: NONE };
+  if (!tribe) return { text: `Your wall is ${fmtInt(long)} ${long === 1 ? 'tile' : 'tiles'} long. No creature can walk through it.${died}`, watch: NONE, named: false };
   const shut = most.filter((a) => was.get(a.id)?.home && !canGoHome(sim, a));
   if (shut.length) most = shut;
-  const text = `Your wall ${shut.length ? 'shuts' : 'stands between'} ${fmtInt(most.length)} of ${theTribe(tribe)} ${shut.length ? 'out of' : 'and'} their camp.${died}`;
+  const named = most.length === 1;
+  const who = named ? most[0].name : `${fmtInt(most.length)} of ${theTribe(tribe)}`;
+  const text = `Your wall ${shut.length ? 'shuts' : 'stands between'} ${who} ${shut.length ? 'out of' : 'and'} ${named ? 'its' : 'their'} camp.${died}`;
   const d = (a: Agent): number => dist2(a.x, a.y, tribe.homeX, tribe.homeY);
   most.sort((p, q) => Number(p.action === 'rest') - Number(q.action === 'rest') || d(p) - d(q) || p.id - q.id);
-  return { text, watch: most[0].id };
+  return { text, watch: most[0].id, named };
 }
 
 /** How the one to watch gets on: around the wall, and then a clear way home. (Goes on from wallText.) */
-export function pastWallText(sim: Simulation, tiles: ReadonlySet<number>, id: AgentId): string {
+export function pastWallText(sim: Simulation, tiles: ReadonlySet<number>, id: AgentId, named = false): string {
   if (id === NONE) return '';
   const a = sim.getAgent(id);
   if (!a) return `${sim.lineageById.get(id)?.name ?? 'The one behind it'}${fateText(sim, id).slice(2)}`;
   if (!between(sim, tiles, a)) return `${a.name} has a clear way home now.`;
-  return `Watch ${a.name}: ${canGoHome(sim, a) ? 'its way home leads around it' : 'it cannot get home any more'}.`;
+  const way = canGoHome(sim, a) ? 'its way home leads around it' : 'it cannot get home any more';
+  return named ? `${way[0].toUpperCase()}${way.slice(1)}.` : `Watch ${a.name}: ${way}.`;
+}
+
+/** What to look at next while the world stands still: it goes on only with Play. */
+export function pausedText(next: string): string {
+  if (!next) return '';
+  return next.startsWith('Watch ') ? `Press Play and watch ${next.slice(6)}` : `${next} Press Play to see what happens next.`;
 }
