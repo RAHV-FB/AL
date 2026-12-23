@@ -92,7 +92,7 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 - `5` Remove food: strip all standing food from the tiles under the circle. Plants grow back over time.
 - `6` Fertilize: make the soil richer, so tiles hold more food and regrow faster. This also repairs overgrazed land.
 - `7` Paint terrain: change the land under the circle to the chosen terrain, including impassable walls and deep water.
-- `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. A button in the options starts it on the whole map instead; a meteor always strikes one spot.
+- `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. A button in the options starts it on the whole map instead; a meteor always strikes one spot. Quick clicks strike again and again; three seconds after the last strike the tool goes back to Inspect, so that a click on a creature that was hit shows it and does not hit it again.
 - `9` Heal or kill: click a creature to fully heal, feed and rest it (bless), or `Shift`+click it to kill it (smite). Its death is recorded as "Smitten by you", apart from creatures taken away with Remove creatures ("Removed by you").
 
 Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.

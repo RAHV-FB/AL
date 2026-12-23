@@ -15,6 +15,9 @@ export const CLICK_WAIT_MS = 120;
 /** Fingers that land on a button this long (ms) before or after the other one are not a pinch (a thumb holding a tablet). */
 export const PINCH_GAP_MS = 400;
 
+/** After this long (ms) without another strike the disaster tool goes back to Inspect: the next click is for looking. */
+export const STRIKE_REST_MS = 3000;
+
 /** The PointerEvent.buttons bit of each PointerEvent.button (left, middle, right). */
 export const BUTTON_BIT = [1, 4, 2];
 

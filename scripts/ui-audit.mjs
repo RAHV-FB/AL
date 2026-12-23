@@ -1509,6 +1509,7 @@ try {
     ];
     for (const [label, kind] of KINDS) {
       await check(`disaster tool: ${label}`, async () => {
+        await page.keyboard.press('8'); // a few seconds after a strike the tool goes back to Inspect
         await openTool();
         await chip('.tool-panel .rows.two', label).click();
         assert((await ev(() => window.app.settings.disaster)) === kind, 'settings.disaster not updated');
@@ -1526,6 +1527,7 @@ try {
       });
     }
     await check('disaster tool: intensity and duration sliders', async () => {
+      await page.keyboard.press('8');
       await openTool();
       await chip('.tool-panel .rows.two', 'Drought').click();
       await setRange(slider('.tool-panel', 'Intensity'), 0.4);
@@ -1542,6 +1544,7 @@ try {
       return shown.join(', ');
     });
     await check('disaster tool: a meteor previews its capped impact radius and hides Duration and the whole-map button', async () => {
+      await page.keyboard.press('8');
       await openTool();
       await chip('.tool-panel .rows.two', 'Meteor').click();
       await setRange(slider('.tool-panel', 'Brush size'), 250);
@@ -1562,6 +1565,7 @@ try {
       await page.mouse.click(p.x, p.y);
       await waitTick(t0 + 1);
       const iv = await ev(() => window.app.sim.state.interventionLog.at(-1).intervention);
+      await page.keyboard.press('8');
       await openTool();
       await chip('.tool-panel .rows.two', 'Drought').click();
       await frames(2);
@@ -1575,6 +1579,29 @@ try {
       assert(!st0.dur && !st0.whole && st0.note === 'A meteor always strikes one spot.', `meteor options ${JSON.stringify(st0)}`);
       assert(after.preview === 250 && after.dur && after.whole, `after switching to Drought: ${JSON.stringify(after)}`);
       return `preview ${preview} = impact ${iv.radius}`;
+    });
+    await check('disaster tool: quick clicks all strike; a few seconds later a click on a creature only shows it', async () => {
+      const strikes = () => ev(() => window.app.sim.state.interventionLog.filter((q) => q.intervention.kind === 'disaster').length);
+      await page.keyboard.press('8');
+      const how = await page.locator('.tool-panel .tp-how').textContent();
+      const g = await ev(() => window.__ui.findTerrain(3, 3, window.app.sim.worldW * 0.5, window.app.sim.worldH * 0.5));
+      await ev(({ x, y }) => window.__ui.centre(x, y, 1), g);
+      await frames(2);
+      const p = await ev(({ x, y }) => window.__ui.screenOf(x, y), g);
+      const n0 = await strikes();
+      for (let i = 0; i < 5; i++) await page.mouse.click(p.x + i * 14, p.y);
+      const n5 = await strikes();
+      assert(n5 === n0 + 5, `${n5 - n0} strikes from 5 quick clicks`);
+      await waitFor(() => window.app.tool.id === 'inspect', null, 9000);
+      const a = await ev(() => {
+        const ag = window.__ui.isolatedAgent(9);
+        return ag && { id: ag.id, x: ag.x, y: ag.y };
+      });
+      assert(a, 'no target');
+      await clickWorld(a.x, a.y, { zoom: 3 });
+      const sel = await ev(() => window.app.view.selectedId);
+      assert(sel === a.id && (await strikes()) === n5, `selected ${sel} instead of ${a.id}, ${(await strikes()) - n5} more strikes`);
+      assert(how.includes('goes back to Inspect'), `the tool says "${how}"`);
     });
 
     // ---------------- bless or smite
@@ -1736,6 +1763,7 @@ try {
       ['Blight', 'blight'],
     ]) {
       await check(`${label} on the whole map`, async () => {
+        await page.keyboard.press('8');
         await openTool();
         await chip('.tool-panel .rows.two', label).click();
         const b = await ev(() => ({ t: window.app.sim.tick, next: window.app.sim.state.nextDisasterId, dl: window.app.sim.config.dayLength }));
@@ -3902,7 +3930,10 @@ try {
     });
 
     await check('two fingers zoom the map and never paint, with every brush', async () => {
-      await ev(() => document.addEventListener('pointerdown', () => (window.__down ??= []).push(performance.now()), true));
+      await ev(() => {
+        window.__down = [];
+        document.addEventListener('pointerdown', () => window.__down.push(performance.now()), true);
+      });
       let n = 0;
       for (const id of ['terrain', 'addFood', 'removeFood', 'fertilize', 'remove'])
         for (const gap of [0, 80]) {
@@ -3974,16 +4005,41 @@ try {
       assert(st.page === 1 && st.zoom > z * 1.15 && !st.pressed.length && st.tool === 'inspect', JSON.stringify(st));
     });
 
+    await check('the Disaster tool goes away by itself after a strike, and its button brings it back ready to strike', async () => {
+      await bring(195, 300);
+      const press = async (sel) => {
+        const [x, y] = await ev((q) => {
+          const r = document.querySelector(q).getBoundingClientRect();
+          return [r.left + r.width / 2, r.top + r.height / 2];
+        }, sel);
+        await tap(x, y);
+        await sleep(200);
+      };
+      await press('.rail-btn[aria-label^="Disaster"]');
+      const first = await ev(() => window.app.toolPanel.folded);
+      await tap(230, 220);
+      await waitFor(() => window.app.tool.id === 'inspect', null, 9000);
+      await press('.rail-btn[aria-label^="Disaster"]');
+      const back = await ev(() => ({ tool: window.app.tool.id, folded: window.app.toolPanel.folded }));
+      await tap(260, 380);
+      await sleep(200);
+      const st = await seen();
+      assert(!first && back.tool === 'disaster' && back.folded && st.edits.join() === 'disaster,disaster', `options folded at first ${first}, then ${JSON.stringify(back)}, ${st.edits.length} strikes`);
+    });
+
     await check('a slider that a finger scrolls past keeps its value; a drag along it and a tap on it change it', async () => {
-      await ev(() => window.app.showSettings(true));
+      await openMore();
       await sleep(350);
-      const box = () =>
-        ev(() => {
-          const d = [...document.querySelectorAll('.drawer input[type=range]')].find((q) => q.getBoundingClientRect().top > 200);
-          d.dataset.probe = '1';
+      await ev(() => (document.querySelector('.drawer details.fold input[type=range]').dataset.probe = '1'));
+      const box = async () => {
+        await ev(() => document.querySelector('.drawer input[data-probe]').scrollIntoView({ block: 'center' }));
+        await frames(2);
+        return ev(() => {
+          const d = document.querySelector('.drawer input[data-probe]');
           const r = d.getBoundingClientRect();
-          return { x: r.left, y: r.top + r.height / 2, w: r.width, v: d.value, top: d.closest('.drawer-body, .drawer')?.scrollTop ?? 0 };
+          return { x: r.left, y: r.top + r.height / 2, w: r.width, v: d.value };
         });
+      };
       const val = () => ev(() => document.querySelector('.drawer input[data-probe]').value);
       const b = await box();
       const x = b.x + b.w * (Number(b.v) > 0.5 ? 0.15 : 0.85);
@@ -4003,8 +4059,7 @@ try {
       await sleep(120);
       const dragged = await val();
       await ev(() => window.app.showSettings(false));
-      assert(tapped !== after || dragged !== tapped, `tap: ${after} to ${tapped}, drag: to ${dragged}`);
-      assert(dragged !== tapped, `a drag did not move it (${tapped})`);
+      assert(tapped !== after && dragged !== tapped, `tap: ${after} to ${tapped}, drag: to ${dragged}`);
       return `${b.v} stays ${after}, a tap gives ${tapped}, a drag ${dragged}`;
     });
     await ctx.close();

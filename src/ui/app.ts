@@ -18,7 +18,7 @@ import { createInspector, describeAction, type Inspector, type InspectorHandlers
 import { createEventLog, type EventLogPanel } from './eventlog';
 import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
-import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, MOUSE_SLOP, PINCH_GAP_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type TapAt } from './gesture';
+import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type TapAt } from './gesture';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
 import { Outcome } from './outcome';
 import { PopulationDesigner } from './designer';
@@ -1405,6 +1405,7 @@ export class App {
       // say what was done, with Undo at hand: a brush stroke says it when it ends, a setting shows its own value
       if (iv.kind !== 'setConfig' && !this.painter.painting) this.sayDone();
     }
+    if (iv.kind === 'disaster' && this.tool.id === 'disaster') this.putAwayLater();
     // while paused no tick comes to refresh the panels: the frame loop does it for the edit
     if (!this.running) this.needsApply = true;
   }
@@ -1722,6 +1723,8 @@ export class App {
 
   setTool(id: ToolId): void {
     this.endKeyStroke();
+    this.keepTool();
+    this.putAway = false;
     this.tool = toolById(id);
     for (const [tid, b] of this.railBtns) {
       b.classList.toggle('on', tid === id);
@@ -1739,11 +1742,37 @@ export class App {
     this.describeMap();
   }
 
+  /**
+   * A disaster is seldom meant twice. A few seconds after the last one the tool goes back to Inspect, so that a
+   * click on a creature that was hit shows it and does not strike again; quick clicks go on striking.
+   */
+  private putAwayLater(ms = STRIKE_REST_MS): void {
+    this.keepTool();
+    this.awayTimer = window.setTimeout(() => {
+      const panel = this.toolPanel.el;
+      const inUse = usingPointer() ? this.press.mouse && panel.matches(':hover') : panel.contains(document.activeElement);
+      if (inUse || this.drag) return this.putAwayLater(300);
+      this.setTool('inspect');
+      this.putAway = true;
+      if (!usingPointer()) this.speaker.say(readyText(this.tool, this.settings));
+    }, ms);
+  }
+  private awayTimer = 0;
+  /** The disaster tool went away by itself: on a touch screen its button brings it back ready to strike, its options folded. */
+  private putAway = false;
+
+  private keepTool(): void {
+    window.clearTimeout(this.awayTimer);
+    this.awayTimer = 0;
+  }
+
   /** A tool's button in the rail. The active one again: with a finger its options open and close, else it goes back to Inspect. */
   private pressTool(id: ToolId): void {
     const again = this.tool.id === id && id !== 'inspect';
+    const ready = this.putAway && id === 'disaster' && isCoarsePointer();
     if (again && isCoarsePointer() && usingPointer()) this.toolPanel.fold(!this.toolPanel.folded);
     else this.pickTool(again ? 'inspect' : id);
+    if (ready) this.toolPanel.fold(true);
   }
 
   /** The tool options opened, folded or went away: lay the other controls of the map out around them. */
@@ -1888,6 +1917,8 @@ export class App {
       this.view.hoverId = -1;
       this.updateHoverCard();
     });
+    // someone who changes the options of a disaster means to use it again: it stays in hand
+    for (const t of ['click', 'input'] as const) this.toolPanel.el.addEventListener(t, () => this.keepTool(), true);
     for (const el of [this.stage, top]) {
       el.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
       // two fingers here belong to the map: the browser must neither scroll nor zoom the page with them
@@ -2597,6 +2628,7 @@ export class App {
     if (code.startsWith('Arrow') && this.tool.id !== 'inspect') {
       this.setKeyAim(true);
       this.toolPanel.fold(true); // aiming starts: nothing may cover the circle
+      if (this.awayTimer) this.putAwayLater(); // the next strike is being aimed
     }
     if (this.keys.has(code)) return;
     this.keys.add(code);
