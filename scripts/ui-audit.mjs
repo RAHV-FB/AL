@@ -2434,6 +2434,35 @@ try {
       }
       return rows.map((q) => q.words.join(' ')).join(', ');
     });
+    await check('on an upright phone the legend of every layer is one line, and it makes way for the side panel and for a tool', async () => {
+      const main = page;
+      const bad = [];
+      for (const [w, hgt] of [[390, 664], [360, 740]]) {
+        const { ctx, p } = await openPage(w, hgt, `legend-${w}`, '#run=eden&seed=12345', { isMobile: true, hasTouch: true });
+        page = p;
+        try {
+          await ev(() => window.app.setPaused(true));
+          for (const layer of ['food', 'fertility', 'density', 'territory', 'disease', 'climate', 'gene'])
+            for (const open of ['nothing', 'the side panel', 'a tool']) {
+              await ev(({ layer, open }) => {
+                const { app } = window;
+                app.setOverlay(layer);
+                app.showSide(false);
+                app.setTool(open === 'a tool' ? 'disaster' : 'inspect');
+                if (open === 'the side panel') app.showSide(true);
+              }, { layer, open });
+              await frames(3);
+              const l = await ev(() => ({ ...window.app.renderer.legendRect, right: window.app.camera.viewW }));
+              const right = open === 'nothing' ? l.visible && l.h <= 30 && l.x >= 0 && l.x + l.w <= l.right : !l.visible;
+              if (!right) bad.push(`${w}x${hgt}, ${layer}, ${open} open: ${JSON.stringify(l)}`);
+            }
+        } finally {
+          page = main;
+          await ctx.close();
+        }
+      }
+      assert(!bad.length, bad.join(' | '));
+    });
     await check('tribe names keep clear of the controls, open lists and legends', async () => {
       const out = [];
       await openLayers();
@@ -6795,6 +6824,44 @@ try {
       assert(png.readUInt32BE(16) >= 1200, `${png.readUInt32BE(16)} px wide`);
       assert(seen.news.length > 10 && /^Day \d+, \d\d:\d\d\. Two Civilizations, \d+ creatures alive\./.test(seen.when), JSON.stringify(seen));
       assert(!after.open && after.w === before.w && after.h === before.h && after.z === before.z, JSON.stringify({ before, after }));
+    });
+    await check('a picture of this moment with a layer on: the map fills it to all four edges, on a phone too, and a line says what the colors mean', async () => {
+      const main = page;
+      const bad = [];
+      for (const [w, hgt, device] of [[1366, 768, {}], [390, 664, { deviceScaleFactor: 3, isMobile: true, hasTouch: true }]]) {
+        const { ctx, p } = await openPage(w, hgt, `moment-${w}`, '#run=two-civs&seed=77', device);
+        page = p;
+        try {
+          await ev(() => window.app.setPaused(true));
+          for (const whole of [false, true])
+            for (const layer of whole ? ['territory'] : ['none', 'food', 'territory', 'disease', 'gene']) {
+              await ev(({ whole, layer }) => (window.app.setOverlay(layer), whole && window.app.fitWorld()), { whole, layer });
+              await frames(3);
+              await page.getByRole('button', { name: 'Take a picture of this moment' }).click();
+              await waitFor(() => document.querySelector('.paper-moment canvas'));
+              const m = await ev(() => {
+                const c = document.querySelector('.paper-moment canvas');
+                const key = document.querySelector('.paper-moment figcaption');
+                // the part of a strip along an edge that has the near black of the controls, and not of land, water or a layer
+                const dark = (x, y, w, h) => {
+                  const d = c.getContext('2d').getImageData(x, y, w, h).data;
+                  let n = 0;
+                  for (let i = 0; i < d.length; i += 4) if (Math.max(d[i], d[i + 1], d[i + 2]) < 34) n++;
+                  return n / (w * h);
+                };
+                return { dark: Math.max(dark(0, 0, c.width, 6), dark(0, c.height - 6, c.width, 6), dark(0, 0, 6, c.height), dark(c.width - 6, 0, 6, c.height)), key: key?.textContent ?? '', steps: key?.querySelectorAll('rect').length ?? 0 };
+              });
+              await page.keyboard.press('Escape');
+              await waitFor(() => !document.querySelector('.story'));
+              const said = layer === 'none' ? !m.key : m.key.length > 12 && (layer === 'territory') === (m.steps === 0);
+              if (m.dark > 0.05 || !said) bad.push(`${w}x${hgt}, ${whole ? 'the whole island' : 'close'}, ${layer}: ${JSON.stringify(m)}`);
+            }
+        } finally {
+          page = main;
+          await ctx.close();
+        }
+      }
+      assert(!bad.length, bad.join(' | '));
     });
   });
 

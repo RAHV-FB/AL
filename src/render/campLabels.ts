@@ -66,6 +66,7 @@ export class CampLabels {
   /** Camps and names drawn last frame, for clicks on them. */
   readonly spots: TribeSpot[] = [];
   private order: Tribe[] = [];
+  /** The camps on screen (x0, y0, x1, y1 of each, one after the other), for what may not cover them. */
   readonly houses: number[] = [];
   private widths = new Map<string, number>();
   /** Place each tribe's name had last frame: names stay where they are while the zoom stands still. */
@@ -142,6 +143,7 @@ export class CampLabels {
       if (place < 0) {
         // no room for the name: the marker shape alone, on the corner of the camp
         drawTribeMark(ctx, t.hue, cx + hx, top + 1, Math.min(4.5, s * 0.9));
+        reserve(cx + hx - 6, top - 5, cx + hx + 6, top + 7);
         continue;
       }
       places.set(t.id, place);

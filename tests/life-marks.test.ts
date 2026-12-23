@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AgentPainter, DETAIL_ZOOM, EYE_ZOOM, agentRadius } from '../src/render/agents';
+import { AgentPainter, DETAIL_ZOOM, EYE_ZOOM, SICK_COLOR, agentRadius } from '../src/render/agents';
 import { PAL } from '../src/render/colors';
 import { LifeMarks } from '../src/render/marks';
 import { Motion } from '../src/render/motion';
 import { ACTIONS, NONE, type Agent } from '../src/sim/types';
 import type { Simulation } from '../src/sim/simulation';
+import { TRIBE_PALETTE } from '../src/sim/tribePalette';
 
 const creature = (id: number, x: number, y: number, more: Partial<Agent> = {}): Agent =>
   ({ id, x, y, alive: true, heading: 0, age: 1e6, traits: { size: 1, hue: 30, maturityAge: 100, maxHealth: 100 }, health: 100, action: 'wander', targetId: NONE, parents: [NONE, NONE], tribeId: NONE, carried: 0, infection: 0, ...more }) as Agent;
@@ -212,17 +213,27 @@ describe('creatures up close', () => {
       p.collect(sim, zoom, -1000, -1000, 1000, 1000, 0, 'tribe');
       const g = canvas();
       const bars: number[] = [];
-      (g.ctx as unknown as { rect: unknown }).rect = (_x: number, _y: number, w: number, h: number) => void bars.push(Math.max(w, h) * zoom);
+      (g.ctx as unknown as { fillRect: unknown }).fillRect = (_x: number, _y: number, w: number, h: number) => void bars.push(Math.max(w, h) * zoom);
       p.draw(g.ctx, sim, zoom);
       return { bars, rings: g.done.filter((c) => !c.fill).length };
     };
     for (const zoom of [0.24, 1, DETAIL_ZOOM, 8]) {
       expect(marks(0, zoom).bars).toEqual([]);
       const { bars, rings } = marks(0.5, zoom);
-      expect(bars.length).toBe(4); // two bars, each with its dark rim
-      expect(Math.min(...bars)).toBeGreaterThanOrEqual(9);
+      expect(bars.length).toBe(4); // two bars, each on its dark edge
+      expect(bars[2]).toBeGreaterThanOrEqual(6); // smaller only on the smallest map
+      expect(bars[0] - bars[2]).toBeGreaterThanOrEqual(3.3); // the edge that tells it apart on a yellow tribe
       expect(rings).toBe(marks(0, zoom).rings);
     }
+  });
+
+  it('has a cross that stands out from every tribe color, by itself or by its dark edge', () => {
+    const light = (hex: string): number => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) => sum + w * (parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255) ** 2.2, 0);
+    const contrast = (a: number, b: number): number => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const ink = light('#131210');
+    expect(PAL.ink).toMatch(/^rgba\(19,18,16,0\.[89]/);
+    expect(contrast(light(SICK_COLOR), ink)).toBeGreaterThan(12);
+    for (const color of TRIBE_PALETTE) expect(Math.max(contrast(light(color), light(SICK_COLOR)), contrast(light(color), ink)), color).toBeGreaterThan(5);
   });
 
   it('carries food outside its body, more of it as a bigger bundle', () => {

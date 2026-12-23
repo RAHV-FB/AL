@@ -256,7 +256,7 @@ export function buildMapKey(onHelp: () => void): MapKey {
       if (followed === `${layer} ${gene}`) return;
       followed = `${layer} ${gene}`;
       who.textContent = layer !== 'gene' ? BY_TRIBE : isColorMarker(gene) ? 'Creature, in its inherited color' : `Creature, colored by ${GENE_WORDS[GENES[gene]].name.toLowerCase()}`;
-      const s = layerScale(layer);
+      const s = layerScale(layer, gene);
       food.hidden = layer !== 'none';
       scale.hidden = !s && layer !== 'territory';
       const w = s ? 24 / s.colors.length : 24;

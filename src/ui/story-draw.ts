@@ -38,13 +38,11 @@ export function mapPicture(sim: Simulation, width: number, cssWidth: number, vie
     cam.x = at.who.x;
     cam.y = at.who.y;
   }
-  // the same world with the sun up; everything else is read from the simulation itself
-  const { state } = sim;
-  const day = Object.create(sim, { state: { value: { ...state, env: { ...state.env, daylight: 1 }, ...(at ? { agents: [at.who] } : {}) } } }) as Simulation;
-  const v: ViewOptions = { overlay: 'none', selectedId: -1, hoverId: -1, showVision: false, showTrails: false, showRelations: false, showConnections: false, showCamps: true, showLabels: false, brush: null, showMinimap: false, showLegend: false, ...view };
+  const shown = at ? (Object.create(sim, { state: { value: { ...sim.state, agents: [at.who] } } }) as Simulation) : sim;
+  const v: ViewOptions = { picture: true, overlay: 'none', selectedId: -1, hoverId: -1, showVision: false, showTrails: false, showRelations: false, showConnections: false, showCamps: true, showLabels: false, brush: null, showMinimap: false, showLegend: false, ...view };
   // twice: marks of disasters fade in after the first frame
-  r.render(day, v, 0);
-  r.render(day, v, 4000);
+  r.render(shown, v, 0);
+  r.render(shown, v, 4000);
   return canvas;
 }
 

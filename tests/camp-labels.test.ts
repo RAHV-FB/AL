@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CampLabels, LABEL_PLACES, labelPlace, spotAt } from '../src/render/campLabels';
 import { OverlayLayer } from '../src/render/overlays';
+import type { OverlayKind } from '../src/render/renderer';
 import type { Simulation } from '../src/sim/simulation';
-import type { Tribe } from '../src/sim/types';
+import { GENES, type Tribe } from '../src/sim/types';
 
 type Box = [number, number, number, number];
 const hit = (a: Box, b: Box): boolean => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
@@ -120,5 +121,29 @@ describe('the legend of the territory layer', () => {
     for (const r of o.rows) expect(spotAt(o.rows, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)).toBe(r.id);
     o.drawLegend(g, world(tribes), 'food', 300, 200);
     expect(o.rows).toEqual([]);
+  });
+
+  it('is one line on a small phone, as is every other one: it fits beside the buttons, nothing in it overlaps, a tap opens its tribe', () => {
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({}) }) });
+    const o = new OverlayLayer();
+    vi.unstubAllGlobals();
+    const { ctx, texts } = fakeCanvas();
+    const room = 284; // 360 px without the zoom buttons
+    const sim = world([{ ...tribe(1, 0, 0, 10, 'Verdant Foragers'), territory: 1433 }, { ...tribe(2, 0, 0, 10, 'The wanderers of the northern hills'), territory: 2102 }] as Tribe[]);
+    const layers: [OverlayKind, number][] = [['food', 0], ['fertility', 0], ['density', 0], ['territory', 0], ['disease', 0], ['climate', 0], ...GENES.map((_, i): [OverlayKind, number] => ['gene', i])];
+    for (const [kind, gene] of layers) {
+      const line = o.line(ctx, sim, kind, gene, room);
+      const what = `${kind} ${gene}: ${line.words.map((w) => w.text).join(' ')}`;
+      expect(line.w, what).toBeLessThanOrEqual(room);
+      const parts = [...line.words.map((w) => [w.at, w.at + w.text.length * 6]), ...(line.scale ? [[line.scale.at, line.scale.at + line.scale.w]] : []), ...(line.tribe ? [[line.tribe.at - 5, line.tribe.at + 5]] : [])].sort((a, b) => a[0] - b[0]);
+      expect(parts.length, what).toBeGreaterThan(2);
+      parts.forEach(([x0, x1], i) => expect(x0 >= (i ? parts[i - 1][1] + 4 : 8) && x1 <= line.w - 8, what).toBe(true));
+    }
+    const line = o.line(ctx, sim, 'territory', 0, room);
+    texts.length = 0;
+    o.drawLine(ctx, line, 20, 400);
+    expect(texts).toEqual(['Most land', expect.stringMatching(/^The wanderers.*…$/), '2,102 tiles']);
+    expect(spotAt(o.rows, 60, 413)).toBe(2);
+    expect(o.line(ctx, world([]), 'territory', 0, room).words.map((w) => w.text)).toEqual(['No tribes yet']);
   });
 });
