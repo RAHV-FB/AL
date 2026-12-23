@@ -69,13 +69,11 @@ export class Goals {
   private drawn = '';
   /**
    * At the top of the map: how the goal stands, and on the tick it is decided how it ended, with the two ways on, until
-   * time goes on. Not a notice, which the next one would push away.
+   * time goes on, whatever is done to the world meanwhile. Not a notice, which the next one would push away.
    */
   readonly map = h('div', { class: 'gl-map', role: 'group', 'aria-label': 'Goal on the map', hidden: true });
   private readonly short = h('button', { type: 'button', class: 'gl-short', 'data-tip': 'Show the goal in the Overview', onclick: () => this.host.open() });
   private mapDrawn = '';
-  /** The goal whose end the map still tells. */
-  private over: GoalState | null = null;
 
   constructor(private readonly host: GoalHost) {
     this.retry = h('button', { type: 'button', class: 'btn gl-again', onclick: () => host.again() }, 'Try again');
@@ -94,7 +92,7 @@ export class Goals {
     const g = sim.state.goal;
     const end = g?.end;
     const look = goal && g && !end ? goal.look(sim, g) : undefined;
-    this.refreshMap(look?.short ?? '', goal && g === this.over ? end : undefined);
+    this.refreshMap(look?.short ?? '', goal && end?.tick === sim.tick ? end : undefined);
     const text = goal && end ? end.why : look?.text ?? '';
     const key = `${text}|${end ? end.won : ''}`;
     if (key === this.drawn) return;
@@ -128,10 +126,8 @@ export class Goals {
 
   /** After every tick: once the goal is decided, time stops and the map says why, until time goes on. */
   tick(sim: Simulation): void {
-    const told = this.over;
     const end = judge(sim);
-    this.over = end ? sim.state.goal! : null;
-    if (end || told) this.refresh(sim); // at once: the panels are drawn up to a quarter of a second later
+    if (end || this.ended) this.refresh(sim); // at once: the panels are drawn up to a quarter of a second later
     if (end) this.host.stop(`${end.won ? 'Goal reached.' : 'Goal missed.'} ${end.why} Buttons: Try again, ${end.won ? 'Go on' : 'Go on without it'}.`);
   }
 

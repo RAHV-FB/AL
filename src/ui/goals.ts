@@ -130,7 +130,7 @@ const own: Goal = {
   id: 'own-tribe',
   scenario: 'two-civs',
   title: `Let a small tribe of your own last ${OWN.days} days`,
-  brief: `${OWN.size} creatures of your own are ${OWN.need} after ${OWN.days} days`,
+  brief: `a tribe of your own with ${OWN.need} members after ${OWN.days} days`,
   ask: `You place at most ${OWN.size} creatures, and ${OWN.days} days later their tribe must have at least ${OWN.need} members. You may help them.`,
   rules: 'Use Add creatures to place them as a new tribe. Creatures you add to it later do not count.',
   tribe(sim) {

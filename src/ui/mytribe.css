@@ -36,7 +36,7 @@
 .mt-chip[hidden] { visibility: hidden; }
 .mt-chip {
   appearance: none;
-  flex: 0 100 17.5em;
+  flex: 0 99999 21em; /* it alone gives way: the experiment's name would lose letters for a fraction of a pixel */
   display: inline-flex;
   align-items: center;
   gap: 7px;

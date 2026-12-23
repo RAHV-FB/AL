@@ -4130,6 +4130,8 @@ try {
       const flag = row.locator('.mt-flag');
       const before = await mine();
       assert(before.id === undefined && !before.line && !before.chip, JSON.stringify(before));
+      const bar = () => ev(() => ['.exp-btn', '.play-btn', '.pop-text', '.topbar [aria-label="Settings"]'].map((q) => Math.round(document.querySelector(q).getBoundingClientRect().left)).join(' ') + (window.__ui.visible(document.querySelector('.exp-kicker')) ? ' Experiments' : ''));
+      const stood = await bar();
       assert((await flag.getAttribute('aria-label')) === `Make the ${name} my tribe`, await flag.getAttribute('aria-label'));
       await flag.focus();
       await page.keyboard.press('Enter');
@@ -4139,6 +4141,8 @@ try {
       assert(new RegExp(`^My tribe: ${name}, ${st.n} members, (1st|2nd) of 2`).test(st.line), `"${st.line}" for ${st.n} members`);
       assert(new RegExp(`^${st.n}, (1st|2nd) of 2$`).test(st.chip) && st.label.startsWith(`My tribe: ${name}, ${st.n} members`), `"${st.chip}", "${st.label}"`);
       assert((await row.locator('.an-tribe-rel').textContent()).startsWith('My tribe. '), 'the row does not say it in words');
+      const stands = await bar();
+      assert(stood === stands, `the top bar moved: ${stood}, then ${stands}`);
       return st.line;
     });
     await check('with the panel closed the top bar still shows it, and a click leads to its camp', async () => {
@@ -4269,7 +4273,7 @@ try {
         await frames(2);
         const shown = await box.isVisible();
         const said = await ev(() => window.__ui.text('.st-item.on .st-item-goal'));
-        assert(shown === /^Goal: \d+ /.test(said), `${sc.name}: the list says "${said}", the description ${shown ? 'offers a goal' : 'offers none'}`);
+        assert(shown === /^Goal: .*\d+ /.test(said), `${sc.name}: the list says "${said}", the description ${shown ? 'offers a goal' : 'offers none'}`);
         seen[sc.name] = shown;
       }
       const n = Object.values(seen).filter(Boolean).length;
@@ -4316,7 +4320,9 @@ try {
       const st = await goal();
       assert(st.won === false && !st.running && st.tick === 12 * 600 - 179, JSON.stringify(st)); // the first tick of day 13
       assert(/^Goal missed: Spring has come/.test(st.line) && st.retry, JSON.stringify(st));
-      await ev(() => window.app.toaster.show('There was no creature inside the circle.')); // the next notice does not push it away
+      await ev(() => window.app.enqueue({ kind: 'remove', x: 5, y: 5, radius: 10 })); // one more swipe, over empty water: its notice does not push the reason away
+      await waitFor(() => /no creature/.test(window.__ui.text('.toasts .toast')), null, 5000);
+      await frames(3);
       const text = (await goal()).map;
       assert(/Spring has come, but only \d+ of the \d+ it takes are alive: .*you killed \d+ creatures yourself/.test(text) && /Try again/.test(text) && /Go on without it/.test(text), text);
       await ev(() => window.app.toaster.clear());
