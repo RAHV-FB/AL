@@ -1098,6 +1098,9 @@ try {
       await page.getByRole('button', { name: 'Close settings' }).click();
       const c = await page.locator('.drawer').isVisible();
       assert(a && !b && !c, `open ${a}, after second click ${b}, after close ${c}`);
+      // each way of closing it gives the page behind it back (the x once left the side panel dead)
+      const left = await ev(() => ({ off: document.querySelectorAll('[inert]').length, on: document.querySelector('.settings-open, .topbar .btn[aria-label="Settings"].on') !== null }));
+      assert(!left.off && !left.on, `after the x: ${JSON.stringify(left)}`);
     });
     await check('top bar: clock in words with a sun or moon, agent count, no TPS or FPS', async () => {
       await frames(4);
@@ -3433,7 +3436,8 @@ try {
       assert(await ev(() => window.app.followId === -1), 'Stop following went on following');
       const [heal, kill] = off.slice(-2);
       assert(kill.t === 'Kill' && kill.x - heal.r >= 10 && kill.h >= 24, `Kill is ${(kill.x - heal.r).toFixed(0)} px from Heal and ${kill.h.toFixed(0)} px high`);
-      const small = await ev(() => [...document.querySelectorAll('.pane-inspector button')].filter((b) => window.__ui.visible(b) && b.getBoundingClientRect().height < 24).map((b) => b.textContent));
+      // (a name in a sentence of the life story is as high as its line)
+      const small = await ev(() => [...document.querySelectorAll('.pane-inspector button:not(.insp-story .insp-person)')].filter((b) => window.__ui.visible(b) && b.getBoundingClientRect().height < 24).map((b) => b.textContent));
       assert(!small.length, `lower than 24 px: ${small.join(', ')}`);
       await page.locator('button[aria-label="Settings"]').click();
       await frames(2);
