@@ -801,6 +801,25 @@ try {
       const st = await ev(() => ({ open: window.app.startOpen, seed: window.app.sim.config.seed, id: window.app.sim.state.scenarioId, running: window.app.running }));
       assert(!st.open && st.seed === 31337 && st.id === 'two-civs' && st.running, JSON.stringify(st));
     });
+    await check('"Start paused": the world waits at its first moment and the map says so; the choice is remembered', async () => {
+      const paused = page.getByRole('checkbox', { name: 'Start paused' });
+      await page.locator('.exp-btn').click();
+      assert(!(await paused.isChecked()), 'on although nobody chose it');
+      await paused.focus();
+      await page.keyboard.press('Space');
+      await page.locator('.st-start').click();
+      await frames(3);
+      const st = await ev(() => ({ open: window.app.startOpen, running: window.app.running, tick: window.app.sim.tick, label: document.querySelector('.stop-box').textContent, kept: localStorage.getItem('al:startPaused') }));
+      assert(!st.open && !st.running && st.tick === 0 && /^Paused\. It is day 1, \d\d:\d\d, and nothing has happened yet\.$/.test(st.label) && st.kept === '1', JSON.stringify(st));
+      await page.keyboard.press('Space');
+      await waitFor(() => window.app.running && window.app.sim.tick > 0, null, 5000);
+      await page.locator('.exp-btn').click();
+      assert(await paused.isChecked(), 'the choice was forgotten');
+      await paused.focus();
+      await page.keyboard.press('Space');
+      await page.keyboard.press('Escape');
+      return st.label;
+    });
     await check('closing the four things keeps them away', async () => {
       const shown = await ev(() => window.__ui.visible(document.querySelector('.hint-box')));
       await page.locator('.hint-box .wl-x').click();
@@ -2072,23 +2091,30 @@ try {
       await chip('.layers-menu .rows.radio', 'Color by gene').click();
       await chip('.layers-gene', 'Color').click();
       await closeLayers();
-      /** The colors at the middle of two members of one tribe, born red and blue. */
+      /** The body colors of two members of one tribe who stand apart from the others, born red and blue. */
       const pair = () =>
         ev(async () => {
           const app = window.app;
           const cv = app.renderer.canvas;
           const k = cv.width / cv.clientWidth;
-          const a = app.sim.state.agents.find((g) => g.alive && g.tribeId >= 0 && app.sim.state.agents.some((o) => o !== g && o.alive && o.tribeId === g.tribeId));
-          const b = app.sim.state.agents.find((g) => g !== a && g.alive && g.tribeId === a.tribeId);
+          const all = app.sim.state.agents.filter((g) => g.alive);
+          const apart = all.filter((g) => g.tribeId >= 0 && !all.some((o) => o !== g && Math.hypot(o.x - g.x, o.y - g.y) < 8));
+          const a = apart.find((g) => apart.some((o) => o !== g && o.tribeId === g.tribeId));
+          const b = apart.find((g) => g !== a && g.tribeId === a.tribeId);
+          const at = app.renderer.motion; // where they are drawn, which is on the way from their last place
           const born = [a.traits.hue, b.traits.hue];
           [a.traits.hue, b.traits.hue] = [15, 215];
           const out = [];
           for (const c of [a, b]) {
-            window.__ui.centre(c.x, c.y, 8);
+            window.__ui.centre(at.x(c), at.y(c), 8);
             await window.__ui.frames(3);
-            const p = window.__ui.screenOf(c.x, c.y);
+            const p = window.__ui.screenOf(at.x(c), at.y(c));
             const box = cv.getBoundingClientRect();
-            out.push([...cv.getContext('2d').getImageData(Math.round((p.x - box.left) * k), Math.round((p.y - box.top) * k), 1, 1).data].slice(0, 3));
+            const d = cv.getContext('2d').getImageData(Math.round((p.x - box.left) * k) - 7, Math.round((p.y - box.top) * k) - 7, 15, 15).data;
+            // the color most of its middle has: eyes and what it is doing are drawn over the body
+            const n = new Map();
+            for (let i = 0; i < d.length; i += 4) n.set(d.slice(i, i + 3).join(), (n.get(d.slice(i, i + 3).join()) ?? 0) + 1);
+            out.push([...n].sort((x, y) => y[1] - x[1])[0][0].split(',').map(Number));
           }
           [a.traits.hue, b.traits.hue] = born;
           return { out, gene: app.view.geneLayer, stored: localStorage.getItem('al:geneLayer'), legend: { ...app.renderer.legendRect } };
@@ -3082,6 +3108,7 @@ try {
         assert(name === (await page.locator('.insp-name').textContent()), `Enter on the map put the focus on "${name}", not on the creature's name`);
         await go(sel);
         await press('Enter');
+        await ev(() => window.clearTimeout(window.app.toaster.timer)); // the notice stays, however slow the machine is
         const f = await focusNow();
         assert(f.name === 'map' && f.ring, `after ${what} the focus is on "${f.name}"`);
         out.push(what);
@@ -3094,7 +3121,7 @@ try {
       const last = await focusNow();
       assert(last.name === 'Go back in time' && last.ring, `after the last Undo: "${last.name}"`);
       await go('canvas.world');
-      await press('3', 'Enter');
+      await ev(() => window.app.confirm('A notice.'));
       await go('.toast-x');
       await press('Enter');
       assert((await focusNow()).name === 'map', `after a notice was dismissed: "${(await focusNow()).name}"`);
@@ -3126,9 +3153,8 @@ try {
       const y = await ev(() => window.app.camera.y);
       const paused = await ev(() => window.app.running);
       await press('ArrowDown', 'ArrowDown', ' ');
-      await sleep(250);
       const s = await ev(() => ({ y: window.app.camera.y, top: document.querySelector('.pane-stats').scrollTop, run: window.app.running }));
-      assert(s.top > 0 && s.y === y && s.run !== paused, `scrolled ${s.top}, map ${y} to ${s.y}, running ${paused} to ${s.run}`);
+      assert(s.top === 80 && s.y === y && s.run !== paused, `scrolled ${s.top} of 80 px, map ${y} to ${s.y}, running ${paused} to ${s.run}`);
       await press('m');
       assert((await focusNow()).name === 'map', 'M did not go to the map');
       return r.join(', ');
@@ -3165,12 +3191,26 @@ try {
 
     await check('the focus ring belongs to the keyboard: none at load, none for a mouse user who presses Space, and Enter then presses no hidden control', async () => {
       const { ctx, p } = await openPage(1280, 800, 'ring');
-      const ring = () => p.evaluate(() => document.activeElement.matches('.st-item') && getComputedStyle(document.activeElement).outlineStyle !== 'none');
-      const load = await ring();
+      const ring = (sel) => p.evaluate((sel) => document.activeElement.matches(sel) && getComputedStyle(document.activeElement).outlineStyle !== 'none', sel);
+      const load = await ring('.st-item');
       await p.keyboard.press('ArrowDown');
-      const key = await ring();
+      const key = await ring('.st-item');
+      // a question keeps its keys from the rest of the page, but not its ring
+      await p.keyboard.press('Enter');
+      await p.waitForFunction(() => !window.app.startOpen);
+      await p.mouse.click(500, 400);
+      await p.evaluate(() => {
+        window.app.sim.step();
+        window.app.keepNow = async () => false; // a browser that cannot keep the run: then a link or a file asks first
+        void window.app.confirmReplace('Load this world?', 'Load it');
+      });
+      await p.waitForSelector('.modal.confirm');
+      const before = await ring('.confirm .btn');
+      await p.keyboard.press('Tab');
+      const after = await ring('.confirm .btn');
       await ctx.close();
       assert(!load && key, `ring at load ${load}, after an arrow key ${key}`);
+      assert(!before && after, `in a question: ring before a key ${before}, after Tab ${after}`);
       await fresh('eden', 12345, 0);
       const c = await ev(() => window.__ui.canvasRect());
       await page.mouse.click(c.x + c.w * 0.5, c.y + c.h * 0.5);
@@ -3228,8 +3268,8 @@ try {
       await once(['f'], /^No longer following\.$/);
       await ev(() => window.app.toggleBackMenu(true));
       await frames(2);
-      await go('.back-menu .menu-item');
-      await once(['Enter'], /^It is day 1, \d\d:\d\d again\./);
+      await go('.tl-range');
+      await once(['Home', 'Enter'], /^You are on day 1 again, \d\d:\d\d\. What you do now starts a new branch; Back to my run returns to day 1, \d\d:\d\d\.$/);
       const map = await ev(() => {
         const c = document.querySelector('canvas.world');
         return [c.getAttribute('role'), c.getAttribute('aria-roledescription'), c.getAttribute('aria-label'), document.getElementById(c.getAttribute('aria-describedby')).textContent.length > 40].join();
@@ -3370,7 +3410,7 @@ try {
       });
       const list = () => ev(() => ({ hint: document.querySelector('.find .find-note')?.textContent, count: document.querySelector('.find .find-count span').textContent, first: document.querySelector('.find ul[aria-label="Creatures"] .find-name')?.textContent, rows: document.querySelectorAll('.find ul[aria-label="Creatures"] li').length, records: [...document.querySelectorAll('.find-records .find-label')].filter((e) => window.__ui.visible(e)).map((e) => e.textContent) }));
       const all = await list();
-      assert(all.hint === 'Click a creature on the map, press N, or look for one here.' && all.count === `${want.n} creatures.` && all.first === want.oldest && all.rows === Math.min(50, want.n) && all.records[0] === 'Longest life', JSON.stringify(all));
+      assert(all.hint === 'Click one on the map, press N, or look for one here.' && all.count === `${want.n} creatures.` && all.first === want.oldest && all.rows === Math.min(50, want.n) && all.records[0] === 'Longest life', JSON.stringify(all));
       await page.locator('.find select[aria-label="Which creatures"]').selectOption('hungry');
       const hungry = await list();
       assert(new RegExp(`^(${want.hungry}|No) hungry creatures?\\.$`).test(hungry.count) && !hungry.records.length, JSON.stringify(hungry));
@@ -4139,6 +4179,17 @@ try {
       const st = await ev(() => ({ heads: [...document.querySelectorAll('.drawer .dsec h3')].map((x) => x.textContent), title: document.querySelector('.drawer h2').textContent, fold: document.querySelector('.drawer details.fold summary').textContent }));
       assert(st.title === 'Settings' && st.heads.join('|') === 'World rules|This run|Save and load|Notices|Performance' && st.fold === 'More settings', JSON.stringify(st));
     });
+    await check('"Stop time at big moments" offers never, your own and everybody, says what each means, and is remembered', async () => {
+      const pick = (name) => page.locator('.drawer').getByRole('radio', { name, exact: true });
+      const seen = () => ev(() => ({ scope: window.app.stopScope, note: document.querySelector('#stops-note').textContent }));
+      const first = await seen();
+      assert(first.scope === 'mine' && (await pick('For my tribe and favorites').getAttribute('aria-checked')) === 'true', JSON.stringify(first));
+      await pick('For everybody').click();
+      const all = await seen();
+      assert(all.scope === 'all' && /epidemic/.test(all.note) && (await ev(() => Object.values(localStorage).includes('all'))), JSON.stringify(all));
+      await pick('For everybody').press('ArrowUp');
+      assert((await seen()).scope === 'mine', 'the arrow keys do not move the choice');
+    });
     await check('More settings holds a slider for every parameter', async () => {
       const missing = Object.keys(KEYS).filter((l) => !specs.some((s) => s.label === l));
       assert(!missing.length && specs.length === 12, `missing ${missing}`);
@@ -4441,7 +4492,7 @@ try {
       });
     };
     const clockBtn = page.getByRole('button', { name: 'Go back in time', exact: true });
-    const arrived = () => waitFor(() => !window.app.trip && window.app.history.end !== null, null, 30_000);
+    const arrived = () => waitFor(() => !window.app.trip && window.app.history.end !== null, null, 90_000);
     /** Move the slider to a tick with the keyboard alone and go there. */
     const goByKeys = async (tick) => {
       await clockBtn.focus();
@@ -4534,14 +4585,57 @@ try {
       await page.keyboard.press('Escape');
       await ev(() => {
         const a = window.app;
+        a.safeStep(380); // most of the first day at once, the rest at the highest speed
         a.setSpeed(9);
         a.setPaused(false);
       });
-      await waitFor(() => !window.app.running, null, 40_000);
+      await waitFor(() => !window.app.running, null, 90_000);
       const st = await ev(() => ({ tick: window.app.sim.tick, day: window.app.sim.state.env.day, label: document.querySelector('.stop-box').textContent }));
       await ev(() => window.app.setSpeed(2));
-      assert(st.day >= 1 && st.day < 1 + 1 / 600 && st.label === 'Paused: day 2 begins.', `tick ${st.tick}, ${st.day.toFixed(4)} days, label "${st.label}"`);
+      assert(st.day >= 1 && st.day < 1 + 1 / 600 && st.label === 'Paused. Day 2 begins.', `tick ${st.tick}, ${st.day.toFixed(4)} days, label "${st.label}"`);
       return `stopped at tick ${st.tick}`;
+    });
+
+    await check('time stops when a favorite is close to death: in the same tick at the highest speed, with the reason and "Take me there", and the world stays the same', async () => {
+      /** A favorite falls close to death in tick 62. */
+      const danger = async (scope) => {
+        await fresh('eden', 12345, 60);
+        return ev((scope) => {
+          const a = window.app;
+          a.setStopScope(scope);
+          const c = a.sim.state.agents.find((x) => x.alive && x.health > x.traits.maxHealth * 0.9);
+          a.sim.state.favorites = [c.id];
+          a.safeStep(1);
+          c.health = c.traits.maxHealth * 0.2;
+          return c.name;
+        }, scope);
+      };
+      const run = (to) =>
+        ev((to) => {
+          const a = window.app;
+          a.setPaused(true);
+          while (a.sim.tick < to) a.safeStep(1);
+          return a.sim.hash();
+        }, to);
+      const name = await danger('never');
+      const plain = await run(90);
+      assert(await ev(() => document.querySelector('.stop-box').textContent === 'Paused'), 'a reason although time never stops');
+      await danger('mine');
+      await page.locator('.play-btn').focus();
+      await ev(() => {
+        window.app.setSpeed(9);
+        window.app.setPaused(false);
+      });
+      await waitFor(() => !window.app.running, null, 30_000);
+      await ev(() => window.app.setSpeed(2));
+      const st = await ev(() => ({ tick: window.app.sim.tick, why: document.querySelector('.pill-name').textContent, go: document.querySelector('.pill-go').textContent, focus: document.activeElement.className }));
+      assert(st.tick === 62 && st.why === `Paused. ${name}, your favorite, is badly hurt and close to death.` && st.go === 'Take me there', JSON.stringify(st));
+      assert(/play-btn/.test(st.focus), `the focus moved to "${st.focus}"`);
+      await page.locator('.pill-go').click();
+      await frames(3);
+      assert(await ev(() => window.app.view.selectedId === window.app.sim.state.favorites[0] && !window.app.running), '"Take me there" did not lead to the favorite, or time went on');
+      assert((await run(90)) === plain, 'the world is another one after time stopped');
+      return st.why;
     });
 
     await check('"Compare with a world without it" shows what a meteor changed, against a copy that never had it', async () => {

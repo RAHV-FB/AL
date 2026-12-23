@@ -27,7 +27,7 @@ import { OVERLAYS, VIEW_TOGGLES, applyConnections, brushText, buildLayersMenu, b
 import { buildSettings, type SettingsDrawer } from './settings';
 import { buildStartScreen, defaultDisasterRateOf, defaultSeedOf, parseSeed, SEED_RULE, type StartScreen } from './start';
 import { askConfirm, confirmOpen } from './confirm';
-import { closeOnLeave, DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
+import { closeOnLeave, DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, scrollByKey, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
 import { buildMapKey, helpGestures, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSentence, type RestorePoint } from './history';
 import type { ChartMark } from './marks';
@@ -415,6 +415,11 @@ export class App {
       if (this.sim.tick === this.stepped || !stopsFor(this.sim, n, this.stopScope)) return false;
       this.due.push(n);
       return true;
+    };
+    this.favNews.onNews = (n) => {
+      const m = n.kind === 'death' && this.sim.tick !== this.stepped ? this.moments.died(this.sim, n.id, this.stopScope) : null;
+      if (m) this.due.push(m);
+      return m !== null;
     };
 
     // ---------------------------------------------------------- layout
@@ -2040,7 +2045,7 @@ export class App {
 
   /** Open the list of creatures in the Creature tab, with this asked for: `{ tribe: 3 }`, `{ who: 'ill' }` (find.ts). */
   findCreatures(q: Partial<Query> = {}): void {
-    if (this.root.classList.contains('no-side')) this.showSide(true);
+    this.revealSide();
     this.inspector.openList(q);
     this.setTab('inspector');
   }
@@ -2926,7 +2931,7 @@ export class App {
       return;
     }
     // arrow keys in a widget that uses them (radio chips, lists, tabs, sliders) must not move the map
-    if ((e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') && ownsArrowKeys(t)) return;
+    if (/^(Arrow|Page|Home$|End$)/.test(e.key) && ownsArrowKeys(t)) return scrollByKey(e);
     const tag = t?.tagName ?? '';
     const type = tag === 'INPUT' ? (t as HTMLInputElement).type : '';
     const typing = tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && type !== 'range' && type !== 'checkbox') || Boolean(t?.isContentEditable);
@@ -2964,7 +2969,7 @@ export class App {
       if (e.key === 'Escape' || e.key === 'h' || e.key === 'H' || e.key === '?') {
         this.showHelp(false);
         e.preventDefault();
-      }
+      } else scrollByKey(e);
       return;
     }
     const k = e.key;
@@ -3142,6 +3147,7 @@ export class App {
       return;
     }
     this.revealSide();
+    this.inspector.showSelected(); // the list of creatures may be open
     this.setTab('inspector');
     this.updatePanel('inspector', true);
     const pane = this.panes.get('inspector')!;
@@ -3464,7 +3470,7 @@ export class App {
         const id = this.followId;
         const story = creatureStory(this.sim, id);
         const heir = story?.heir;
-        // (of a favorite its own notice says it, and so does the reason why time has stopped)
+        // (of a favorite its own notice says it, or the label when time stopped for it)
         if (story && !(this.notices && isFavorite(this.sim, id)) && !this.stopped?.text.includes(story.name)) {
           this.confirm(`${story.name} ${deathPhrase(story.cause)}, ${story.age}. The camera stopped following.`, { timeout: 9000, action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) } : undefined });
         }
