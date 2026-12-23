@@ -2698,6 +2698,7 @@ export class App {
       // the double-click of a mouse has an event of its own, at the speed chosen in the system settings
       if (!t.mouse) this.doubleTap(t.x, t.y);
     } else {
+      this.lastPick.id = -1; // a tap on a tribe's name picks nobody: a second one must not follow whoever was picked before
       if (!this.startOpen) this.clickAt(t.x, t.y, t.shift, t.tool, t.finger ? TOUCH_REACH : PICK_PX);
       this.firstTap = select ? { x: t.px, y: t.py, t: t.t, id: this.startOpen ? -1 : this.lastPick.id } : null;
     }
