@@ -1825,6 +1825,24 @@ try {
       assert(far.z >= 2.5 || far.lines === 0, `${far.lines} lines drawn with nobody selected at zoom ${far.z.toFixed(2)}`);
       return `${on.lines} lines at ${t}`;
     });
+    await check('tribe names and marker shapes show on the whole map', async () => {
+      const r = await ev(() => {
+        const a = window.app;
+        a.view.showCamps = true;
+        a.fitWorld();
+        a.renderer.render(a.sim, a.view, 987654);
+        const R = a.renderer;
+        const living = a.sim.state.tribes.filter((t) => t.extinctTick === -1);
+        const named = new Set();
+        const seen = new Set();
+        for (const s of R.campLabels.spots) (seen.has(s.id) ? named : seen).add(s.id);
+        const at = living.map((t) => { const p = R.camera.worldToScreen(t.homeX, t.homeY); return R.tribeAt(p.x, p.y) >= 0; });
+        return { z: R.camera.zoom, living: living.length, camps: seen.size, named: named.size, found: at.filter(Boolean).length };
+      });
+      assert(r.camps === r.living && r.found === r.living, `${r.camps} camps drawn, ${r.found} found under the pointer, of ${r.living} tribes`);
+      assert(r.named >= Math.min(r.living, 6), `only ${r.named} of ${r.living} tribes have their name on the map at zoom ${r.z.toFixed(2)}`);
+      return `${r.named} of ${r.living} named at zoom ${r.z.toFixed(2)}`;
+    });
     await check('minimap click moves the camera there', async () => {
       const mm = await ev(() => ({ ...window.app.renderer.minimapRect, c: window.__ui.canvasRect(), W: window.app.sim.worldW, H: window.app.sim.worldH }));
       assert(mm.visible, 'minimap hidden');
@@ -2567,22 +2585,23 @@ try {
 
   // =================================================================== Events tab
   await section('events tab', async () => {
+    await fresh('two-civs', 12345, 60);
     await check('lists events newest first', async () => {
       await setTab('Events');
       await sleep(320); // the panels refresh 4 times a second
       const st = await ev(() => ({ rows: document.querySelectorAll('.ev-row').length, events: window.app.sim.state.events.length, ids: [...document.querySelectorAll('.ev-row')].slice(0, 20).map((r) => Number(r.dataset.id)) }));
-      assert(st.rows > 0 && st.rows <= Math.max(st.events, 300), JSON.stringify({ rows: st.rows, events: st.events }));
+      assert(st.rows > 0 && st.rows === st.events, JSON.stringify({ rows: st.rows, events: st.events }));
       assert(st.ids.every((v, i) => i === 0 || st.ids[i - 1] > v), `not newest first: ${st.ids.join(',')}`);
       return `${st.rows} rows`;
     });
-    await check('the filter row: All plus one icon chip per kind, labelled', async () => {
-      const st = await ev(() => [...document.querySelectorAll('.ev-chip')].map((c) => ({ text: c.textContent, aria: c.getAttribute('aria-label'), svg: !!c.querySelector('svg path, svg circle, svg rect'), tip: c.dataset.tip })));
-      assert(st[0].text === 'All' && st.length === 11, `${st.length} chips, first "${st[0].text}"`);
-      for (const c of st.slice(1)) assert(c.aria && c.svg && c.text === '' && c.tip && c.tip.startsWith(c.aria), JSON.stringify(c));
-      return st
-        .slice(1)
-        .map((c) => c.aria)
-        .join(', ');
+    const eventsShown = () => ev(() => [...document.querySelectorAll('.ev-row')].filter((r) => window.__ui.visible(r)).map((r) => Number(r.dataset.id)));
+    const kind = (name) => page.locator('.ev-kinds .chip', { hasText: name });
+    await check('the filter: All plus eight kinds, each with an icon, a word and its number of rows', async () => {
+      const st = await ev(() => [...document.querySelectorAll('.ev-kinds .chip')].map((c) => ({ word: c.querySelector('.chip-label').textContent, n: Number(c.querySelector('.ev-n').textContent.replace(/,/g, '')), svg: !!c.querySelector('svg path, svg circle, svg rect'), tip: c.dataset.tip, name: c.textContent })));
+      assert(st.map((c) => c.word).join('|') === 'All|Fights|Tribes|Births and deaths|Disasters|Disease|Evolution|World|You', st.map((c) => c.word).join('|'));
+      for (const c of st) assert((c.svg || c.word === 'All') && c.tip && c.name === `${c.word} ${c.n}`, JSON.stringify(c));
+      assert(st[0].n === (await ev(() => window.app.sim.state.events.length)), `All says ${st[0].n}`);
+      return st.map((c) => c.name).join(', ');
     });
     await check('event rows are dated like the top-bar clock', async () => {
       await page.keyboard.press('8');
@@ -2598,63 +2617,78 @@ try {
       assert(clockDay && clockDay === rowDay, `clock "${st.clock}" but the event just logged is dated "${st.row}" (${st.msg.slice(0, 40)})`);
       return `${st.row}: ${st.msg.slice(0, 50)}`;
     });
-    await check('a filter chip hides and shows its kind', async () => {
-      // the whole-map Abundance above is filed under Disasters (your interventions that are not disasters go under You)
-      const c = page.locator('.ev-chip.ev-c-disaster');
-      await c.click();
-      const hidden = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-disaster')].every((r) => getComputedStyle(r).display === 'none'));
-      const n = await page.locator('.ev-row.ev-c-disaster').count();
-      const note = await page.locator('.ev-filter-note').textContent();
-      assert(n > 0 && hidden && (await c.getAttribute('aria-pressed')) === 'false', `rows ${n}, hidden ${hidden}`);
-      assert(/^Showing .+\.$/.test(note) && !note.includes('disasters'), `note "${note}"`);
-      await c.click();
-      const shown = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-disaster')].some((r) => getComputedStyle(r).display !== 'none'));
-      assert(shown && !(await page.locator('.ev-filter-note').isVisible()), 'rows not shown again');
-    });
-    await check('every kind chip toggles its rows', async () => {
-      const n = await page.locator('.ev-chip:not(.ev-chip-all)').count();
-      for (let i = 0; i < n; i++) {
-        const c = page.locator('.ev-chip:not(.ev-chip-all)').nth(i);
-        await c.click();
-        const st = await ev((i) => {
-          const btn = document.querySelectorAll('.ev-chip:not(.ev-chip-all)')[i];
-          const cat = [...btn.classList].find((c) => c.startsWith('ev-c-')).slice(5);
-          const list = document.querySelector('.ev-list');
-          const rows = [...document.querySelectorAll(`.ev-row.ev-c-${cat}`)];
-          return { cat, pressed: btn.getAttribute('aria-pressed'), hiddenClass: list.classList.contains(`ev-hide-${cat}`), visibleRows: rows.filter((r) => getComputedStyle(r).display !== 'none').length };
-        }, i);
-        await c.click();
-        assert(st.pressed === 'false' && st.hiddenClass && st.visibleRows === 0, JSON.stringify(st));
+    await check('a click on a kind shows only that kind, a second click shows all again', async () => {
+      const words = await ev(() => [...document.querySelectorAll('.ev-kinds .chip-label')].slice(1).map((e) => e.textContent));
+      const all = await eventsShown();
+      for (const w of words) {
+        await kind(w).click();
+        const n = Number((await kind(w).locator('.ev-n').textContent()).replace(/,/g, ''));
+        const shown = await eventsShown();
+        const note = await page.locator('.ev-note').textContent();
+        assert(shown.length === n && (await kind(w).getAttribute('aria-checked')) === 'true' && note.startsWith(`Showing ${n} of ${all.length} event`), `${w}: ${shown.length} rows, number ${n}, "${note}"`);
+        assert(n > 0 || (await page.locator('.ev-empty').isVisible()), `${w}: nothing shown and nothing said`);
+        await kind(w).click();
+        assert((await eventsShown()).length === all.length && !(await page.locator('.ev-note').isVisible()), `${w}: a second click does not show all`);
       }
-      const pressed = await ev(() => [...document.querySelectorAll('.ev-chip')].every((b) => b.getAttribute('aria-pressed') === 'true'));
-      assert(pressed, 'chips not restored');
-      return `${n} chips`;
+      return `${words.length} kinds, ${all.length} events`;
     });
-    await check('"All" hides every kind, then shows them again', async () => {
-      const all = page.locator('.ev-chip-all');
-      await all.click();
-      const vis1 = await ev(() => [...document.querySelectorAll('.ev-row')].filter((r) => getComputedStyle(r).display !== 'none').length);
-      const note = await page.locator('.ev-filter-note').textContent();
-      await all.click();
-      const vis2 = await ev(() => [...document.querySelectorAll('.ev-row')].filter((r) => getComputedStyle(r).display !== 'none').length);
-      assert(vis1 === 0 && vis2 > 0 && note === 'All kinds of events are hidden.', `${vis1} / ${vis2}, note "${note}"`);
+    await check('what you did is under You as well as under its own kind', async () => {
+      // the whole-map Abundance above is a disaster and yours
+      const id = await ev(() => window.app.sim.state.events.filter((e) => e.message.startsWith('You started')).pop()?.id);
+      for (const w of ['You', 'Disasters']) {
+        await kind(w).click();
+        assert(id !== undefined && (await eventsShown()).includes(id), `not under ${w}`);
+        await kind(w).click();
+      }
     });
-    await check('a double-click on a chip shows only that kind', async () => {
-      await page.locator('.ev-chip.ev-c-disaster').dblclick();
-      const other = await ev(() => [...document.querySelectorAll('.ev-row:not(.ev-c-disaster)')].filter((r) => getComputedStyle(r).display !== 'none').length);
-      const mine = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-disaster')].filter((r) => getComputedStyle(r).display !== 'none').length);
-      await page.locator('.ev-chip-all').click();
-      if (await ev(() => document.querySelector('.ev-chip-all').getAttribute('aria-pressed') !== 'true')) await page.locator('.ev-chip-all').click();
-      assert(other === 0 && mine > 0, `${other} other rows visible, ${mine} disaster rows`);
+    await check('an empty kind says so in a sentence', async () => {
+      const w = await ev(() => [...document.querySelectorAll('.ev-kinds .chip')].find((c) => c.querySelector('.ev-n').textContent === '0')?.querySelector('.chip-label').textContent);
+      if (!w) return 'every kind has events here';
+      await kind(w).click();
+      const text = await page.locator('.ev-empty').textContent();
+      await kind(w).click();
+      assert(/^[A-Z][^.]+ (so far|since day \d+)\.$/.test(text), `"${text}"`);
+      return text;
+    });
+    await check('the search finds a word, and Escape empties it', async () => {
+      const word = await ev(() => window.app.sim.state.tribes[0].name.split(' ').pop());
+      const all = (await eventsShown()).length;
+      await page.locator('.ev-search').fill(word.toLowerCase());
+      const st = await ev(() => [...document.querySelectorAll('.ev-row')].filter((r) => window.__ui.visible(r)).map((r) => r.querySelector('.ev-msg').textContent));
+      assert(st.length > 0 && st.length < all && st.every((t) => t.toLowerCase().includes(word.toLowerCase())), `${st.length} of ${all} rows for "${word}"`);
+      await page.locator('.ev-search').press('Escape');
+      assert((await eventsShown()).length === all && (await page.locator('.ev-search').inputValue()) === '', 'not emptied');
+      return `"${word}": ${st.length} of ${all}`;
+    });
+    await check('the filter works by keyboard, as one stop', async () => {
+      await page.locator('.ev-search').focus();
+      await page.keyboard.press('Tab');
+      assert(await ev(() => document.activeElement.matches('.ev-kinds .chip.on')), 'Tab from the search box does not reach the chosen kind');
+      await page.keyboard.press('ArrowRight');
+      assert(await ev(() => document.activeElement.textContent.startsWith('Fights') && document.activeElement.getAttribute('aria-checked') === 'true'), 'the right arrow does not choose Fights');
+      await page.keyboard.press('Enter');
+      assert(await ev(() => document.querySelector('.ev-kinds .chip').getAttribute('aria-checked') === 'true'), 'Enter on the chosen kind does not show all');
+      await ev(() => document.activeElement.blur());
+    });
+    await check('the list ends by saying that earlier events are gone, only when they are', async () => {
+      const before = await page.locator('.ev-end').isVisible();
+      await ev(() => { for (let i = 0; i < 401; i++) window.app.sim.log('tribe', 'info', `Entry ${i} of a test.`); });
+      await sleep(400);
+      const rows = (await eventsShown()).length;
+      assert(!before && (await page.locator('.ev-end').isVisible()) && rows === 400, `before ${before}, ${rows} rows`);
+      await fresh('two-civs', 12345, 30);
+      await setTab('Events');
+      await sleep(320);
+      assert(!(await page.locator('.ev-end').isVisible()), 'still said in a new world');
     });
     await check('clicking an event moves the camera to its place', async () => {
       const e = await ev(() => {
-        const ids = new Set([...document.querySelectorAll('.ev-row.ev-jump')].map((r) => Number(r.dataset.id)));
+        const ids = new Set([...document.querySelectorAll('.ev-row > button')].map((r) => Number(r.parentElement.dataset.id)));
         return [...window.app.sim.state.events].reverse().find((x) => ids.has(x.id) && Number.isFinite(x.x) && Number.isFinite(x.y) && x.x > 30 && x.y > 30);
       });
       assert(e, 'no event with a place');
       await ev(() => window.__ui.centre(5, 5, 2));
-      await page.locator(`.ev-row[data-id="${e.id}"]`).click();
+      await page.locator(`.ev-row[data-id="${e.id}"] button`).click();
       await sleep(600);
       const cam = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y }));
       approx(cam.x, e.x, 3, 'camera x');

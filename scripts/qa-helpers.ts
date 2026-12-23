@@ -243,8 +243,10 @@ export function checkInvariants(sim: Simulation, opts: InvariantOptions = {}): s
   }
   const last = s.stats.samples[s.stats.samples.length - 1];
   if (last) {
-    for (const [k, v] of Object.entries(last)) if (isNum(v) && !Number.isFinite(v)) bad(`stats sample @${last.tick}: ${k} = ${v}`);
-    for (const g of last.geneMeans) if (!fin(g)) { bad(`stats sample @${last.tick}: geneMeans has ${g}`); break; }
+    // with nobody alive the averages are missing (NaN) on purpose
+    const missing = (v: unknown) => last.population === 0 && Number.isNaN(v);
+    for (const [k, v] of Object.entries(last)) if (isNum(v) && !Number.isFinite(v) && !missing(v)) bad(`stats sample @${last.tick}: ${k} = ${v}`);
+    for (const g of last.geneMeans) if (!fin(g) && !missing(g)) { bad(`stats sample @${last.tick}: geneMeans has ${g}`); break; }
   }
   if (s.rngState.length !== 4 || s.rngState.some((v) => !Number.isInteger(v) || v < 0 || v > 0xffffffff)) bad(`rngState malformed: ${JSON.stringify(s.rngState)}`);
   if (!Number.isInteger(s.tick) || s.tick < 0) bad(`tick ${s.tick}`);
