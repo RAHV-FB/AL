@@ -277,10 +277,22 @@ export class History {
     return true;
   }
 
-  /** The latest action turned out to change nothing: forget its point, there is nothing to undo. */
-  dropAction(): void {
+  /**
+   * The latest action turned out to change nothing: forget its point, there is nothing to undo. Where it was the first
+   * new thing at an earlier moment, it has begun no other run either: gives the world that goes on as that run did.
+   */
+  dropAction(): Simulation | null {
     const p = this.undoPoint;
-    if (p) this.run.pts = this.run.pts.filter((q) => q !== p);
+    if (!p) return null;
+    const watched = p.watched > 0 ? this.others.find((r) => r.id === p.watched) : undefined;
+    if (watched) {
+      this.others = this.others.filter((r) => r !== watched);
+      this.run = watched;
+      this.repeats = true;
+      return this.show(simFromClone(p.state));
+    }
+    this.run.pts = this.run.pts.filter((q) => q !== p);
+    return null;
   }
 
   /** Call after every tick, or after a few: makes a point when a new day has begun since the last call. */

@@ -2,20 +2,21 @@
 // the world on screen next to its twin, which goes on in a background thread (twin.worker.ts) from the moment
 // before the action as if the user had done nothing since. On demand only: it costs a second processor core.
 import type { Simulation } from '../sim/simulation';
-import type { StatsSample } from '../sim/types';
+import type { SimState, StatsSample } from '../sim/types';
 import { usingPointer } from './a11y';
 import { clockOfDayPos, clockOfTick, dayPosOfTick, dayTickLabel } from './analytics';
 import { COLORS, LineChart } from './charts';
 import { compareRows, compareRuns, geneVerdict, verdict } from './compare';
 import { fill, fmtInt, h, icon } from './dom';
 import { inSentence, type RestorePoint } from './history';
+import { countActions } from './replay';
 import TwinWorker from './twin.worker?worker&inline';
 import type { TwinReport, TwinRequest } from './twin.worker';
 
 export interface TwinCard {
   readonly el: HTMLElement;
-  /** The tick the running comparison parted at (-1: none is running). */
-  readonly from: number;
+  /** Where the running comparison parted from the run on screen (null: none is running). */
+  readonly point: RestorePoint | null;
   /**
    * Offer to compare the user's latest action (null: nothing to offer), and, when the world on screen is a branch
    * of a run (History.branchPoint), that run as it was: its state does again what the user did later in it.
@@ -33,6 +34,9 @@ function whatText(p: RestorePoint, more: boolean): string {
   const named = /^(Added|Removed|Killed|Healed|Changed|Painted|Drained|Enriched)/.test(l);
   return named ? 'that' : `your ${l.toLowerCase()}`;
 }
+
+/** Said when the browser gives no reason (strict settings, or a page opened from the disk in some browsers). */
+export const NO_THREAD = 'This browser does not let the page work in the background. It may allow it when the page is opened from a web address, or in another browser.';
 
 export function createTwinCard(onError: (message: string) => void): TwinCard {
   const el = h('section', { class: 'an-block twin', style: 'display:none', 'aria-label': 'Compare with a world without your action' });
@@ -98,7 +102,8 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     try {
       w = new TwinWorker();
     } catch (err) {
-      onError(err instanceof Error ? err.message : String(err));
+      console.info('No background thread:', err);
+      onError(NO_THREAD);
       return;
     }
     worker = w;
@@ -106,13 +111,15 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     twinTick = p.tick;
     asked = 0;
     w.onmessage = (e: MessageEvent<TwinReport>) => {
+      if (w !== worker) return; // a last word of one that was stopped
       twinTick = e.data.tick;
       samples.push(...e.data.samples);
       names = new Map(e.data.tribes);
       if (latest) paint(latest);
     };
     w.onerror = (e) => {
-      onError(e.message || 'the background copy stopped');
+      if (w !== worker) return;
+      onError(e.message || NO_THREAD);
       stop();
     };
     w.postMessage({ kind: 'start', state: p.state } satisfies TwinRequest);
@@ -140,8 +147,10 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     if (!point) return;
     const from = point.tick;
     // did anything else after the action? then the twin is a world without all of it
-    const later = sim.state.interventionLog.filter((r) => r.tick >= from);
-    const more = new Set(later.map((r) => ('stroke' in r.intervention && r.intervention.stroke ? `s${r.intervention.stroke}` : `${r.intervention.kind}:${r.tick}`))).size > 1;
+    // (counted from the point on, not by the clock: what was done just before it at the same tick is in both worlds)
+    const done = (s: SimState) => s.interventionLog.length + (s.interventionLogDropped ?? 0);
+    const log = sim.state.interventionLog;
+    const more = countActions(log.slice(Math.max(0, log.length - (done(sim.state) - done(point.state))))) > 1;
     const run = point.watched !== 0; // the other world is the user's own run
     const what = run ? '' : whatText(point, more);
     const [here, there] = run ? ['This branch', 'Your run'] : ['This world', 'Without'];
@@ -201,8 +210,8 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
 
   return {
     el,
-    get from() {
-      return worker && point ? point.tick : -1;
+    get point() {
+      return worker ? point : null;
     },
     offer(p, b) {
       if (p?.id === offered?.id && b?.id === branch?.id) return;
