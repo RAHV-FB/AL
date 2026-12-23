@@ -102,12 +102,14 @@ describe('help', () => {
     const at = sim.tick;
     for (const id of [bro.id, ill.id]) sim.enqueue({ kind: 'boostAgent', id });
     sim.applyPending();
-    sim.state.tick += 40;
+    sim.state.tick += 5;
+    sim.killAgent(ill, 'disaster');
+    sim.state.tick += 35;
     // it is full now: what was done then stands in its life log
     expect([actionLabel(iv, sim, at), actionLabel(iv, sim, at + 1)]).toEqual([`Fed ${bro.name}`, `Helped ${bro.name}`]);
     const you = buildStory(sim).you.join(' ');
     expect(you).toContain(`you fed ${bro.name}`);
-    expect(you).toContain(`you healed ${ill.name}`);
+    expect(you).toContain(`you healed ${ill.name}, who was killed by a disaster less than an hour later.`);
   });
 });
 
