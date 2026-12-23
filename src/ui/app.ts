@@ -351,6 +351,7 @@ export class App {
     };
     this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.flyTo(x, y, true), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m), mineButton: () => this.mine.button(false) });
     this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.prepend(this.mine.line);
+    this.panes.get('stats')!.querySelector('.an-tribes')?.parentElement?.append(this.mine.hint);
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
     this.lab = createLabCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The other worlds stopped.', timeout: 8000 }));

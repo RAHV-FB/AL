@@ -95,6 +95,14 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 
 Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.
 
+### My tribe
+
+One tribe can be yours. Click the flag beside it in the list of tribes, or "Make this my tribe" in the Creature tab, where it means the selected creature's tribe. A new tribe you place with Add creatures becomes yours by itself, unless you already have a living one; one you gave a name also takes over from that. A notice says so, and one click takes it back.
+
+- The Overview then begins with it: "My tribe: Wolf Pack, 31 members, 2nd of 6, growing". The place counts living members, the direction compares with a day ago. The top bar shows the same in short, also when the side panel is closed. A click on either shows the tribe's camp on the map.
+- You are told when it goes to war or makes peace, splits, loses a third of its members within a day, becomes the largest tribe, is down to fewer than five, dies out, or is the last tribe left, each time with the cause: "The Wolf Pack are gone: 61 of 62 died in fights". Settings, Pop-up notices turns this off. When your tribe splits, the larger part stays yours.
+- The choice belongs to the world: it is saved with it and survives Undo and going back in time. It never affects the simulation, and another world starts without one.
+
 ### Undo, going back and continuing
 
 - **Undo** (the curved arrow in the top bar, `Ctrl`+`Z`, or the button in the notice) takes back the last thing you did to the world: a disaster, a kill, a brush stroke, a changed setting. The world returns to the moment just before it, creatures and random numbers included, and goes on as if you had never done it.
@@ -107,7 +115,7 @@ How far back you can go depends on the device: up to 12 actions and 10 days on a
 
 ### Screen
 
-The top bar shows the Experiments button with the experiment name, play/pause, single step, the speed control (¼× to 64×, and Max), Undo and Go back in time, then the calendar and the population. Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
+The top bar shows the Experiments button with the experiment name, play/pause, single step, the speed control (¼× to 64×, and Max), Undo and Go back in time, then the calendar, the population and, if you have one, [your tribe](#my-tribe). Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
 
 Creatures move in steps, one per tick, and the map draws them gliding from each step to the next, at every speed except Max. Clicks, the rings and the follow view go by the place where a creature is drawn.
 
@@ -126,7 +134,7 @@ The Settings drawer holds:
 - World rules: toggles for overgrazing, seasons, day/night and tribes, and under More settings the 12 sliders defined by `PARAM_SPECS` in `src/sim/config.ts` (mutation rate, mutation size, reproduction rate, plant regrowth, food capacity, environmental harshness, random disasters, disease virulence, aggression bias, cooperation bias, mate compatibility and population cap), with a button that resets them to the experiment's values. Each change is recorded as an intervention, so it replays deterministically.
 - This run: the seed box, Restart (from the beginning with that seed, without your interventions), New seed, and Replay my interventions (restart and re-apply them at the ticks you made them).
 - Save and load: save the world as a JSON file, or load one, and export the time series or the creatures as CSV (see [Exporting data](#exporting-data)).
-- Notices: pop-up notices for wars, tribes dying out, epidemics, big disasters and population crashes.
+- Notices: pop-up notices for wars, tribes dying out, epidemics, big disasters and population crashes, and for what happens to [your tribe](#my-tribe).
 - Performance: ticks and frames per second.
 
 ### Exporting data
@@ -340,7 +348,7 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | `tests/core-*.test.ts` | core audit regressions: population accounting at the cap, exact replay (also through a save file), hostile interventions and save files, full-state hash, world generation per preset |
 | `tests/behavior-*.test.ts` | behavior audit regressions: emergent conflict motives, raids, timid avoidance, reachability, deposit loops, grudges, diplomacy saturation, tribe sizes |
 | `tests/eco-*.test.ts` | ecology audit regressions: spatial cold snaps, regrowth from grazed land, the breeding range gate, seasonal stability, stats records |
-| `tests/ui-*.test.ts` | UI logic: brush previews match applied radii, day labels match the clock, contrast tokens, the Overview tab's sentences match the simulation state, and the accessibility helpers (roving focus keys, throttled event announcements, chart text alternatives) |
+| `tests/ui-*.test.ts` | UI logic: which tribe is yours, its place and the causes in the news about it, brush previews match applied radii, day labels match the clock, contrast tokens, the Overview tab's sentences match the simulation state, and the accessibility helpers (roving focus keys, throttled event announcements, chart text alternatives) |
 | `tests/lead-*.test.ts` | save/load continuity: mid-replay saves, pending interventions, diplomacy and epidemic event logs |
 | `tests/sim-robustness.test.ts` | edge cases: a scheduled event's repeat must be a whole number of ticks (as in save files), at most 64 living tribes, territory for tribe ids past 32,767 (and older saves with 16-bit territory still load), random disasters never centred on an agent that died this tick |
 | `tests/agent-shape.test.ts` | performance guard: live, routed, migrating and loaded agents all share createAgent's fast V8 hidden class (needs `--allow-natives-syntax`, set in `vitest.config.ts`) |

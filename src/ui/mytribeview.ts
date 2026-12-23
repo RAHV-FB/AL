@@ -5,7 +5,7 @@ import type { Simulation } from '../sim/simulation';
 import { theTribe } from '../sim/social';
 import { NONE, type SimEvent, type SpawnSpec, type Tribe, type TribeId } from '../sim/types';
 import { paintTribeSwatch } from '../render/colors';
-import { h, icon, store, type ToastOpts } from './dom';
+import { forPointer, h, icon, store, type ToastOpts } from './dom';
 import { NewsQueue, TribeWatch, isMine, myTribe, setMyTribe, standing, standingShort, standingText, type TribeNews } from './mytribe';
 
 export interface MyTribeHost {
@@ -41,6 +41,8 @@ export class MyTribe {
   readonly line: HTMLElement;
   /** The same in the shortest form, for the top bar. */
   readonly chip: HTMLButtonElement;
+  /** Under the list of tribes until a flag was used once: what the flags are for. */
+  readonly hint = h('p', { class: 'mt-hint', hidden: true }, forPointer('Click a flag to make a tribe yours. The top bar then shows how it stands, and you are told what happens to it.'));
   /** What waits to be told in a notice. */
   readonly news = new NewsQueue();
   /**
@@ -59,6 +61,8 @@ export class MyTribe {
   private drawn = '';
   /** A tribe the user has just placed and that is founded on the next tick: ids from `next` on are new. */
   private due: { next: TribeId } | null = null;
+  /** The user has made a tribe theirs before, in this world or another. */
+  private known = store.get('mine') === '1';
   private lastDesign = '';
   /** The user said that the last tribe they placed is not theirs. */
   private notMine = false;
@@ -68,7 +72,10 @@ export class MyTribe {
       const t = myTribe(host.sim());
       if (t) host.show(t);
     };
-    this.forget = h('button', { type: 'button', class: 'mt-x', onclick: () => this.choose(undefined) }, icon('x', 14));
+    this.forget = h('button', { type: 'button', class: 'mt-x', onclick: () => {
+      this.line.closest<HTMLElement>('.pane')?.focus(); // the line goes away with its button
+      this.choose(undefined);
+    } }, icon('x', 14));
     this.line = h('div', { class: 'mt-line', hidden: true }, h('button', { type: 'button', class: 'mt-go', tip: 'Show it on the map', onclick: show }, this.mark, this.text), this.forget);
     this.chip = h('button', { type: 'button', class: 'mt-chip', hidden: true, onclick: show }, this.chipMark, this.chipName, this.chipNum);
   }
@@ -85,7 +92,8 @@ export class MyTribe {
     this.host.changed();
     const t = myTribe(sim);
     // said once on this device; after that the line, the top bar and the button say it
-    if (!t || store.get('mine') === '1') return;
+    if (!t || this.known) return;
+    this.known = true;
     store.set('mine', '1');
     this.host.say(`${cap(theTribe(t))} are your tribe now. ${this.host.notices() ? 'You will be told when something big happens to them.' : 'The top bar shows how they stand.'}`, { timeout: 6000 });
   }
@@ -122,6 +130,7 @@ export class MyTribe {
   /** Draw the line and the short form. */
   refresh(sim: Simulation): void {
     const s = standing(sim);
+    this.hint.hidden = !!s || this.known || !sim.state.tribes.some((t) => t.extinctTick === -1);
     const long = s ? standingText(sim, s) : '';
     const key = s ? `${s.tribe.id}|${s.tribe.name}|${s.tribe.hue}|${long}` : '';
     if (key === this.drawn) return;

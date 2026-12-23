@@ -30,6 +30,8 @@
 .mt-x { appearance: none; flex: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r); background: transparent; color: var(--muted); cursor: pointer; }
 .mt-x:hover { color: var(--text); background: var(--panel-2); }
 
+.mt-hint { margin: 6px 0 0; color: var(--muted); font-size: 0.75rem; }
+
 /* top bar, beside the population */
 .mt-chip {
   appearance: none;

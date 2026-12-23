@@ -157,10 +157,9 @@ function causesOf(dead: LineageRecord[]): Causes {
   return sorted(by);
 }
 
-/** "12 died of hunger, 3 in fights": the two most frequent causes. */
-function causesText(c: Causes): string {
-  const [a, b] = c.by;
-  return a ? `${a[1]} ${died(a[0], a[1])}${b ? `, ${b[1]} ${CAUSE_WORDS[b[0]].many}` : ''}` : '';
+/** "12 died of hunger, 3 in fights": the most frequent causes. */
+function causesText(c: Causes, max = 2): string {
+  return c.by.slice(0, max).map(([cause, n], i) => `${n} ${i ? CAUSE_WORDS[cause].many : died(cause, n)}`).join(', ');
 }
 
 /** The latest losses that tell how a tribe went down: half as many as it had at its largest, 3 to 24. */
@@ -186,16 +185,18 @@ export function endCause(sim: Simulation, t: Tribe): string {
   const ending = t.extinctTick === -1 || deadOf(sim, t.id, t.extinctTick - SOCIAL_TUNING.tribePeriod - 1, 1).length > 0;
   if (!ending) return 'its last members left for other tribes or to live alone';
   if (!last.by.length) return '';
-  const [cause, n] = last.by[0];
   const books = booksOf(t);
   const life = books ? sorted(books.deaths) : causesOf(deadOf(sim, t.id));
   const top = life.by[0];
+  // of two equally frequent causes the one that took most of its people through all its life
+  const [cause, n] = last.by.find((e) => e[1] === last.by[0][1] && e[0] === top?.[0]) ?? last.by[0];
   if (top && top[0] === cause && top[1] * 2 > life.n) {
     const foe = cause === 'combat' ? foeText(t, top[1]) : '';
     if (life.n === 1) return `its only member ${died(cause, 1)}${foe}`;
     return `${top[1] === life.n ? `all ${life.n}` : `${top[1]} of ${life.n}`} ${died(cause, top[1])}${foe}`;
   }
-  return n === last.n ? `the last ${n} ${died(cause, n, true)}` : `${n} of the last ${last.n} ${died(cause, n)}`;
+  if (n === last.n) return `the last ${n} ${died(cause, n, true)}`;
+  return n * 2 > last.n ? `${n} of the last ${last.n} ${died(cause, n)}` : `of the last ${last.n}, ${causesText(last)}`;
 }
 
 // ------------------------------------------------------------------ news
@@ -286,7 +287,7 @@ export class TribeWatch {
     if (this.id === undefined) return NOTHING;
     const newest = s.events.length ? s.events[s.events.length - 1].id : 0;
     let count = s.tick - this.counted >= SOCIAL_TUNING.tribePeriod;
-    if (newest === this.event && !count) return NOTHING;
+    if (newest === this.event && s.nextTribeId === this.nextTribe && !count) return NOTHING;
     // a tribe that has just died out can make this one the last or the largest: count at once
     for (let i = s.events.length - 1; i >= 0 && s.events[i].id > this.event; i--) if (s.events[i].category === 'tribe') count = true;
     this.event = newest;
@@ -351,7 +352,7 @@ export class TribeWatch {
       // the two reasons a tribe splits (social.ts, considerFission); members away on a raid do not count toward its size
       let home = 0;
       for (const a of sim.state.agents) if (a.alive && (a.tribeId === d.id || a.tribeId === mine.id) && a.trek?.kind !== 'raid') home++;
-      const why = home > SOCIAL_TUNING.fissionSize ? `${home} were too many for one camp` : 'too many of them lived far from the camp';
+      const why = home > SOCIAL_TUNING.fissionSize ? `${home}${home < went + stayed ? ' at home' : ''} were too many for one camp` : 'too many of them lived far from the camp';
       const head = `${cap(theTribe(mine))} have split: ${why}.`;
       if (went > stayed) {
         setMyTribe(sim, d.id);
@@ -420,7 +421,8 @@ export class TribeWatch {
     if (from.n >= LOSS_MIN && own * 3 <= from.n * 2) {
       if (!this.few) {
         const lost = causesOf(deadOf(sim, t.id, from.tick));
-        const why = lost.n * 2 < from.n - own ? 'most of them left for other tribes or to live alone' : causesText(lost);
+        const fall = from.n - own;
+        const why = lost.n * 2 < fall ? 'most of them left for other tribes or to live alone' : lost.n < fall ? `${causesText(lost, DEATH_CAUSES.length)}, the others left` : causesText(lost);
         news.push(this.item('loss', t, `${cap(the)} fell from ${from.n} to ${own} members within a day: ${why}.`, false));
       }
       this.hist = [{ tick: s.tick, n: own }];
