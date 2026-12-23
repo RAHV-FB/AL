@@ -5,7 +5,7 @@ import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { GENES } from '../src/sim/types';
 import type { GeneName, InterventionRecord } from '../src/sim/types';
-import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneReading, geneRows, geneText, labCsv, labSeeds, labVerdict, median, pointsOf, signChance, steered } from '../src/ui/lab-data';
+import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneHere, geneReading, geneRest, geneRows, geneText, labCsv, labSeeds, labVerdict, median, pointsOf, signChance, steered } from '../src/ui/lab-data';
 import { LAB_EVERY, pointCollector } from '../src/ui/lab-run';
 
 const alive = OUTCOMES.find((o) => o.id === 'alive')!;
@@ -79,10 +79,10 @@ describe('repeated worlds', () => {
 
   it('places this world among the others when nothing was changed', () => {
     const others = [60, 80, 70, 0].map((p, i) => run('plain', i, [100, p]));
-    expect(labVerdict(others, alive, 75, 'day 4', true).text).toBe('This world had 75 creatures alive on day 4. 4 other worlds with the same start had 0 to 80, typically 65. So this world is nothing unusual. In 1 of them everyone had died.');
+    expect(labVerdict(others, alive, 75, 'day 4', true).text).toBe('This world had 75 creatures alive on day 4. 4 other islands with the same rules had 0 to 80, typically 65. So this world is nothing unusual. In 1 of them everyone had died.');
     expect(labVerdict(others, alive, 200, 'day 4', true).text).toContain('200 creatures alive on day 4, more than in any of the others.');
     // the world on screen is not that old yet
-    expect(labVerdict(others, alive, null, 'day 20', true).text).toBe('4 other worlds with the same start had 0 to 80, typically 65 creatures alive on day 20.');
+    expect(labVerdict(others, alive, null, 'day 20', true).text).toBe('4 other islands with the same rules had 0 to 80, typically 65 creatures alive on day 20.');
     expect(bandOf(others, alive)).toEqual({ ticks: [0, 150], mid: [100, 65], lo: [100, 0], hi: [100, 80] });
   });
 
@@ -93,6 +93,8 @@ describe('repeated worlds', () => {
     expect(all[0].plain).toMatchObject({ same: 10, of: 10, clear: true });
     expect(geneText(all[0], 'plain')).toBe('+6 in all 10');
     expect(geneText(all[1], 'plain')).toBe('\u22124 to +4');
+    // the table says what it leaves out
+    expect(geneRest(all)).toBe('The other 10 genes showed no clear change; their averages are under "Numbers (CSV)".');
     // 9 of 10 is clear for one number chosen before, but not for the best of eleven genes
     expect(geneRows(seeds(10).map((s) => run('plain', s, [100, 90], { speed: s ? 0.56 : 0.45, hue: drift(s) }))).map((r) => r.gene)).toEqual(['hue']);
     // steady but smaller than what chance does to the neutral gene: no finding
@@ -139,12 +141,23 @@ describe('repeated worlds', () => {
     expect(c.points[5].population).toBe(b.state.stats.samples.at(-1)!.population);
     for (const p of c.points) expect(p.population).toBe(c.points[0].population - c.points[0].births - c.points[0].added + c.points[0].deaths + p.births + p.added - p.deaths);
     const what = changesText(replay, (t) => t / 600 + 1);
-    expect(what).toBe('day 1.1: meteor');
+    expect(what).toBe('day 1: meteor');
     const lines = labCsv([{ group: 'mine', seed: 77, points: c.points }], 'fittest', what, (t) => t / 600 + 1, 600).trim().split('\r\n');
     expect(lines[0]).toMatch(/^experiment,seed,group,change,tick,day,population,births_total,added_total,deaths_total,/);
     // one row per day, and one for the last moment
     expect(lines.slice(1).map((l) => l.split(',')[4])).toEqual(['0', '600', '750']);
     expect(new Set(lines.map((l) => l.split(',').length)).size).toBe(1);
+  });
+
+  it('names the changes as the comparison does, and fills the column of this world once its day is reached', () => {
+    const at = (seed: number, group: LabRun['group'], population: number, speed = 0.5): LabRun => ({ group, seed, points: [0, 150].map((tick) => ({ tick, population, births: 0, added: 0, deaths: 0, byCause: {}, tribes: 1, infected: 0, genes: [tick ? speed : 0.5, ...Array(10).fill(0.5)] })) as LabRun['points'] });
+    const runs = [1, 2, 3, 4, 5, 6].flatMap((s) => [at(s, 'plain', 100), at(s, 'mine', 300 + s)]);
+    expect(labVerdict(runs, OUTCOMES[0], null, 'day 5', true, 'the 152 creatures you added on day 4').text).toMatch(/^With the 152 creatures you added on day 4 there were more creatures alive on day 5 in all 6 other worlds/);
+    const here = at(9, 'plain', 100, 0.62).points;
+    expect(geneHere(here, 150, GENES[0])).toBe('+12');
+    expect(geneHere(here, 300, GENES[0])).toBe('');
+    const group = (tick: number): InterventionRecord => ({ tick, intervention: { kind: 'spawn', x: 1, y: 1, radius: 20, count: 76 } });
+    expect(changesText([group(590), group(590)], (t) => t / 600 + 1)).toBe('day 1.9: added creatures (152)'); // late on day 1 is not day 2
   });
 
   it('names the changes: values of rules, one entry per brush stroke', () => {

@@ -9,7 +9,7 @@ export const TERRAIN_INFO: Record<TerrainType, TerrainInfo> = {
   [TERRAIN.Forest]: { name: 'Forest', passable: true, moveCost: 0.7, maxFood: 16, regen: 0.7, color: [34, 84, 46], description: 'Lots of food, but slow to cross and slower to regrow than grassland.' },
   [TERRAIN.Desert]: { name: 'Desert', passable: true, moveCost: 0.9, maxFood: 1, regen: 0.25, color: [150, 120, 78], description: 'Barren, with almost no food. Overgrazed land can wear down to soil this poor.' },
   [TERRAIN.Rock]: { name: 'Mountain', passable: true, moveCost: 0.4, maxFood: 0.5, regen: 0.2, color: [108, 104, 100], description: 'Rocky highlands with almost no food. Very slow to cross.' },
-  [TERRAIN.Wall]: { name: 'Wall', passable: false, moveCost: 0, maxFood: 0, regen: 0, color: [62, 58, 66], description: 'A barrier you paint onto the map. Nothing can cross it or grow on it.' },
+  [TERRAIN.Wall]: { name: 'Wall', passable: false, moveCost: 0, maxFood: 0, regen: 0, color: [62, 58, 66], description: 'A barrier you build. No creature can cross it, and nothing grows on it.' },
 };
 
 export const SEASON_NAMES = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;

@@ -7,6 +7,7 @@ import { ageDays } from '../sim/logtext';
 import type { Simulation } from '../sim/simulation';
 import { theTribe } from '../sim/social';
 import { NONE, type Agent, type AgentId, type LineageRecord, type TribeId } from '../sim/types';
+import { dayOfTick } from './analytics';
 import { fmtInt } from './dom';
 import { favoritesOf } from './favorites';
 import { HUNGRY, hungerOf } from './kindness';
@@ -122,7 +123,7 @@ function valueOf(sort: Sort, l: LineageRecord, a: Agent | undefined, now: number
   }
 }
 
-/** Everybody a query means, in its order. Searching for a name also finds the dead: they come after the living. */
+/** Everybody a query means, in its order. Searching for a name also finds the dead: they come after the living, unless it is exactly their name. */
 export function find(sim: Simulation, q: Query): Found[] {
   const now = sim.state.tick;
   const text = q.text.trim().toLowerCase();
@@ -153,8 +154,49 @@ export function find(sim: Simulation, q: Query): Found[] {
   }
   const mixed = q.who === 'all' && !text; // who has the most, alive or dead, is the question then
   const sign = q.sort === 'young' ? 1 : -1;
-  found.sort((p, r) => (mixed ? 0 : Number(r.f.alive) - Number(p.f.alive)) || p.match - r.match || sign * ((p.f.value ?? -1) - (r.f.value ?? -1)) || p.f.id - r.f.id);
+  found.sort((p, r) => Number(r.match === 0) - Number(p.match === 0) || (mixed ? 0 : Number(r.f.alive) - Number(p.f.alive)) || p.match - r.match || sign * ((p.f.value ?? -1) - (r.f.value ?? -1)) || Number(r.f.alive) - Number(p.f.alive) || p.f.id - r.f.id); // of equals a living one first, as in the records
   return found.map((x) => x.f);
+}
+
+/** A creature or a tribe the search in Events offers above the events. */
+export interface Named {
+  id: number;
+  /** A tribe, not a creature. */
+  tribe: boolean;
+  name: string;
+  hue: number;
+  /** A creature without a tribe. */
+  loner: boolean;
+  alive: boolean;
+  /** "11 days old, Broumbumari", "died 11 days old, Sherkin", "a tribe of 46". */
+  text: string;
+}
+/** So many it offers. */
+const OFFERED = 5;
+
+/**
+ * Whoever has this in their name, living and dead: the few that match best, an exact name before all others and tribes
+ * before the rest, and how many there are in all. Nobody for a single letter.
+ */
+export function named(sim: Simulation, text: string): { list: Named[]; creatures: number; tribes: number } {
+  const want = text.trim().toLowerCase().replace(/^the\s+/, '');
+  if (want.length < 2) return { list: [], creatures: 0, tribes: 0 };
+  const dl = Math.max(1, sim.config.dayLength);
+  const all = find(sim, { ...EVERYBODY, text: want, who: 'all' });
+  const creatures = all.slice(0, OFFERED).map((f): Named => {
+    const age = ageDays(f.value ?? 0, dl);
+    const t = sim.getTribe(f.tribe);
+    return { id: f.id, tribe: false, name: f.name, hue: t?.hue ?? f.hue, loner: !t, alive: f.alive, text: `${f.alive ? `${age} old` : `died ${age} old`}, ${t?.name ?? 'no tribe'}` };
+  });
+  const tribes = sim.state.tribes
+    .filter((t) => t.name.toLowerCase().includes(want))
+    .sort((p, r) => Number(r.extinctTick === -1) - Number(p.extinctTick === -1) || r.members - p.members || p.id - r.id);
+  const offered = tribes.slice(0, 3).map((t): Named => {
+    const alive = t.extinctTick === -1;
+    return { id: t.id, tribe: true, name: t.name, hue: t.hue, loner: false, alive, text: alive ? `a tribe of ${fmtInt(t.members)}` : `a tribe, died out on day ${fmtInt(dayOfTick(sim, t.extinctTick))}` };
+  });
+  const exact = creatures.filter((c) => c.name.toLowerCase() === want);
+  return { list: [...exact, ...offered, ...creatures.slice(exact.length)].slice(0, OFFERED), creatures: all.length, tribes: tribes.length };
 }
 
 /** The living descendants of one creature. */

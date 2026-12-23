@@ -11,11 +11,11 @@ import { icon } from './dom';
 import { isFavorite } from './favorites';
 import type { Query } from './find';
 import { createFinder } from './finder';
-import type { MineButton } from './mytribeview';
 import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type Relationship, type Traits } from '../sim/types';
-import { ACTION_LABELS, OPTION_LABELS, ROLE_LABELS, clockOfTick, plainText } from './analytics';
-import { creatureStory, storyPerson, type CreatureStory, type StoryEntry, type StoryPerson } from './story';
+import { ACTION_LABELS, OPTION_LABELS, ROLE_LABELS, clockOfTick, plainText, speedText, tilesText, type Measures } from './analytics';
+import { FORGOTTEN, creatureStory, storyPerson, type CreatureStory, type StoryEntry, type StoryPerson } from './story';
+import { ageDays } from '../sim/logtext';
 import { GENE_WORDS } from '../sim/words';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 import { REPRO, mateFoodThreshold, rangeFoodThreshold } from '../sim/genetics';
@@ -52,8 +52,6 @@ export interface InspectorHandlers {
   onLife?(id: number): void;
   /** A button did something to the creature: keyboard focus may go to the map, where that can be seen. */
   onActed?(): void;
-  /** The button that makes the creature's tribe the user's own (mytribeview.ts). */
-  mineButton?(): MineButton;
 }
 
 export interface Inspector {
@@ -94,6 +92,25 @@ export function describeAction(sim: Simulation, a: Agent): string {
       return `${ACTION_LABELS[a.action] ?? a.action}.`;
   }
 }
+
+const wordsOf = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}%]+/gu) ?? [];
+
+/**
+ * What it is doing, and under it its thought, which says why. Often a thought only repeats what the creature does
+ * ("Courting Kal"), or goes on where the sentence ends ("Spending time with Kal (sibling)"): then one line says it all.
+ */
+export function nowLines(sim: Simulation, a: Agent): { doing: string; why: string } {
+  const doing = describeAction(sim, a);
+  const said = doing.slice(0, -1).toLowerCase();
+  let why = plainText(a.thought ?? '');
+  if (why.toLowerCase().endsWith(`, ${said}`)) why = why.slice(0, -said.length - 2); // "Tired, resting"
+  if (why.toLowerCase().startsWith(said) && !/^[\p{L}\p{N}]/u.test(why.slice(said.length))) return { doing: `${why.replace(/\.$/, '')}.`, why: '' };
+  const known = new Set(wordsOf(doing));
+  return { doing, why: wordsOf(why).every((w) => known.has(w)) ? '' : why };
+}
+
+/** The same in two or three words, for the box over the map: "storing food". */
+export const doingShort = (a: Agent): string => (ACTION_LABELS[a.action] ?? a.action).replace(/ (at|from) camp$/, '').toLowerCase();
 
 // ------------------------------------------------------------------ tiny DOM helpers
 
@@ -185,18 +202,18 @@ function folded(parent: HTMLElement, title: string): HTMLElement {
   return body;
 }
 
-function phenotype(g: GeneName, t: Traits, dayLen: number): string {
+function phenotype(g: GeneName, t: Traits, config: Measures): string {
   switch (g) {
     case 'speed':
-      return `${t.speed.toFixed(2)} units/tick`;
+      return speedText(t.speed, config);
     case 'size':
       return `${t.size.toFixed(2)}x`;
     case 'perception':
-      return `${Math.round(t.perception)} units`;
+      return tilesText(t.perception, config);
     case 'metabolism':
       return `${t.metabolism.toFixed(2)}x`;
     case 'longevity':
-      return `${(t.longevity / dayLen).toFixed(1)} days`;
+      return ageDays(t.longevity, Math.max(1, config.dayLength));
     case 'efficiency':
       return `${t.efficiency.toFixed(2)}x`;
     case 'hue':
@@ -207,25 +224,25 @@ function phenotype(g: GeneName, t: Traits, dayLen: number): string {
 }
 
 /**
- * What a gene does for this body, as a short labelled effect ("top speed 1.42 units per tick"), or '' when the
+ * What a gene does for this body, as a short labelled effect ("top speed 4.4 tiles an hour"), or '' when the
  * trait is the gene value itself (aggression, sociability, altruism, fertility, immunity).
  */
-export function geneEffect(g: GeneName, t: Traits, dayLen: number): string {
+export function geneEffect(g: GeneName, t: Traits, config: Measures): string {
   switch (g) {
     case 'speed':
-      return `top speed ${phenotype(g, t, dayLen)}`;
+      return `top speed ${phenotype(g, t, config)}`;
     case 'size':
-      return `size ${phenotype(g, t, dayLen)}`;
+      return `size ${phenotype(g, t, config)}`;
     case 'perception':
-      return `sees ${phenotype(g, t, dayLen)}`;
+      return `sees ${phenotype(g, t, config)}`;
     case 'metabolism':
-      return `burns food at ${phenotype(g, t, dayLen)}`;
+      return `burns food at ${phenotype(g, t, config)}`;
     case 'longevity':
-      return `lives up to ${phenotype(g, t, dayLen)}`;
+      return `lives up to ${phenotype(g, t, config)}`;
     case 'efficiency':
-      return `${phenotype(g, t, dayLen)} food per bite`;
+      return `${phenotype(g, t, config)} food per bite`;
     case 'hue':
-      return `color ${phenotype(g, t, dayLen)}`;
+      return `color ${phenotype(g, t, config)}`;
     default:
       return '';
   }
@@ -247,10 +264,10 @@ function span(ticks: number, dl: number): string {
   return hours < 24 ? `${hours} ${hours === 1 ? 'hour' : 'hours'}` : days(ticks, dl);
 }
 
-/** How ill it is, and for how long. The virulence of the strain is what drains its health. */
+/** How ill it is, and for how long. The strength of the strain is what drains its health. */
 function illness(a: Agent, dl: number): string {
   const how = a.virulence < 0.35 ? 'mildly' : a.virulence < 0.65 ? 'badly' : 'dangerously';
-  return `It is ${how} ill (virulence ${Math.round(a.virulence * 100)}%) for another ${span(a.infection, dl)}.`;
+  return `It is ${how} ill (strength of the disease ${Math.round(a.virulence * 100)}%) for another ${span(a.infection, dl)}.`;
 }
 
 /** After more lines were shown: the keyboard goes on at the first of them. */
@@ -328,7 +345,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       el.dataset.who = String(p.id);
       el.dataset.tip = tip ?? personTip(p);
     }
-    el.textContent = p.alive || inSentence ? p.name : `${p.name} (dead)`;
+    el.textContent = p.alive || inSentence || p.name === FORGOTTEN ? p.name : `${p.name} (dead)`;
     return el;
   };
 
@@ -405,8 +422,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     const tribeName = h('button', 'insp-tribe name-link');
     tribeName.type = 'button';
     tribeName.addEventListener('click', () => handlers.onTribe?.(Number(tribeName.dataset.tribe)));
-    const mine = handlers.mineButton?.();
-    meta1.append(sw, tribeName, ...(mine ? [mine.el] : []));
+    meta1.append(sw, tribeName);
     const meta2 = h('span', 'insp-meta-2');
     const bFind = h('button', 'insp-find', 'Find another');
     bFind.type = 'button';
@@ -421,13 +437,12 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     deathLine.hidden = true;
     root.append(deathLine);
 
-    // buttons: two for the camera, two small ones that act on the agent
+    // buttons: follow it, help it, see where it is. (Kill stands alone at the end of the page.)
     const btns = h('div', 'insp-btns');
     const bFollow = h('button', 'insp-btn insp-btn-primary', 'Follow');
+    const bBoost = h('button', 'insp-btn insp-btn-care', 'Feed and heal');
     const bShow = h('button', 'insp-btn', 'Show on map');
-    const bBoost = h('button', 'insp-btn insp-btn-small', 'Heal');
-    const bKill = h('button', 'insp-btn insp-btn-small insp-btn-bad', 'Kill');
-    for (const b of [bFollow, bShow, bBoost, bKill]) b.type = 'button';
+    for (const b of [bFollow, bBoost, bShow]) b.type = 'button';
     const showFollow = () => {
       const on = followed === id;
       setText(bFollow, on ? 'Stop following' : 'Follow');
@@ -435,17 +450,13 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       bFollow.dataset.tip = on ? 'Let the camera go its own way again (F)' : 'Keep the camera on this creature (F)';
     };
     showFollow();
+    bBoost.dataset.tip = 'Fully feed, heal and rest this creature';
     bShow.dataset.tip = 'Move the camera to this creature';
-    bBoost.dataset.tip = 'Fully heal, feed and rest this creature';
-    bKill.dataset.tip = 'Kill this creature';
     bFollow.addEventListener('click', () => handlers.onFollow(id));
-    bShow.addEventListener('click', () => (handlers.onShowOnMap ? handlers.onShowOnMap(id) : handlers.onSelect(id)));
     bBoost.addEventListener('click', () => handlers.onBoost(id));
-    bKill.addEventListener('click', () => handlers.onKill(id));
-    for (const b of [bShow, bBoost, bKill]) b.addEventListener('click', () => handlers.onActed?.());
-    const actGroup = h('span', 'insp-btns-act');
-    actGroup.append(bBoost, bKill);
-    btns.append(bFollow, bShow, actGroup);
+    bShow.addEventListener('click', () => (handlers.onShowOnMap ? handlers.onShowOnMap(id) : handlers.onSelect(id)));
+    for (const b of [bBoost, bShow]) b.addEventListener('click', () => handlers.onActed?.());
+    btns.append(bFollow, bBoost, bShow);
     root.append(btns);
     // of the dead only their children can still be followed
     const afterwards = h('div', 'insp-btns');
@@ -568,6 +579,18 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       statCells[k] = dd;
     }
 
+    // ---------------------------------------------------------------- the end of the page, far from what helps it
+    const endB = h('div', 'insp-end');
+    const bKill = h('button', 'insp-btn insp-btn-bad', 'Kill this creature');
+    bKill.type = 'button';
+    bKill.dataset.tip = 'It dies at once. Undo brings it back.';
+    bKill.addEventListener('click', () => {
+      handlers.onKill(id);
+      handlers.onActed?.();
+    });
+    endB.append(bKill);
+    root.append(endB);
+
     function refresh(s2: Simulation, a: Agent | null, story: CreatureStory, force: boolean): void {
       const dl = dayLen();
       const alive = !!a;
@@ -583,7 +606,6 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       const tribe = story.tribe;
       if (tribe) paintTribeSwatch(sw, tribe.hue);
       else paintLonerSwatch(sw, story.hue);
-      mine?.update(tribe ? s2.getTribe(tribe.id) : undefined);
       setText(tribeName, tribe ? tribe.name + (tribe.diedOut ? ' (died out)' : '') : 'No tribe');
       const members = tribe ? s2.state.agents.reduce((n, x) => n + (x.alive && x.tribeId === tribe.id ? 1 : 0), 0) : 0; // now: Tribe.members lags behind
       const page = Boolean(tribe && s2.getTribe(tribe.id)); // the world forgets tribes that are long gone
@@ -605,8 +627,9 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       deathLine.hidden = alive;
       setText(deathLine, story.death);
       // the keyboard stays in the panel when the button it was on goes away with the life it belonged to
-      const lostFocus = !alive && !btns.hidden && btns.contains(document.activeElement);
+      const lostFocus = !alive && !btns.hidden && (btns.contains(document.activeElement) || endB.contains(document.activeElement));
       btns.hidden = !alive;
+      endB.hidden = !alive;
       afterwards.hidden = alive || !story.heir;
       if (!afterwards.hidden && story.heir) {
         heir = story.heir.id;
@@ -621,14 +644,10 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       whySec.hidden = !alive;
       if (a) {
         const tr = a.traits;
-        const does = describeAction(s2, a);
-        setText(doing, does);
-        // the thought says why; what it does is said just above ("…, resting")
-        let why = plainText(a.thought ?? '');
-        const again = `, ${does.slice(0, -1).toLowerCase()}`;
-        if (why.toLowerCase().endsWith(again)) why = why.slice(0, -again.length);
-        setText(thought, why);
-        thought.hidden = !why;
+        const now = nowLines(s2, a);
+        setText(doing, now.doing);
+        setText(thought, now.why);
+        thought.hidden = !now.why;
 
         setMeter(mHealth, a.health / tr.maxHealth, `${Math.round(a.health)} of ${Math.round(tr.maxHealth)}`);
         const hunger = 1 - a.food / tr.maxFood;
@@ -689,7 +708,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
             px = rt.pts[k];
             py = rt.pts[k + 1];
           }
-          parts.push(`Walking around water or walls, about ${Math.round(len)} units to go.`);
+          parts.push(`Walking around water or walls, about ${tilesText(len, s2.config)} to go.`);
         } else if (rt && rt.fail) parts.push('There is no way there on foot right now; it will look again.');
         const nav = parts.join(' ');
         setText(navLine, nav);
@@ -753,7 +772,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
 
       // family (rebuilt only when somebody was born or died)
       const ids = (list: StoryPerson[]): string => list.map((p) => `${p.id}${p.alive ? '' : 'd'}`).join(',');
-      const { living, total } = story.descendants;
+      const { living, total, whole } = story.descendants;
       const fk = [story.parents, story.grandparents, story.siblings, story.children, story.grandchildren].map(ids).concat(`${story.childCount}`, `${living}/${total}`).join('|');
       if (force || fk !== famKey) {
         famKey = fk;
@@ -765,11 +784,11 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
         row(famGrand, 'Grandparents', story.grandparents, '');
         row(famSibs, 'Siblings', [...story.siblings].sort((x, y) => Number(y.alive) - Number(x.alive)), '');
         const lost = story.childCount - story.children.length;
-        row(famKids, 'Children', story.children, alive ? 'None yet' : 'None', lost > 0 ? `${lost} earlier ones are no longer on record` : '', 8);
+        row(famKids, 'Children', story.children, alive ? 'None yet' : 'None', lost > 0 ? `${lost} earlier ${lost === 1 ? 'one is' : 'ones are'} no longer on record` : '', 8);
         row(famGrandkids, 'Grandchildren', [...story.grandchildren].sort((x, y) => Number(y.alive) - Number(x.alive)), '');
         famDesc.hidden = total <= story.children.length;
         if (!famDesc.hidden) {
-          const text = `${living} living, ${total} in all`;
+          const text = `${living} living, ${total} ${whole ? 'in all' : 'on record'}`;
           redrawn(famDesc, () => {
             nameRow(famDesc, 'Descendants', [], '', living ? '' : text);
             if (!living) return;
@@ -815,7 +834,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
           const gv = genes[GENES.indexOf(r.g)] ?? 0;
           setWidth(r.fill, gv);
           setText(r.val, geneValueText(gv));
-          const eff = geneEffect(r.g, tr, dl);
+          const eff = geneEffect(r.g, tr, s2.config);
           setText(r.eff, eff);
           r.eff.hidden = !eff;
         }
@@ -834,7 +853,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
         const cell = (k: string, v: number, unit = ''): void => setText(statCells[k], `${Math.round(v).toLocaleString('en-US')}${unit}`);
         cell('Children', story.childCount);
         cell('Food eaten', stats.foodEaten);
-        cell('Distance walked', stats.distance, ' units');
+        setText(statCells['Distance walked'], tilesText(stats.distance, s2.config));
         cell('Fights', stats.fights);
         cell('Kills', stats.kills);
         cell('Food shared', stats.shared);

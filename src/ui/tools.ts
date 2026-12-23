@@ -35,7 +35,7 @@ export const TOOLS: ToolDef[] = [
   { id: 'fertilize', key: '6', name: 'Fertilize', icon: 'sprout', mode: 'paint', brush: true, airbrush: true, color: 'rgba(190,196,110,0.95)', how: 'Click or drag. Hold the button still to keep enriching the soil.', what: 'Makes the soil richer, so tiles hold more food and regrow faster. Repairs overgrazed land.' },
   { id: 'terrain', key: '7', name: 'Paint terrain', icon: 'terrain', mode: 'paint', brush: true, airbrush: false, color: 'rgba(232,227,216,0.95)', how: 'Click or drag to paint. A wall or deep water splits a population in two.', what: 'Changes the land under the circle to the chosen terrain.' },
   { id: 'disaster', key: '8', name: 'Disaster', icon: 'bolt', mode: 'click', brush: true, airbrush: false, color: 'rgba(207,91,69,0.95)', how: 'Click the map to start it inside the circle, or start it on the whole map. When you stop clicking, the tool goes back to Inspect.', what: 'Starts a disaster with the chosen strength and length.' },
-  { id: 'bless', key: '9', name: 'Heal or kill', icon: 'hand', mode: 'click', brush: false, airbrush: false, color: '', how: 'Click a creature to heal and feed it. Shift-click a creature to kill it.', what: 'Healing fully heals, feeds and rests one creature. Killing removes it at once.' },
+  { id: 'bless', key: '9', name: 'Feed and heal', icon: 'hand', mode: 'click', brush: false, airbrush: false, color: '', how: 'Click a creature to feed and heal it. Shift-click a creature to kill it.', what: 'It is then full, healthy and rested. A killed creature is dead at once.' },
 ];
 
 export const toolById = (id: ToolId): ToolDef => TOOLS.find((t) => t.id === id) ?? TOOLS[0];
@@ -130,11 +130,11 @@ export function readyText(tool: ToolDef, s: ToolSettings): string {
     case 'fertilize':
       return `${tool.name} ready. ${aim} enriches the soil. ${hold}`;
     case 'terrain':
-      return `${TERRAIN_INFO[s.terrain].name} ready. ${aim} paints it. Hold Enter and move to paint a line.`;
+      return `${TERRAIN_INFO[s.terrain].name} ready. Arrow keys aim. Enter starts a line, the arrow keys draw it, Enter ends it, Escape cancels it.`;
     case 'disaster':
       return `${DISASTER_INFO[s.disaster].label} ready. ${aim} ${s.disaster === 'meteor' ? 'drops' : 'starts'} it.`;
     case 'bless':
-      return `${tool.name} ready. N chooses a creature, Enter heals it, Shift and Enter kills it.`;
+      return `${tool.name} ready. N chooses a creature, Enter feeds and heals it, Shift and Enter kills it.`;
   }
 }
 

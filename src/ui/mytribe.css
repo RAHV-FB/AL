@@ -58,7 +58,7 @@
 .mt-chip-n { flex: none; min-width: 6.6em; } /* the play button beside it stays where it is while the numbers change */
 .mt-chip.gone .mt-chip-n, .mt-line.gone .mt-text { color: var(--muted); }
 
-/* the button: a flag beside each tribe of the list, with words on a page */
+/* the button on a tribe's page */
 .mt-flag {
   appearance: none;
   flex: none;

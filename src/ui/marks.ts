@@ -11,7 +11,7 @@ import { NONE, type Intervention, type SimEvent } from '../sim/types';
 import { actionLabel } from './history';
 
 /** In order of weight: the first kind present in a group of marks leads it. */
-export const MARK_KINDS = ['you', 'disaster', 'war', 'illness', 'plan', 'gone', 'split'] as const;
+export const MARK_KINDS = ['you', 'disaster', 'war', 'illness', 'plan', 'plenty', 'gone', 'split'] as const;
 export type MarkKind = (typeof MARK_KINDS)[number];
 
 /** Plain words for the key under a chart. */
@@ -21,6 +21,7 @@ export const MARK_LABELS: Record<MarkKind, string> = {
   war: 'war',
   illness: 'illness',
   plan: 'planned event',
+  plenty: 'time of plenty',
   gone: 'tribe gone',
   split: 'new tribe',
 };
@@ -32,6 +33,7 @@ export const MARK_SHAPES: Record<MarkKind, string> = {
   war: 'M1 2.6L2.6 1L5 3.4L7.4 1L9 2.6L6.6 5L9 7.4L7.4 9L5 6.6L2.6 9L1 7.4L3.4 5Z',
   illness: 'M5 1A4 4 0 1 1 4.99 1Z',
   plan: 'M3 1.5H7L9.5 5L7 8.5H3L0.5 5Z',
+  plenty: 'M0.8 9.2C0.2 3.4 3.4 0.6 9.4 0.6C9.8 6.4 6.6 9.8 0.8 9.2Z', // a leaf, as on the map (render/effects.ts)
   gone: 'M5 0.3L9.7 5L5 9.7L0.3 5ZM5 2.7L2.7 5L5 7.3L7.3 5Z',
   split: 'M5 0.3L9.7 5L5 9.7L0.3 5Z',
 };
@@ -61,11 +63,15 @@ export interface ChartMarks {
 /** Entries that close a story ("The drought is over") rather than begin one. */
 const ENDS = /\b(?:is|are) over\b|\bno longer\b|\bgoes on\b|\bended\b|\bany ?more\b/i;
 
+/** A time of plenty: the simulation handles it like a disaster, but it is a gift. (The log says "Abundance: " after the note of an experiment, or names it before any other.) */
+export const isPlenty = (e: SimEvent): boolean =>
+  e.category === 'disaster' && (/(?:^|[.!?] )Abundance: /.test(e.message) || /^(?:(?!\b(?:drought|blight|plague|meteor|cold snap)\b).)*\babundance\b/is.test(e.message));
+
 /** The kind of mark an entry of the event log gets; null: no mark. */
 function kindOf(sim: Simulation, e: SimEvent): MarkKind | null {
   switch (e.category) {
     case 'disaster':
-      return ENDS.test(e.message) ? null : 'disaster';
+      return ENDS.test(e.message) ? null : isPlenty(e) ? 'plenty' : 'disaster';
     case 'disease':
       return e.severity === 'good' || e.severity === 'info' || ENDS.test(e.message) ? null : 'illness';
     case 'conflict':
@@ -157,7 +163,7 @@ export function collectMarks(sim: Simulation): ChartMarks {
       // the other entries of a dragged slider are steps on the way
       if (a.iv.kind === 'setConfig') for (const p of a.at) for (const e of byTick.get(p.tick) ?? []) if (fits(e)) told.add(e);
     } else if (logFrom !== null && a.at[0].tick <= logFrom) {
-      marks.push({ tick: a.at[0].tick, kind: 'you', text: `${actionLabel(a.iv, sim)}.`, x: a.at[0].x, y: a.at[0].y });
+      marks.push({ tick: a.at[0].tick, kind: 'you', text: `${actionLabel(a.iv, sim, a.at[0].tick)}.`, x: a.at[0].x, y: a.at[0].y });
     }
   }
 

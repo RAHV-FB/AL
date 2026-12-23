@@ -27,8 +27,10 @@ import { tileCapacity } from './ecology';
 import { infect, infectedCount, noteOutbreak } from './disease';
 import { logLife } from './lifelog';
 import { DISASTER_DETAIL_SALT, Rng } from './rng';
-import { DISASTER_KINDS, TERRAIN, type Agent, type DeathCause, type Disaster, type DisasterKind, type TerrainType } from './types';
+import { DISASTER_KINDS, NONE, TERRAIN, type Agent, type DeathCause, type Disaster, type DisasterKind, type TerrainType, type Tribe, type TribeId } from './types';
+import { hitText, whomText } from './deeds';
 import { cap, count, listText, placeName, sizeText } from './logtext';
+import { theTribe } from './social';
 import { cos, hypot, pow, sin } from './math';
 
 /** Human-readable explanations (shown in the UI). */
@@ -493,8 +495,17 @@ function storeLoss(intensity: number): number {
   return clamp(T.meteorStoreLoss * (1 + intensity), 0, 1);
 }
 
-/** Kills, injuries, danger memories, burned camp stores and crater. Returns [killed, injured, food burned]. */
-function meteorImpact(sim: Simulation, d: Disaster): [number, number, number] {
+/** What a meteor did: how many of each tribe it killed, how many it hurt, and the food burned at whose camps. */
+interface Impact {
+  killed: number;
+  by: Map<TribeId, number>;
+  injured: number;
+  burned: number;
+  camps: Tribe[];
+}
+
+/** Kills, injuries, danger memories, burned camp stores and crater. */
+function meteorImpact(sim: Simulation, d: Disaster): Impact {
   const s = sim.state;
   const w = s.world;
   const r = d.radius;
@@ -531,13 +542,16 @@ function meteorImpact(sim: Simulation, d: Disaster): [number, number, number] {
     addDanger(a, d.x, d.y, 1, s.tick);
   }
   // Kill after the scan: outside a tick killAgent compacts s.agents immediately.
+  const by = new Map<TribeId, number>();
   for (const v of victims) {
+    by.set(v.tribeId, (by.get(v.tribeId) ?? 0) + 1);
     pushHistory(sim, v, 'Killed by a meteor');
     sim.killAgent(v, 'disaster');
   }
 
   // A camp hit by it loses its store: half to all of it (by strength) inside the core, less out to the blast edge.
   let burned = 0;
+  const camps: Tribe[] = [];
   for (const t of s.tribes) {
     if (t.extinctTick !== -1 || !(t.stockpile > 0)) continue;
     const dist = hypot(t.homeX - d.x, t.homeY - d.y);
@@ -545,6 +559,7 @@ function meteorImpact(sim: Simulation, d: Disaster): [number, number, number] {
     const loss = t.stockpile * storeLoss(I) * (dist <= killR ? 1 : (blastR - dist) / (blastR - killR));
     t.stockpile -= loss;
     burned += loss;
+    if (loss >= 0.5) camps.push(t);
   }
 
   // Crater: rock core, sand rim, scorched surroundings. Water is left as water.
@@ -591,7 +606,7 @@ function meteorImpact(sim: Simulation, d: Disaster): [number, number, number] {
   }
   if (changed) w.terrainVersion++;
   if (navChanged) w.navVersion = (w.navVersion ?? 0) + 1;
-  return [victims.length, injured, Math.round(burned)];
+  return { killed: victims.length, by, injured, burned: Math.round(burned), camps };
 }
 
 function article(d: Disaster, noun: string): string {
@@ -673,15 +688,19 @@ function applyImmediate(sim: Simulation, d: Disaster, origin: DisasterOrigin): v
       break;
     }
     case 'meteor': {
-      const [killed, injured, burned] = meteorImpact(sim, d);
+      const { killed, by, injured, burned, camps } = meteorImpact(sim, d);
       d.deaths = killed;
       d.killed = killed;
       d.injured = injured;
       const hit = killed + injured > 0;
-      const effect = `${hit ? `${killed} killed, ${injured} injured.` : 'nobody was hit.'}${burned > 0 ? ` ${burned} food stored at a camp burned.` : ''}`;
+      const whom = whomText((id) => sim.getTribe(id), by);
+      const stores = burned > 0 ? ` ${burned} food stored by ${camps.length ? listText(camps.map(theTribe)) : 'a tribe'} burned.` : '';
+      const effect = `${hit ? `${hitText(killed, injured, whom)}.` : 'nobody was hit.'}${stores}`;
+      // the tribes it names: those that lost most first, then those whose camp burned
+      const tribes = [...new Set([...[...by].filter(([id]) => id !== NONE).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 3).map(([id]) => id), ...camps.map((t) => t.id)])].slice(0, 12);
       const where = areaText(sim, d);
       const msg = scripted ? startText(sim, d, origin, 'meteor strike', effect) : origin === 'user' ? `You dropped a meteor${where}: ${effect}` : `Meteor strike${where}: ${effect}`;
-      sim.log('disaster', hit || burned > 0 ? 'major' : 'info', msg, at);
+      sim.log('disaster', hit || burned > 0 ? 'major' : 'info', msg, { ...at, ...(tribes.length ? { tribes } : {}) });
       break;
     }
     case 'coldsnap':
@@ -837,9 +856,17 @@ function logEnd(sim: Simulation, d: Disaster): void {
   }
 }
 
+/** Whether two disasters of one kind cover the same place: for those who live there, and on the map, they are one. */
+export function samePlace(a: Disaster, b: Disaster): boolean {
+  if (a.kind !== b.kind || a.radius > 0 !== b.radius > 0) return false;
+  const near = 0.25 * Math.min(a.radius, b.radius);
+  return !(a.radius > 0) || (Math.abs(a.radius - b.radius) <= near && hypot(a.x - b.x, a.y - b.y) <= near);
+}
+
 /**
  * Keep the disaster list bounded: drop the oldest finished ones first. When all are active, the oldest of the user's
  * ends early (its effects stop now, and its end entry says so), never one of the world's while the user has any.
+ * Where the same goes on at the same place nothing is over: no entry, and the other one carries its dead.
  */
 function enforceCap(sim: Simulation): void {
   const list = sim.state.disasters;
@@ -849,7 +876,9 @@ function enforceCap(sim: Simulation): void {
     const [d] = list.splice(idx, 1);
     if (!d.active) continue;
     d.active = false;
-    logEnd(sim, d);
+    const other = d.kind === 'meteor' ? undefined : list.find((o) => o.active && samePlace(o, d));
+    if (!other) logEnd(sim, d);
+    else if (deathsOf(d)) other.deaths = deathsOf(other) + deathsOf(d);
   }
 }
 
@@ -894,9 +923,22 @@ export function startDisaster(
   s.disasters.push(d);
   enforceCap(sim);
   applyImmediate(sim, d, origin);
-  refreshClimate(sim);
-  s.env.tempOffset = coldOffset(sim, s.tick);
+  climateWaits.add(sim);
+  if (!sim.intervening) settleClimate(sim);
   return d;
+}
+
+/** Worlds in which disasters were started whose climate is not worked out yet. */
+const climateWaits = new WeakSet<Simulation>();
+
+/**
+ * Work out the climate after disasters were started: once for all the actions of a moment, not once for each. It goes
+ * over the whole map for every disaster, so a thousand at once would hold the page for a minute.
+ */
+export function settleClimate(sim: Simulation): void {
+  if (!climateWaits.delete(sim)) return;
+  refreshClimate(sim);
+  sim.state.env.tempOffset = coldOffset(sim, sim.state.tick);
 }
 
 /** Progress active disasters, maintain world.climateMod / env.tempOffset, spawn random disasters. */
