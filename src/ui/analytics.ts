@@ -39,7 +39,8 @@ import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc,
 import { GENE_WORDS, describeEvolution, type EvolutionRow, type EvolutionSummary } from './evolution';
 import { lastDeaths } from '../sim/chronicle';
 import { CAUSE_WORDS } from '../sim/words';
-import { buildExportBar, downloadBlob, exportFileName, runInWords } from './export';
+import { store } from './dom';
+import { buildDownload, downloadBlob, exportFileName, runInWords } from './export';
 import { createChoice, createFigures } from './figures';
 import { createMarkList, renderMarkKey, type EventMark } from './marklist';
 import { collectMarks, shortText } from './marks';
@@ -766,6 +767,15 @@ interface TribeRow {
   mine?: MineButton;
 }
 
+/** A fold opens the way this person left it. Returns whether they have chosen: what the app opens is no choice. */
+function rememberFold(d: HTMLDetailsElement, id: string): () => boolean {
+  const key = `fold:${id}`;
+  let was = store.get(key);
+  if (was !== null) d.open = was === '1';
+  d.querySelector('summary')?.addEventListener('click', () => store.set(key, (was = d.open ? '0' : '1'))); // it turns after the click
+  return () => was !== null;
+}
+
 // ------------------------------------------------------------------ evolution headline
 
 /** What "Highest generation" means, in plain words (the key number's tooltip). */
@@ -777,7 +787,7 @@ const GENERATION_TIP =
  * chart), what the newest generation is, and a button that colours the creatures on the map by the trait that
  * changed most. The DOM is rebuilt only when the text changes.
  */
-function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, onShowGene?: (gene: number) => void, geneShown?: () => number): { update(sim: Simulation): void } {
+function createEvolutionView(body: HTMLElement, genBody: HTMLElement, onGene: (gene: number) => void, onShowGene?: (gene: number) => void, geneShown?: () => number): { update(sim: Simulation): void; changes: number } {
   // not a live region: its percentages change with every sample, and a screen reader would never be silent
   const head = h('p', 'an-evo-text');
   const yard = h('p', 'an-evo-gen');
@@ -786,9 +796,12 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
   numbers.append(h('summary', 'an-link', 'The numbers behind this'), numbersBody);
   const gen = h('p', 'an-evo-gen');
   const actions = h('div', 'an-evo-actions');
-  body.append(head, yard, numbers, gen, actions);
+  body.append(head, yard, numbers, actions);
+  genBody.append(gen); // it explains "Highest generation" there
   let key = '';
   const view = {
+    /** Clear changes told now. */
+    changes: 0,
     update(sim: Simulation): void {
       let e: ReturnType<typeof describeEvolution>;
       try {
@@ -797,6 +810,7 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
         return;
       }
       const top = e.changes[0];
+      view.changes = e.changes.length;
       const shown = geneShown?.() ?? -1;
       const table = e.rows.map((r) => evolutionRow(r).join('|')).join('/');
       const k = `${e.text}|${e.yardstick}|${table}|${e.generation}|${top ? top.index : -1}|${shown}`;
@@ -824,9 +838,9 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
       const hadFocus = actions.firstChild !== null && actions.firstChild === document.activeElement;
       actions.textContent = '';
       const show = top ?? null;
-      if (onShowGene && sim.population > 0) {
+      if (onShowGene && sim.population > 0 && (show || shown >= 0)) {
         // while the map is coloured by a trait, the same button takes the colours off again
-        const gi = shown >= 0 ? shown : show ? show.index : GENES.indexOf('speed');
+        const gi = shown >= 0 ? shown : show!.index;
         const name = (isColorMarker(gi) ? MARKER_NAME : GENE_WORDS[GENES[gi]].name).toLowerCase();
         const b = h('button', 'an-chip', shown >= 0 ? `Stop coloring the map by ${name}` : `Color the map by ${name}`);
         b.type = 'button';
@@ -901,6 +915,31 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     return { root, head, body };
   };
 
+  /**
+   * A part that folds to one line with its name, closed at first. `say`: a word beside the name while it is
+   * folded, and whether it has something to tell: it then opens by itself, unless this person has chosen.
+   */
+  const foldable = (title: string, id: string, cls: string): { root: HTMLDetailsElement; body: HTMLElement; say(text: string, tell: boolean): void } => {
+    const root = h('details', `an-fold ${cls}`);
+    const sum = h('summary', 'an-fold-title', title);
+    const note = h('span');
+    const beside = h('span', 'an-fold-note');
+    beside.append(h('span', 'sr-only', ', '), note); // a pause for the ear, a gap for the eye
+    const body = h('div', 'an-fold-body');
+    sum.append(beside);
+    root.append(sum, body);
+    const chosen = rememberFold(root, id);
+    return {
+      root,
+      body,
+      say(text, tell) {
+        setText(note, text);
+        // never closed under the pointer or the focus of somebody who reads it
+        if (!chosen() && root.open !== tell && (tell || !root.matches(':hover, :focus-within'))) root.open = tell;
+      },
+    };
+  };
+
   // --- now
   const nowB = block('Now', 'an-now');
   const nowText = h('div', 'an-now-text');
@@ -908,13 +947,13 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const names: NameOpener = { onTribe: (id) => opts.onTribe?.(id), onAgent: (id) => opts.onAgent?.(id) };
 
   // --- how they're changing (evolution headline; each changed trait opens its Genes chart)
-  const evoB = block("How they're changing", 'an-evo');
-  const evo = createEvolutionView(evoB.body, (g) => openGene(g), opts.onShowGene, opts.geneShown);
+  const evoB = foldable("How they're changing", 'evolution', 'an-evo');
 
   // --- key numbers
-  const keyB = block('Key numbers');
+  const keyB = foldable('Key numbers', 'key-numbers', 'an-key-fold');
   const keys = h('div', 'an-keys');
   keyB.body.append(keys);
+  const evo = createEvolutionView(evoB.body, keyB.body, (g) => openGene(g), opts.onShowGene, opts.geneShown);
   const keyRow = (label: string, title: string, color: string = COLORS.sand): KeyRow => {
     const root = h('div', 'an-key');
     root.dataset.tip = title;
@@ -971,9 +1010,6 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     },
   });
   figures.add(popChart, { title: () => 'Population' });
-  // data export (CSV of the history and the creatures, the open charts as a PNG): see export.ts
-  popB.body.append(buildExportBar({ getSim: () => sim, charts: () => figures.shown(), notify: (m) => opts.onNotify?.(m) }));
-
   // --- tribes
   const triB = block('Tribes', 'an-tribes-block');
   const triCount = h('span', 'an-h-n', '');
@@ -1019,7 +1055,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const more = h('details', 'an-more');
   const moreSum = h('summary', 'an-more-title', 'More charts');
   more.append(moreSum);
-  container.append(more);
+  rememberFold(more, 'more-charts');
+  // the order on screen: how things stand first, what explains it folded below, the files last (export.ts)
+  const files = buildDownload({ getSim: () => sim, charts: () => figures.shown(), notify: (m) => opts.onNotify?.(m) });
+  container.append(nowB.root, popB.root, triB.root, evoB.root, keyB.root, more, files);
   const bar = h('div', 'an-toolbar');
   bar.append(h('span', 'an-toolbar-label', 'Time range'), range.control());
   more.append(bar);
@@ -1032,6 +1071,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const body = h('div', 'an-sec-body');
     d.append(body);
     more.append(d);
+    rememberFold(d, `chart-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`);
     sections.push(d);
     return body;
   };
@@ -1407,6 +1447,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     updateKeys(s);
     updateTribes(s);
     evo.update(s);
+    const told = evo.changes;
+    evoB.say(told ? `${told} clear ${told === 1 ? 'change' : 'changes'}` : s.population ? 'no clear change yet' : 'nobody is alive', told > 0);
     const st = s.state.stats;
     const taken = st.samples.length;
     const key = `${world}|${taken}|${taken ? st.samples[taken - 1].tick : -1}|${still ? tick : ''}|${rangeIdx}|${s.config.maxAgents}|${edits}`;

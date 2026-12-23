@@ -16,6 +16,9 @@ function days(ticks: number, dayLength: number): string {
   return `${n} ${n === 1 ? 'day' : 'days'}`;
 }
 
+/** Fewer painted tiles than this are a detail of the map: no creature lives better or worse for them. */
+const FEW_TILES = 50;
+
 /** One action: a click, or all the stamps of one brush stroke. */
 export class Outcome {
   /** Creatures the world gained (below 0: lost) through the action. */
@@ -67,6 +70,14 @@ export class Outcome {
   get changed(): boolean {
     const k = this.iv.kind;
     return k === 'disaster' ? this.disaster !== null : k === 'spawn' || k === 'remove' ? this.gained !== 0 : k === 'boostAgent' ? this.healed !== null : k === 'killAgent' || k === 'setConfig' || this.tiles.size > 0;
+  }
+
+  /**
+   * True when it touched creatures or what they live on, so that comparing with a world without it can tell something.
+   * Painted ground does so from FEW_TILES on (one click with the brush as it comes paints about 80), or when somebody died.
+   */
+  get touchedLife(): boolean {
+    return this.changed && (this.iv.kind !== 'paintTerrain' || this.gained < 0 || this.tiles.size >= FEW_TILES);
   }
 
   /** True when fewer creatures than asked for could be added. */

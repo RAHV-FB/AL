@@ -3715,6 +3715,27 @@ try {
       await setTab('Overview');
       return line;
     });
+    await check('the Overview is short: now, its story, the population, the tribes; the rest folded, and the folds remember', async () => {
+      const parts = () =>
+        ev(() => [...document.querySelector('.pane-stats').children].filter((e) => window.__ui.visible(e)).map((e) => ({ name: (e.querySelector('.an-h, summary, button').firstChild.textContent ?? '').trim() || e.querySelector('button').textContent, open: e.open ?? null })));
+      const st = (await parts()).filter((p) => p.name !== 'Did it matter?');
+      const names = st.map((p) => p.name).join(', ');
+      assert(names === "Now, Population, Tribes, How they're changing, Would it happen again?, Key numbers, More charts, Download", names);
+      assert(st.slice(4, 7).every((p) => p.open === false), JSON.stringify(st)); // the evolution opens by itself when a change is clear
+      const now = await ev(() => [...document.querySelectorAll('.pane-stats .an-now .an-block-body > *')].filter((e) => window.__ui.visible(e)).map((e) => e.className));
+      assert(now[now.length - 1].includes('story-open-btn'), `the button for the story does not stand under "Now": ${now.join(', ')}`);
+      // the keyboard opens a fold, and it is still open in the next world and after the page was loaded again
+      const key = page.locator('.pane-stats .an-key-fold > summary');
+      await key.focus();
+      await page.keyboard.press('Enter');
+      assert((await ev(() => localStorage['al:fold:key-numbers'])) === '1' && (await parts()).find((p) => p.name === 'Key numbers').open, 'the fold does not remember that it was opened');
+      const dl = page.locator('.pane-stats').getByRole('button', { name: 'Download', exact: true });
+      assert((await dl.getAttribute('aria-expanded')) === 'false' && !(await page.locator('#an-files').isVisible()), 'the files are open at first');
+      await dl.click();
+      const files = await page.locator('#an-files button').allTextContents();
+      assert((await dl.getAttribute('aria-expanded')) === 'true' && files.join() === 'Time series CSV,Creatures CSV,Settings and actions CSV,Charts PNG', files.join());
+      return names;
+    });
     await check('key numbers: a label, a value and a trend line each', async () => {
       const st = await ev(() => [...document.querySelectorAll('.pane-stats .an-key')].map((k) => ({ l: k.querySelector('.an-key-label').textContent, v: k.querySelector('.an-key-value').textContent, spark: window.__ui.canvasStats(k.querySelector('canvas.an-spark')).opaque })));
       const rows = await ev(() => [...document.querySelectorAll('.pane-stats .an-key')].filter((k) => window.__ui.visible(k)).map((k) => k.querySelector('.an-key-label').textContent));
@@ -5507,6 +5528,7 @@ try {
       const a = await tipOf(page.locator('.play-btn'));
       const b = await tipOf(page.locator('.rail-btn').first());
       await setTab('Overview');
+      await ev(() => (document.querySelector('.pane-stats .an-key-fold').open = true));
       const c = await tipOf(page.locator('.pane-stats .an-key').first());
       await page.mouse.move(700, 20);
       assert(a.show && a.text === 'Play or pause (Space)', `play: ${JSON.stringify(a)}`);
@@ -5529,13 +5551,11 @@ try {
     };
     // every view of the app, one after the other
     await setTab('Overview');
-    await page.locator('.pane-stats summary.an-more-title').click();
-    for (let i = 0; i < (await page.locator('.pane-stats details.an-sec').count()); i++) {
-      const d = page.locator('.pane-stats details.an-sec').nth(i);
-      if (!(await d.evaluate((x) => x.open))) await d.locator('summary').click();
-    }
+    const folds = (open) => ev((open) => document.querySelectorAll('.pane-stats > details, .pane-stats details.an-sec').forEach((d) => (d.open = open)), open);
+    await folds(true);
+    await ev(() => (document.querySelector('#an-files').hidden = false));
     await take('Overview');
-    await page.locator('.pane-stats summary.an-more-title').click();
+    await folds(false);
     await ev(() => {
       const a = window.app.sim.state.agents.find((x) => x.relationships.length > 2 && x.history.length > 1) || window.app.sim.state.agents[0];
       window.app.select(a.id);
@@ -6063,7 +6083,7 @@ try {
             await page.keyboard.press('8');
             await ev(() => window.app.setOverlay('disease'));
             await setTab('Overview');
-            await page.locator('.pane-stats summary.an-more-title').click();
+            await ev(() => (document.querySelector('.pane-stats .an-more').open = true));
             await page.keyboard.press('h');
           },
         ],
