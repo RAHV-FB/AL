@@ -32,7 +32,7 @@ export const GENE_WORDS: Record<GeneName, GeneWords> = {
   longevity: { name: 'Lifespan', lo: 'short', hi: 'long', up: 'can live %longer', down: 'can live %less long', copula: false },
   immunity: { name: 'Immunity', lo: 'weak', hi: 'strong', up: 'resist disease better', down: 'resist disease less well', copula: false },
   efficiency: { name: 'Food per bite', lo: 'little', hi: 'a lot', up: 'get %more food from each bite', down: 'get %less food from each bite', copula: false },
-  hue: { name: 'Color marker', lo: 'low', hi: 'high', up: 'changed color', down: 'changed color', copula: false },
+  hue: { name: 'Color', lo: 'low', hi: 'high', up: 'changed color', down: 'changed color', copula: false },
 };
 
 /** Plain words for a cause of death. */
@@ -54,3 +54,20 @@ export const CAUSE_WORDS: Record<DeathCause, CauseWords> = {
   removed: { name: 'Removed by you', many: 'removed by you', one: 'was removed by you' },
   smitten: { name: 'Killed by you', many: 'killed by you', one: 'was killed by you' },
 };
+
+/**
+ * How many died, and of what: "28 died (13 of old age, 12 of hunger, 3 in fights)", "5 died of hunger",
+ * "2 killed by you", "0 died". Every cause is counted, so nothing has to be called "most".
+ */
+export function deathsText(causes: Partial<Record<DeathCause, number>>): string {
+  const list = (Object.keys(CAUSE_WORDS) as DeathCause[])
+    .map((k) => [k, causes[k] ?? 0] as const)
+    .filter((e) => e[1] > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const total = list.reduce((sum, e) => sum + e[1], 0);
+  if (list.length === 1) {
+    const { many } = CAUSE_WORDS[list[0][0]];
+    return `${total} ${many.endsWith('by you') ? '' : 'died '}${many}`;
+  }
+  return `${total} died${list.length ? ` (${list.map(([k, n]) => `${n} ${CAUSE_WORDS[k].many}`).join(', ')})` : ''}`;
+}
