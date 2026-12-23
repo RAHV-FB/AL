@@ -33,6 +33,17 @@ describe('one moment, told twice', () => {
     expect(s.headline).toMatch(new RegExp(`It killed \\d+ of ${alive} creatures\\.`));
   });
 
+  it('of two meteors in one moment the second finds those whom the first left alive, in the headline too', () => {
+    const sim = start();
+    sim.run(200);
+    meteor(sim, 0);
+    meteor(sim, 1);
+    sim.run(125);
+    const s = buildStory(sim);
+    const [, killed, of] = /It killed (\d+) of (\d+) creatures\./.exec(s.headline)!;
+    expect(s.you.find((l) => l.includes(`It killed ${killed} creatures`))).toContain(`There were ${of} creatures just before`);
+  });
+
   it('in a world that came as a link the picture does not say "I" of what its sender did', () => {
     const sim = start();
     sim.run(60);
