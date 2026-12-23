@@ -37,7 +37,7 @@ export function tribeMarkEl(t: Tribe): HTMLElement {
 const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 
 export class MyTribe {
-  /** "My tribe: Wolf Pack, 31 members, 2nd of 6, growing": goes on top of the Overview's "Now". */
+  /** "My tribe: Wolf Pack, 31 members, 2nd of 6 tribes, growing": goes on top of the Overview's "Now". */
   readonly line: HTMLElement;
   /** The same in the shortest form, for the top bar. */
   readonly chip: HTMLButtonElement;

@@ -33,19 +33,23 @@ export interface ParamSpec {
   max: number;
   step: number;
   help: string;
+  /** Written after the value: "1.30×" of an ordinary world. */
+  unit?: string;
+  /** Its name in data files, where the plain label would not do. */
+  data?: string;
 }
 
 export const PARAM_SPECS: ParamSpec[] = [
-  { key: 'mutationRate', label: 'Mutation rate', min: 0, max: 0.5, step: 0.01, help: 'Chance that each gene mutates when a child is born. Higher values speed up evolution and cause more harmful mutations.' },
-  { key: 'mutationSize', label: 'Mutation size', min: 0, max: 0.3, step: 0.01, help: 'Typical size of a mutation, as a standard deviation on the 0 to 1 gene scale.' },
-  { key: 'reproductionRate', label: 'Reproduction rate', min: 0.2, max: 3, step: 0.05, help: 'Multiplier on the urge to mate and on how soon parents can breed again.' },
-  { key: 'foodRegen', label: 'Plant regrowth', min: 0, max: 3, step: 0.05, help: 'How fast plants regrow on every tile, which sets how many creatures the land can feed.' },
-  { key: 'foodCapacity', label: 'Food capacity', min: 0.2, max: 3, step: 0.05, help: 'Multiplier on the most food each tile can hold.' },
-  { key: 'difficulty', label: 'Environmental harshness', min: 0.3, max: 3, step: 0.05, help: 'Multiplier on how much food bodies burn, on cold stress and on the harm done by hunger.' },
-  { key: 'disasterRate', label: 'Random disasters', min: 0, max: 3, step: 0.05, help: 'How often disasters start on their own: droughts, blights, plagues, cold snaps, meteors and abundance. 0 turns them off.' },
-  { key: 'diseaseVirulence', label: 'Disease strength', min: 0, max: 2, step: 0.05, help: 'How contagious and deadly plagues are.' },
-  { key: 'aggressionBias', label: 'Aggression', min: 0, max: 3, step: 0.05, help: 'Multiplier on every creature\'s willingness to fight and steal, on top of its own gene for aggression.' },
-  { key: 'cooperationBias', label: 'Generosity', min: 0, max: 3, step: 0.05, help: 'Multiplier on every creature\'s willingness to share food and help others, on top of its own gene for generosity.' },
-  { key: 'mateCompatibility', label: 'Mate compatibility', min: 0.05, max: 1, step: 0.01, help: 'Largest genetic distance at which two creatures can still mate. Low values isolate lineages and lead to separate species.' },
+  { key: 'mutationRate', label: 'Chance of mutation', data: 'mutation_rate', min: 0, max: 0.5, step: 0.01, help: 'How often a gene changes by chance when a child is born: 0.08 means 8 genes in 100. Higher values speed up evolution, and more of the changes do harm.' },
+  { key: 'mutationSize', label: 'Size of mutations', data: 'mutation_size', min: 0, max: 0.3, step: 0.01, help: 'How much a gene changes when it does. Genes run from 0 to 1, and this is the usual step (its standard deviation).' },
+  { key: 'reproductionRate', label: 'Urge to have children', data: 'reproduction_rate', unit: '×', min: 0.2, max: 3, step: 0.05, help: 'How much creatures want children, and how soon parents can have the next one. 1 is an ordinary world.' },
+  { key: 'foodRegen', label: 'Plant regrowth', unit: '×', min: 0, max: 3, step: 0.05, help: 'How fast plants grow back everywhere, which sets how many creatures the land can feed. 1 is an ordinary world.' },
+  { key: 'foodCapacity', label: 'Food the land can hold', data: 'food_capacity', unit: '×', min: 0.2, max: 3, step: 0.05, help: 'How much food can stand on each tile at most. 1 is an ordinary world.' },
+  { key: 'difficulty', label: 'Hardship', data: 'environmental_harshness', unit: '×', min: 0.3, max: 3, step: 0.05, help: 'How much food bodies burn, and how much cold and hunger harm them. 1 is an ordinary world, more is harder.' },
+  { key: 'disasterRate', label: 'Random disasters', min: 0, max: 3, step: 0.05, help: 'How often disasters start on their own: droughts, blights, plagues, cold snaps, meteors and abundance. 0 turns them off, 0.3 is an ordinary world.' },
+  { key: 'diseaseVirulence', label: 'Disease strength', min: 0, max: 2, step: 0.05, help: 'How easily plagues spread and how deadly they are. 0.5 is an ordinary world.' },
+  { key: 'aggressionBias', label: 'Aggression', unit: '×', min: 0, max: 3, step: 0.05, help: 'How ready creatures are to fight and steal, on top of their own gene for aggression. 1 is an ordinary world.' },
+  { key: 'cooperationBias', label: 'Generosity', unit: '×', min: 0, max: 3, step: 0.05, help: 'How ready creatures are to share food and help others, on top of their own gene for generosity. 1 is an ordinary world.' },
+  { key: 'mateCompatibility', label: 'Difference between mates', data: 'mate_compatibility', min: 0.05, max: 1, step: 0.01, help: 'How different two creatures can be and still have children (the largest distance between their genes). Low values keep unlike creatures apart until they are separate species.' },
   { key: 'maxAgents', label: 'Population limit', min: 50, max: 2000, step: 50, help: 'The most creatures that can live at once, to keep the simulation fast. At the limit nobody is born or added until another one dies.' },
 ];

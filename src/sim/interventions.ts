@@ -37,7 +37,7 @@ import {
 
 /** One-sentence explanations of every intervention (for tooltips / help panels). */
 export const INTERVENTION_HELP: Record<Intervention['kind'], string> = {
-  spawn: 'Add a group of adult creatures with the chosen genes. They can stay unaffiliated, found a new tribe or join an existing one.',
+  spawn: 'Add a group of adult creatures with the chosen genes. They can stay without a tribe, start a new one or join one that is there.',
   remove: 'Remove every creature inside the brush circle.',
   killAgent: 'Remove one chosen creature from the world.',
   addFood: "Add food to every tile under the brush, up to 1.5 times the tile's normal capacity.",
@@ -45,7 +45,7 @@ export const INTERVENTION_HELP: Record<Intervention['kind'], string> = {
   paintTerrain: 'Build walls and change the land. Creatures left on impassable tiles move to the nearest open ground, or die if there is none nearby.',
   fertilize: 'Make the soil under the brush richer, so it holds more food and regrows faster. Negative amounts make it poorer.',
   disaster: 'Start a drought, blight, plague, meteor, cold snap or abundance around a point. Radius 0 covers the whole world, except for a meteor, which always strikes one spot.',
-  setConfig: 'Change settings such as mutation rate, plant regrowth or aggression while the simulation runs.',
+  setConfig: 'Change settings such as the chance of mutation, plant regrowth or the readiness to fight while time runs.',
   boostAgent: 'Fully heal, feed and rest one creature. If it is ill, it gets over the disease at once.',
 };
 
@@ -427,7 +427,7 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
     const rec = sim.lineageById.get(a.id);
     if (rec) rec.tribeId = a.tribeId;
     // a tribe has one founder; the rest of the group helped, as in a tribe that forms by itself (social.ts)
-    const began = tribe && founded && (a === made[0] ? `Founded ${theTribe(tribe)}` : `Helped ${made[0].name} found ${theTribe(tribe)}`);
+    const began = tribe && founded && (a === made[0] ? `Founded ${theTribe(tribe)}` : `Helped ${made[0].name} start ${theTribe(tribe)}`);
     addHistory(sim, a, began || (tribe ? `Arrived to join ${theTribe(tribe)}` : 'Arrived in the world'));
   }
 

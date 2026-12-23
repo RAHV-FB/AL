@@ -1020,7 +1020,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       const picture = await chartsPicture(c.title, `${run.title}. ${run.about}`, [c]);
       if (!picture) return false;
       downloadBlob(name, picture);
-      opts.onNotify?.(`Saved ${name}.`);
+      opts.onNotify?.(`The picture goes to your Downloads folder as ${name}.`);
       return true;
     },
   });

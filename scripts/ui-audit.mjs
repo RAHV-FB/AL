@@ -1553,7 +1553,7 @@ try {
       const nameShown = await page.locator(`${designer} input[type=text]`).isVisible();
       assert(!nameShown, 'tribe name box shown for loners');
     });
-    await check('add agents: "Found a new tribe" with a custom name', async () => {
+    await check('add agents: "Start a new tribe" with a custom name', async () => {
       await openTool();
       await page.locator(`${designer} select`).selectOption('new');
       await page.locator(`${designer} input[type=text]`).fill('Audit Clan');
@@ -4517,7 +4517,7 @@ try {
     });
     await check('the oldest entry tells which experiment began, with how many creatures of which tribes', async () => {
       const first = await ev(() => [...document.querySelectorAll('.ev-row')].pop().querySelector('.ev-msg').textContent);
-      assert(/^Experiment "Two Civilizations" started \(seed 12345\) with 220 creatures in two tribes: the Verdant Foragers \(110\) and the Crimson Raiders \(110\)\.$/.test(first), first);
+      assert(/^Experiment "Two Civilizations" started with 220 creatures in two tribes: the Verdant Foragers \(110\) and the Crimson Raiders \(110\)\.$/.test(first), first);
       return first;
     });
     const eventsShown = () => ev(() => [...document.querySelectorAll('.ev-row')].filter((r) => window.__ui.visible(r)).map((r) => Number(r.dataset.id)));
@@ -4647,17 +4647,17 @@ try {
       }),
     );
     const KEYS = {
-      'Mutation rate': 'mutationRate',
-      'Mutation size': 'mutationSize',
-      'Reproduction rate': 'reproductionRate',
+      'Chance of mutation': 'mutationRate',
+      'Size of mutations': 'mutationSize',
+      'Urge to have children': 'reproductionRate',
       'Plant regrowth': 'foodRegen',
-      'Food capacity': 'foodCapacity',
-      'Environmental harshness': 'difficulty',
+      'Food the land can hold': 'foodCapacity',
+      Hardship: 'difficulty',
       'Random disasters': 'disasterRate',
       'Disease strength': 'diseaseVirulence',
       Aggression: 'aggressionBias',
       Generosity: 'cooperationBias',
-      'Mate compatibility': 'mateCompatibility',
+      'Difference between mates': 'mateCompatibility',
       'Population limit': 'maxAgents',
     };
     await check('the drawer: world rules, this run, save and load, notices, performance', async () => {

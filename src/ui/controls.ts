@@ -40,7 +40,7 @@ export const CONFIG_TOGGLES: { key: 'overgrazing' | 'seasons' | 'dayNight' | 'tr
   { key: 'overgrazing', label: 'Overgrazing', tip: 'Land grazed bare loses fertility and slowly turns barren. When off, land always recovers.' },
   { key: 'seasons', label: 'Seasons', tip: 'Plant growth and temperature change through spring, summer, autumn and winter. When off, it is always a mild spring.' },
   { key: 'dayNight', label: 'Day / night', tip: 'At night creatures see less and tend to rest.' },
-  { key: 'tribesEnabled', label: 'Tribes', tip: 'Creatures can found, join and split tribes with camps, shared food stores, territory and wars. When off, no new tribes form, and the members of those there are act on their own.' },
+  { key: 'tribesEnabled', label: 'Tribes', tip: 'Creatures can start, join and split tribes with camps, shared food stores, territory and wars. When off, no new tribes form, and the members of those there are act on their own.' },
 ];
 
 /** View flags persisted per viewer (overlay excluded). */
@@ -164,7 +164,7 @@ export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
     'rows two',
   );
   disasterPick.el.setAttribute('aria-label', 'Type of disaster');
-  const intensity = slider({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, value: app.settings.intensity, help: 'How strong the disaster is: below 50% is mild, 50 to 75% is serious and 80% or more is severe. The note above says what to expect at this strength. A plague is also deadlier the higher the disease virulence is in the settings.', fmt: (v) => `${Math.round(v * 100)}%`, onInput: (v) => { app.settings.intensity = v; refreshChoice(); refreshDisaster(); } });
+  const intensity = slider({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, value: app.settings.intensity, help: 'How strong the disaster is: below 50% is mild, 50 to 75% is serious and 80% or more is severe. The note above says what to expect at this strength. A plague is also deadlier the higher the disease strength is in the settings.', fmt: (v) => `${Math.round(v * 100)}%`, onInput: (v) => { app.settings.intensity = v; refreshChoice(); refreshDisaster(); } });
   const duration = slider({ label: 'Duration', min: 0.25, max: 12, step: 0.25, value: app.settings.durationDays, help: 'How long it lasts, in days.', fmt: fmtDays, onInput: (v) => (app.settings.durationDays = v) });
   const wholeLabel = h('span');
   const whole = h(

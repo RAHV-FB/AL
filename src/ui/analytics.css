@@ -12,8 +12,8 @@
   --_border: var(--border, #302e29);
   --_border2: var(--border-2, #3e3b34);
   --_text: var(--text, #e8e3d8);
-  --_muted: var(--muted, #aba596);
-  --_faint: var(--faint, #938d7f);
+  --_muted: var(--muted, #b8b2a3);
+  --_faint: var(--faint, #a8a293);
   --_accent: var(--accent, #8fb573);
   --_ochre: var(--ochre, #d6a648);
   --_rust: var(--rust, #cf5b45);

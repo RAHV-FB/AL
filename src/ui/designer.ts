@@ -137,7 +137,7 @@ export class PopulationDesigner {
       'div',
       { class: 'designer' },
       countSlider.el,
-      h('div', { class: 'ctl', tip: 'New creatures can join a living tribe, found one with a camp where you place them, or stay on their own and maybe join one later.' }, h('div', { class: 'ctl-row' }, h('span', { class: 'ctl-label' }, 'Tribe'), this.color), h('div', { class: 'stack' }, this.tribeSelect, this.nameInput), this.gone),
+      h('div', { class: 'ctl', tip: 'New creatures can join a living tribe, start one with a camp where you place them, or stay on their own and maybe join one later.' }, h('div', { class: 'ctl-row' }, h('span', { class: 'ctl-label' }, 'Tribe'), this.color), h('div', { class: 'stack' }, this.tribeSelect, this.nameInput), this.gone),
       h('div', { class: 'sub-title' }, h('span', null, 'Genes')),
       this.presetChips.el,
       this.preview,
@@ -182,7 +182,7 @@ export class PopulationDesigner {
     const cur = this.tribeSelect.value || String(this.tribe);
     const mine = sim && myTribe(sim);
     const fit = mine && mine.extinctTick === -1 ? `Join my tribe, ${theTribe(mine)}` : 'Tribe in the circle, or a new one';
-    const opts: HTMLOptionElement[] = [h('option', { value: 'fit' }, fit), h('option', { value: 'new' }, 'Found a new tribe'), h('option', { value: 'none' }, 'No tribe')];
+    const opts: HTMLOptionElement[] = [h('option', { value: 'fit' }, fit), h('option', { value: 'new' }, 'Start a new tribe'), h('option', { value: 'none' }, 'No tribe')];
     if (sim) {
       const members = new Map<number, number>();
       for (const a of sim.state.agents) if (a.alive) members.set(a.tribeId, (members.get(a.tribeId) ?? 0) + 1);

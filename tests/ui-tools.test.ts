@@ -322,6 +322,8 @@ describe('theme contrast', () => {
     const surfaces = [token('bg'), token('bg-2'), token('panel'), token('panel-2'), '#111824'];
     for (const fg of ['faint', 'muted', 'text']) {
       for (const bg of surfaces) expect(contrast(token(fg), bg), `--${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      // the explanations in the panels are whole sentences: they need more than a label does
+      for (const bg of ['panel', 'panel-2']) expect(contrast(token(fg), token(bg)), `--${fg} on --${bg}`).toBeGreaterThanOrEqual(6);
     }
   });
 });
