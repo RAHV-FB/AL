@@ -572,9 +572,9 @@ export interface StatsSample {
   /** [tribeId, members] pairs for living tribes. */
   tribePops: [TribeId, number][];
   /**
-   * Members and gene means of every tribe, and of the creatures without one (NONE). Kept only where a "since then"
-   * can start, in the first sample and after creatures were added: it tells a change inside the tribes from a
-   * change in the mix of tribes.
+   * Members and gene means of every tribe, and of the creatures without one (NONE): it tells a change inside the
+   * tribes from a change in the mix of tribes. Kept only in the newest sample and in those a "since then" can start
+   * from: the first one and those in which creatures were added.
    */
   byTribe?: [TribeId, number, number[]][];
   roles: Record<Role, number>;
@@ -609,9 +609,14 @@ export interface ChronicleState {
   dayBirths: number;
   dayDeaths: number;
   dayCauses: Partial<Record<DeathCause, number>>;
-  /** Highest population since the last halving entry, and that entry's tick. */
+  /** Highest population since the last entry about a fall of it (halved, crashed), and that entry's tick. */
   halfRef: number;
   lastHalfTick: number;
+  /** Largest population size announced so far ("reached 250 for the first time"). */
+  sizeSaid?: number;
+  /** Evolution: signed steps announced per gene, and the tick of the sample they are counted from. */
+  geneSteps?: number[];
+  geneSince?: number;
 }
 
 export interface StatsState {
