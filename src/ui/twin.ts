@@ -4,7 +4,7 @@
 import type { Simulation } from '../sim/simulation';
 import type { SimState, StatsSample } from '../sim/types';
 import { usingPointer } from './a11y';
-import { clockOfDayPos, clockOfTick, dayPosOfTick, dayTickLabel } from './analytics';
+import { clockOfDayPos, clockOfTick, dayPosOfTick, dayTickLabel, dayTicks } from './analytics';
 import { COLORS, LineChart } from './charts';
 import { compareRows, compareRuns, geneVerdict, verdict } from './compare';
 import { fill, fmtInt, h, icon } from './dom';
@@ -37,6 +37,10 @@ function whatText(p: RestorePoint, more: boolean): string {
 
 /** Said when the browser gives no reason (strict settings, or a page opened from the disk in some browsers). */
 export const NO_THREAD = 'This browser does not let the page work in the background. It may allow it when the page is opened from a web address, or in another browser.';
+/** Said when a thread that has already worked ends without a reason. */
+const BROKE_OFF = 'It broke off without giving a reason. The device may be short of memory.';
+/** What to say when a background thread fails; `worked`: it had already sent something. */
+export const threadError = (e: { message?: string }, worked: boolean): string => e.message || (worked ? BROKE_OFF : NO_THREAD);
 
 export function createTwinCard(onError: (message: string) => void): TwinCard {
   const el = h('section', { class: 'an-block twin', style: 'display:none', 'aria-label': 'Compare with a world without your action' });
@@ -110,8 +114,10 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     point = p;
     twinTick = p.tick;
     asked = 0;
+    let worked = false;
     w.onmessage = (e: MessageEvent<TwinReport>) => {
       if (w !== worker) return; // a last word of one that was stopped
+      worked = true;
       twinTick = e.data.tick;
       samples.push(...e.data.samples);
       names = new Map(e.data.tribes);
@@ -119,7 +125,7 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     };
     w.onerror = (e) => {
       if (w !== worker) return;
-      onError(e.message || NO_THREAD);
+      onError(threadError(e, worked));
       stop();
     };
     w.postMessage({ kind: 'start', state: p.state } satisfies TwinRequest);
@@ -137,7 +143,7 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
       genes,
       about,
     );
-    chart = new LineChart(chartBox, { height: 110, xFormat: dayTickLabel, xHoverFormat: clockOfDayPos, ariaLabel: p.watched ? 'Creatures in this branch and in your run as it was' : 'Creatures in this world and in the world without your action' });
+    chart = new LineChart(chartBox, { height: 110, xFormat: dayTickLabel, xTicks: dayTicks, xHoverFormat: clockOfDayPos, ariaLabel: p.watched ? 'Creatures in this branch and in your run as it was' : 'Creatures in this world and in the world without your action' });
     if (latest) update(latest);
     // the button just pressed is gone: keep keyboard focus in the card
     if (!usingPointer()) el.querySelector<HTMLElement>('.twin-head .btn')?.focus({ preventScroll: true });

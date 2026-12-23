@@ -51,7 +51,7 @@ const KEY_CLOSE: KeyEntry[][] = [
   ],
   [
     [mark('M4 12Q4.8 3.4 14 4Q13.2 12.6 4 12L10 7.4', PAL.sage), 'Eating'],
-    [mark('M11.2 2.9A5.4 5.4 0 1 0 11.2 13.1A6.2 6.2 0 0 1 11.2 2.9Z', PAL.text), 'Resting', 'Shown by day only. At night nearly everyone sleeps.'],
+    [mark('M11.2 2.9A5.4 5.4 0 1 0 11.2 13.1A6.2 6.2 0 0 1 11.2 2.9Z', PAL.text), 'Resting', 'Shown while the map is light, up to 8x speed. At night nearly everyone sleeps.'],
   ],
   [
     [mark('M3 5H12M6 11H15', PAL.text), 'Fleeing', 'Two lines trail behind it.'],
@@ -140,8 +140,8 @@ export function helpGuide(onFour: () => string): HTMLElement {
         h('dd', null, 'The first creatures are generation 0, their children generation 1, and so on.'),
         h('dt', null, 'On bad terms, at war'),
         h('dd', null, "Two tribes are on bad terms when their members treat each other as enemies. If it gets worse they go to war: they fight and raid each other's camps. Allies help each other."),
-        h('dt', null, 'Heal, kill'),
-        h('dd', null, isCoarsePointer() ? 'The hand tool heals and feeds a creature. To kill one, tap it with Inspect and press Kill in the Creature tab.' : 'The hand tool (key 9) heals and feeds a creature you click, or kills it when you hold Shift.'),
+        h('dt', null, 'Feed and heal'),
+        h('dd', null, isCoarsePointer() ? 'The hand tool feeds and heals a creature. To kill one, tap it with Inspect: the button for it is at the end of the Creature tab.' : 'The hand tool (key 9) feeds and heals a creature you click, or kills it when you hold Shift.'),
         h('dt', null, 'Tick'),
         h('dd', null, 'The smallest step of time. A day has 600 of them.'),
       ),

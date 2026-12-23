@@ -128,10 +128,12 @@ export function verdict(c: Comparison, what: string): string {
 
 /** Genes whose average differs by at least this much (of the 0 to 100 scale) are worth a word. */
 const GENE_GAP = 4;
+/** With fewer creatures than this on either side an average tells about single creatures, not about a population. */
+const GENE_MIN_POP = 10;
 
-/** "The creatures here are slower (speed 41, not 48) and …", or '' while the genes are about the same. */
+/** "Average genes differ: speed 41 instead of 48", or '' while they are about the same or hardly anybody is left. */
 export function geneVerdict(c: Comparison): string {
-  if (!c.with.population || !c.without.population) return '';
+  if (c.with.population < GENE_MIN_POP || c.without.population < GENE_MIN_POP) return '';
   // hue is only the color a creature is born with
   const gaps = GENES.map((g, i) => ({ gene: g, label: GENE_LABELS[g], a: Math.round((c.with.genes[i] ?? 0) * 100), b: Math.round((c.without.genes[i] ?? 0) * 100) }))
     .filter((g) => g.gene !== 'hue' && Math.abs(g.a - g.b) >= GENE_GAP)
@@ -139,5 +141,5 @@ export function geneVerdict(c: Comparison): string {
     .slice(0, 2);
   if (!gaps.length) return '';
   const parts = gaps.map((g) => `${g.label.toLowerCase()} ${g.a} instead of ${g.b}`);
-  return `Average genes have drifted apart: ${parts.join(', ')} (from 0 to 100).`;
+  return `Average genes differ: ${parts.join(', ')} (from 0 to 100).`;
 }

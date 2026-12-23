@@ -206,12 +206,13 @@ function leadLines(sim: Simulation, t: Tribe, own: readonly Agent[]): Line[] {
     const end = tribeEnd(t);
     // the event log's rule for the two words
     const verb = end && (end.last.how !== 'died' || end.left > end.died) ? 'broke up' : 'died out';
-    const on = dayOfTick(sim, t.extinctTick);
+    const gone = dayOfTick(sim, t.extinctTick);
+    const on = gone === day ? 'the same day' : `day ${gone}`;
     const first = from
-      ? say`They split from ${from} on day ${day}${by ? say`, led by ${by},` : ''} and ${verb} on day ${on}.`
+      ? say`They split from ${from} on day ${day}${by ? say`, led by ${by},` : ''} and ${verb} on ${on}.`
       : by
-        ? say`Founded by ${by} on day ${day}, they ${verb} on day ${on}.`
-        : say`Here since day ${day}, they ${verb} on day ${on}.`;
+        ? say`Founded by ${by} on day ${day}, they ${verb} on ${on}.`
+        : say`Here since day ${day}, they ${verb} on ${on}.`;
     const why = endLine(sim, t);
     return why.length ? [first, why] : [first];
   }
@@ -273,7 +274,8 @@ function sizeLines(sim: Simulation, t: Tribe, own: readonly Agent[]): Line[] {
         at = s.tick;
       }
     }
-    const out = [say`They lasted ${about(t.extinctTick - t.foundedTick, dl)}. At their largest they were ${fmt(Math.max(t.peakMembers, most))}${at >= 0 ? `, on day ${dayOfTick(sim, at)}` : ''}.`];
+    const largest = Math.max(t.peakMembers, most);
+    const out = [say`They lasted ${about(t.extinctTick - t.foundedTick, dl)}. ${largest > 1 ? `At their largest they were ${fmt(largest)}${at >= 0 ? `, on day ${dayOfTick(sim, at)}` : ''}` : 'They never had more than one member'}.`];
     if (b) {
       const joined = b.joined - b.founders;
       out.push(say`${cap(say`${some(b.births, 'was', 'were')}`)} born to them${joined ? `, ${fmt(joined)} joined` : ''}${b.left ? `${joined ? ' and' : ','} ${fmt(b.left)} left` : ''}.`);

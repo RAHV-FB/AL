@@ -57,6 +57,16 @@ describe('hostile values load, run and save again', () => {
     'samples in the wrong order': [(s) => s.stats.samples.reverse(), /stats\.samples/],
     'samples from the future': [(s) => s.stats.samples.push({ ...s.stats.samples[0], tick: 1e9 }), /stats\.samples/],
     'samples with fewer than no creatures': [(s) => s.stats.samples.forEach((e: Json) => (e.population = -5)), /stats\.samples/],
+    // (survive() also checks that the save after the run needs no repair again: what was cut must have room to grow)
+    'counters beyond all numbers': [
+      (s) => {
+        Object.assign(s.stats.totals, { births: 1e300, deaths: 2 ** 53 });
+        s.told.famine = { from: 0, starved: 1e300, tribes: 2 ** 60 };
+        s.interventionLogDropped = 1e300;
+        for (const a of s.agents) Object.assign(a.stats, { foodEaten: 1e300, distance: 1e15 });
+      },
+      /stats\.totals/,
+    ],
     'an open brush stroke on tiles that do not exist': [(s) => (s.openStroke = { stroke: 77, kind: 'addFood', event: 1, sums: [1], tiles: [-1, 1e9] }), /openStroke/],
     'an unknown field that holds no plain data': [(s) => (s.note = { deep: [[[[[[['x']]]]]]] }), /state\.note/],
   };

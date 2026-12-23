@@ -5,13 +5,14 @@
 import type { Simulation } from '../sim/simulation';
 import type { ScenarioDef } from '../sim/types';
 import { usingPointer } from './a11y';
-import { clockOfDayPos, dayOfTick, dayPosOfTick, dayTickLabel } from './analytics';
+import { clockOfDayPos, dayOfTick, dayPosOfTick, dayTickLabel, dayTicks as dayAxis } from './analytics';
 import { COLORS, LineChart } from './charts';
 import { fill, fmtInt, fold, h, icon } from './dom';
 import { downloadCsv } from './export';
-import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneReading, geneRows, geneText, labCsv, labSeeds, labVerdict, pairsOf, pointsOf, steered } from './lab-data';
+import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneReading, geneRest, geneRows, geneText, labCsv, labSeeds, labVerdict, pairsOf, pointsOf, steered } from './lab-data';
 import { LAB_EVERY, type LabJob } from './lab-run';
-import { NO_THREAD } from './twin';
+import { olderRules } from './replay';
+import { NO_THREAD, threadError } from './twin';
 import TwinWorker from './twin.worker?worker&inline';
 import type { LabReport } from './twin.worker';
 
@@ -31,6 +32,8 @@ const DAYS = [5, 10, 15, 20, 30, 40, 60];
 const MIN_TICKS = 300;
 /** Results show from this many worlds on. */
 const MIN_WORLDS = 3;
+/** Said when an older version of the app began the world on screen: the others follow the rules of today from day 1. */
+const OLDER_WORLD = 'An older version of the app began this world and its rules have changed since, so part of any difference from the other worlds can come from that.';
 
 /** Threads used at once: one core stays free for the world on screen, and phones keep cool. */
 function threads(): number {
@@ -128,9 +131,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
     // an open list would close under the user's finger
     if (k === formKey || document.activeElement === untilSel) return;
     formKey = k;
-    intro.textContent = mine
-      ? 'One world can be luck. This runs the same experiment in other worlds, each once with your changes and once without, and shows what happens nearly every time.'
-      : 'One world can be luck. This runs the same experiment in other worlds and shows what happens nearly every time.';
+    intro.textContent = `One world can be luck. This runs the same experiment in other worlds${mine ? ', each once with your changes and once without,' : ''} and shows what happens nearly every time.${olderRules(sim.state) ? ` ${OLDER_WORLD}` : ''}`;
     const before = untilChosen ? untilSel.value : '';
     const dayTicks = sim.config.dayLength;
     const later = DAYS.filter((d) => d > today).map((d) => ({ value: String((d - 1) * dayTicks), label: `Day ${d}` }));
@@ -187,7 +188,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
           } else paintState();
         };
         w.onerror = (e) => {
-          if (workers.includes(w)) fail(e.message || NO_THREAD); // (said once: the others are stopped)
+          if (workers.includes(w)) fail(threadError(e, progress.size > 0)); // (said once: the others are stopped)
         };
         next(w);
       }
@@ -196,7 +197,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
       return fail(NO_THREAD);
     }
     fill(body, h('div', { class: 'lab-run' }, state, stopBtn), bar, line, row('Compare', outcomeSel), chartBox, key, evo, table, note, after, said);
-    chart = new LineChart(chartBox, { height: 130, xFormat: dayTickLabel, xHoverFormat: clockOfDayPos, ariaLabel: 'This world and the other worlds' });
+    chart = new LineChart(chartBox, { height: 130, xFormat: dayTickLabel, xTicks: dayAxis, xHoverFormat: clockOfDayPos, ariaLabel: 'This world and the other worlds' });
     said.textContent = `Repeating the experiment in ${count.value} other worlds.`;
     paint();
     if (!usingPointer()) stopBtn.focus({ preventScroll: true });
@@ -299,7 +300,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
     const genes = !done()
       ? ''
       : rows.length > 1
-        ? `${geneReading(rows)}${rows.some((r) => r.edge) ? ' * began near the end of its scale, where mutation alone pushes it inward.' : ''}`
+        ? `${geneReading(rows)} ${geneRest(rows)}${rows.some((r) => r.edge) ? ' * began near the end of its scale, where mutation alone pushes it inward.' : ''}`
         : survivors < GENE_WORLDS
           ? `Too few worlds with survivors to judge single traits: that takes at least ${GENE_WORLDS}.`
           : 'No trait changed the same way in nearly every world: so far that is chance, not selection.';
@@ -312,6 +313,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
         changes ? `Your changes: ${changes}.` : '',
         `Seeds ${Math.min(...seeds)} to ${Math.max(...seeds)}, until ${dayText()}.`,
         changes && (sim.state.interventionLogDropped ?? 0) > 0 ? 'Your oldest changes are no longer on record and were left out.' : '',
+        olderRules(sim.state) ? OLDER_WORLD : '',
       ]
         .filter(Boolean)
         .map((t) => h('span', { class: 'lab-line' }, t)),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
-import { applyIntervention, INTERVENTION_HELP } from '../src/sim/interventions';
+import { applyIntervention, INTERVENTION_HELP, normalizeIntervention } from '../src/sim/interventions';
 import { loadSim, serializeSim } from '../src/sim/persistence';
 import { findPassableNear } from '../src/sim/world';
 import { TERRAIN_INFO } from '../src/sim/constants';
@@ -98,7 +98,7 @@ describe('spawn', () => {
     const p = landPoint(sim);
     applyIntervention(sim, { kind: 'spawn', x: p.x, y: p.y, count: 80, radius: 50 });
     expect(sim.state.agents.length).toBe(50);
-    expect(lastEvent(sim).message).toContain('population cap');
+    expect(lastEvent(sim).message).toContain('population limit');
     applyIntervention(sim, { kind: 'spawn', x: p.x, y: p.y, count: 5, radius: 50 });
     expect(sim.state.agents.length).toBe(50);
     expect(lastEvent(sim).severity).toBe('bad');
@@ -432,5 +432,16 @@ describe('scenario setup', () => {
       }
       expect(near / Math.max(1, sim.state.agents.length), sc.id).toBeGreaterThan(0.8);
     }
+  });
+});
+
+describe('a tribe name that is too long', () => {
+  it('is cut without half an emoji at the end', () => {
+    const sim = makeSim();
+    const cut = (tribeName: string) => (normalizeIntervention({ kind: 'spawn', x: 300, y: 300, count: 3, radius: 20, tribe: 'new', tribeName }, sim) as { tribeName?: string }).tribeName;
+    expect(cut('a'.repeat(50))).toBe('a'.repeat(40));
+    expect(cut(`${'a'.repeat(39)}\u{1F600}`)).toBe('a'.repeat(39));
+    expect(cut(`${'a'.repeat(38)}\u{1F600}b`)).toBe(`${'a'.repeat(38)}\u{1F600}`);
+    expect(cut(`${'a'.repeat(37)}\u{1F468}\u200D\u{1F469}`)).toBe(`${'a'.repeat(37)}\u{1F468}`);
   });
 });

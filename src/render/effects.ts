@@ -12,6 +12,7 @@
  * world lightly and get a short note at the top of the map. Flat fills only: no gradients, glows or additive
  * blending.
  */
+import { samePlace } from '../sim/disasters';
 import type { Simulation } from '../sim/simulation';
 import { TERRAIN, type Disaster, type DisasterKind } from '../sim/types';
 import { PAL, flatPanel } from './colors';
@@ -29,7 +30,12 @@ interface Tracked {
   counted: boolean;
   /** Cold snap: the snow that lies on the ground (see snowCover). */
   cover: Cover | null;
+  /** How many newer ones of its kind go on at the same place. They share one name, that of the newest. */
+  newer: number;
 }
+
+/** So many of one kind at one place are drawn. More would only hide the land and hold up the page. */
+const MOST_ALIKE = 12;
 
 /** A picture with one pixel for each tile, laid over the world from (x, y) at w × h world units. */
 interface Cover {
@@ -210,7 +216,7 @@ export class DisasterFx {
           this.done.add(d.id);
           continue;
         }
-        t = { d, firstSeen: time, endedAt: -1, stamp, fresh, sick: 0, counted: false, cover: d.kind === 'coldsnap' ? snowCover(sim, d) : null };
+        t = { d, firstSeen: time, endedAt: -1, stamp, fresh, sick: 0, counted: false, cover: d.kind === 'coldsnap' ? snowCover(sim, d) : null, newer: 0 };
         this.tracked.set(d.id, t);
       }
       t.d = d;
@@ -225,6 +231,10 @@ export class DisasterFx {
         this.tracked.delete(id);
         this.done.add(id);
       }
+    }
+    for (const t of this.tracked.values()) {
+      t.newer = 0;
+      if (t.endedAt < 0) for (const o of this.tracked.values()) if (o.d.id > t.d.id && o.endedAt < 0 && samePlace(o.d, t.d)) t.newer++;
     }
     // forget finished ids the simulation no longer lists (it drops them after its own fade window)
     if (this.done.size > list.length + 32) {
@@ -297,6 +307,7 @@ export class DisasterFx {
     ctx.lineCap = 'butt';
     const calm = reducedMotion();
     for (const t of this.tracked.values()) {
+      if (t.newer >= MOST_ALIKE) continue;
       const d = t.d;
       const kind = d.kind;
       const R = d.radius;
@@ -684,12 +695,12 @@ export class DisasterFx {
     ctx.font = `500 12px ${FONT}`;
     // inside labels go below the controls at the top of the map and below any whole-map notes
     let notes = 0;
-    for (const t of this.tracked.values()) if (!(t.d.radius > 0) && this.labelAlpha(t, time) >= 0.05) notes++;
+    for (const t of this.tracked.values()) if (!(t.d.radius > 0) && !t.newer && this.labelAlpha(t, time) >= 0.05) notes++;
     const inside = top + 62 + 32 * notes;
     for (const t of this.tracked.values()) {
       const d = t.d;
       const R = d.radius;
-      if (!(R > 0)) continue;
+      if (!(R > 0) || t.newer) continue;
       const A = this.labelAlpha(t, time);
       if (A < 0.05) continue;
       const text = t.counted ? DISASTER_LABEL[d.kind] : disasterText(d, t.endedAt >= 0, false, t.sick);
@@ -761,7 +772,7 @@ export class DisasterFx {
     ctx.font = `500 12px ${FONT}`;
     for (const t of this.tracked.values()) {
       const d = t.d;
-      if (d.radius > 0) continue;
+      if (d.radius > 0 || t.newer) continue;
       const A = this.labelAlpha(t, time);
       if (A < 0.05) continue;
       const text = disasterText(d, t.endedAt >= 0, true, t.sick);
@@ -793,7 +804,7 @@ export class DisasterFx {
 
   /** Disasters on the map with their current alpha (for the minimap). */
   forEach(cb: (d: Disaster, alpha: number) => void, time: number): void {
-    for (const t of this.tracked.values()) cb(t.d, this.alphaOf(t, time));
+    for (const t of this.tracked.values()) if (t.newer < MOST_ALIKE) cb(t.d, this.alphaOf(t, time));
   }
 }
 

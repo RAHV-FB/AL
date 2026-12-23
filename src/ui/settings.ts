@@ -145,7 +145,7 @@ export function buildSettings(app: App): SettingsDrawer {
   const stopNote = h('p', { class: 'note', id: 'stops-note' });
   const stopNotes: Record<StopScope, string> = {
     never: 'Time runs on, whatever happens.',
-    mine: 'Time pauses when your tribe goes to war, splits, is about to die out or has died out, and when a favorite is close to death or has died. The label on the map says why. Nothing about the world changes.',
+    mine: 'Time pauses when your tribe goes to war, is about to die out or has died out, and when a favorite is close to death or has died. The label on the map says why. Nothing about the world changes.',
     all: 'Time pauses for your tribe and favorites, and also when any other large tribe is about to die out or has died out, when an epidemic spreads and when nobody is left. The label on the map says why. Nothing about the world changes.',
   };
   const setStops = (v: StopScope) => {
@@ -170,7 +170,7 @@ export function buildSettings(app: App): SettingsDrawer {
   const fpsEl = h('span', { class: 'num' }, '0');
   const limitEl = h('p', { class: 'note warn', style: 'display:none' }, 'Your computer cannot keep up with this speed, so the simulation runs as fast as it can.');
 
-  const close = h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Close settings', onclick: () => set(false) }, icon('x', 16));
+  const close = h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Close settings', onclick: () => app.showSettings(false) }, icon('x', 16));
   const el = h(
     'aside',
     { class: 'drawer', role: 'dialog', 'aria-label': 'Settings', 'data-tip-side': 'left' },

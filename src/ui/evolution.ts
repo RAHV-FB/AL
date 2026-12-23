@@ -88,8 +88,7 @@ function recentLuck(sim: Simulation, samples: readonly StatsSample[], from: numb
  * The headline: "Since day 1, creatures are 18% faster and 9% bigger, and see further." (the strongest
  * HEADLINE_MAX changes), or "No clear change yet ..." and a sentence about generations.
  */
-export function describeEvolution(sim: Simulation): EvolutionSummary {
-  const samples = sim.state.stats.samples;
+export function describeEvolution(sim: Simulation, samples: readonly StatsSample[] = sim.state.stats.samples): EvolutionSummary {
   const last = samples[samples.length - 1];
   let alive = 0;
   let maxGen = 0;

@@ -25,7 +25,10 @@ import { GENE_WORDS } from './words';
 export const MIN_SHIFT = 0.02;
 /** A change must be at least this share of the spread of the gene (pooled standard deviation). */
 export const SPREAD_SHARE = 0.25;
-/** ... and at least this many times what luck alone typically does (standard errors, drift included). */
+/**
+ * ... and at least this many times what luck alone typically does (standard errors, drift included). Luck alone stays
+ * below that in about 99 of 100 cases (measured with made-up genes), which is what the Overview tells its readers.
+ */
 export const SE_FACTOR = 3;
 /** Made-up genes passed down the family tree to measure chance, 32 to a word: 256 of them give it to about 4%. */
 const NULL_WORDS = 8;
