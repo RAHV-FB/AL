@@ -27,6 +27,8 @@ export class Camera {
   /** World size in world units (set by the renderer each frame; 0 = unknown → no clamping). */
   worldW = 0;
   worldH = 0;
+  /** True while the start screen shows the world beside its panels: the centre may lie outside the world. */
+  free = false;
   /** When false, `zoomAt` applies immediately. */
   smoothZoom = true;
   /** Zoom the camera is easing towards. */
@@ -140,6 +142,7 @@ export class Camera {
 
   /** Keep the camera centre inside the world so it can never be lost. */
   clamp(): void {
+    if (this.free) return;
     if (this.worldW > 0) this.x = this.x < 0 ? 0 : this.x > this.worldW ? this.worldW : this.x;
     if (this.worldH > 0) this.y = this.y < 0 ? 0 : this.y > this.worldH ? this.worldH : this.y;
     if (!Number.isFinite(this.x)) this.x = this.worldW / 2;
