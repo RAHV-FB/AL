@@ -238,3 +238,98 @@ The checks that ran on GitHub for this push, from their logs:
 - `npm run audit:ui -- --no-perf`: 308 passed, 0 failed in 140 s. The frame rate is not measured there.
 - `tests/perf.bench.test.ts`: 1,000 agents took a mean of 6.88 ms per tick (p50 5.86, p95 12.67), about 145 ticks/s, while other tests ran on the same machine.
 - `tests/longrun.test.ts` and `tests/longrun-2.test.ts` (20,000 ticks): eden (seed 777) ran at 4.19 ms/tick with the heap going from 34.5 to 42.8 MB, and predators (seed 778) at 2.65 ms/tick with the heap going from 41.0 to 30.8 MB. Both stayed bounded.
+
+### 2026-12-23: final results under version 2 of the rules, commit `955ebf4` (Linux container, Node 22, 4 vCPU)
+
+The rules of the simulation have changed since `b885367`, so the figures about worlds in the sections above cannot be repeated with this version. What changed most:
+
+- Needs: a starving creature eats what is near before it walks to a richer patch, the exhausted rest before they start a fight, and most creatures sleep from dusk to dawn, those of a tribe at their camp when they can be there in time.
+- Robbing and hunting: nobody runs after a meal that gets away, and a kill is a meal.
+- Disasters: a strong drought, blight or cold snap withers the standing plants, a drought makes bodies need more food, and an abundance shortens the pause between births.
+- Illness and blows do not pass a wall or deep water.
+- Experiments: Garden of Eden has a drought of five days every twelve days. In the Evolution Laboratory four tribes, each with a build of its own, replace four groups of loners. On Plague Island the plague returns every three days on the next island. In Wolves Among Sheep the raiders are faster and the foragers slower.
+- The simulation computes sine, arc tangent, logarithm and powers itself, so a seed gives the same world in every browser, and another one than before.
+
+The speeds were measured on a quiet machine, one step after the other. The numbers of tests and of interface checks come from GitHub's run 51287505916 for the same commit. Checks 3, 4, 5 and 9, the comparison with `b885367`, the table about the way back and the tables of the worlds were measured an hour before, at `b304a37`. The two commits differ only in how a world is stored while the page closes (`src/ui/keep.ts`) and in the interface check for it.
+
+| # | Check | Result |
+| --- | --- | --- |
+| 1 | Typecheck | Clean (part of `npm run build`). |
+| 2 | `npm test` | 122 test files, 1,273 tests passed, 0 failed, in four parts. |
+| 3 | `npm run bench`, the middle one of three runs | 1,000 creatures took a mean of 3.58 ms per tick (p50 3.27, p95 6.52), about 279 ticks/s. The means of the three runs were 3.41, 3.65 and 3.58 ms. Garden of Eden as it starts (225 creatures when the count ended) took 0.87 ms. |
+| 4 | `tests/longrun.test.ts` and `tests/longrun-2.test.ts`, 20,000 ticks, at the same time | Eden (seed 777) ran at 3.45 ms/tick with the heap going from 37.2 to 40.5 MB, and predators (seed 778) at 2.59 ms/tick with the heap going from 38.4 to 38.5 MB. Both stayed bounded. |
+| 5 | `npm run measure` with seeds 42, 7 and 12345 | No experiment died out within 12 days (first table below), and none within 30 days with seed 42 (second table). |
+| 6 | `npm run build` | One file of 1,359,523 bytes (468,014 as gzip), byte for byte the same as `release/artificial-life.html`. |
+| 7 | `node scripts/browser-smoke.mjs` | Passed over `file://`: 1100×852 canvas, 207 distinct colors, luminance sd 30.1, no console errors. |
+| 8 | GitHub Pages | Not checked: the site shows `main`, and this commit was not there yet. |
+| 9 | `tests/preset-promises.test.ts` and `tests/preset-dynamics.test.ts` | 8 of 8 passed. They hold every experiment to its description, with loose bounds and two seeds for most. The look by hand is not part of this record. |
+| 10 | `npm run audit:ui -- --no-perf` | 507 checks passed, 0 failed, in two parts of 285 and 310 s. The frame rate comes from three runs of `--groups performance` on this machine, in headless Chromium without a graphics card and with 1,000 creatures: 59 to 60 FPS at normal speed (2.01 to 2.28 ms to draw a frame), and 46 to 47 FPS with 186 to 216 ticks/s at Max. |
+
+**Speed against `b885367`.** Per creature and tick this version needs 73.5% of the processor time of `b885367`: eden 68.2%, fittest 75.2%, two-civs 61.8%, evolab 75.5%, collapse 78.9%, plague-island 72.2% and predators 84.9%. A script ran both versions side by side in one Node process, the same experiment and seed: 500 to 900 ticks to let the world grow, then 300 ticks in turns of 10, all of it three times. The mean is the geometric one of the seven experiments. The same script had given 74.1% an hour earlier. It counts per creature because the two versions do not have the same number of them.
+
+**The way back to an earlier moment.** The time from the button "Go to" until the world stands at the chosen moment, in Garden of Eden with seed 42, in headless Chromium on this machine. A touch screen keeps fewer moments, to save memory. A real phone needs longer than this machine did.
+
+| Kept as on a | World | Creatures | Moments kept | To the farthest moment | To half a day ago |
+| --- | --- | --- | --- | --- | --- |
+| computer | end of day 12 | 858 | 25 | 0.5 s (0.5 days run again) | 0.9 s (0.3 days run again) |
+| computer | end of day 30 | 1,000 | 21 | 8.6 s (4.0 days run again) | 1.0 s (0.3 days run again) |
+| computer | the same world, opened again after a reload | 1,000 | only day 1 |  | 42.5 s (29.5 days run again) |
+| touch screen | end of day 12 | 858 | 9 | 2.6 s (3.7 days run again) | 0.8 s (0.3 days run again) |
+| touch screen | end of day 30 | 1,000 | 8 | 15.6 s (12.7 days run again) | 0.8 s (0.3 days run again) |
+| touch screen | the same world, opened again after a reload | 1,000 | only day 1 |  | 42.0 s (29.5 days run again) |
+
+Measured again with this commit, after 30 days: the longest way there is took 8.8 s with the moments of a computer and 20.4 s with those of a touch screen, the farthest moment of the last day 1.3 and 1.3 s, and an hour back 0.8 and 0.7 s (the last two are the middle one of three). The long ways vary by up to a third from run to run. The 21 moments of the computer took 86 MB, counted in Node.
+
+**Worlds kept while the page closes.** A world left right after an action could be missing on the start screen, for two reasons that both lie in how Chromium stores data. It fetches a value of more than 64 KB from the page a little later, when a closing page is gone: four headless browsers at once lost 23 of 67 worlds, and 0 of 160 since a world is handed over in pieces of at most 60,000 bytes (`src/ui/pieces.ts`). And it drops a write when the page is gone before it has looked how much room there is: six browsers beside eight busy programs still lost 9 of 398 worlds at `b304a37`, and 0 of 398 since a tiny write makes it look in advance (`keepReady` in `src/ui/keep.ts`; 125 of them with this commit, the others with the version before it). Only Chromium was tested.
+
+**Twelve days, three seeds.** Measured on 2026-12-23 at commit `b304a37` with `npm run measure -- --seeds 42,7,12345 --days 12 --jobs 2`: seeds 42 and 7 and 12345, 12 full days. Days in brackets are the days on the app's clock.
+
+| Experiment | Seed | Start | After 6 days | After 12 days | Peak | Lowest after it | Population cap | Tribes at the end | Deaths | Genes that changed by 0.05 or more |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Garden of Eden (`eden`) | 42 | 150 | 1,000 | 858 | 1,000 (day 6) | 858 (day 13) | 1,000, reached on day 6 | 16 | old age 290 | none |
+| Survival of the Fittest (`fittest`) | 42 | 180 | 155 | 72 | 243 (day 4) | 72 (day 13) | 800, not reached | 4 | old age 145, hunger 61, fights 50, disease 10 | speed 0.48 to 0.69, hunger rate 0.50 to 0.39, aggression 0.52 to 0.46, breeding drive 0.50 to 0.67, lifespan 0.50 to 0.60 |
+| Two Civilizations (`two-civs`) | 42 | 220 | 454 | 400 | 468 (day 6) | 386 (day 12) | 1,000, not reached | 9 | old age 277, fights 50, hunger 39 | speed 0.60 to 0.51, body size 0.61 to 0.52, aggression 0.48 to 0.27, friendliness 0.73 to 0.79, generosity 0.51 to 0.67, breeding drive 0.55 to 0.60, food per bite 0.59 to 0.71 |
+| Evolution Laboratory (`evolab`) | 42 | 180 | 563 | 183 | 729 (day 9) | 183 (day 13) | 900, not reached | 12 | hunger 455, old age 331, fights 1 | breeding drive 0.58 to 0.65 |
+| Civilization Collapse (`collapse`) | 42 | 90 | 552 | 302 | 973 (day 11) | 302 (day 13) | 1,400, not reached | 24 | hunger 640, old age 160 | none |
+| Plague Island (`plague-island`) | 42 | 200 | 764 | 755 | 921 (day 10) | 755 (day 13) | 1,000, not reached | 14 | old age 320, disease 120 | none |
+| Wolves Among Sheep (`predators`) | 42 | 212 | 621 | 510 | 677 (day 7) | 509 (day 13) | 1,000, not reached | 15 | old age 349, fights 67, hunger 10, disasters 4 | none |
+| Garden of Eden (`eden`) | 7 | 150 | 1,000 | 874 | 1,000 (day 6) | 874 (day 13) | 1,000, reached on day 6 | 16 | old age 279 | none |
+| Survival of the Fittest (`fittest`) | 7 | 180 | 164 | 45 | 247 (day 4) | 45 (day 12) | 800, not reached | 8 | old age 148, hunger 94, fights 34, disease 26, disasters 17 | speed 0.46 to 0.58, body size 0.49 to 0.43, hunger rate 0.49 to 0.43, friendliness 0.48 to 0.54, breeding drive 0.53 to 0.65, lifespan 0.51 to 0.58, food per bite 0.48 to 0.53 |
+| Two Civilizations (`two-civs`) | 7 | 220 | 590 | 566 | 646 (day 10) | 557 (day 13) | 1,000, not reached | 11 | old age 324, fights 72, hunger 11 | speed 0.60 to 0.52, body size 0.61 to 0.53, aggression 0.48 to 0.28, friendliness 0.72 to 0.79, generosity 0.50 to 0.65, breeding drive 0.55 to 0.61, food per bite 0.59 to 0.68 |
+| Evolution Laboratory (`evolab`) | 7 | 180 | 594 | 166 | 805 (day 9) | 166 (day 13) | 900, not reached | 14 | hunger 567, old age 317, fights 2 | speed 0.52 to 0.58, body size 0.51 to 0.59, breeding drive 0.59 to 0.65 |
+| Civilization Collapse (`collapse`) | 7 | 90 | 573 | 225 | 1,091 (day 10) | 225 (day 13) | 1,400, not reached | 20 | hunger 839, old age 155 | none |
+| Plague Island (`plague-island`) | 7 | 200 | 754 | 827 | 1,000 (day 10) | 826 (day 13) | 1,000, reached on day 10 | 14 | old age 321, disease 119, hunger 9 | none |
+| Wolves Among Sheep (`predators`) | 7 | 212 | 627 | 646 | 768 (day 10) | 645 (day 13) | 1,000, not reached | 20 | old age 367, fights 55, hunger 18 | none |
+| Garden of Eden (`eden`) | 12345 | 150 | 1,000 | 846 | 1,000 (day 6) | 846 (day 13) | 1,000, reached on day 6 | 16 | old age 295 | none |
+| Survival of the Fittest (`fittest`) | 12345 | 180 | 184 | 53 | 282 (day 4) | 53 (day 13) | 800, not reached | 4 | old age 166, hunger 63, fights 37, disease 10, disasters 5 | speed 0.50 to 0.68, generosity 0.51 to 0.58, breeding drive 0.50 to 0.61, lifespan 0.48 to 0.60, immunity 0.48 to 0.41, food per bite 0.51 to 0.45 |
+| Two Civilizations (`two-civs`) | 12345 | 220 | 344 | 332 | 410 (day 5) | 330 (day 13) | 1,000, not reached | 7 | old age 266, fights 42, disasters 42, hunger 5 | speed 0.60 to 0.48, body size 0.62 to 0.49, hunger rate 0.52 to 0.45, aggression 0.48 to 0.17, friendliness 0.73 to 0.81, generosity 0.51 to 0.74, breeding drive 0.55 to 0.61, lifespan 0.52 to 0.59, food per bite 0.59 to 0.73 |
+| Evolution Laboratory (`evolab`) | 12345 | 180 | 542 | 185 | 671 (day 9) | 185 (day 13) | 900, not reached | 15 | hunger 378, old age 334, fights 5 | eyesight 0.56 to 0.50, breeding drive 0.57 to 0.65 |
+| Civilization Collapse (`collapse`) | 12345 | 90 | 614 | 153 | 1,128 (day 10) | 153 (day 13) | 1,400, not reached | 22 | hunger 926, old age 157 | none |
+| Plague Island (`plague-island`) | 12345 | 200 | 757 | 796 | 947 (day 10) | 794 (day 13) | 1,000, not reached | 14 | old age 325, disease 98, hunger 19 | immunity 0.42 to 0.49 |
+| Wolves Among Sheep (`predators`) | 12345 | 212 | 632 | 496 | 665 (day 7) | 493 (day 13) | 1,000, not reached | 19 | old age 341, fights 123, hunger 19 | aggression 0.13 to 0.18 |
+
+**Thirty days.** Measured on 2026-12-23 at commit `b304a37` with `npm run measure -- --days 30 --jobs 2`: seed 42, 30 full days. Days in brackets are the days on the app's clock.
+
+| Experiment | Start | After 6 days | After 12 days | After 30 days | Peak | Lowest after it | Population cap | Last 10 days (mean) | Natural deaths a day, last 10 days | Tribes at the end | Deaths | Genes that changed by 0.05 or more |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Garden of Eden (`eden`) | 150 | 1,000 | 858 | 1,000 | 1,000 (day 6) | 653 (day 28) | 1,000, reached on day 6 | 895 | 96 | 17 | old age 2,093 | breeding drive 0.60 to 0.67, lifespan 0.55 to 0.62 |
+| Survival of the Fittest (`fittest`) | 180 | 155 | 72 | 273 | 304 (day 30) | 273 (day 31) | 800, not reached | 197 | 14 | 6 | old age 293, hunger 75, fights 61, disease 41 | speed 0.48 to 0.79, eyesight 0.51 to 0.45, hunger rate 0.50 to 0.25, aggression 0.52 to 0.37, breeding drive 0.50 to 0.81, lifespan 0.50 to 0.61 |
+| Two Civilizations (`two-civs`) | 220 | 454 | 400 | 874 | 874 (day 31) | none | 1,000, not reached | 679 | 50 | 14 | old age 1,065, fights 92, hunger 40 | speed 0.60 to 0.48, body size 0.61 to 0.50, aggression 0.48 to 0.21, friendliness 0.73 to 0.80, generosity 0.51 to 0.72, breeding drive 0.55 to 0.65, lifespan 0.52 to 0.61, food per bite 0.59 to 0.75 |
+| Evolution Laboratory (`evolab`) | 180 | 563 | 183 | 376 | 729 (day 9) | 131 (day 16) | 900, not reached | 373 | 35 | 11 | old age 744, hunger 557, fights 17 | speed 0.53 to 0.64, body size 0.51 to 0.43, eyesight 0.56 to 0.50, hunger rate 0.47 to 0.41, friendliness 0.57 to 0.65, breeding drive 0.58 to 0.77, immunity 0.51 to 0.46 |
+| Civilization Collapse (`collapse`) | 90 | 552 | 302 | 1,400 | 1,400 (day 29) | 1,383 (day 31) | 1,400, reached on day 29 | 797 | 15 | 24 | hunger 812, old age 432 | speed 0.50 to 0.59 |
+| Plague Island (`plague-island`) | 200 | 764 | 755 | 718 | 952 (day 22) | 593 (day 29) | 1,000, not reached | 742 | 87 | 14 | old age 1,656, disease 267, hunger 114 | breeding drive 0.60 to 0.69, immunity 0.43 to 0.54 |
+| Wolves Among Sheep (`predators`) | 212 | 621 | 510 | 683 | 910 (day 22) | 622 (day 27) | 1,000, not reached | 730 | 79 | 24 | old age 1,441, fights 151, hunger 113, disasters 4 | breeding drive 0.66 to 0.72 |
+
+**The figures in the README rows,** counted at the end of each day, the first number at the start:
+
+- Survival of the Fittest, seed 42: 180, 226, 230, 238, 221, 192, 155, 143, 124, 107, 92.
+- Civilization Collapse, seed 42: 90, 160, 212, 277, 353, 442, 552, 665, 822, 924, 959, 840, 302, 131, 108, 101, 106, 126, 134, 145, 179.
+- Wolves Among Sheep, the raiders of both packs with their young, and the foragers they killed on each day (14 days):
+
+| Seed | Raiders | Foragers killed |
+| --- | --- | --- |
+| 12345 | 12 18 25 31 36 41 44 60 61 60 59 56 53 44 41 | 0 0 0 5 11 11 11 12 15 15 24 19 22 17 |
+| 42 | 12 18 21 23 26 31 28 44 42 39 38 34 30 24 19 | 0 0 0 0 1 0 5 9 9 13 12 12 12 8 |
+| 7 | 12 18 21 22 25 25 21 32 28 26 26 22 18 15 10 | 0 0 0 0 3 0 6 9 9 8 12 8 10 5 |
+| 1 | 12 18 21 24 27 26 24 31 32 27 27 23 16 11 8 | 0 0 0 0 4 8 8 10 11 9 8 6 3 1 |
+| 2 | 12 18 21 25 27 34 39 59 62 68 71 58 53 46 44 | 0 0 0 0 4 8 2 11 11 22 14 12 15 17 |
