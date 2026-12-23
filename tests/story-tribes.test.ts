@@ -321,12 +321,13 @@ describe('founders', () => {
     const c = tribe(sim, 25, 100, 600, 'Moor');
     const d = tribe(sim, 25, 600, 100, 'Dunes');
     b.t.parentTribeId = c.t.parentTribeId = a.t.id;
+    for (const { list } of [a, b, c, d]) list[0].age = 8 * DAY + 5;
     recount(sim);
     die(sim, [a.list[0], b.list[0]], 'old_age');
     die(sim, [c.list[0]], 'combat');
     toldOf(sim).famine = { from: sim.tick, starved: 50, tribes: 0 };
     die(sim, [d.list[0]], 'starvation');
-    expect(log(sim, /founder/).map((t) => t.replace(/\d+ days?/, '8 days'))).toEqual([
+    expect(log(sim, /founder/)).toEqual([
       `${a.list[0].name}, founder of the Reeds, died of old age at 8 days. The tribe has 24 members.`,
       `First blood: ${c.list[0].name}, founder of the Moor, was killed in a fight at the age of 8 days. The tribe has 24 members.`,
     ]);
