@@ -13,6 +13,7 @@
  */
 import type { Simulation } from '../sim/simulation';
 import { GENES } from '../sim/types';
+import { GENE_WORDS } from '../sim/words';
 import { MARKER_FILL, PAL, flatPanel } from './colors';
 
 /** Number of colour steps (the legend shows each). */
@@ -69,7 +70,7 @@ export function geneLayerIndex(gene: number | undefined): number {
 }
 
 /** What the map calls the colour marker: the layer is "Color by gene" already, so "Color" alone would say nothing. */
-export const MARKER_NAME = 'Color marker';
+export const MARKER_NAME = GENE_WORDS.hue.name;
 
 /** The colour marker: creatures show the colour itself, not a place between low and high. */
 export function isColorMarker(gene: number): boolean {

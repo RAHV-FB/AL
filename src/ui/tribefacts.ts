@@ -7,6 +7,7 @@
  */
 import type { Simulation } from '../sim/simulation';
 import { AGENT_FOOD_PER_TICK } from '../sim/ecology';
+import { ageDays } from '../sim/logtext';
 import { deathsOf, tribeEnd } from '../sim/tribeBooks';
 import { theTribe } from '../sim/social';
 import { DEATH_CAUSES, GENES, GENE_COUNT, NONE, type Agent, type AgentId, type DeathCause, type LineageRecord, type Role, type StatsSample, type Tribe, type TribeId, type TribeTies } from '../sim/types';
@@ -16,7 +17,7 @@ import { geneChanges } from './evolution';
 import type { ChartMark } from './marks';
 import { endCause } from './mytribe';
 import { agentName, lineText, linkNames, listed, say, tribeName, type Line, type Piece } from './namelinks';
-import { storyPerson, wholeDays } from './story';
+import { storyPerson } from './story';
 
 /** Another tribe (NONE: creatures without a tribe) and what there was between the two. */
 export interface TieRow {
@@ -282,13 +283,14 @@ function sizeLines(sim: Simulation, t: Tribe, own: readonly Agent[]): Line[] {
   const then = membersBefore(sim, t, dl);
   const most = Math.max(t.peakMembers, n);
   const change = then === null ? '' : n === then ? ', as many as a day ago' : `, ${fmt(Math.abs(n - then))} ${n > then ? 'more' : 'fewer'} than a day ago`;
-  const out = [say`${count(n, 'member')}${change}. ${n === most ? 'They were never more.' : `At their largest they were ${fmt(most)}.`}`];
+  const peak = n < most ? ` At their largest they were ${fmt(most)}.` : then === null ? '' : ' They were never more.';
+  const out = [say`${count(n, 'member')}${change}.${peak}`];
   // births and deaths by calendar day, as the chart shows them
   if (b && b.flow.span === dl) {
     const i = Math.floor((sim.tick - b.flow.from) / b.flow.span);
     const born = (k: number) => b.flow.born[k] ?? 0;
     const lost = (k: number) => b.flow.died[k] ?? 0;
-    const today = `today so far: ${fmt(born(i))} born, ${fmt(lost(i))} died`;
+    const today = `today so far ${some(born(i), 'was born', 'were born')} and ${some(lost(i), 'died', 'died')}`;
     if (i > 0) out.push(say`Yesterday ${some(born(i - 1), 'was born', 'were born')} and ${some(lost(i - 1), 'died', 'died')}; ${today}.`);
     else out.push(cap(say`${today}.`));
   } else if (b) out.push(say`Since day ${dayOfTick(sim, b.since)}, ${some(b.births, 'was born', 'were born')} and ${some(deathsOf(b), 'died', 'died')}.`);
@@ -420,10 +422,10 @@ function notable(sim: Simulation, t: Tribe, own: readonly Agent[], records: read
   const age = (l: LineageRecord): number => (l.deathTick === -1 ? sim.tick : l.deathTick) - l.birthTick;
   if (own.length) {
     const a = best(own, (x) => x.age)!;
-    out.push({ what: 'Oldest', who: agentName(sim, a.id, a.name), more: `, ${wholeDays(a.age, dl)} old` });
+    out.push({ what: 'Oldest', who: agentName(sim, a.id, a.name), more: `, ${ageDays(a.age, dl)} old` });
   } else {
     const l = best(records, age);
-    if (l) out.push({ what: 'Longest life', who: agentName(sim, l.id), more: `, ${wholeDays(age(l), dl)}` });
+    if (l) out.push({ what: 'Longest life', who: agentName(sim, l.id), more: `, ${ageDays(age(l), dl)}` });
   }
   const parent = best(records, (l) => l.offspring);
   if (parent && parent.offspring > 1) out.push({ what: 'Most children', who: agentName(sim, parent.id), more: `, ${count(parent.offspring, 'child', 'children')}${own.length ? dead(parent.id) : ''}` });

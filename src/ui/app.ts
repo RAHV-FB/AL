@@ -10,6 +10,7 @@ import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer
 import type { Camera } from '../render/camera';
 import { DETAIL_ZOOM } from '../render/agents';
 import { geneLayerIndex, isColorMarker } from '../render/geneLayer';
+import { ageDays } from '../sim/logtext';
 import { GENE_WORDS } from '../sim/words';
 import { GENES, NONE, type GeneName, type TribeId } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
@@ -19,7 +20,7 @@ import { createInspector, describeAction, type Inspector, type InspectorHandlers
 import type { NameOpener } from './namelinks';
 import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
-import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
+import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
 import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type TapAt } from './gesture';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
@@ -323,7 +324,7 @@ export class App {
   /** The day of the last tick, as the clock counts it. */
   private today = 1;
   /** What the "Paused" label on the map says when it was not the user who paused (null), and its button. `at`: the events of this tick are told by it. */
-  private stopped: { text: string; go?: { label: string; run: () => void }; at?: number } | null = null;
+  private stopped: { text: string; go?: { label: string; run: () => void }; at?: number; untouched?: boolean } | null = null;
   /** Whose big moments stop time (Settings, Notices). */
   stopScope: StopScope = STOP_SCOPES.find((s) => s === store.get('stops')) ?? 'mine';
   private readonly moments = new MomentWatch();
@@ -515,9 +516,13 @@ export class App {
     this.needs = createNeedsCard((id) => this.showAgent(id, true));
     stats.querySelector('.an-now .an-block-body')?.append(this.needs.el);
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
+    const show = (x: number, y: number): void => {
+      this.showPlace(x, y);
+      this.speaker.say('Shown on the map.', 'place');
+    };
     const names: NameOpener = { onTribe: (id) => this.openTribe(id), onAgent: (id) => this.openAgent(id) };
-    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => this.showPlace(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button(true) });
-    this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => this.showPlace(x, y), names);
+    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => show(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button(true) });
+    this.eventlog = createEventLog(this.panes.get('events')!, show, names);
 
     // ---------------------------------------------------------- input
     this.bindCanvas(top);
@@ -1026,7 +1031,7 @@ export class App {
     this.setSpeed(2);
     this.setPaused(this.start.startPaused);
     if (!this.running) {
-      this.stopped = { text: `Paused. It is ${this.clockWords(this.sim.tick)}, and nothing has happened yet.` };
+      this.stopped = { text: `Paused. It is ${this.clockWords(this.sim.tick)}, and nothing has happened yet.`, untouched: true };
       this.updateTransport();
     }
     this.welcome.open();
@@ -1431,14 +1436,16 @@ export class App {
       return;
     }
     const mark = this.tripMark;
-    this.travel({ tick: trip.route.tick, kind: 'moment' }, this.history.arrive(trip, this.sim));
+    const there = this.history.arrive(trip, this.sim);
+    const { end } = this.history;
+    if (end) carryGoal(end, there, true); // nobody judged a goal on the way: the run it was decided in knows
+    this.travel({ tick: trip.route.tick, kind: 'moment' }, there);
     this.setPaused(true); // the moment chosen, not one a little later
     if (mark) {
       this.toWatch = mark;
       if (SPEEDS[this.speedIdx] > 2 || SPEEDS[this.speedIdx] === 0) this.setSpeed(2);
       if (mark.x !== undefined && mark.y !== undefined) this.flyTo(mark.x, mark.y, true);
     }
-    const end = this.history.end;
     if (!end) return;
     // the "Paused" label says what is possible now; to look for a moment, the panel stays, unless it hides the map
     this.stopped = { text: againText(this.sim, end, mark, true), go: { label: 'Back to my run', run: () => this.goBackTo(end.id) } };
@@ -1810,6 +1817,10 @@ export class App {
     // the world as it is now is what Undo goes back to (one point per brush stroke or slider drag)
     const label = actionLabel(iv, this.sim);
     this.trip = null; // it is for the world on screen
+    if (this.stopped?.untouched && iv.kind !== 'setConfig') {
+      this.stopped = null; // "nothing has happened yet" is no longer true
+      this.updateTransport();
+    }
     const left = this.history.end;
     const fresh = this.history.before(this.sim, iv, performance.now());
     if (left && !this.history.end) this.branched();
@@ -1867,10 +1878,11 @@ export class App {
     const sim = this.sim;
     switch (tool) {
       case 'inspect': {
-        const named = this.tribeUnder(sx, sy, false);
+        // the first steps wait for a creature: the one in the ring is meant even under a tribe's name, and a click
+        // beside it is no question about the tribe
+        const named = this.welcome.asked(sx, sy) ? undefined : this.tribeUnder(sx, sy, false);
         const a = named ? null : this.agentAtClick(sx, sy, true, reach);
-        // the first steps wait for a creature: a click beside one is no question about the tribe's land
-        if (!a && !named && this.welcome.missed()) break;
+        if (!a && this.welcome.missed()) break;
         const tribe = named ?? (a ? undefined : this.tribeUnder(sx, sy, true, reach > PICK_PX ? reach / 2 : 0));
         if (tribe) {
           this.openTribe(tribe.id, false);
@@ -1878,7 +1890,7 @@ export class App {
         }
         if (!a && !this.missHinted) {
           this.missHinted = true;
-          this.confirm(this.camera.zoom < 2 ? 'No creature here. Try zooming in (scroll or +) to make them bigger.' : 'No creature here. Click right on a dot.', { timeout: 3200 });
+          this.confirm(this.camera.zoom < 2 ? `No creature here. Try zooming in (${isCoarsePointer() ? 'pinch' : 'scroll'} or +) to make them bigger.` : forPointer('No creature here. Click right on a dot.'), { timeout: 3200 });
         }
         this.select(a ? a.id : -1, true);
         break;
@@ -1909,7 +1921,7 @@ export class App {
       case 'bless': {
         const a = this.agentAtClick(sx, sy, false, reach);
         if (!a) {
-          if (!this.welcome.missed()) this.confirm('Click a creature to heal it, or Shift-click it to kill it.', { timeout: 2500 });
+          if (!this.welcome.missed()) this.confirm(isCoarsePointer() ? 'Tap a creature to heal it.' : 'Click a creature to heal it, or Shift-click it to kill it.', { timeout: 2500 });
           return;
         }
         const at = this.renderer.motion.sync(sim);
@@ -2118,7 +2130,7 @@ export class App {
     this.simError = true;
     this.running = false;
     this.updateTransport();
-    this.toaster.show(`${sentence(errMsg(err))} The run is paused: press play to try again, or restart.`, { kind: 'error', title: 'Simulation error.', timeout: 12000 });
+    this.toaster.show(`${sentence(errMsg(err))} The run is paused: press play to try again, or restart.`, { kind: 'error', title: 'Something went wrong in this world.', timeout: 12000 });
   }
 
   // ============================================================== selection & camera
@@ -2477,7 +2489,10 @@ export class App {
     if (this.rail.isOpen || this.layers.isOpen || this.el.speedMenu.classList.contains('show') || this.el.backMenu.classList.contains('show')) this.closeMenus();
     else if (keyboardIn(this.mapKey.panel)) this.mapKey.set(false);
     else if (this.drawer.isOpen) this.showSettings(false);
-    else if (keyboardIn(this.toolPanel.el)) this.toMap();
+    else if (keyboardIn(this.extinct.el)) {
+      this.extinct.close();
+      this.toMap();
+    } else if (keyboardIn(this.toolPanel.el)) this.toMap();
     else if (keyboardIn(this.el.side)) {
       this.toMap();
       if (mediaMatches(SHEET_QUERY)) this.showSide(false); // there it covers half the map
@@ -2689,6 +2704,7 @@ export class App {
       // the double-click of a mouse has an event of its own, at the speed chosen in the system settings
       if (!t.mouse) this.doubleTap(t.x, t.y);
     } else {
+      this.lastPick.id = -1; // a tap on a tribe's name picks nobody: a second one must not follow whoever was picked before
       if (!this.startOpen) this.clickAt(t.x, t.y, t.shift, t.tool, t.finger ? TOUCH_REACH : PICK_PX);
       this.firstTap = select ? { x: t.px, y: t.py, t: t.t, id: this.startOpen ? -1 : this.lastPick.id } : null;
     }
@@ -3605,7 +3621,7 @@ export class App {
       if (!this.renderErrLogged) {
         this.renderErrLogged = true;
         console.error(err);
-        this.toaster.show(errMsg(err), { kind: 'error', title: 'Drawing error.' });
+        this.toaster.show(errMsg(err), { kind: 'error', title: 'The map could not be drawn.' });
       }
     }
   }
@@ -3713,8 +3729,7 @@ export class App {
     let build: (() => void) | null = null;
     if (a) {
       const tribe = sim.getTribe(a.tribeId);
-      const days = a.age / Math.max(1, sim.config.dayLength);
-      const age = days < 1 ? 'less than a day old' : `${days < 10 ? days.toFixed(1) : Math.round(days)} days old`;
+      const age = `${ageDays(a.age, sim.config.dayLength)} old`; // as in the Creature tab
       // the same sentence and thought text as the Agent tab
       const doing = describeAction(sim, a);
       const said = a.thought ? plainText(a.thought) : '';
@@ -3827,6 +3842,8 @@ export class App {
     const o = this.canvas.getBoundingClientRect();
     for (const e of this.stage.querySelectorAll(':scope > :not(canvas, .sr-only, .hover-card, .ripple, .pills, .map-tr, .toasts), .pills > *, .map-tr > *, .toasts > *')) {
       const r = e.getBoundingClientRect();
+      // a frame or a drawing laid over all of the map hides nothing
+      if (r.width > o.width - 4 && r.height > o.height - 4) continue;
       if (r.width > 1 && r.height > 1) out.push(r.left - o.left - 2, r.top - o.top - 2, r.right - o.left + 2, r.bottom - o.top + 2);
     }
     return out;
@@ -3850,7 +3867,10 @@ export class App {
     const lost = !rect?.visible && !this.startOpen;
     this.el.zoom.classList.toggle('locate', lost);
     if (lost) this.where.update(this.camera, this.sim.worldW, this.sim.worldH);
-    this.extinct.update(this.sim, this.tool.id === 'inspect' && !this.startOpen);
+    // beside an open panel on a small screen there is no room for the card, and the Overview says the same
+    const cramped = mediaMatches(COMPACT_QUERY) && !this.root.classList.contains('no-side');
+    this.extinct.update(this.sim, this.tool.id === 'inspect' && !this.startOpen && !cramped);
+    this.stage.classList.toggle('shallow', upright && vh < 246); // no room for four buttons under those at the top (phone.css)
     const strip = upright ? this.bottomStack() : 0;
     this.view.insets!.bottom = strip;
     this.view.insets!.right = this.rightInset();

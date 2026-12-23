@@ -542,12 +542,12 @@ function pace(a: Agent): number {
  * before it is out of breath. Whoever sleeps or eats starts to run late.
  */
 function canCatch(a: Agent, b: Agent, d: number): number {
-  const gap = d - 8; // an arm's reach
+  const gap = d - (3 * a.traits.size * growthFactor(a) + 3 * b.traits.size * growthFactor(b) + 2); // to where a can strike (actAttack)
   if (!(gap > 0)) return 1;
   const late = b.action === 'rest' ? 0.4 : b.action === 'eat' ? 0.8 : 1;
   const closing = a.traits.speed * growthFactor(a) * (0.35 + 0.65 * clamp01(a.energy)) - late * b.traits.speed * growthFactor(b) * (0.35 + 0.65 * clamp01(b.energy));
   if (!(closing > 0)) return 0;
-  const breath = Math.max(1, (a.energy - 0.15) / (VITALS.energyBase + VITALS.energyMove)); // ticks at full stride
+  const breath = Math.max(1, (a.energy - 0.15) / (VITALS.energyBase + VITALS.energyMove + VITALS.energyFight)); // ticks at full stride
   return clamp01(1.25 - gap / closing / breath);
 }
 
@@ -1589,10 +1589,11 @@ function weigh(sim: Simulation, a: Agent, t: Thought): Choice {
       let foodWhy = 4;
       if (hunger > 0.2) {
         const stealable = Math.max(0, b.carried) + (odds < decisive ? 0.45 * b.food : 0);
-        // nobody runs after a meal that gets away
-        const lootQ = clamp01(Math.min(stealable, room) / 15) * (bAdult ? 1 : 0.5) * canCatch(a, b, (1 - candProx[k]) * P.r);
+        let lootQ = clamp01(Math.min(stealable, room) / 15) * (bAdult ? 1 : 0.5);
         let patchQ = 0;
         if (scarcity > 0.05 && (b.action === 'eat' || b.action === 'forage')) patchQ = clamp01(foodAt(sim, b.x, b.y) / 6) * scarcity;
+        // nobody runs after a meal that gets away (asked only where the answer counts)
+        if (lootQ > 0 && lootQ >= patchQ) lootQ *= canCatch(a, b, (1 - candProx[k]) * P.r);
         food = foodDrive * Math.max(lootQ, patchQ) * relF;
         if (patchQ > lootQ) foodWhy = 6;
       }

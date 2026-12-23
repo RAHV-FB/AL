@@ -22,9 +22,11 @@
 .ex-ways { display: grid; gap: 6px; }
 .ex-ways .btn { justify-content: flex-start; }
 .al.start-open .extinct { display: none; }
+/* the card says why time stopped, and nobody is left to try the four things on */
+.stage.all-dead .stop-box.why, .stage.all-dead .hint-box.show { display: none; }
 /* a phone held upright: notices come at the top there, so the card keeps to the bottom */
 @media (max-width: 43.75em) and (min-height: 31.3125em) {
-  .extinct { top: auto; bottom: 12px; transform: translate(-50%, 0); max-height: calc(100% - 136px); }
+  .extinct { inset: auto 60px 12px 8px; width: auto; transform: none; max-height: calc(100% - 136px); }
 }
 /* low and wide: the three ways side by side, and room for a notice under them */
 @media (min-width: 35.0625em) and (max-height: 31.25em) {
@@ -33,5 +35,4 @@
 }
 @media (min-width: 35.0625em) and (max-width: 43.75em) and (max-height: 31.25em) {
   .extinct { left: 116px; right: 60px; width: auto; max-width: none; transform: none; }
-  .stage.tools-folded .extinct { left: 10px; }
 }

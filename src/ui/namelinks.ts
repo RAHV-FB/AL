@@ -140,31 +140,44 @@ export interface NameOpener {
 
 /**
  * Write a sentence into `el`. Names that are there already keep their buttons, so a world that runs on under the
- * pointer (or under the keyboard) never takes away the name that is being pressed.
+ * pointer (or under the keyboard) never takes away the name that is being pressed. What follows a name without a
+ * space (the period, a comma, "'s") shares an unbreakable span with it, so it never starts a line alone.
  */
 export function writeLine(el: HTMLElement, line: Line, open: NameOpener): void {
   let i = 0;
-  for (const p of line) {
-    const at = el.childNodes[i++] as ChildNode | undefined;
+  let end = ''; // the start of this text, when it stands with the name before it
+  line.forEach((p, k) => {
+    const at = el.childNodes[i] as ChildNode | undefined;
     if (!isName(p)) {
+      const text = p.text.slice(end.length);
+      end = '';
+      if (!text) return;
+      i++;
       if (at?.nodeType === 3) {
-        if (at.nodeValue !== p.text) at.nodeValue = p.text;
-      } else el.insertBefore(document.createTextNode(p.text), at ?? null);
-      continue;
+        if (at.nodeValue !== text) at.nodeValue = text;
+      } else el.insertBefore(document.createTextNode(text), at ?? null);
+      return;
     }
+    i++;
+    const next = line[k + 1];
+    end = next && !isName(next) ? /^\S*/.exec(next.text)![0] : '';
     const who = p.tribe !== undefined ? `t${p.tribe}` : `a${p.agent}`;
-    if (at instanceof HTMLElement && at.dataset.who === who) {
-      if (at.textContent !== p.text) at.textContent = p.text;
-      continue;
+    let word = at as HTMLElement | undefined;
+    if ((word?.firstChild as HTMLElement | null | undefined)?.dataset?.who !== who) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'name-link';
+      b.dataset.who = who;
+      b.dataset.tip = p.tribe !== undefined ? 'Read about this tribe' : 'Read about this creature';
+      b.addEventListener('click', () => (p.tribe !== undefined ? open.onTribe(p.tribe) : open.onAgent(p.agent!)));
+      word = document.createElement('span');
+      word.className = 'name-word';
+      word.append(b, document.createTextNode(''));
+      el.insertBefore(word, at ?? null);
     }
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'name-link';
-    b.dataset.who = who;
-    b.dataset.tip = p.tribe !== undefined ? 'Read about this tribe' : 'Read about this creature';
-    b.textContent = p.text;
-    b.addEventListener('click', () => (p.tribe !== undefined ? open.onTribe(p.tribe) : open.onAgent(p.agent!)));
-    el.insertBefore(b, at ?? null);
-  }
+    const [name, rest] = word!.childNodes;
+    if (name.textContent !== p.text) name.textContent = p.text;
+    if (rest.nodeValue !== end) rest.nodeValue = end;
+  });
   while (el.childNodes.length > i) el.lastChild!.remove();
 }

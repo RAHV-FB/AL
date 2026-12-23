@@ -6,6 +6,13 @@
   .al.al summary:is(.an-more-title, .an-sec-title, .insp-sec-title) { min-height: 44px; }
   .al.al :is(.an-link, .an-mkey-i, .an-tech, .an-tip, .insp-btn-small, .insp-chosen, .insp-trait-eff, .ev-time, .mk-more) { font-size: 0.75rem; }
 }
+/* a map with little height left above the sheet: the buttons for zooming stay clear of those at the top (the picture
+   can be taken with the sheet closed), and a long notice scrolls inside the map */
+.stage.shallow .zoom [aria-label='Take a picture of this moment'] { display: none; }
+.stage.shallow .zoom .btn:nth-child(2) { border-top: 0; }
+.stage.shallow .zoom { bottom: 8px; }
+.stage.shallow .toasts.high { bottom: 4px; align-items: flex-start; }
+.stage.shallow .toast { max-height: 100%; overflow-y: auto; }
 /* the narrowest phones: room for the mark of the user's own tribe beside its number; a number too long loses its end, never its start */
 @media (max-width: 43.75em) {
   .al.al .mt-chip { justify-content: safe flex-end; }
@@ -13,4 +20,9 @@
 @media (pointer: coarse) and (max-width: 22em) {
   .al.al .speed-label { min-width: 48px; }
   .al.al .mt-chip { gap: 3px; }
+}
+/* a phone on its side with the panel open: the buttons of a notice stand under its words */
+@media (min-width: 35.0625em) and (max-height: 31.25em) {
+  .stage.tools-folded .toast { position: relative; flex-wrap: wrap; gap: 4px 10px; padding-right: 46px; }
+  .stage.tools-folded .toast-x { position: absolute; top: 0; right: 0; }
 }

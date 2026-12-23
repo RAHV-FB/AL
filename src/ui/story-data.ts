@@ -12,6 +12,7 @@ import { NONE, type AgentId, type Intervention, type InterventionRecord, type Li
 import { clockOfTick, dayOfTick, tribeSummaries } from './analytics';
 import { fmtInt, plural } from './dom';
 import { describeEvolution } from './evolution';
+import { goalOf } from './goals';
 import { changesMade, plainLink, type RunLink } from './link';
 import { aliveOf, cap, count, dayLength, deathsBy, deepestFall, DIED, DIED_MANY, firstSentence, flowsOf, lastOnes, listOf, livingDescendants, members, numberIn, populationAt, readWorld, spanText, timesAsMany, tribeEnd, type Point, type Reading } from './story-base';
 import { chooseBeats, disasterBeats, epidemicBeats, tollWeight, worldBeats, type Beat } from './story-events';
@@ -276,7 +277,12 @@ function rememberedPeople(r: Reading): StoryPerson[] {
   const ever = family.complete ? '' : ' on record';
 
   const last = n.now === 0 ? lastOnes(r).records : [];
-  if (last.length === 1) add(last[0], 'The last one alive', `${last[0].deathCause ? cap(DIED[last[0].deathCause]) : 'Died'} on day ${day(last[0].deathTick)}, ${spanText(sim, ageOf(last[0]))} old.`);
+  if (last.length === 1) {
+    const { deathCause: cause, deathTick } = last[0];
+    const age = `${spanText(sim, ageOf(last[0]))} old.`;
+    // how and when it died stands in the headline, unless the user took it
+    add(last[0], 'The last one alive', cause && cause !== 'removed' && cause !== 'smitten' ? `Lived to be ${age}` : `${cause ? cap(DIED[cause]) : 'Died'} on day ${day(deathTick)}, ${age}`);
+  }
 
   const old = top(ageOf);
   const grown = old.birthTick < 0 ? ' Was already grown when the world began.' : '';
@@ -441,7 +447,7 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
       ? `By day ${day(fall.to.tick)}, only ${fmtInt(fall.to.population)} of ${fmtInt(fall.from.population)} creatures were left.${n.now >= 1.5 * fall.to.population && n.now - fall.to.population >= 5 ? ` ${nowAlive}` : ''}`
       : b.kind === 'meteor'
         ? `It killed ${fmtInt(b.dead)} of ${fmtInt(Math.max(pop, b.dead))} creatures.${today > day(b.tick) ? ` ${nowAlive}` : ''}`
-        : `${plural(b.dead, 'creature')} ${b.kind === 'plague' ? 'died of it' : 'starved while it lasted'}. ${nowAlive}`;
+        : `${plural(b.dead, 'creature')} ${b.kind === 'plague' ? `died of ${/\bplagues\b/.test(began) ? 'them' : 'it'}` : 'starved while it lasted'}. ${nowAlive}`;
     leads.push({ weight: 34 + 130 * share + (b.you ? 8 : 0), title, headline: `${began} ${cost}` });
   }
   if (byYou >= 10 && byYou >= 0.1 * n.peak) leads.push({ weight: 34 + (130 * byYou) / Math.max(n.peak, n.died), title: 'A world under your thumb', headline: `You took ${fmtInt(byYou)} of the ${fmtInt(n.died)} lives that ended here. ${nowAlive}` });
@@ -493,7 +499,12 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
   // war
   const war = beats.filter((b) => b.group === 'war').sort((a, b) => b.weight - a.weight)[0];
   const fights = deathsBy(sim, 'combat');
-  if (war && fights > 0) leads.push({ weight: 28 + Math.min(60, (160 * fights) / Math.max(1, n.died)), title: 'A world at war', headline: `${firstSentence(war.text)} ${plural(fights, 'creature')} ${fights === 1 ? 'has' : 'have'} been killed in fights since this world began.` });
+  if (war && fights > 0) {
+    // who fights whom stands among the events and with the tribes
+    const pairs = (s.diplomacy?.wars ?? []).filter((k) => [Math.floor(k / 1048576), k % 1048576].every((id) => sim.getTribe(id)?.extinctTick === -1)).length;
+    const now = pairs === 0 ? 'no tribes are' : pairs === 1 ? 'two tribes are' : `${count(pairs)} pairs of tribes are`;
+    leads.push({ weight: 28 + Math.min(60, (160 * fights) / Math.max(1, n.died)), title: pairs ? 'A world at war' : 'A world that went to war', headline: `${plural(fights, 'creature')} ${fights === 1 ? 'has' : 'have'} been killed in fights since this world began. On day ${today}, ${now} at war.` });
+  }
 
   // a young world
   if (s.tick < 1.3 * dayLength(sim)) {
@@ -530,6 +541,14 @@ export function headlineNow(sim: Simulation): string {
   return `${plural(r.n.now, 'creature')} ${r.n.now === 1 ? 'lives' : 'live'} ${tribes ? `in ${count(tribes)} ${tribes === 1 ? 'tribe' : 'tribes'}` : 'here'}.`;
 }
 
+/** What the user played for in this run, and how it went. */
+function goalLines(sim: Simulation): string[] {
+  const goal = goalOf(sim);
+  const end = sim.state.goal?.end;
+  if (!goal) return [];
+  return [`Your goal was to ${lower(goal.title)}. ${end ? `You ${end.won ? 'reached' : 'missed'} it on day ${dayOfTick(sim, end.tick)}. ${end.why}` : 'It is not decided yet.'}`];
+}
+
 // ------------------------------------------------------------------ the whole story
 
 /** The story of a world as it is now. `page`: the address of the running page, for the link. */
@@ -562,7 +581,7 @@ export function buildStory(sim: Simulation, page?: string): WorldStory {
     people: rememberedPeople(r),
     // with too few alive or too little time there is no trend to speak of, and the sentence would only say so
     changed: n.now >= 10 && s.tick >= dayLength(sim) ? describeEvolution(sim).text : null,
-    you: yourActs(r),
+    you: [...goalLines(sim), ...yourActs(r)],
     series: n.series,
     startedWith: startedWith(sim),
     link: plainLink(sim, page),
@@ -571,7 +590,7 @@ export function buildStory(sim: Simulation, page?: string): WorldStory {
 
 /** What the address on the page does, in one or two sentences. `link`: the full link behind it, once it is ready. */
 export function linkNote(s: WorldStory, link: RunLink | null): string {
-  const did = s.you[0] !== undefined && !/^You changed nothing\b/.test(s.you[0]);
+  const did = s.you.some((t) => !/^(You changed nothing|Your goal was to)\b/.test(t));
   const own = s.startedWith !== null;
   if (link && !link.short && (link.changes || own)) {
     const what = [...(own ? ['its settings from the start'] : []), ...(link.changes ? [`your ${plural(link.changes, 'change')}, each at the same moment`] : [])];

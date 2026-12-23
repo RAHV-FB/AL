@@ -79,10 +79,11 @@ function balance(sim: Simulation): string {
 // ------------------------------------------------------------------ the goals
 
 /**
- * Day 13 is the first day of the second spring: the founders' first winter is over. Measured in Survival of the
- * Fittest: left alone, 20 to 80 were alive then (12 runs, three seeds); with ten dabs of food a day it was 87.
+ * Day 13 is the first day of the second spring: the founders' first winter is over. The number lies between what was
+ * measured in Survival of the Fittest with seeds 12345, 42 and 7: left alone, 73, 88 and 53 creatures by then, and
+ * when fed (a dab of Add food where most of the hungry are, in four places, six times a day) 186, 211 and 185.
  */
-export const WINTER = { need: 85, day: 13 };
+export const WINTER = { need: 120, day: 13 };
 
 const winter: Goal = {
   id: 'winter',
@@ -178,7 +179,7 @@ export function judge(sim: Simulation): GoalState['end'] {
  * (the way there is played without judging). A goal the user has left stays left, except in a world that was left and
  * is returned to (`returning`).
  */
-export function carryGoal(from: Simulation, to: Simulation, returning: boolean): void {
+export function carryGoal(from: Pick<Simulation, 'state'>, to: Simulation, returning: boolean): void {
   const g = from.state.goal;
   if (g) {
     const at = (to.state.goal ??= { id: g.id, first: g.first });

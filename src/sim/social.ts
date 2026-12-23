@@ -75,9 +75,7 @@ export const SOCIAL_TUNING = {
   // combat
   /** Damage per exchange = baseDamage × combat power × random(0.6..1.4) × bias (brain strikes every ~15 ticks). */
   baseDamage: 16,
-  /** Stamina a blow costs the one who strikes it. Running after somebody costs what running costs, no more. */
-  blowEnergy: 0.06,
-  /** Food in the body of a creature killed in a fight, per unit of its size (an average adult: about 1). The killer eats it. */
+  /** Food in the body of a creature killed in a fight, per unit of its size (an average adult: about 1). The attacker eats it. */
   bodyFood: 60,
   /** Defender's counter-blow as a fraction of a full hit. */
   retaliation: 0.5,
@@ -636,19 +634,22 @@ function steal(attacker: Agent, defender: Agent): void {
     attacker.carried += take;
     carryRoom -= take;
   }
-  const body = dead ? K.bodyFood * defender.traits.size * growthFactor(defender) : 0;
-  if ((dead || hp < 0.3) && defender.food + body > 0) {
+  if ((dead || hp < 0.3) && defender.food > 0) {
     const stomachRoom = Math.max(0, attacker.traits.maxFood - attacker.food);
-    // a kill is eaten: the body and most of what was in its stomach, as much as the killer can eat and carry
-    const loot = Math.min(defender.food * (dead ? 0.75 : 0.12), stomachRoom + carryRoom);
-    const take = Math.min(loot + body, stomachRoom + carryRoom);
+    const take = Math.min(defender.food * (dead ? 0.75 : 0.12), stomachRoom + carryRoom);
     if (take > 0) {
-      defender.food = Math.max(0, defender.food - loot);
+      defender.food = Math.max(0, defender.food - take);
       const toStomach = Math.min(take, stomachRoom);
       attacker.food += toStomach;
       attacker.carried += take - toStomach;
       attacker.stats.foodEaten += toStomach;
     }
+  }
+  if (dead) {
+    // a kill is a meal: it eats from the body until it is full, and carries none of it away
+    const meal = Math.min(K.bodyFood * defender.traits.size * growthFactor(defender), Math.max(0, attacker.traits.maxFood - attacker.food));
+    attacker.food += meal;
+    attacker.stats.foodEaten += meal;
   }
 }
 
@@ -714,7 +715,6 @@ export function attack(sim: Simulation, attacker: Agent, defender: Agent): void 
   // 1. the blow
   const dmg = K.baseDamage * combatPower(attacker) * rng.range(0.6, 1.4) * biasMul * (0.85 + 0.3 * clamp01(attacker.traits.aggression));
   defender.health = Math.max(0, defender.health - dmg);
-  attacker.energy = Math.max(0, attacker.energy - K.blowEnergy);
   attacker.stats.fights++;
   defender.stats.fights++;
   s.stats.counters.fights++;
