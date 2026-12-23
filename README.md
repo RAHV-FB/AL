@@ -267,7 +267,6 @@ Agents also have:
 - a personal life log of up to 20 entries (brawls make way for milestones). When it dies, the log stays with its lineage record, together with its genes, role, skills, lifetime counts and closest friends and enemies
 
 Agents die of hunger, old age or disease, in fights or in disasters, or when you kill or remove them.
-Agents die of starvation, old age, combat, disease or disasters, or when you remove or kill them.
 
 ### Navigation and migration
 
@@ -303,9 +302,6 @@ There are 12 genes, each in [0, 1], and `genetics.expressTraits` turns them into
 | sociability (Friendliness) | company and tribe affinity | crowding |
 | altruism (Generosity) | sharing and helping | food given away |
 | hue (Color marker) | none (neutral marker) | drifts by mutation, so family lines keep a color of their own. Creatures in a tribe are drawn in the tribe's color: Layers, Color by gene, Color marker shows this one instead |
-| sociability | company and tribe affinity | crowding |
-| altruism | sharing and helping | food given away |
-| hue (Color) | none (neutral marker) | drifts by mutation, so family lines keep a color of their own. Creatures in a tribe are drawn in the tribe's color: Layers, Color by gene, Color shows this one instead |
 
 ### Reproduction
 
