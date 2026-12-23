@@ -7205,7 +7205,7 @@ try {
 
     await check('a phone on its side and a tablet: nothing lies on the label that says why time stopped, nor on the one of the creature followed, and the end of a goal stands beside the tools', async () => {
       for (const [w, h] of [[844, 390], [768, 1024], [1024, 768]]) {
-        const { ctx: c, p: q } = await openPage(w, h, `labels ${w}`, '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
+        const { ctx: c, p: q } = await openPage(w, h, `labels ${w}`, '#run=fittest&seed=12345', { hasTouch: true, isMobile: true });
         const bad = await q.evaluate(async () => {
           const app = window.app;
           const covered = [];
@@ -7234,10 +7234,11 @@ try {
           await look('stopped, tool');
           app.stopped = null;
           app.stopFollow();
-          app.sim.state.goal = { id: 'eden', end: { won: false, why: 'Only 97 of the 120 creatures were alive when spring came. You removed 227 creatures yourself.', tick: app.sim.tick } };
+          app.sim.state.goal = { id: 'winter', first: 1, end: { won: false, why: 'Only 97 of the 120 creatures were alive when spring came. You removed 227 creatures yourself.', tick: app.sim.tick } };
           app.goals.refresh(app.sim);
           app.toolPanelMoved();
           await look('goal, tool');
+          if (!document.querySelector('.gl-ways')?.offsetParent) covered.push('the end of the goal does not show');
           return covered;
         });
         await c.close();
@@ -8133,6 +8134,7 @@ try {
         localStorage.removeItem('al:sideNamed');
         const c = window.app.sim.state.agents[5];
         window.app.select(c.id, true);
+        window.app.follow(c.id);
         return c.id;
       });
       await page.locator('.side-grow').tap();
@@ -8141,6 +8143,7 @@ try {
       await sleep(900);
       const shown = await st();
       const at = await ev((i) => window.__ui.screenOf(window.app.sim.getAgent(i).x, window.app.sim.getAgent(i).y), id);
+      const followed = await ev(() => window.app.followId);
       await ev(() => window.app.openTribe(window.app.sim.state.tribes[1].id));
       await page.locator('.side-grow').tap();
       await page.locator('.insp-btn', { hasText: 'Show their camp' }).tap();
@@ -8151,6 +8154,7 @@ try {
       await page.locator('.side-x').tap();
       const after = await word();
       assert(tall.tall && tall.cover !== 'world' && !shown.tall && shown.open && Math.abs(at.x - 195) < 24 && Math.abs(at.y - 221) < 24, `tall ${JSON.stringify(tall)}, then ${JSON.stringify(shown)}, the creature at ${JSON.stringify(at)}`);
+      assert(followed === id, `"Show on map" of ${id}, who was followed: now following ${followed}`);
       assert(!camp.tall && camp.open, `their camp: ${JSON.stringify(camp)}`);
       assert(before === '' && after === 'Panel', `the button said "${before}", then "${after}"`);
     });
@@ -8192,6 +8196,65 @@ try {
       assert(joined === there.id && own === mine.id && second.says.includes(`20 for the ${mine.name}`), `placed at the camp of ${there.id}: joined ${joined}; with a tribe of mine, ${mine.id}: joined ${own}, "${second.says}"`);
       assert(both.open && both.tool === 'inspect', JSON.stringify(both));
       return second.says;
+    });
+    await check('tablet and phone: no button, label or notice on the map lies on another, whatever is open; the map key says when there is more of it', async () => {
+      const { ctx: c, p: q } = await openPage(540, 720, 'on the map', '#run=fittest&seed=12345', { hasTouch: true, isMobile: true });
+      await q.evaluate(() => {
+        const { app } = window;
+        document.querySelector('.wl-x')?.click();
+        app.setPaused(true);
+        app.sim.state.goal = { id: 'winter', first: app.sim.state.nextAgentId };
+        app.goals.refresh(app.sim);
+      });
+      const bad = [];
+      for (const [w, h] of [[540, 720], [390, 664], [360, 740], [844, 390], [1024, 768], [768, 1024]]) {
+        await q.setViewportSize({ width: w, height: h });
+        for (const panel of [false, true])
+          for (const open of ['nothing', 'a tool', 'its options', 'its options and a notice', 'the map key', 'how the goal ended']) {
+            await q.evaluate(([side, what]) => {
+              const { app } = window;
+              app.toaster.clear();
+              app.mapKey.set(false);
+              app.setTool('inspect');
+              const tool = what === 'a tool' || what.startsWith('its options');
+              if (tool) app.pickTool('disaster');
+              if (tool) app.toolPanel.fold(what === 'a tool');
+              app.showSide(side);
+              app.sim.state.goal.end = what === 'how the goal ended' ? { won: false, why: 'Only 97 of the 120 creatures were alive when spring came. You removed 227 creatures yourself.', tick: app.sim.tick } : undefined;
+              app.goals.refresh(app.sim);
+              if (what === 'the map key') app.mapKey.set(true);
+              if (what.endsWith('a notice')) app.confirm('Three tribes have died out: the Edenites, the Dawnfolk and the Meadowkin.', { timeout: 60000 });
+            }, [panel, open]);
+            const found = await q.evaluate(async (settle) => {
+              for (let i = 0; i < 2; i++) {
+                await window.__ui.frames(2);
+                window.app.toolPanelMoved(); // (the app does this four times a second)
+              }
+              await window.__ui.frames(settle);
+              const box = '.tool-panel, .map-key, .gl-map, .toast';
+              const name = (e) => e.getAttribute('aria-label') || e.textContent.trim().slice(0, 30);
+              const list = [...document.querySelectorAll('.stage button, .stage .pill, .tool-panel, .map-key, .gl-map, .toast')]
+                .filter((e) => window.__ui.visible(e) && !e.closest('.menu') && (e.matches(box) || !e.closest(box)))
+                .map((e) => ({ name: name(e), r: e.getBoundingClientRect(), e }));
+              const out = [];
+              list.forEach((a, i) => {
+                for (const b of list.slice(i + 1)) {
+                  const wide = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+                  const high = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+                  if (wide > 1 && high > 1 && !a.e.contains(b.e) && !b.e.contains(a.e)) out.push(`${a.name} / ${b.name} (${Math.round(wide)}x${Math.round(high)})`);
+                }
+              });
+              const key = document.querySelector('.mk-body');
+              const more = getComputedStyle(document.querySelector('.mk-below')).visibility === 'visible';
+              if (key.offsetHeight && more !== key.scrollHeight - key.clientHeight > 6) out.push(`the map key shows ${key.clientHeight} of ${key.scrollHeight} px and ${more ? 'says' : 'does not say'} that there is more`);
+              return out;
+            }, open.endsWith('a notice') ? 20 : 2); // (a notice comes in with a small movement)
+            if (found.length) bad.push(`${w}x${h}${panel ? ' with the panel' : ''}, ${open}: ${found.join(', ')}`);
+          }
+      }
+      await c.close();
+      assert(!bad.length, bad.join('; '));
+      return '72 states at six sizes';
     });
     await check('phone: a world where everyone has died says so and offers three ways on', async () => {
       await ev(() => {
@@ -8526,6 +8589,62 @@ try {
       assert(gone && kept === 'done', `gone ${gone}, stored "${kept}"`);
     });
     await (await walk('phone on its side', 750, 342, { hasTouch: true, isMobile: true }, true)).close();
+
+    await check('"Show the four things to try" in Help brings them from every state of the map, and an empty world offers to start again', async () => {
+      const states = {
+        'a second visit': () => document.querySelector('.wl-x').click(),
+        'a layer': (app) => app.setGeneLayer(3),
+        'a tool with its options': (app) => (app.pickTool('disaster'), app.toolPanel.fold(false)),
+        'the panel': (app) => app.showSide(true),
+        'the map key': (app) => app.mapKey.set(true),
+        'Settings': (app) => app.showSettings(true),
+        'nobody alive': (app) => {
+          app.showSettings(false);
+          app.sim.enqueue({ kind: 'remove', x: app.sim.worldW / 2, y: app.sim.worldH / 2, radius: 4000 });
+          app.sim.step();
+        },
+        'the panel and a layer, with nobody alive': (app) => (app.setOverlay('disease'), app.showSide(true)),
+      };
+      for (const [w, h, touch] of [[540, 720, true], [667, 331, true], [911, 512, false]]) {
+        const { ctx, p } = await openPage(w, h, `first minutes help ${w}`, '#run=eden&seed=12345', touch ? { hasTouch: true, isMobile: true } : {});
+        page = p;
+        await ev(() => window.app.setPaused(true));
+        const bad = [];
+        for (const [name, set] of Object.entries(states)) {
+          await ev(`(${set})(window.app)`);
+          if (name === 'a second visit') {
+            await page.reload();
+            await waitFor(() => window.app?.renderer && document.querySelector('.hint-box'));
+            await ev(installPageHelpers);
+            await ev(() => window.app.setPaused(true));
+            await frames(20);
+            if (await ev(() => window.__ui.visible(document.querySelector('.wl-steps')))) bad.push('closed for good, and yet it opens by itself');
+          }
+          await frames(4);
+          await ev(() => document.querySelector('.topbar [aria-label="Help"]').click());
+          await frames(2);
+          await ev(() => (window.app.toaster.clear(), document.querySelector('.help-four').click()));
+          await frames(5);
+          const seen = await ev(() => {
+            const on = [...document.querySelectorAll('.wl-step')].filter((b) => {
+              const r = b.getBoundingClientRect();
+              return r.width && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.wl-step') === b;
+            });
+            return { steps: on.length, text: document.querySelector('.wl-say').textContent.trim(), act: document.querySelector('.wl-act').offsetParent ? document.querySelector('.wl-act').getAttribute('aria-label') : '' };
+          });
+          const dead = name.includes('nobody');
+          if (seen.steps !== 4 || seen.text.startsWith('Nobody is alive') !== dead || dead !== (seen.act === 'Start again from day 1')) bad.push(`${name}: ${JSON.stringify(seen)}`);
+        }
+        await ev(() => document.querySelector('.wl-act').click());
+        await frames(5);
+        await ev(() => (window.app.sim.state.tick += 4 * window.app.sim.config.dayLength)); // (by itself it goes on day 3: not when somebody asked for it)
+        await frames(5);
+        const again = await ev(() => ({ alive: window.app.sim.state.agents.length, text: document.querySelector('.wl-say').textContent.trim(), shown: window.__ui.visible(document.querySelector('.wl-steps')) }));
+        await ctx.close();
+        assert(!bad.length, `${w}x${h}: ${bad.join('; ')}`);
+        assert(again.alive > 0 && again.shown && again.text.startsWith('Four things to try'), `${w}x${h}, started again: ${JSON.stringify(again)}`);
+      }
+    });
 
     await check('the start screen has one line for newcomers, until a world has been started here', async () => {
       const { ctx, p } = await openPage(1366, 768, 'first minutes start');
