@@ -407,7 +407,7 @@ export class App {
   private keptTick = -1;
   private keptKey = '';
   private lastKept = 0;
-  /** The world that was kept beside it (a restore point's id, 0: none), and the one that is known to lie in the slot; what the last copy cost (ms). */
+  /** The world that was kept beside it (a restore point's id, 0: none), and the one that is known to lie in the slot (-1: not known); what the last copy cost (ms). */
   private keptBeside = 0;
   private besideThere = 0;
   private keepCost = 0;
@@ -1890,8 +1890,10 @@ export class App {
     const slot = this.runId;
     const meta = this.keptAs(sim.state);
     if (beside) meta.beside = { ...numbersOf(beside.state), left: beside !== this.history.end };
-    this.keeping = keepWorld(sim, meta, second !== this.besideThere ? beside?.state : undefined).then((kept) => {
-      if (kept && slot === this.runId) this.besideThere = second;
+    const there = this.besideThere === second;
+    if (!there) this.besideThere = -1; // until this copy has arrived, if no other one has begun by then
+    this.keeping = keepWorld(sim, meta, there ? undefined : beside?.state).then((kept) => {
+      if (kept && slot === this.runId && second === this.keptBeside) this.besideThere = second;
       return kept;
     });
     this.keepCost = performance.now() - this.lastKept;
