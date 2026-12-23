@@ -11,6 +11,7 @@ import { setFavorite } from '../src/ui/favorites';
 import { EVERYBODY, SORTS, countText, find, livingDescendants, recordText, stillKnown, worldRecords, type Found, type Query } from '../src/ui/find';
 import { hungerOf } from '../src/ui/kindness';
 import { descendantsOf } from '../src/ui/story';
+import { cpuMs, timeBudget } from './timing';
 
 /** A child as genetics.reproduce registers it, without its conditions. */
 function birth(sim: Simulation, a: Agent, b: Agent): void {
@@ -163,9 +164,9 @@ it('is quick in a world of 2,000 with 6,000 on record', () => {
   for (let id = 1; id <= 6000; id++) list.push({ id, name: `Name${id}`, parents: id < 40 ? [NONE, NONE] : [id - 1 - ((id * 7) % 38), id - 1 - ((id * 13) % 38)], generation: 0, birthTick: id, deathTick: id <= 4000 ? id + 900 : -1, deathCause: null, hue: 0, tribeId: NONE, offspring: 0 });
   const times: number[] = [];
   for (let i = 0; i < 6; i++) {
-    const t = performance.now();
+    const t = cpuMs();
     livingDescendants(list);
-    times.push(performance.now() - t);
+    times.push(cpuMs() - t);
   }
-  expect(Math.min(...times)).toBeLessThan(100); // about 15 ms alone; the machine may be shared
+  expect(Math.min(...times)).toBeLessThan(timeBudget(100)); // about 15 ms
 });

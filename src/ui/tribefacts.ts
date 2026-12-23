@@ -7,6 +7,7 @@
  */
 import type { Simulation } from '../sim/simulation';
 import { AGENT_FOOD_PER_TICK } from '../sim/ecology';
+import { ageDays } from '../sim/logtext';
 import { deathsOf, tribeEnd } from '../sim/tribeBooks';
 import { theTribe } from '../sim/social';
 import { DEATH_CAUSES, GENES, GENE_COUNT, NONE, type Agent, type AgentId, type DeathCause, type LineageRecord, type Role, type StatsSample, type Tribe, type TribeId, type TribeTies } from '../sim/types';
@@ -16,7 +17,7 @@ import { geneChanges } from './evolution';
 import type { ChartMark } from './marks';
 import { endCause } from './mytribe';
 import { agentName, lineText, linkNames, listed, say, tribeName, type Line, type Piece } from './namelinks';
-import { storyPerson, wholeDays } from './story';
+import { storyPerson } from './story';
 
 /** Another tribe (NONE: creatures without a tribe) and what there was between the two. */
 export interface TieRow {
@@ -421,10 +422,10 @@ function notable(sim: Simulation, t: Tribe, own: readonly Agent[], records: read
   const age = (l: LineageRecord): number => (l.deathTick === -1 ? sim.tick : l.deathTick) - l.birthTick;
   if (own.length) {
     const a = best(own, (x) => x.age)!;
-    out.push({ what: 'Oldest', who: agentName(sim, a.id, a.name), more: `, ${wholeDays(a.age, dl)} old` });
+    out.push({ what: 'Oldest', who: agentName(sim, a.id, a.name), more: `, ${ageDays(a.age, dl)} old` });
   } else {
     const l = best(records, age);
-    if (l) out.push({ what: 'Longest life', who: agentName(sim, l.id), more: `, ${wholeDays(age(l), dl)}` });
+    if (l) out.push({ what: 'Longest life', who: agentName(sim, l.id), more: `, ${ageDays(age(l), dl)}` });
   }
   const parent = best(records, (l) => l.offspring);
   if (parent && parent.offspring > 1) out.push({ what: 'Most children', who: agentName(sim, parent.id), more: `, ${count(parent.offspring, 'child', 'children')}${own.length ? dead(parent.id) : ''}` });

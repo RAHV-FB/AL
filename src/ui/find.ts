@@ -3,6 +3,7 @@
 // it is tested in Node.
 import { senescence } from '../sim/lifecycle';
 import { recordOf } from '../sim/lifelog';
+import { ageDays } from '../sim/logtext';
 import type { Simulation } from '../sim/simulation';
 import { theTribe } from '../sim/social';
 import { NONE, type Agent, type AgentId, type LineageRecord, type TribeId } from '../sim/types';
@@ -10,7 +11,7 @@ import { fmtInt } from './dom';
 import { favoritesOf } from './favorites';
 import { HUNGRY, hungerOf } from './kindness';
 import { NEEDS, hasNeed, isHurt } from './needs';
-import { descendantsOf, wholeDays } from './story';
+import { descendantsOf } from './story';
 
 /** Which creatures: all alive, alive and in this state, the favorites (dead ones too), the dead, or everybody. */
 export const WHO = ['alive', 'hungry', 'ill', 'hurt', 'old', 'favorites', 'dead', 'all'] as const;
@@ -251,14 +252,14 @@ export function valueText(sim: Simulation, sort: Sort, f: Pick<Found, 'alive' | 
     case 'shared':
       return `${fmtInt(v)} food`;
     default:
-      return `${f.alive ? '' : 'lived '}${wholeDays(v, Math.max(1, sim.config.dayLength))}`;
+      return `${f.alive ? '' : 'lived '}${ageDays(v, Math.max(1, sim.config.dayLength))}`;
   }
 }
 
 /** "Brex (dead), 12 days", "Tigyr and 3 others, 5 each". */
 export function recordText(sim: Simulation, r: WorldRecord): string {
   const who = `${r.name}${r.alive ? '' : ' (dead)'}${r.others ? ` and ${some(r.others, 'other', 'others')}` : ''}`;
-  return `${who}, ${r.kind === 'life' ? wholeDays(r.value, Math.max(1, sim.config.dayLength)) : fmtInt(r.value)}${r.others ? ' each' : ''}`;
+  return `${who}, ${r.kind === 'life' ? ageDays(r.value, Math.max(1, sim.config.dayLength)) : fmtInt(r.value)}${r.others ? ' each' : ''}`;
 }
 
 /** What a query found, in a sentence: "12 hungry creatures of the Edenites". */

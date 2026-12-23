@@ -3,6 +3,7 @@
 // and nothing here changes the world or draws from its random numbers. No DOM in here, so it is tested in Node.
 import { DISASTER_TUNING } from '../sim/disasters';
 import { isAdult } from '../sim/lifecycle';
+import { ageDays } from '../sim/logtext';
 import { sameRegion } from '../sim/pathfinding';
 import { theTribe } from '../sim/social';
 import type { Simulation } from '../sim/simulation';
@@ -24,8 +25,7 @@ const aliveTribe = (sim: Simulation, id: number): Tribe | undefined => {
 // ================================================================ one creature in words
 /** Its age as the Creature tab gives it: "5.6 days old". */
 export function ageText(sim: Simulation, a: Agent): string {
-  const days = a.age / Math.max(1, sim.config.dayLength);
-  return days < 1 ? 'less than a day old' : `${days.toFixed(1)} days old`;
+  return `${ageDays(a.age, sim.config.dayLength)} old`;
 }
 
 /** Thoughts that do not simply continue "It is …". */
@@ -394,7 +394,8 @@ export function wallText(sim: Simulation, tiles: ReadonlySet<number>, was: Roll)
   if (shut.length) most = shut;
   const named = most.length === 1;
   const who = named ? most[0].name : `${fmtInt(most.length)} of ${theTribe(tribe)}`;
-  const text = `Your wall ${shut.length ? 'shuts' : 'stands between'} ${who} ${shut.length ? 'out of' : 'and'} ${named ? 'its' : 'their'} camp.${died}`;
+  // (told as what happened: later on others may be behind it)
+  const text = `Your wall ${shut.length ? 'shut' : 'went up between'} ${who} ${shut.length ? 'out of' : 'and'} ${named ? 'its' : 'their'} camp.${died}`;
   const d = (a: Agent): number => dist2(a.x, a.y, tribe.homeX, tribe.homeY);
   most.sort((p, q) => Number(p.action === 'rest') - Number(q.action === 'rest') || d(p) - d(q) || p.id - q.id);
   return { text, watch: most[0].id, named };
@@ -411,7 +412,7 @@ export function pastWallText(sim: Simulation, tiles: ReadonlySet<number>, id: Ag
 }
 
 /** What to look at next while the world stands still: it goes on only with Play. */
-export function pausedText(next: string): string {
-  if (!next) return '';
+export function pausedText(sim: Simulation, next: string): string {
+  if (!next || !sim.state.agents.some((a) => a.alive)) return next;
   return next.startsWith('Watch ') ? `Press Play and watch ${next.slice(6)}` : `${next} Press Play to see what happens next.`;
 }

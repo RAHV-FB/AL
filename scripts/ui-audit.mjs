@@ -2161,7 +2161,7 @@ try {
     await openLayers();
     await chip('.layers-menu .rows.radio', 'Food').click();
     const TOGGLES = [
-      ['Vision radius', 'showVision'],
+      ['How far it can see', 'showVision'],
       ['Trails and routes', 'showTrails'],
       ['Connections', 'showConnections'],
       ['Tribe camps', 'showCamps'],
@@ -6455,14 +6455,14 @@ try {
         await pick(1);
         const a = await state();
         tidy(a, 'asked');
-        const need = await ev(() => ({ hunger: window.app.sim.getAgent(window.app.view.selectedId).hunger, id: window.app.view.selectedId }));
+        const need = await ev(() => ({ food: window.app.sim.getAgent(window.app.view.selectedId).food, id: window.app.view.selectedId }));
         assert(a.sel && a.text.includes(a.sel) && new RegExp(`${verb} it to (feed|heal|help) it\\.$`).test(a.text), a.text);
         await press((await mark())[0]);
         await sleep(400);
         const b = await state();
         tidy(b, 'helped');
-        const now = await ev((id) => window.app.sim.getAgent(id).hunger, need.id);
-        assert(b.done === a.done + 1 && b.text.startsWith(a.sel) && b.act === 'Undo' && b.tool === 'inspect' && now < need.hunger, `hunger ${need.hunger} then ${now}, ${JSON.stringify(b)}`);
+        const now = await ev((id) => window.app.sim.getAgent(id).food, need.id);
+        assert(b.done === a.done + 1 && b.text.startsWith(a.sel) && b.act === 'Undo' && b.tool === 'inspect' && now > need.food, `food ${need.food} then ${now}, ${JSON.stringify(b)}`);
         return b.text;
       });
       await sleep(600);
@@ -6509,7 +6509,7 @@ try {
         const b = await state();
         tidy(b, 'built');
         const n1 = await walls();
-        assert(b.done === a.done + 1 && /^Your wall (stands between|is \d+ tiles long)/.test(b.text) && b.act === 'Undo' && b.tool === 'inspect' && n1 > n0, JSON.stringify(b));
+        assert(b.done === a.done + 1 && /^Your wall (went up between|shut|is \d+ tiles long)/.test(b.text) && b.act === 'Undo' && b.tool === 'inspect' && n1 > n0, JSON.stringify(b));
         return b.text;
       });
       return ctx;

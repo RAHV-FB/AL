@@ -5,6 +5,7 @@ import type { Simulation } from '../sim/simulation';
 import { NONE, type AgentId, type DeathCause, type KeptStory, type LifeEvent, type LineageRecord, type Role, type Traits, type TribeId } from '../sim/types';
 import { expressTraits } from '../sim/genetics';
 import { recordOf } from '../sim/lifelog';
+import { ageDays } from '../sim/logtext';
 import { SOCIAL_TUNING } from '../sim/social';
 import { CAUSE_WORDS } from '../sim/words';
 import { dayOfTick, plainText } from './analytics';
@@ -78,7 +79,7 @@ export interface CreatureStory {
   diedOnDay: number | null;
   cause: DeathCause | null;
   ageTicks: number;
-  /** Its age now or at its death, in whole days: "11 days old". */
+  /** Its age now or at its death: "4.9 days old", "11 days old". */
   age: string;
   /** How it died, as a sentence with the day and its age; '' while it lives. */
   death: string;
@@ -108,12 +109,6 @@ export interface CreatureStory {
 // ------------------------------------------------------------------ words
 
 const dayLength = (sim: Simulation): number => Math.max(1, sim.config.dayLength || 600);
-
-/** Whole days, as people count their years: "11 days", "1 day", "less than a day". */
-export function wholeDays(ticks: number, dayLen: number): string {
-  const d = Math.floor(ticks / dayLen);
-  return d < 1 ? 'less than a day' : d === 1 ? '1 day' : `${d.toLocaleString('en-US')} days`;
-}
 
 /** A stretch of time: whole days, or hours when it is less than one. */
 function stretch(ticks: number, dayLen: number): string {
@@ -218,7 +213,7 @@ export function storyPerson(sim: Simulation, id: AgentId): StoryPerson {
   if (!l) return { id, name: `Creature ${id}`, alive: false, known: false, born: null, died: null, fate: '' };
   const alive = !!sim.getAgent(id);
   const died = l.deathTick === -1 ? null : l.deathTick;
-  const age = `${wholeDays((died ?? sim.state.tick) - l.birthTick, dayLength(sim))} old`;
+  const age = `${ageDays((died ?? sim.state.tick) - l.birthTick, dayLength(sim))} old`;
   const fate = alive ? age : died === null ? '' : `${howItDied(sim, l)} on day ${dayOfTick(sim, died)}, ${age}`;
   return { id, name: l.name, alive, known: true, born: l.birthTick, died, fate };
 }
@@ -307,7 +302,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
   const died = rec.deathTick === -1 ? null : rec.deathTick;
   const end = died ?? sim.state.tick;
   const ageTicks = a ? a.age : end - rec.birthTick;
-  const old = (tick: number): string => `${wholeDays(tick - rec.birthTick, dl)} old`;
+  const old = (tick: number): string => `${ageDays(tick - rec.birthTick, dl)} old`;
   const lived = (tick: number): boolean => tick >= rec.birthTick && (alive ? tick <= end : tick < end);
   const person = (pid: AgentId): StoryPerson => storyPerson(sim, pid);
 
@@ -385,7 +380,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
       { text: '.' },
     ]);
     if (c.deathTick !== -1 && lived(c.deathTick)) {
-      push(c.deathTick, 'loss', [{ text: 'Lost a child: ' }, { text: c.name, who: person(c.id) }, { text: ` ${howItDied(sim, c)}, ${wholeDays(c.deathTick - c.birthTick, dl)} old.` }]);
+      push(c.deathTick, 'loss', [{ text: 'Lost a child: ' }, { text: c.name, who: person(c.id) }, { text: ` ${howItDied(sim, c)}, ${ageDays(c.deathTick - c.birthTick, dl)} old.` }]);
     }
     for (const g of childrenOf(sim, c.id)) {
       if (lived(g.birthTick) && (!grandchild || g.birthTick < grandchild.tick)) grandchild = { tick: g.birthTick, kid: c, child: g };
@@ -398,7 +393,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
   for (const p of parentIds) {
     const l = recordOf(sim, p);
     if (l && l.deathTick !== -1 && lived(l.deathTick)) {
-      push(l.deathTick, 'loss', [{ text: 'Lost a parent: ' }, { text: l.name, who: person(p) }, { text: ` ${howItDied(sim, l)}, ${wholeDays(l.deathTick - l.birthTick, dl)} old.` }]);
+      push(l.deathTick, 'loss', [{ text: 'Lost a parent: ' }, { text: l.name, who: person(p) }, { text: ` ${howItDied(sim, l)}, ${ageDays(l.deathTick - l.birthTick, dl)} old.` }]);
     }
   }
 
@@ -455,7 +450,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     diedOnDay: died === null ? null : dayOfTick(sim, died),
     cause: rec.deathCause,
     ageTicks,
-    age: `${wholeDays(ageTicks, dl)} old`,
+    age: `${ageDays(ageTicks, dl)} old`,
     death,
     parents: parentIds.map(person),
     grandparents: grandIds.map(person),
