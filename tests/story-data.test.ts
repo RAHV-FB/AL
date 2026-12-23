@@ -340,7 +340,7 @@ describe('no sentence claims what did not happen', () => {
     expect(trapped).toBe(5);
     const you = buildStory(sim).you.join(' ');
     expect(you).toContain(`On day 1 you killed ${name}, who was `);
-    expect(you).toMatch(new RegExp(`You painted \\w+ onto the map on day 1, and ${trapped} creatures died because of it\\.`));
+    expect(you).toMatch(new RegExp(`You (?:built a wall|turned land into [a-z ]+) on day 1, and ${trapped} creatures died because of it\\.`));
     expect(you).not.toMatch(/by hand/);
   });
 

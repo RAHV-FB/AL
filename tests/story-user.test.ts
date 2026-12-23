@@ -159,7 +159,7 @@ describe('brush entries', () => {
     const moved = Number(/(\d+) creatures? had to move/.exec(e.message)![1]);
     expect(moved).toBeGreaterThan(0);
     expect(moved).toBeLessThanOrEqual(12);
-    expect(log(sim, /^Painted/)).toHaveLength(1);
+    expect(log(sim, /^You (?:built|turned)/)).toHaveLength(1);
   });
 
   it('creatures walled in with nowhere to go were killed by the user, not by a disaster', () => {
@@ -173,7 +173,7 @@ describe('brush entries', () => {
     sim.flush();
     expect(sim.population).toBe(0);
     expect(sim.state.stats.counters.deathsByCause).toMatchObject({ disaster: 0, smitten: 5 });
-    expect(last(sim).message).toMatch(/^Painted \d+ tiles of wall\. 5 creatures had nowhere to go and died\.$/);
+    expect(last(sim).message).toMatch(/^You built a wall of \d+ tiles\. 5 creatures had nowhere to go and died\.$/);
   });
 });
 

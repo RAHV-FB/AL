@@ -9,6 +9,7 @@
 import type { Simulation } from './simulation';
 import { DEFAULT_CONFIG, PARAM_SPECS } from './config';
 import { LIMITS, TERRAIN_INFO } from './constants';
+import { landDone } from './deeds';
 import { startDisaster } from './disasters';
 import { cure } from './disease';
 import { expressTraits, randomGenes } from './genetics';
@@ -41,7 +42,7 @@ export const INTERVENTION_HELP: Record<Intervention['kind'], string> = {
   killAgent: 'Remove one chosen creature from the world.',
   addFood: "Add food to every tile under the brush, up to 1.5 times the tile's normal capacity.",
   removeFood: 'Remove all standing food from the tiles under the brush.',
-  paintTerrain: 'Paint terrain onto the map. Creatures left on impassable tiles move to the nearest open ground, or die if there is none nearby.',
+  paintTerrain: 'Build walls and change the land. Creatures left on impassable tiles move to the nearest open ground, or die if there is none nearby.',
   fertilize: 'Make the soil under the brush richer, so it holds more food and regrows faster. Negative amounts make it poorer.',
   disaster: 'Start a drought, blight, plague, meteor, cold snap or abundance around a point. Radius 0 covers the whole world, except for a meteor, which always strikes one spot.',
   setConfig: 'Change settings such as mutation rate, plant regrowth or aggression while the simulation runs.',
@@ -456,7 +457,7 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
 // ------------------------------------------------------------------ agents
 
 /** What healing changes for a creature as it is now: healed, fed, given rest, or nothing when it wants for nothing. */
-function kindnesses(a: Agent): string[] {
+export function kindnesses(a: Agent): string[] {
   const did: string[] = [];
   if (a.health < 0.99 * a.traits.maxHealth) did.push('healed');
   if (a.food < 0.95 * a.traits.maxFood) did.push('fed');
@@ -600,7 +601,7 @@ function paintTerrain(sim: Simulation, x: number, y: number, r: number, terrain:
 
   // a creature pushed aside again by the next stamp of a drag is still one creature
   logBrush(sim, 'paintTerrain', stroke, { x, y }, [changed, doomed.length], moved, ([tiles, dead], mv) => {
-    let msg = `Painted ${plural(tiles, 'tile')} of ${info.name.toLowerCase()}.`;
+    let msg = `You ${landDone(terrain, tiles)}.`;
     if (mv) msg += ` ${plural(mv, 'creature')} had to move.`;
     if (dead) msg += ` ${plural(dead, 'creature')} had nowhere to go and died.`;
     return [dead ? 'bad' : 'info', msg];
