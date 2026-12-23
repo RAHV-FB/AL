@@ -89,6 +89,8 @@ export interface Welcome {
   el: HTMLElement;
   /** While it is, nothing else explains itself on the map (the Map key waits). */
   readonly isOpen: boolean;
+  /** The user asked for it in Help: no layer and no low map keeps it away. */
+  readonly wanted: boolean;
   /** Show the box, unless it was closed for good. `again`: the user asked for it, so it starts afresh. */
   open(again?: boolean): void;
   /** The user is about to change the world with `iv`. */
@@ -112,7 +114,8 @@ export interface Welcome {
 
 const SVG = 'http://www.w3.org/2000/svg';
 const nothing = (): string => '';
-/** The box has had its time on this day of the world, or this many days after it was last used (or asked for in Help). */
+const NOBODY = 'Nobody is alive in this world any more.';
+/** The box has had its time on this day of the world, or this many days after it was last used. Asked for in Help it stays until it is closed, or all four are done. */
 const LAST_DAY = 3;
 const DAYS_MORE = 2;
 /** What happened is news for a day of the world, and long enough (ms) to be read. */
@@ -188,7 +191,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   }
   // the one line that is left of the box while the side panel takes most of a small screen
   const count = h('span', { class: 'wl-count' });
-  const line = h('button', { type: 'button', class: 'wl-line', tip: 'Close the panel and show them', onclick: () => (app.showSide(false), el.classList.remove('fold'), buttons.get('meet')!.focus({ preventScroll: true })) }, h('span', null, 'Four things to try'), count, icon('chevronUp', 14));
+  const line = h('button', { type: 'button', class: 'wl-line', tip: 'Make room and show them', onclick: () => (makeRoom(), buttons.get('meet')!.focus({ preventScroll: true })) }, h('span', null, 'Four things to try'), count, icon('chevronUp', 14));
   const el = h(
     'div',
     { class: 'hint-box', role: 'group', 'aria-label': 'Four things to try' },
@@ -295,12 +298,15 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     paintSteps();
   };
 
+  const alive = (): boolean => app.sim.state.agents.some((a) => a.alive);
+  const restart: Offer = { label: 'Start again from day 1', short: 'Again', icon: 'restart', run: () => app.restart() };
+
   const idle = (keep = false): void => {
     letGo(keep);
     deed = null;
     mark = null;
     const words = idleText(); // (it stays as it is when the mouse is touched meanwhile: nothing is said again)
-    say(() => words, nothing, back);
+    say(() => (alive() ? words : `${NOBODY} Start again from day 1 to meet someone.`), nothing, () => (alive() ? back() : restart));
   };
 
   /** Give up the step chosen: the map is the user's again. */
@@ -470,9 +476,9 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
 
   const nobody = (why = ''): void => {
     idle();
-    const words = why || idleText();
-    say(() => (app.sim.state.agents.some((a) => a.alive) ? words : 'Nobody is alive in this world any more.'));
-    if (why) news = { at: performance.now(), tick: app.sim.tick };
+    if (!why || !alive()) return;
+    say(() => (alive() ? why : NOBODY));
+    news = { at: performance.now(), tick: app.sim.tick };
   };
 
   /** Every press is answered, also the third one with the same words: the ring pulses again. */
@@ -513,13 +519,22 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   };
 
   // ------------------------------------------------------------------ opening and closing
+  /** The box folds or waits where something else has its place: the map key goes, then the side panel. */
+  const makeRoom = (): void => {
+    const cramped = (): boolean => (app.toolPanelMoved(), el.matches('.fold, .squeezed'));
+    if (cramped()) host.mapKey.hide();
+    if (cramped()) app.showSide(false);
+    app.toolPanelMoved();
+  };
+
   const open = (again = false): void => {
     if (again) {
       store.set('hint', '');
       store.set('welcome', '');
       done = new Set();
       asked = true;
-      lastDay = Math.max(LAST_DAY, today() + DAYS_MORE);
+      lastDay = Infinity;
+      el.classList.remove('away');
     } else if (isOpen || store.get('hint') === 'done' || done.size === STEPS.length || today() >= LAST_DAY) return;
     else lastDay = LAST_DAY;
     isOpen = true;
@@ -529,6 +544,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     paintSteps();
     idle();
     app.toolPanelMoved();
+    if (again && !app.startOpen) makeRoom();
     // asked for with the keyboard: go there
     if (again && !usingPointer() && !app.startOpen) buttons.get('meet')!.focus({ preventScroll: true });
   };
@@ -536,7 +552,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   const close = (): void => {
     const focused = el.contains(document.activeElement);
     idle();
-    isOpen = false;
+    isOpen = asked = false;
     svg.style.display = 'none';
     el.classList.remove('show');
     stage.classList.remove('hint-on');
@@ -600,6 +616,9 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     el,
     get isOpen() {
       return isOpen;
+    },
+    get wanted() {
+      return isOpen && asked;
     },
     open,
 
@@ -709,7 +728,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         friend = NONE;
         left = own = NONE;
         lastSelected = NONE;
-        lastDay = asked ? Math.max(LAST_DAY, today() + DAYS_MORE) : LAST_DAY;
+        lastDay = asked ? Infinity : LAST_DAY;
         return idle();
       }
       if (deed && app.sim.state.interventionLog.length < deed.actions) {
