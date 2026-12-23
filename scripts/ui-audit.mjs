@@ -5043,7 +5043,7 @@ try {
       await lab.getByRole('button', { name: 'Repeat it in other worlds' }).click();
       await waitFor(() => /Sign test/.test(document.querySelector('.lab').textContent), null, 60_000);
       const says = await lab.locator('.twin-verdict').first().textContent();
-      assert(/^(With your changes there were fewer|No clear difference|Your changes made no difference)/.test(says) && /6 other worlds/.test(says), says);
+      assert(/^(With your meteor on day 1 there were fewer|No clear difference|Your meteor on day 1 made no difference)/.test(says) && /6 other worlds/.test(says), says);
       const [file] = await Promise.all([page.waitForEvent('download'), lab.getByRole('button', { name: 'Numbers (CSV)' }).click()]);
       const rows = readFileSync(await file.path(), 'utf8').trim().split('\r\n');
       // 6 worlds, each with and without the changes: the start and the last moment

@@ -1465,7 +1465,7 @@ export class App {
     const { x, y, targetZoom } = cam;
     // back to before the compared action, or to another run, in which it was never done: nothing to compare any more
     const compared = this.twin?.point;
-    if (compared && !this.history.points.includes(compared)) this.twin!.stop();
+    if (compared && !this.history.points.some((q) => q.id === compared.id)) this.twin!.stop();
     const selected = this.view.selectedId;
     const followed = this.followId;
     const unknown = this.unknownScenario;
@@ -1529,9 +1529,15 @@ export class App {
   private doneToast: Element | null = null;
   private freshTimer = 0;
 
+  /** Asked again on each refresh: an action is in the log only once it has happened. */
+  private offerTwin(): void {
+    const p = this.history.undoPoint;
+    this.twin?.offer(p && this.history.momentOf(p, this.sim), this.history.branchPoint, this.sim);
+  }
+
   private updateUndo(): void {
     const p = this.history.undoPoint;
-    this.twin?.offer(p, this.history.branchPoint);
+    this.offerTwin();
     const label = p ? `Undo: ${inSentence(p.label)} (Ctrl+Z)` : 'Nothing to undo yet';
     if (this.text.undo === label) return;
     this.text.undo = label;
@@ -2002,6 +2008,7 @@ export class App {
     if (this.running) this.simError = false;
     // an edit made just before the pause has not been applied yet: show it now, not at the next play
     else if (this.sim.state.pendingQueue?.length) this.needsApply = true;
+    if (!this.running) this.twin?.update(this.sim); // the other world comes to this very moment, too
     this.perfDirty = true;
     this.limitedUntil = 0;
     this.updateTransport();
@@ -4107,6 +4114,7 @@ export class App {
       if (t === 'stats') {
         this.analytics?.update(sim, force);
         this.needs?.update(sim, this.view.selectedId, force);
+        this.offerTwin();
         this.twin?.update(sim);
         this.lab?.update(sim, this.unknownScenario ? null : this.scenario);
       }

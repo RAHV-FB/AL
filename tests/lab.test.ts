@@ -5,7 +5,7 @@ import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { GENES } from '../src/sim/types';
 import type { GeneName, InterventionRecord } from '../src/sim/types';
-import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneReading, geneRows, geneText, labCsv, labSeeds, labVerdict, median, pointsOf, signChance, steered } from '../src/ui/lab-data';
+import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneHere, geneReading, geneRows, geneText, labCsv, labSeeds, labVerdict, median, pointsOf, signChance, steered } from '../src/ui/lab-data';
 import { LAB_EVERY, pointCollector } from '../src/ui/lab-run';
 
 const alive = OUTCOMES.find((o) => o.id === 'alive')!;
@@ -145,6 +145,15 @@ describe('repeated worlds', () => {
     // one row per day, and one for the last moment
     expect(lines.slice(1).map((l) => l.split(',')[4])).toEqual(['0', '600', '750']);
     expect(new Set(lines.map((l) => l.split(',').length)).size).toBe(1);
+  });
+
+  it('names the changes as the comparison does, and fills the column of this world once its day is reached', () => {
+    const at = (seed: number, group: LabRun['group'], population: number, speed = 0.5): LabRun => ({ group, seed, points: [0, 150].map((tick) => ({ tick, population, births: 0, added: 0, deaths: 0, byCause: {}, tribes: 1, infected: 0, genes: [tick ? speed : 0.5, ...Array(10).fill(0.5)] })) as LabRun['points'] });
+    const runs = [1, 2, 3, 4, 5, 6].flatMap((s) => [at(s, 'plain', 100), at(s, 'mine', 300 + s)]);
+    expect(labVerdict(runs, OUTCOMES[0], null, 'day 5', true, 'the 152 creatures you added on day 4').text).toMatch(/^With the 152 creatures you added on day 4 there were more creatures alive on day 5 in all 6 other worlds/);
+    const here = at(9, 'plain', 100, 0.62).points;
+    expect(geneHere(here, 150, GENES[0])).toBe('+12');
+    expect(geneHere(here, 300, GENES[0])).toBe('');
   });
 
   it('names the changes: values of rules, one entry per brush stroke', () => {
