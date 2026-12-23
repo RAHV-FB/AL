@@ -390,6 +390,7 @@ src/
     types.ts         shared contracts (SimState is plain data; typed arrays are base64-encoded on save)
     simulation.ts    orchestrator: tick loop, intervention queue and log, births/deaths, indexes, events, hash()
     rng.ts           seeded sfc32 PRNG; its state is saved in SimState (Math.random is never used)
+    math.ts          sine, angles, logarithms and powers with the same bits in every browser
     config.ts        DEFAULT_CONFIG and PARAM_SPECS (slider ranges and help text)
     constants.ts     terrain rules, SAVE_VERSION, LIMITS
     world.ts         procedural island generation and passable-tile search
@@ -471,7 +472,7 @@ Undo, going back in time and the comparison use restore points: exact copies of 
 
 Saving, loading and continuing gives the same simulation as never saving, event log included. The save holds the epidemic and diplomacy bookkeeping, the interventions not yet applied, an unfinished replay and the brush stroke logged last, so that a save made while you paint goes on in the same log entry. `tests/save-*.test.ts`, `tests/determinism.test.ts`, `tests/persistence.test.ts` and `tests/lead-*.test.ts` cover this.
 
-Replays are bit-exact within the same build and JavaScript engine. World generation uses only IEEE-exact arithmetic, but the simulation calls `Math.sin`, `Math.exp` and similar functions, which may round differently in the last bit on another engine. A replay can therefore drift slightly across browsers.
+All this holds in every browser and on every device, to the last bit, for the same version of the rules. The JavaScript standard leaves the last digits of `Math.sin`, `Math.atan2`, `Math.log`, `Math.pow` and a few more to the browser, and one different digit soon makes another world. The simulation therefore uses its own (`src/sim/math.ts`), built from operations that are exact everywhere: the four basic ones, square roots and rounding. `tests/math.test.ts` pins their bits and fails when anything in `src/sim` uses a function that browsers do in their own way.
 
 ## Testing and verification
 
@@ -483,6 +484,7 @@ The tests run in Node with Vitest. A `*` stands for any ending; a file not named
 | `tests/<module>.test.ts` | unit tests for brain, genetics, lifecycle, ecology, social, disease, disasters, world, interventions, stats, persistence and presets |
 | `tests/smoke.test.ts` | every experiment runs 1,500 ticks without throwing or producing NaN |
 | `tests/determinism.test.ts` | the same seed gives the same hashes and a different seed different ones; the intervention log replays; save, load and continue matches; no `Math.random` |
+| `tests/math.test.ts` | the functions of `src/sim/math.ts` have the exact bits written down there and agree with `Math` to 14 digits; nothing in `src/sim` uses a function whose last digits are up to the browser |
 | `tests/invariants.test.ts` | 3,000 ticks per experiment plus an intervention barrage, checked every 25 ticks: finite numbers, vitals in range, passable positions, unique ids, consistent indexes and tribe references, pruned relationships, world food and fertility ranges, the population cap and the log caps |
 | `tests/longrun.test.ts`, `tests/longrun-2.test.ts` | 20,000 ticks on two experiments, one per file so they run in parallel (shared checks in `tests/longrun-run.ts`): population, state arrays and retained heap all stay bounded |
 | `tests/preset-dynamics.test.ts` | the two experiments with the longest story, at full length: Civilization Collapse booms below its cap, starves after the drought of day 9 and recovers (2 seeds); Garden of Eden reaches its cap with old age as the main cause of death, its dry season stops the births, and a baby boom follows |
@@ -576,4 +578,3 @@ The site shows `main` and nothing else. `main` is not the repository's default b
 - Wars between neighboring warlike tribes cool only slowly, and within a 12-day run they rarely end in a formal peace.
 - Garden of Eden is limited by the population cap on purpose, since its land could feed many times the cap. Births continue at the cap, replacing deaths, except in its dry seasons, when the crowd shrinks for a few days. The other experiments are limited by food, winters, disease and fighting, and stay below their caps (see the 2026-12-17 preset rebalance in `docs/VERIFICATION.md`).
 - A save file from a newer save-format version is rejected with a readable error.
-- Replays can drift slightly across browsers (see [Determinism, replays and save files](#determinism-replays-and-save-files)).
