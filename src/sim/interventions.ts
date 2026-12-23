@@ -422,7 +422,9 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
   for (const a of made) {
     const rec = sim.lineageById.get(a.id);
     if (rec) rec.tribeId = a.tribeId;
-    addHistory(sim, a, tribe ? (founded ? `Founded ${theTribe(tribe)}` : `Arrived to join ${theTribe(tribe)}`) : 'Arrived in the world');
+    // a tribe has one founder; the rest of the group helped, as in a tribe that forms by itself (social.ts)
+    const began = tribe && founded && (a === made[0] ? `Founded ${theTribe(tribe)}` : `Helped ${made[0].name} found ${theTribe(tribe)}`);
+    addHistory(sim, a, began || (tribe ? `Arrived to join ${theTribe(tribe)}` : 'Arrived in the world'));
   }
 
   const note = sim.scriptNote;

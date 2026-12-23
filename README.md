@@ -436,7 +436,7 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | --- | --- |
 | `tests/<module>.test.ts` | unit tests for brain, genetics, lifecycle, ecology, social, disease, disasters, world, interventions, stats, persistence and presets |
 | `tests/tribe-books.test.ts`, `tests/tribe-page.test.ts`, `tests/name-links.test.ts` | the books of a tribe balance at every look, its page adds up with them and says why a tribe ended, and a name leads to the right creature or tribe or stays plain text |
-| `tests/designer-color.test.ts` | the color promised in the options of Add creatures is the one the new group gets |
+| `tests/designer-color.test.ts` | the color promised in the options of Add creatures is the one the new group gets; one of the group is the founder, the others helped |
 | `tests/smoke.test.ts` | every preset runs 1,500 ticks without throwing or producing NaN |
 | `tests/preset-dynamics.test.ts` | the two experiments with the longest story, at full length: Civilization Collapse booms below its cap, starves after the drought of day 9 and recovers (2 seeds); Garden of Eden reaches its cap with old age as the main cause of death, its dry season stops the births, and a baby boom follows |
 | `tests/preset-promises.test.ts` | every other experiment does what its description says, with loose bounds on 2 seeds each: boom, crash and faster survivors; plundering raiders and a drought that empties their land; four peoples that hardly mix; a plague that reaches every island, kills some and leaves the rest more resistant; raiders who live from hunting |
