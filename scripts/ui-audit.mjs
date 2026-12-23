@@ -1000,10 +1000,32 @@ try {
       await page.locator('.topbar').getByRole('button', { name: 'Help' }).click();
       await page.locator('.modal-back.show').waitFor({ state: 'visible', timeout: 2000 });
       const st = await ev(() => ({ rows: document.querySelectorAll('.modal .key-row').length, heads: [...document.querySelectorAll('.modal .key-grid h3')].map((x) => x.textContent), guide: [...document.querySelectorAll('.modal .help-h')].map((x) => x.textContent), title: document.querySelector('.modal h2').textContent }));
-      assert(st.rows >= 25 && st.title === 'Help' && st.heads.join(',') === 'Mouse,Tools,Keyboard' && st.guide.join(',') === 'What am I looking at?,Map key,Things to try,A few words,Controls', JSON.stringify(st));
+      assert(st.rows >= 25 && st.title === 'Help' && st.heads.join(',') === 'Mouse,Tools,Keyboard' && st.guide.join(',') === 'What am I looking at?,Map key,Things to try,A few words,Mouse and keyboard', JSON.stringify(st));
       await page.locator('.modal').getByRole('button', { name: 'Close' }).click();
       assert(!(await page.locator('.modal-back').isVisible()), 'overlay still visible after close');
       return `${st.rows} rows: ${st.heads.join(', ')}`;
+    });
+    await check('the map key says what every sign means, without hovering, and names the close-up signs when you zoom in', async () => {
+      const key = () =>
+        ev(() => {
+          const seen = (e) => window.__ui.visible(e);
+          const p = document.querySelector('.map-key');
+          return { rows: [...p.querySelectorAll('.mk-label')].filter(seen).map((e) => e.textContent), text: p.textContent, tips: p.querySelectorAll('li[data-tip], li [data-tip]').length, open: seen(p), far: seen(p.querySelector('.mk-far')), cut: p.scrollWidth > p.clientWidth };
+        });
+      const z = await ev(() => window.app.camera.zoom);
+      await ev(() => window.app.mapKey.set(true));
+      await sleep(300);
+      const far = await key();
+      assert(far.open && far.far && far.tips === 0 && !far.cut, JSON.stringify(far));
+      for (const w of ['Selected creature', 'How far it can see', 'Born', 'Died', 'Fighting', 'Sick creature', 'Tribe camp', 'Plenty of food', 'Eaten bare', 'Night']) assert(far.rows.includes(w), `"${w}" is missing: ${far.rows.join(', ')}`);
+      assert(!/ring|dashed|dotted|stepped|hover/i.test(far.text), `it names the picture instead of the meaning: ${far.text}`);
+      await ev(() => (window.app.camera.zoom = 4));
+      await sleep(400);
+      const near = await key();
+      await ev((zoom) => (window.app.camera.zoom = zoom), z);
+      for (const w of ["Edge of a tribe's land", 'Friend', 'Enemy', 'Eating', 'Resting', 'Fleeing', 'Courting', 'Hurt', 'Carrying food']) assert(near.rows.includes(w), `"${w}" is missing close up: ${near.rows.join(', ')}`);
+      assert(!near.far && !near.cut, JSON.stringify(near));
+      return `${far.rows.length} signs, ${near.rows.length} close up`;
     });
     await check('help overlay closes on a backdrop click', async () => {
       await page.locator('.topbar').getByRole('button', { name: 'Help' }).click();
@@ -1654,7 +1676,40 @@ try {
       assert(shown[0] === '40%' && shown[1] === '1.5 days', `sliders show ${shown.join(', ')}`);
       return shown.join(', ');
     });
-    await check('disaster tool: a meteor previews its capped impact radius and hides Duration and the whole-map button', async () => {
+    await check('disaster tool: the note says what to expect at the chosen strength', async () => {
+      await page.keyboard.press('8');
+      await openTool();
+      await chip('.tool-panel .rows.two', 'Drought').click();
+      const note = () => page.locator('.tool-panel .tp-note').first().textContent();
+      await setRange(slider('.tool-panel', 'Intensity'), 0.3);
+      const mild = await note();
+      await setRange(slider('.tool-panel', 'Intensity'), 0.7);
+      const usual = await note();
+      assert(/grow 25% slower\. That is mild/.test(mild), `at 30%: "${mild}"`);
+      assert(/grow 90% slower and 85% of them wither each day/.test(usual), `at 70%: "${usual}"`);
+      const whole = await ev(() => [...document.querySelectorAll('.tool-panel .tp-whole .tp-note')].filter((n) => window.__ui.visible(n)).map((n) => n.textContent).join(''));
+      assert(/^Milder than in a circle/.test(whole), `whole map: "${whole}"`);
+      return usual;
+    });
+    await check('every tool keeps a size of its own', async () => {
+      await page.keyboard.press('8');
+      await openTool();
+      await setRange(slider('.tool-panel', 'Brush size'), 200);
+      const size = () => ev(() => ({ r: window.app.settings.radius, text: [...document.querySelectorAll('.tool-panel .tp-size .ctl-val')].map((v) => v.textContent).join('') }));
+      await page.keyboard.press('3');
+      const eraser = await size();
+      await page.keyboard.press('8');
+      const drought = await size();
+      await chip('.tool-panel .rows.two', 'Meteor').click();
+      const meteor = await size();
+      await chip('.tool-panel .rows.two', 'Drought').click();
+      await setRange(slider('.tool-panel', 'Brush size'), 60);
+      assert(eraser.r <= 60, `Remove creatures took over the size of the disaster: ${JSON.stringify(eraser)}`);
+      assert(drought.r === 200 && drought.text === '50 tiles wide', `back at the disaster: ${JSON.stringify(drought)}`);
+      assert(meteor.r <= 120 && meteor.text === `${Math.round(meteor.r / 4)} tiles wide`, `meteor: ${JSON.stringify(meteor)}`);
+      return `eraser ${eraser.text}, drought ${drought.text}, meteor ${meteor.text}`;
+    });
+    await check('disaster tool: a meteor has its own largest size and hides Duration and the whole-map button', async () => {
       await page.keyboard.press('8');
       await openTool();
       await chip('.tool-panel .rows.two', 'Meteor').click();
@@ -1683,12 +1738,11 @@ try {
       await page.mouse.move(p.x, p.y);
       await frames(3);
       const after = await ev(() => ({ preview: window.app.view.brush?.radius, dur: window.__ui.sliderLabels('.tool-panel').includes('Duration'), whole: [...document.querySelectorAll('.tool-panel .tp-whole .btn')].some((b) => window.__ui.visible(b)) }));
-      await setRange(slider('.tool-panel', 'Brush size'), 60);
       assert(iv.kind === 'disaster' && iv.disaster === 'meteor', JSON.stringify(iv));
       assert(preview === iv.radius, `brush preview radius ${preview} but the meteor hits radius ${iv.radius}`);
-      assert(st0.size === `${Math.max(1, Math.round((2 * iv.radius) / 8))} tiles wide (meteor limit)`, `brush size shows "${st0.size}" for an impact radius of ${iv.radius}`);
+      assert(st0.size === `${Math.max(1, Math.round((2 * iv.radius) / 8))} tiles wide` && iv.radius === 120, `brush size shows "${st0.size}" for an impact radius of ${iv.radius}`);
       assert(!st0.dur && !st0.whole && st0.note === 'A meteor always strikes one spot.', `meteor options ${JSON.stringify(st0)}`);
-      assert(after.preview === 250 && after.dur && after.whole, `after switching to Drought: ${JSON.stringify(after)}`);
+      assert(after.preview === 60 && after.dur && after.whole, `after switching to Drought: ${JSON.stringify(after)}`);
       return `preview ${preview} = impact ${iv.radius}`;
     });
     await check('disaster tool: quick clicks all strike; a few seconds later a click on a creature only shows it', async () => {
@@ -1938,10 +1992,11 @@ try {
         window.app.setSpeed(4);
         window.app.setPaused(false);
       });
-      // on a busy machine the same walk takes longer
+      // a walk of up to 240 ticks: counted in ticks, because on a busy machine the same walk takes longer
       let extent = 0;
-      for (let i = 0; i < 12 && extent < 20; i++) {
-        await sleep(500);
+      const from = await ev(() => window.app.sim.tick);
+      for (let i = 0; i < 120 && extent < 20 && (await ev(() => window.app.sim.tick)) < from + 240; i++) {
+        await sleep(250);
         extent = await ev(() => {
           const r = window.app.renderer;
           let x0 = Infinity,
@@ -2994,6 +3049,8 @@ try {
       await press('Escape');
       const back = await ev(() => document.activeElement === document.querySelector('.speed-label') && !document.querySelector('.speed-menu').classList.contains('show'));
       assert(back, 'closing the speed menu did not give the focus back to its button');
+      await go('.mk-btn');
+      if (!(await ev(() => window.app.mapKey.isOpen))) await press('Enter');
       await go('.mk-x');
       await press('Escape');
       await expect('map key hidden', 'Map key');
@@ -3302,14 +3359,45 @@ try {
   // =================================================================== Agent tab
   await section('agent tab', async () => {
     await fresh('eden', 12345, 1500);
-    await check('with nothing selected it asks to click an agent', async () => {
+    await check('with nothing selected it lists all creatures: records first, then the oldest; a name, a state and an order are answered', async () => {
       await ev(() => window.app.select(-1));
       await setTab('Creature');
-      const t = await ev(() => {
-        const e = document.querySelector('.pane-inspector .insp-empty');
-        return e && window.__ui.visible(e) ? e.textContent : '';
+      await sleep(200);
+      const want = await ev(() => {
+        const s = window.app.sim;
+        const by = (f) => s.state.agents.reduce((p, a) => (f(a) > f(p) ? a : p)).name;
+        return { n: s.state.agents.length, oldest: by((a) => a.age), hungry: s.state.agents.filter((a) => a.food <= 0.65 * a.traits.maxFood).length, name: s.state.agents[7].name };
       });
-      assert(t === 'Click a creature on the map, or press N, to see what it is doing and why.', `empty state "${t}"`);
+      const list = () => ev(() => ({ hint: document.querySelector('.find .find-note')?.textContent, count: document.querySelector('.find .find-count span').textContent, first: document.querySelector('.find ul[aria-label="Creatures"] .find-name')?.textContent, rows: document.querySelectorAll('.find ul[aria-label="Creatures"] li').length, records: [...document.querySelectorAll('.find-records .find-label')].filter((e) => window.__ui.visible(e)).map((e) => e.textContent) }));
+      const all = await list();
+      assert(all.hint === 'Click a creature on the map, press N, or look for one here.' && all.count === `${want.n} creatures.` && all.first === want.oldest && all.rows === Math.min(50, want.n) && all.records[0] === 'Longest life', JSON.stringify(all));
+      await page.locator('.find select[aria-label="Which creatures"]').selectOption('hungry');
+      const hungry = await list();
+      assert(new RegExp(`^(${want.hungry}|No) hungry creatures?\\.$`).test(hungry.count) && !hungry.records.length, JSON.stringify(hungry));
+      await page.locator('.find-link', { hasText: 'Show everyone' }).click();
+      await page.locator('.find-text').fill(want.name.slice(0, 3).toLowerCase());
+      const named = await list();
+      assert(named.first?.toLowerCase().startsWith(want.name.slice(0, 3).toLowerCase()) && named.rows < all.rows, JSON.stringify(named));
+      return `${all.count} ${hungry.count} ${named.count}`;
+    });
+    await check('the list by keyboard: down into it, Enter opens a creature, "Find another" comes back to its row, and "Back to" leaves it', async () => {
+      await page.locator('.find-text').fill('');
+      await page.locator('.find-text').press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      const at = () => ev(() => ({ text: document.activeElement.querySelector('.find-name')?.textContent ?? document.activeElement.textContent, cls: document.activeElement.className, sel: window.app.view.selectedId }));
+      const row = await at();
+      await page.keyboard.press('Enter');
+      await sleep(200);
+      const met = await at();
+      await page.locator('.insp-find').press('Enter');
+      await sleep(200);
+      const again = await at();
+      await page.locator('.find-back').press('Enter');
+      await sleep(200);
+      const back = await at();
+      assert(/find-item/.test(row.cls) && met.text === row.text && met.cls === 'insp-name' && met.sel !== -1, JSON.stringify([row, met]));
+      assert(again.text === row.text && /find-item/.test(again.cls) && back.text === row.text && back.cls === 'insp-name', JSON.stringify([again, back]));
+      return row.text;
     });
     const fam = await ev(() => {
       const sim = window.app.sim;
@@ -3901,6 +3989,11 @@ try {
       assert(st.rows > 0 && st.rows === st.events, JSON.stringify({ rows: st.rows, events: st.events }));
       assert(st.ids.every((v, i) => i === 0 || st.ids[i - 1] > v), `not newest first: ${st.ids.join(',')}`);
       return `${st.rows} rows`;
+    });
+    await check('the oldest entry tells which experiment began, with how many creatures of which tribes', async () => {
+      const first = await ev(() => [...document.querySelectorAll('.ev-row')].pop().querySelector('.ev-msg').textContent);
+      assert(/^Experiment "Two Civilizations" started \(seed 12345\) with 220 creatures in two tribes: the Verdant Foragers \(110\) and the Crimson Raiders \(110\)\.$/.test(first), first);
+      return first;
     });
     const eventsShown = () => ev(() => [...document.querySelectorAll('.ev-row')].filter((r) => window.__ui.visible(r)).map((r) => Number(r.dataset.id)));
     const kind = (name) => page.locator('.ev-kinds .chip', { hasText: name });
@@ -5395,6 +5488,58 @@ try {
     });
   });
 
+  // =================================================================== the story of this world (a page to read, print, save and send)
+  await section('story page', async () => {
+    const opened = async () => {
+      const { ctx, p } = await openPage(1366, 768, 'story', '#run=two-civs&seed=77');
+      page = p;
+      await ev(() => {
+        const { app } = window;
+        app.setPaused(true);
+        while (app.sim.tick < 700) app.sim.step();
+        const a = app.sim.state.agents[3];
+        app.enqueue({ kind: 'boostAgent', id: a.id });
+        window.healed = a.name;
+        for (let i = 0; i < 40; i++) app.sim.step();
+        app.setPaused(false);
+        app.setTab('stats');
+      });
+      return ctx;
+    };
+    await check('it opens from the Overview, tells what happened and what you did, and changes nothing', async () => {
+      const ctx = await opened();
+      await page.locator('.story-open-btn').click();
+      await waitFor(() => document.querySelector('.story .paper-map'));
+      const was = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash(), running: window.app.running, text: document.querySelector('.paper').innerText, events: document.querySelectorAll('.paper-events li').length, marks: document.querySelectorAll('.paper-event').length, healed: window.healed }));
+      await sleep(300);
+      await page.keyboard.press('Escape');
+      const now = await ev(() => ({ open: !!document.querySelector('.story'), running: window.app.running, focus: document.activeElement?.className ?? '' }));
+      const tick = await ev(() => window.app.sim.tick);
+      await ctx.close();
+      assert(!was.running && was.events >= 2 && was.marks === was.events, JSON.stringify({ ...was, text: undefined }));
+      assert(was.text.includes('What happened') && was.text.includes(`you healed ${was.healed}`) && was.text.includes('#run=two-civs&seed=77'), was.text.slice(0, 1500));
+      assert(!now.open && now.running && now.focus.includes('story-open-btn') && tick - was.tick < 60, JSON.stringify({ now, tick, before: was.tick }));
+    });
+    await check('it prints on one or two pages, saves as a large picture and copies as text', async () => {
+      const ctx = await opened();
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await ev(() => window.app.openStory());
+      const pages = [];
+      for (const format of ['A4', 'Letter']) pages.push(((await page.pdf({ format })).toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length);
+      const bar = page.getByRole('toolbar', { name: 'What to do with this page' });
+      const [file] = await Promise.all([page.waitForEvent('download'), bar.getByRole('button', { name: 'Save as picture' }).click()]);
+      const png = readFileSync(await file.path());
+      await bar.getByRole('button', { name: 'Copy as text' }).click();
+      await waitFor(() => /Copied as text/.test(document.querySelector('.story .toast')?.textContent ?? ''));
+      const text = await ev(() => navigator.clipboard.readText());
+      const title = await ev(() => document.querySelector('.paper h2').textContent);
+      await ctx.close();
+      assert(pages.every((n) => n >= 1 && n <= 2), `pages: ${pages}`);
+      assert(png.readUInt32BE(16) >= 1200 && png.readUInt32BE(20) > 1200, `${png.readUInt32BE(16)} x ${png.readUInt32BE(20)}`);
+      assert(text.startsWith(title) && text.includes('What happened') && text.includes('#run=two-civs&seed=77'), text.slice(0, 600));
+    });
+  });
+
   // =================================================================== layout and contrast
   for (const [w, hgt] of [
     [1280, 720],
@@ -5726,6 +5871,21 @@ try {
         seen.push(`${w}x${h} ${r.rows}`);
       }
       return `rows: ${seen.join(', ')}`;
+    });
+    await check('phone: Help fits the width, keeps its close button in view and tells gestures, not keys', async () => {
+      await page.locator('.topbar').getByRole('button', { name: 'Help' }).tap();
+      await sleep(200);
+      const st = await ev(() => {
+        const m = document.querySelector('.modal-back.show .modal');
+        m.scrollTop = 900;
+        const x = m.querySelector('.modal-head button').getBoundingClientRect();
+        const top = m.getBoundingClientRect().top;
+        return { wide: m.scrollWidth - m.clientWidth, text: m.innerText, close: x.top - top, size: Math.min(x.width, x.height) };
+      });
+      await page.locator('.modal').getByRole('button', { name: 'Close' }).tap();
+      assert(st.wide <= 0, `${st.wide} px wider than the screen`);
+      assert(st.close >= 0 && st.close < 30 && st.size >= 44, `close button ${st.close} px from the top, ${st.size} px`);
+      assert(/two fingers/.test(st.text) && !/Ctrl|, key \d|Hover|right-click/i.test(st.text), `keys or a mouse on a touch screen: ${st.text.match(/.{0,30}(Ctrl|, key \d|Hover|right-click).{0,20}/i)?.[0] ?? 'no gestures'}`);
     });
     await ctx.close();
   });

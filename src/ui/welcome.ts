@@ -76,12 +76,13 @@ export interface WelcomeHost {
   canvas: HTMLCanvasElement;
   /** The restore point that Undo goes back to now (-1: none). */
   undoId(): number;
-  /** The map key waits while the box is open, so that not everything talks at once. */
   mapKey: MapKey;
 }
 
 export interface Welcome {
   el: HTMLElement;
+  /** While it is, nothing else explains itself on the map (the Map key waits). */
+  readonly isOpen: boolean;
   /** Show the box, unless it was closed for good. `again`: the user asked for it, so it starts afresh. */
   open(again?: boolean): void;
   /** The user is about to change the world with `iv`. */
@@ -434,7 +435,6 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       done = new Set();
     } else if (isOpen || store.get('hint') === 'done' || done.size === STEPS.length) return;
     isOpen = true;
-    host.mapKey.wait(true);
     lastSelected = app.view.selectedId;
     el.classList.add('show');
     stage.classList.add('hint-on');
@@ -453,7 +453,6 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     el.classList.remove('show');
     stage.classList.remove('hint-on');
     store.set('hint', 'done');
-    host.mapKey.wait(false);
     if (focused) canvas.focus({ preventScroll: true });
     app.toolPanelMoved();
   };
@@ -507,6 +506,9 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
 
   return {
     el,
+    get isOpen() {
+      return isOpen;
+    },
     open,
 
     acting(iv) {

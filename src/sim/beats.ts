@@ -12,7 +12,7 @@ import { cap, count, daysText, listText, numberWord, placeName } from './logtext
 import { theTribe } from './social';
 import { tribeEnd } from './tribeBooks';
 import { CAUSE_WORDS } from './words';
-import { NONE, type Agent, type AgentId, type DeathCause, type ToldState, type Tribe, type TribeId } from './types';
+import { NONE, type Agent, type AgentId, type DeathCause, type EventCategory, type ToldState, type Tribe, type TribeId } from './types';
 
 export const BEATS = {
   /** Records are told from these numbers up (children, kills, age in whole days). */
@@ -69,7 +69,7 @@ export function toldOf(sim: Simulation): ToldState {
     }
     st.line = s.agents.length;
     st.met = [...new Set(s.tribes.map((t) => rootOf(sim, t)))];
-  }
+  } else st.hunger = st.ill = false;
   return st;
 }
 
@@ -170,10 +170,34 @@ function isOldest(sim: Simulation, a: Agent): boolean {
   return true;
 }
 
+interface FirstDeath {
+  flag: 'hunger' | 'ill' | 'blood';
+  category: EventCategory;
+  head: string;
+  how: string;
+}
+/** The first deaths of a world that are told: how, and where told keeps that they were. */
+const FIRST_DEATHS: Partial<Record<DeathCause, FirstDeath>> = {
+  starvation: { flag: 'hunger', category: 'population', head: 'First death from hunger', how: 'starved' },
+  disease: { flag: 'ill', category: 'population', head: 'First death from disease', how: 'died of an infection' },
+  combat: { flag: 'blood', category: 'conflict', head: 'First blood', how: 'died of wounds from a fight' }, // (a killing is told in social.ts)
+};
+
+/**
+ * Set when a is the first creature of this world that starved, that died of a disease or of its wounds: that is told at
+ * the very moment. Not of the last creature alive, whose end has an entry of its own.
+ */
+function firstDeath(sim: Simulation, st: ToldState, a: Agent): FirstDeath | undefined {
+  const f = a.deathCause ? FIRST_DEATHS[a.deathCause] : undefined;
+  if (!f || st[f.flag] !== false) return undefined;
+  st[f.flag] = true;
+  return sim.state.agents.some((o) => o.alive) ? f : undefined;
+}
+
 /**
  * Called once for every creature that died in this tick (not for those the user removed: that has its own entry).
- * One entry at most tells what was special about it: the founder of a living tribe, the oldest of all, or one with a
- * large living family.
+ * One entry at most tells what was special about it: the first to die so, the founder of a living tribe, the oldest of
+ * all, or one with a large living family.
  */
 export function tellDeath(sim: Simulation, a: Agent): void {
   const st = toldOf(sim);
@@ -182,25 +206,29 @@ export function tellDeath(sim: Simulation, a: Agent): void {
     if (st.famine) st.famine.starved++;
   }
   if (!a.deathCause) return;
+  const first = firstDeath(sim, st, a);
   const dl = dayLength(sim);
   const days = Math.floor(a.age / dl);
   const oldest = days > st.age && isOldest(sim, a);
   const t = foundedBy(sim, a);
-  if (!oldest && !t && a.offspring < 3) return;
+  if (!first && !oldest && !t && a.offspring < 3) return;
   const line = a.offspring > 0 ? livingDescendants(sim, a.id) : 0;
   const many = line >= BEATS.minLine && line >= 1.5 * st.line;
   const oneOfMany = st.famine !== undefined && a.deathCause === 'starvation'; // the famine has its own entries
   const founder = t !== undefined && !oneOfMany && (line >= BEATS.founderLine || (t.members >= BEATS.founderTribe && (t.parentTribeId === NONE || a.deathCause === 'combat')));
-  if (!oldest && !many && !founder) return;
+  if (!oldest && !many && !founder) {
+    if (first) sim.log(first.category, first.flag === 'blood' ? 'bad' : 'info', `${first.head}: ${named(sim, a)} ${first.how} in the ${placeName(sim, a.x, a.y)}.`, placeOf(a));
+    return;
+  }
   if (oldest) st.age = days;
   if (many) st.line = line;
   if (toldKilled(sim, a.id)) return;
   const who = t ? `${a.name}, founder of ${theTribe(t)},` : named(sim, a);
-  const age = days > 0 ? ` at ${daysText(days * dl, dl)}` : '';
+  const age = days > 0 ? ` at ${a.deathCause === 'old_age' ? '' : 'the age of '}${daysText(days * dl, dl)}` : '';
   let left = '';
   if (line >= BEATS.founderLine) left = ` ${line} living descendants.`;
   else if (t) left = ` The tribe has ${count(sim.state.agents.filter((o) => o.alive && o.tribeId === t.id).length, 'member')}.`; // (t.members still counts the dead of this moment)
-  sim.log(t ? 'tribe' : 'record', 'info', `${who} ${CAUSE_WORDS[a.deathCause].one}${age}${oldest ? ', older than any creature before' : ''}.${left}`, { ...placeOf(a), ...(t ? { tribeId: t.id } : {}) });
+  sim.log(t ? 'tribe' : 'record', 'info', `${first ? `${first.head}: ` : ''}${who} ${CAUSE_WORDS[a.deathCause].one}${age}${oldest ? ', older than any creature before' : ''}.${left}`, { ...placeOf(a), ...(t ? { tribeId: t.id } : {}) });
 }
 
 /** True when an entry of this very moment says already that the creature was killed: it is the last one named there. */

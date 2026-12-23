@@ -29,9 +29,8 @@ const MAX_GAP = 120;
 /** Fights closer together than this (world units) share a mark. */
 const FIGHT_CELL = 22;
 
-const C_BIRTH = '#cfe8ab';
-const C_DEATH = '#d2cdc0';
-const C_FIGHT = '#ee7a60';
+/** Colors of the marks (the Map key shows the same). */
+export const LIFE_COLORS = { birth: '#cfe8ab', death: '#d2cdc0', fight: '#ee7a60' };
 const C_PING = '#f0c364';
 
 type Kind = 'birth' | 'death' | 'fight';
@@ -162,20 +161,20 @@ export class LifeMarks {
       const r = Math.max(m.r, MIN_DOT_PX * px);
       if (m.kind === 'birth') {
         ctx.globalAlpha = u < 0.5 ? 1 : 2 - 2 * u;
-        ring(ctx, m.x, m.y, r + (still ? 5 : 2 + 7 * ease) * px, C_BIRTH, 1.6, px);
+        ring(ctx, m.x, m.y, r + (still ? 5 : 2 + 7 * ease) * px, LIFE_COLORS.birth, 1.6, px);
       } else if (m.kind === 'death') {
         const a = u < 0.3 ? 1 : (1 - u) / 0.7;
         // up close a full disc would be as loud as a living creature: only a trace of it stays
         ctx.globalAlpha = z < DETAIL_ZOOM ? a : a * 0.35;
         ctx.beginPath();
         ctx.arc(m.x, m.y, r, 0, TAU);
-        ctx.fillStyle = C_DEATH;
+        ctx.fillStyle = LIFE_COLORS.death;
         ctx.fill();
         ctx.lineWidth = 1.1 * px;
         ctx.strokeStyle = PAL.ink;
         ctx.stroke();
         ctx.globalAlpha = a;
-        ring(ctx, m.x, m.y, r + (still ? 4 : 8 - 6.5 * ease) * px, C_DEATH, 1.2, px);
+        ring(ctx, m.x, m.y, r + (still ? 4 : 8 - 6.5 * ease) * px, LIFE_COLORS.death, 1.2, px);
       } else if (z < DETAIL_ZOOM) {
         // up close every attacker has this mark beside it (AgentPainter.drawGlyphs)
         ctx.globalAlpha = Math.min(1, (m.t1 - time) / 250);
@@ -189,7 +188,7 @@ export class LifeMarks {
         ctx.strokeStyle = PAL.ink;
         ctx.lineWidth = 4.2 * px;
         ctx.stroke();
-        ctx.strokeStyle = C_FIGHT;
+        ctx.strokeStyle = LIFE_COLORS.fight;
         ctx.lineWidth = 2 * px;
         ctx.stroke();
       }
