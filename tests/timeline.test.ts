@@ -227,6 +227,7 @@ describe('the words of the timeline', () => {
     is('Broukthei of the Boatmurdered was killed by you.', 'Broukthei of the Boatmurdered was killed by you');
     is('Added 5 creatures, founding the Teisani.', 'you added 5 creatures, founding the Teisani');
     is('Meteor strike in the north: 5 killed, 3 injured.', 'the meteor strike in the north: 5 killed, 3 injured');
+    is('The Edenites have died out after 1.2 days.', 'the Edenites died out after 1.2 days');
     is('Epidemic spreading: 30 infected.', 'the epidemic spread: 30 infected');
     is('Settings changed: food growth 1.2.', 'the settings changed: food growth 1.2');
     is('Day 5: plants bloom across the center of the island.', 'plants bloom across the center of the island');
