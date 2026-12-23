@@ -1,18 +1,21 @@
 /**
- * Agent tab (OWNER: UI panels). The DOM is built once per selected id; afterwards text, bars and keyed
- * lists are updated in place (throttled). A dead agent keeps its last snapshot (with the cause of death);
- * an id known only from the lineage registry shows its lineage record.
+ * Creature tab (OWNER: people). The DOM is built once per selected id; afterwards text, bars and keyed lists are
+ * updated in place (throttled). A dead creature is told from what was kept of it (story.ts).
  *
- * Reading order: who it is, what it is doing now and its needs, why (the options it weighed), the agents it
- * knows and its family; genes, skills and its life story are folded.
+ * Reading order: who it is, what it is doing now and its needs, its life story from birth, its family; why it
+ * does what it does, its friends and enemies, genes and skills are folded.
  */
 import './analytics.css';
 import { keyboardIn, redrawn, usingPointer } from './a11y';
-import { forPointer, isCoarsePointer } from './dom';
+import { icon } from './dom';
+import { isFavorite } from './favorites';
+import type { Query } from './find';
+import { createFinder } from './finder';
 import type { MineButton } from './mytribeview';
 import type { Simulation } from '../sim/simulation';
-import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type LineageRecord, type Relationship, type Traits } from '../sim/types';
-import { ACTION_LABELS, OPTION_LABELS, GENE_DESCRIPTIONS, GENE_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, plainText } from './analytics';
+import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type Relationship, type Traits } from '../sim/types';
+import { ACTION_LABELS, OPTION_LABELS, GENE_DESCRIPTIONS, GENE_LABELS, ROLE_LABELS, clockOfTick, plainText } from './analytics';
+import { creatureStory, storyPerson, type CreatureStory, type StoryEntry, type StoryPerson } from './story';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 import { REPRO, mateFoodThreshold, rangeFoodThreshold } from '../sim/genetics';
 import { localFoodFraction } from '../sim/ecology';
@@ -38,6 +41,10 @@ export interface InspectorHandlers {
   onBoost(id: number): void; // enqueue boostAgent
   /** Move the camera to this agent without following it (optional). */
   onShowOnMap?(id: number): void;
+  /** Mark it as a favorite, or take the mark away. */
+  onFavorite(id: number, on: boolean): void;
+  /** `from` is dead: go on with `to`, its child or a later descendant. */
+  onGoOn(from: number, to: number): void;
   /** A button did something to the creature: keyboard focus may go to the map, where that can be seen. */
   onActed?(): void;
   /** The button that makes the creature's tribe the user's own (mytribeview.ts). */
@@ -49,6 +56,10 @@ export interface Inspector {
   update(sim: Simulation, selectedId: number, force?: boolean): void;
   /** The creature the camera follows (-1: none), for the Follow button. */
   setFollowed(id: number): void;
+  /** Show the creature that is selected, also when the list of creatures is open. */
+  showSelected(): void;
+  /** Open the list of creatures, with this asked for (finder.ts), or as it was left. */
+  openList(q?: Partial<Query>): void;
 }
 
 /** What the agent is doing, as one short sentence ("Fighting Ada Brook."). Pure; also used by the map's hover card. */
@@ -225,141 +236,132 @@ const days = (ticks: number, dl: number): string => {
   return `${d.toFixed(1)} ${d.toFixed(1) === '1.0' ? 'day' : 'days'}`;
 };
 
-// ------------------------------------------------------------------ lineage helpers
-
-interface PersonRef {
-  id: AgentId;
-  name: string;
-  alive: boolean;
-  known: boolean;
+/** A stretch of time to come: "7 hours" within a day, "2.3 days" beyond. */
+function span(ticks: number, dl: number): string {
+  const hours = Math.max(1, Math.round((ticks / dl) * 24));
+  return hours < 24 ? `${hours} ${hours === 1 ? 'hour' : 'hours'}` : days(ticks, dl);
 }
 
-function personRef(sim: Simulation, id: AgentId): PersonRef {
-  const a = sim.getAgent(id);
-  if (a) return { id, name: a.name, alive: true, known: true };
-  const rec = sim.lineageById.get(id);
-  if (rec) return { id, name: rec.name, alive: false, known: true };
-  return { id, name: `Creature ${id}`, alive: false, known: false };
+/** How ill it is, and for how long. The virulence of the strain is what drains its health. */
+function illness(a: Agent, dl: number): string {
+  const how = a.virulence < 0.35 ? 'mildly' : a.virulence < 0.65 ? 'badly' : 'dangerously';
+  return `It is ${how} ill (virulence ${Math.round(a.virulence * 100)}%) for another ${span(a.infection, dl)}.`;
 }
 
-function parentsOf(sim: Simulation, id: AgentId): [AgentId, AgentId] | null {
-  const a = sim.getAgent(id);
-  if (a) return a.parents;
-  const rec = sim.lineageById.get(id);
-  return rec ? rec.parents : null;
+/** After more lines were shown: the keyboard goes on at the first of them. */
+function focusFrom(list: HTMLElement, at: number): void {
+  const li = list.children[at] as HTMLElement | undefined;
+  if (!li) return;
+  li.tabIndex = -1;
+  li.focus();
 }
-
-/** parent id to child ids, built from the lineage registry (cached by the caller). */
-function buildChildIndex(sim: Simulation): Map<AgentId, AgentId[]> {
-  const idx = new Map<AgentId, AgentId[]>();
-  for (const rec of sim.state.lineage) {
-    for (const p of rec.parents) {
-      if (p === NONE) continue;
-      let arr = idx.get(p);
-      if (!arr) idx.set(p, (arr = []));
-      if (!arr.includes(rec.id)) arr.push(rec.id);
-    }
-  }
-  return idx;
-}
-
-function countDescendants(sim: Simulation, idx: Map<AgentId, AgentId[]>, root: AgentId): { living: number; total: number } {
-  const seen = new Set<AgentId>([root]);
-  const stack = [root];
-  let living = 0;
-  let total = 0;
-  while (stack.length) {
-    const id = stack.pop()!;
-    const kids = idx.get(id);
-    if (!kids) continue;
-    for (const k of kids) {
-      if (seen.has(k)) continue;
-      seen.add(k);
-      total++;
-      if (sim.getAgent(k)) living++;
-      stack.push(k);
-    }
-  }
-  return { living, total };
-}
-
-const CAUSE_PHRASE: Record<string, string> = {
-  starvation: 'of starvation',
-  old_age: 'of old age',
-  combat: 'in a fight',
-  disease: 'of disease',
-  disaster: 'in a disaster',
-};
 
 // ------------------------------------------------------------------ inspector
 
 interface View {
   id: AgentId;
   root: HTMLElement;
-  refresh(sim: Simulation, a: Agent | null, rec: LineageRecord | null, force: boolean): void;
+  /** `a` is null once it is dead; the story tells both. */
+  refresh(sim: Simulation, a: Agent | null, story: CreatureStory, force: boolean): void;
   /** Make the Follow button say whether the camera follows this creature. */
   showFollow(): void;
 }
 
+/** A longer life story shows its beginning and its latest days first, with a button for the days between. */
+const STORY_SHOWN = 14;
+const STORY_START = 3;
+
 export function createInspector(container: HTMLElement, handlers: InspectorHandlers): Inspector {
   container.textContent = '';
   container.classList.add('insp-root');
-  const empty = h('div', 'insp-empty');
-  empty.append(h('p', '', forPointer(isCoarsePointer() ? 'Click a creature on the map to see what it is doing and why.' : 'Click a creature on the map, or press N, to see what it is doing and why.')));
-  container.append(empty);
+
+  // the list of creatures: open when nobody is selected, and on request
+  let selected: AgentId = NONE;
+  let listing = false;
+  let listScroll = 0;
+  const finder = createFinder({
+    open: (id) => {
+      listing = false;
+      handlers.onSelect(id);
+      if (sim?.getAgent(id)) handlers.onShowOnMap?.(id);
+    },
+    back: () => {
+      listing = false;
+      if (sim) update(sim, selected, true);
+    },
+  });
+  finder.el.hidden = true;
+  container.append(finder.el);
+  const openList = (q?: Partial<Query>): void => {
+    listing = true;
+    if (q) {
+      listScroll = 0;
+      finder.show(q);
+    }
+    if (sim) update(sim, selected, true);
+  };
 
   let sim: Simulation | null = null;
   let view: View | null = null;
-  let lastAgent: Agent | null = null; // snapshot kept after death
   let lastTick = -1;
   let lastTime = 0;
   let followed: AgentId = NONE;
-  let childIdx: Map<AgentId, AgentId[]> | null = null;
-  let childIdxTick = -1;
-  let desc = { living: 0, total: 0, tick: -1, id: NONE as AgentId };
 
-  const getChildIndex = (s: Simulation) => {
-    if (!childIdx || s.state.tick - childIdxTick >= 120 || s.state.tick < childIdxTick) {
-      childIdx = buildChildIndex(s);
-      childIdxTick = s.state.tick;
-    }
-    return childIdx;
-  };
-  const descendants = (s: Simulation, id: AgentId) => {
-    if (desc.id !== id || s.state.tick - desc.tick >= 120 || s.state.tick < desc.tick) {
-      const r = countDescendants(s, getChildIndex(s), id);
-      desc = { ...r, tick: s.state.tick, id };
-    }
-    return desc;
-  };
-
-  const pick = (p: PersonRef) => {
+  const pick = (p: StoryPerson) => {
     handlers.onSelect(p.id);
     if (p.alive) handlers.onShowOnMap?.(p.id);
   };
 
-  /** Clickable name (a living agent or a recorded dead one can be selected). */
-  const personEl = (p: PersonRef, tip?: string): HTMLElement => {
+  /** A name that opens the creature, alive or dead. In a list the dead are marked with a word, in a sentence they are not. */
+  const personEl = (p: StoryPerson, inSentence = false, tip?: string): HTMLElement => {
     const el = h(p.known ? 'button' : 'span', `insp-person${p.alive ? '' : ' insp-dead'}`);
     if (el instanceof HTMLButtonElement) {
       el.type = 'button';
       el.addEventListener('click', () => pick(p));
-      el.dataset.tip = tip ?? (p.alive ? `Select ${p.name} and show it on the map` : `${p.name} is dead. Select to see its record.`);
+      el.dataset.tip = tip ?? (p.fate ? `${p.name}, ${p.fate}` : p.name);
     }
-    el.textContent = p.alive ? p.name : `${p.name} (dead)`;
+    el.textContent = p.alive || inSentence ? p.name : `${p.name} (dead)`;
     return el;
   };
 
-  /** A labelled row of names, at most `max` shown. */
-  const nameRow = (host: HTMLElement, label: string, people: { ref: PersonRef; tip?: string }[], emptyText: string, extra = '', max = 6) => redrawn(host, () => {
+  /** One line of the life story: the day (its clock time is a tooltip) and a sentence with names to open. */
+  const storyLine = (s: Simulation, e: StoryEntry): HTMLElement => {
+    const li = h('li', `insp-story-${e.kind}${e.byYou ? ' insp-by-you' : ''}`);
+    const when = h('span', 'insp-story-when');
+    when.dataset.tip = clockOfTick(s, e.tick);
+    const line = h('span', 'insp-story-text');
+    e.parts.forEach((p, i) => {
+      const before = i > 0 && e.parts[i - 1].who ? /^[.,:]/.exec(p.text)?.[0].length ?? 0 : 0;
+      if (!p.who) return line.append(p.text.slice(before));
+      // the comma or full stop after a name never starts a new line
+      const after = /^[.,:]/.exec(e.parts[i + 1]?.text ?? '')?.[0];
+      if (after) line.append(h('span', 'insp-nowrap'));
+      (after ? (line.lastChild as HTMLElement) : line).append(personEl(p.who, true), after ?? '');
+    });
+    if (e.then) line.append(' ', h('span', 'insp-story-then', e.then));
+    li.append(when, line);
+    return li;
+  };
+
+  /** A labelled row of names, at most `max` shown until the rest is asked for. */
+  const nameRow = (host: HTMLElement, label: string, people: { ref: StoryPerson; tip?: string }[], emptyText: string, extra = '', max = 6): void => redrawn(host, () => {
     host.textContent = '';
     host.append(h('span', 'insp-row-label', label));
     const list = h('span', 'insp-names');
-    if (!people.length) list.append(h('span', 'insp-muted', emptyText));
-    for (const p of people.slice(0, max)) list.append(personEl(p.ref, p.tip));
-    const more = people.length > max ? `and ${people.length - max} more` : '';
-    const tail = [more, extra].filter(Boolean).join(', ');
-    if (tail) list.append(h('span', 'insp-muted', tail));
+    if (!people.length && emptyText) list.append(h('span', 'insp-muted', emptyText));
+    const all = host.dataset.all === '1' || people.length <= max + 1;
+    for (const p of all ? people : people.slice(0, max)) list.append(personEl(p.ref, false, p.tip));
+    if (!all) {
+      const more = h('button', 'insp-more', `${people.length - max} more`);
+      more.type = 'button';
+      more.setAttribute('aria-label', `Show ${people.length - max} more: ${label.toLowerCase()}`);
+      more.addEventListener('click', () => {
+        host.dataset.all = '1';
+        nameRow(host, label, people, emptyText, extra, max);
+      });
+      list.append(more);
+    }
+    if (extra) list.append(h('span', 'insp-muted', extra));
     host.append(list);
   });
 
@@ -373,14 +375,25 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     const name = h('h2', 'insp-name');
     name.tabIndex = -1; // takes the keyboard focus when the panel turns to another creature
     const badge = h('span', 'insp-badge', 'Dead');
-    nameLine.append(name, badge);
+    const bFav = h('button', 'insp-fav');
+    bFav.type = 'button';
+    const favWord = h('span', '', 'Favorite');
+    bFav.append(icon('star', 15), favWord);
+    bFav.addEventListener('click', () => handlers.onFavorite(id, bFav.getAttribute('aria-pressed') !== 'true'));
+    nameLine.append(name, badge, bFav);
     const meta1 = h('div', 'insp-meta');
     const sw = h('i', 'insp-swatch');
     const tribeName = h('span', 'insp-tribe');
     const mine = handlers.mineButton?.();
     meta1.append(sw, tribeName, ...(mine ? [mine.el] : []));
-    const meta2 = h('div', 'insp-meta insp-meta-2');
-    head.append(nameLine, meta1, meta2);
+    const meta2 = h('span', 'insp-meta-2');
+    const bFind = h('button', 'insp-find', 'Find another');
+    bFind.type = 'button';
+    bFind.dataset.tip = 'The list of all creatures: search by name, filter and sort';
+    bFind.addEventListener('click', () => openList());
+    const meta2Line = h('div', 'insp-meta insp-meta-line');
+    meta2Line.append(meta2, bFind);
+    head.append(nameLine, meta1, meta2Line);
     root.append(head);
 
     const deathLine = h('p', 'insp-death');
@@ -413,6 +426,14 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     actGroup.append(bBoost, bKill);
     btns.append(bFollow, bShow, actGroup);
     root.append(btns);
+    // of the dead only their children can still be followed
+    const afterwards = h('div', 'insp-btns');
+    const bGoOn = h('button', 'insp-btn insp-btn-primary');
+    bGoOn.type = 'button';
+    let heir: AgentId = NONE;
+    bGoOn.addEventListener('click', () => handlers.onGoOn(id, heir));
+    afterwards.append(bGoOn);
+    root.append(afterwards);
 
     // ---------------------------------------------------------------- now
     const nowB = block(root, 'Now');
@@ -436,8 +457,38 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       'To breed, a creature must be an adult and not too old, past the rest after its last birth, well fed (how full depends on its fertility gene), rested and healthy, with a willing partner nearby.';
     nowB.append(disease, repro, navLine);
 
-    // ---------------------------------------------------------------- why
-    const whyB = block(root, 'Why');
+    // ---------------------------------------------------------------- life story and family
+    const storyB = block(root, 'Life story');
+    const storyList = h('ol', 'insp-story');
+    storyB.append(storyList);
+    const storyCache = new Map<string | number, HTMLElement>();
+    const storyMore = h('button', 'insp-more');
+    storyMore.type = 'button';
+    const storyMoreRow = h('li', 'insp-story-more');
+    storyMoreRow.append(storyMore);
+    let wholeStory = false;
+    storyMore.addEventListener('click', () => {
+      wholeStory = true;
+      const at = STORY_START; // the first of the lines that were left out
+      const byKey = document.activeElement === storyMore;
+      if (sim) update(sim, id, true);
+      if (byKey) focusFrom(storyList, at);
+    });
+    const storyGap = h('p', 'insp-explain', 'Only births, deaths and family are on record for this creature. Its own days were not kept.');
+    storyB.append(storyGap);
+
+    const famB = block(root, 'Family');
+    const famParents = h('div', 'insp-row');
+    const famGrand = h('div', 'insp-row');
+    const famSibs = h('div', 'insp-row');
+    const famKids = h('div', 'insp-row');
+    const famGrandkids = h('div', 'insp-row');
+    const famDesc = h('div', 'insp-row');
+    famB.append(famParents, famGrand, famSibs, famKids, famGrandkids, famDesc);
+    let famKey = '';
+
+    // ---------------------------------------------------------------- folded: why, ties, genes, skills
+    const whyB = folded(root, 'Why it does this');
     const whySec = whyB.parentElement as HTMLElement;
     whyB.append(h('p', 'insp-explain', 'How much each option appealed to it at its last decision. The longest bar won.'));
     const utilList = h('div', 'insp-utils');
@@ -449,8 +500,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     whyB.append(utilEmpty);
     const utilCache = new Map<string | number, HTMLElement>();
 
-    // ---------------------------------------------------------------- relationships
-    const relB = block(root, 'Relationships');
+    const relB = folded(root, 'Friends and enemies');
     const relSec = relB.parentElement as HTMLElement;
     const relFriends = h('div', 'insp-row');
     const relEnemies = h('div', 'insp-row');
@@ -458,17 +508,6 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     relB.append(relFriends, relEnemies, relOthers);
     let relKey = '';
 
-    // ---------------------------------------------------------------- family
-    const famB = block(root, 'Family');
-    const famParents = h('div', 'insp-row');
-    const famGrand = h('div', 'insp-row');
-    const famSibs = h('div', 'insp-row');
-    const famKids = h('div', 'insp-row');
-    const famDesc = h('div', 'insp-row');
-    famB.append(famParents, famGrand, famSibs, famKids, famDesc);
-    let famKey = '';
-
-    // ---------------------------------------------------------------- folded details
     const traitSec = folded(root, 'Genes');
     traitSec.append(h('p', 'insp-explain', 'Each gene is a value from 0 to 1 (the bar and the number). Below it, what that value means for this body.'));
     const traitTable = h('div', 'insp-traits');
@@ -504,62 +543,64 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       statCells[k] = dd;
     }
 
-    const histSec = folded(root, 'Life story');
-    const histList = h('ol', 'insp-hist');
-    histSec.append(histList);
-    const histCache = new Map<string | number, HTMLElement>();
-
-    function refresh(s2: Simulation, a: Agent | null, rec: LineageRecord | null, force: boolean): void {
+    function refresh(s2: Simulation, a: Agent | null, story: CreatureStory, force: boolean): void {
       const dl = dayLen();
-      const alive = !!a && a.alive;
-      const nm = a ? a.name : rec ? rec.name : `Creature ${id}`;
-      const gen = a ? a.generation : rec ? rec.generation : 0;
-      const hue = a ? a.traits.hue : rec ? rec.hue : 0;
-      const tribeId = a ? a.tribeId : rec ? rec.tribeId : NONE;
-      setText(name, nm);
+      const alive = !!a;
+      setText(name, story.name);
       badge.hidden = alive;
-      const tribe = s2.getTribe(tribeId);
+      const fav = String(isFavorite(s2, id));
+      if (bFav.getAttribute('aria-pressed') !== fav) {
+        bFav.setAttribute('aria-pressed', fav);
+        bFav.dataset.tip = fav === 'true'
+          ? 'One of your favorites. Click to take the star away.'
+          : 'Mark it as a favorite: it gets a star on the map, stands first in the list of creatures, and you are told what happens to it';
+      }
+      const tribe = story.tribe;
       if (tribe) paintTribeSwatch(sw, tribe.hue);
-      else paintLonerSwatch(sw, hue);
-      setText(tribeName, tribe ? tribe.name + (tribe.extinctTick !== -1 ? ' (died out)' : '') : 'No tribe');
-      mine?.update(tribe);
-      tribeName.dataset.tip = tribe ? `${tribe.name}: ${tribe.members} members` : 'Not a member of any tribe';
-      const role = a ? a.role : 'none';
-      const birth = a ? a.birthTick : rec ? rec.birthTick : 0;
-      const deathTick = a ? a.deathTick : rec ? rec.deathTick : -1;
-      const ageTicks = a ? a.age : (deathTick >= 0 ? deathTick : s2.state.tick) - birth;
-      const adult = a ? a.age >= a.traits.maturityAge : true;
-      const roleText = a && role !== 'none' ? `${ROLE_LABELS[role]}, ` : '';
-      const ageText = `${days(ageTicks, dl)} old${a && !adult ? ', not yet adult' : ''}, generation ${gen}`;
-      setText(meta2, roleText ? roleText + ageText : ageText[0].toUpperCase() + ageText.slice(1));
-      const roleTip = a && role !== 'none' ? ROLE_HELP[role] ?? '' : '';
+      else paintLonerSwatch(sw, story.hue);
+      mine?.update(tribe ? s2.getTribe(tribe.id) : undefined);
+      setText(tribeName, tribe ? tribe.name + (tribe.diedOut ? ' (died out)' : '') : 'No tribe');
+      const members = tribe ? (s2.getTribe(tribe.id)?.members ?? 0) : 0;
+      tribeName.dataset.tip = tribe ? `${tribe.name}: ${members} ${members === 1 ? 'member' : 'members'}` : 'Not a member of any tribe';
+      const about = [
+        story.role === 'none' ? '' : ROLE_LABELS[story.role],
+        alive ? story.age : '', // of the dead the line below says it
+        a && a.age < a.traits.maturityAge ? 'not yet grown up' : '',
+        `generation ${story.generation}`,
+      ].filter(Boolean).join(', ');
+      setText(meta2, about[0].toUpperCase() + about.slice(1));
+      const roleTip = ROLE_HELP[story.role] ?? '';
       if ((meta2.dataset.tip ?? '') !== roleTip) {
         if (roleTip) meta2.dataset.tip = roleTip;
         else delete meta2.dataset.tip;
       }
-
-      // death line
-      const cause = a ? a.deathCause : rec ? rec.deathCause : null;
       deathLine.hidden = alive;
-      if (!alive) {
-        const day = deathTick >= 0 ? dayOfTick(s2, deathTick) : NaN;
-        const on = Number.isFinite(day) ? ` on day ${day}` : '';
-        if (cause === 'removed') setText(deathLine, `Removed by you${on}, aged ${days(ageTicks, dl)}.`);
-        else if (cause === 'smitten') setText(deathLine, `Smitten by you${on}, aged ${days(ageTicks, dl)}.`);
-        else setText(deathLine, `Died${on}${cause ? ` ${CAUSE_PHRASE[cause] ?? ''}` : ''}, aged ${days(ageTicks, dl)}.`);
+      setText(deathLine, story.death);
+      // the keyboard stays in the panel when the button it was on goes away with the life it belonged to
+      const lostFocus = !alive && !btns.hidden && btns.contains(document.activeElement);
+      btns.hidden = !alive;
+      afterwards.hidden = alive || !story.heir;
+      if (!afterwards.hidden && story.heir) {
+        heir = story.heir.id;
+        setText(bGoOn, `Go on with ${story.heir.name}`);
+        const child = story.children.some((c) => c.id === heir);
+        bGoOn.dataset.tip = `${story.heir.name}, ${story.heir.fate}, is ${child ? 'its youngest living child' : 'a living descendant'}. Follow it${fav === 'true' ? ', and make it a favorite' : ''}.`;
       }
-      for (const b of [bFollow, bShow, bBoost, bKill]) b.disabled = !alive;
+      if (lostFocus) (afterwards.hidden ? bFav : bGoOn).focus();
 
-      // sections that need a full agent snapshot (what it is doing and why only while it lives)
-      nowSec.hidden = !a || !alive;
-      whySec.hidden = !a || !alive;
-      relSec.hidden = !a;
-      for (const sec of [traitSec, skillSec, histSec]) (sec.parentElement as HTMLElement).hidden = !a;
+      // what it is doing and why, only while it lives
+      nowSec.hidden = !alive;
+      whySec.hidden = !alive;
       if (a) {
         const tr = a.traits;
-        setText(doing, alive ? describeAction(s2, a) : 'Dead.');
-        setText(thought, alive && a.thought ? plainText(a.thought) : '');
-        thought.hidden = !alive || !a.thought;
+        const does = describeAction(s2, a);
+        setText(doing, does);
+        // the thought says why; what it does is said just above ("…, resting")
+        let why = plainText(a.thought ?? '');
+        const again = `, ${does.slice(0, -1).toLowerCase()}`;
+        if (why.toLowerCase().endsWith(again)) why = why.slice(0, -again.length);
+        setText(thought, why);
+        thought.hidden = !why;
 
         setMeter(mHealth, a.health / tr.maxHealth, `${Math.round(a.health)} of ${Math.round(tr.maxHealth)}`);
         const hunger = 1 - a.food / tr.maxFood;
@@ -569,38 +610,30 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
         const carryMax = carryCapacity(a) || tr.maxFood;
         setMeter(mCarried, carryMax > 0 ? a.carried / carryMax : 0, a.carried >= 0.5 ? `${Math.round(a.carried)} food` : 'nothing');
         const fear = a.fear ?? 0;
-        mFear.root.hidden = !(alive && fear > 0.15);
+        mFear.root.hidden = !(fear > 0.15);
         if (!mFear.root.hidden) setMeter(mFear, fear, `${Math.round(fear * 100)}%`);
 
-        let st: string;
-        let cls = '';
-        if (a.infection > 0) {
-          st = `Ill: strain virulence ${Math.round(a.virulence * 100)}%, ${days(a.infection, dl)} left.`;
-          cls = 'insp-status-bad';
-        } else if (a.immuneTicks > 0) {
-          st = `Immune after an illness for ${days(a.immuneTicks, dl)} more.`;
-          cls = 'insp-status-good';
-        } else st = 'Not ill.';
-        st += ` Disease resistance ${Math.round(tr.immunity * 100)}%.`;
+        const st = a.infection > 0 ? illness(a, dl) : a.immuneTicks > 0 ? `Cannot fall ill for another ${span(a.immuneTicks, dl)}, after an illness.` : '';
         setText(disease, st);
-        disease.className = `insp-status ${cls}`;
+        disease.hidden = !st;
+        disease.className = `insp-status${a.infection > 0 ? ' insp-status-bad' : ''}`;
 
-        // reproductive status (mirrors genetics.isFertile, with the first unmet condition spelled out)
+        // may it have a child now? (mirrors genetics.isFertile, with the first unmet condition spelled out)
         let rs: string;
         let rcls = '';
-        if (a.age < tr.maturityAge) rs = `Not yet adult: grown up in ${days(tr.maturityAge - a.age, dl)}.`;
-        else if (a.age >= REPRO.maxAgeFrac * tr.longevity) rs = 'Too old to breed.';
-        else if (a.reproCooldown > 0) rs = `Resting after a birth: fertile again in ${days(a.reproCooldown, dl)}.`;
-        else if (a.food < mateFoodThreshold(tr) * tr.maxFood) rs = `Not fertile: needs a stomach ${Math.round(mateFoodThreshold(tr) * 100)}% full to breed.`;
-        else if (a.energy <= REPRO.minEnergy) rs = 'Not fertile: too tired.';
-        else if (a.health < REPRO.minHealthFrac * tr.maxHealth) rs = 'Not fertile: too injured or sick.';
+        if (a.age < tr.maturityAge) rs = `Still a child, grown up in ${span(tr.maturityAge - a.age, dl)}.`;
+        else if (a.age >= REPRO.maxAgeFrac * tr.longevity) rs = 'Too old to have children.';
+        else if (a.reproCooldown > 0) rs = `Resting after a birth, ready for another child in ${span(a.reproCooldown, dl)}.`;
+        else if (a.food < mateFoodThreshold(tr) * tr.maxFood) rs = `Too hungry to have a child: its stomach must be ${Math.round(mateFoodThreshold(tr) * 100)}% full.`;
+        else if (a.energy <= REPRO.minEnergy) rs = 'Too tired to have a child.';
+        else if (a.health < REPRO.minHealthFrac * tr.maxHealth) rs = 'Too weak to have a child.';
         else {
           // canMate also needs a lush home range around the couple (grazed-down land stops births)
           const range = localFoodFraction(s2, a.x, a.y, REPRO.rangeTiles, REPRO.rangeStride);
           const need = rangeFoodThreshold(tr);
-          if (range < need) rs = `Fertile, but the land around is grazed down (${Math.round(range * 100)}% food, needs ${Math.round(need * 100)}%).`;
+          if (range < need) rs = `Ready to have a child, but the land around is grazed down (${Math.round(range * 100)}% food, needs ${Math.round(need * 100)}%).`;
           else {
-            rs = 'Fertile and ready to mate.';
+            rs = 'Ready to have a child.';
             rcls = 'insp-status-good';
           }
         }
@@ -620,7 +653,6 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
         const moving = a.vx !== 0 || a.vy !== 0;
         if (rt && rt.wait) parts.push('Working out a route.');
         else if (rt && !rt.fail && rt.pts.length > 0 && moving) {
-          const left = Math.max(0, (rt.pts.length - rt.i) / 2);
           let len = 0;
           let px = a.x;
           let py = a.y;
@@ -629,7 +661,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
             px = rt.pts[k];
             py = rt.pts[k + 1];
           }
-          parts.push(`Following a route around water or walls: ${left} ${left === 1 ? 'waypoint' : 'waypoints'}, about ${Math.round(len)} units to go.`);
+          parts.push(`Walking around water or walls, about ${Math.round(len)} units to go.`);
         } else if (rt && rt.fail) parts.push('There is no way there on foot right now; it will look again.');
         const nav = parts.join(' ');
         setText(navLine, nav);
@@ -657,54 +689,102 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
             setWidth(row.children[1].firstChild as HTMLElement, umax > 0 ? u[1] / umax : 0);
             setText(row.children[2] as HTMLElement, appealWord(umax > 0 ? u[1] / umax : 0));
             row.dataset.tip = `Score ${u[1].toFixed(2)}; the highest score wins.`;
-            row.classList.toggle('insp-on', alive && u[0] === a.action);
+            row.classList.toggle('insp-on', u[0] === a.action);
           },
         );
         utilEmpty.hidden = utils.length > 0;
-        utilNote.hidden = !alive || !utils.length || utils[0][0] === a.action;
+        utilNote.hidden = !utils.length || utils[0][0] === a.action;
 
-        // relationships (rebuilt only when the people or their groups change)
-        const rels = [...a.relationships];
-        const friends = rels.filter((r) => r.affinity >= SOCIAL_TUNING.friend && !r.kin).sort((x, y) => y.affinity - x.affinity);
-        const enemies = rels.filter((r) => r.affinity <= SOCIAL_TUNING.grudge).sort((x, y) => x.affinity - y.affinity);
-        const others = rels
-          .filter((r) => r.affinity < SOCIAL_TUNING.friend && r.affinity > SOCIAL_TUNING.grudge)
-          .sort((x, y) => Math.abs(y.affinity) - Math.abs(x.affinity));
-        const refOf = (r: Relationship) => {
-          const p = personRef(s2, r.id);
-          const kin = r.kin === 1 ? ' Parent or child.' : r.kin === 2 ? ' Sibling.' : '';
-          const aff = `${r.affinity >= 0 ? '+' : ''}${r.affinity.toFixed(2)}`;
-          const meet = `${r.interactions} ${r.interactions === 1 ? 'meeting' : 'meetings'}`;
-          return { ref: p, tip: `Affinity ${aff} after ${meet}.${kin}${p.alive ? ' Click to select.' : ' Dead.'}` };
+      }
+
+      // its life from birth on, every day named once
+      const all = story.entries;
+      const cut = wholeStory || all.length <= STORY_SHOWN + 2 ? 0 : all.length - STORY_SHOWN;
+      const shown: (StoryEntry | null)[] = cut ? [...all.slice(0, STORY_START), null, ...all.slice(STORY_START + cut)] : all;
+      if (cut) setText(storyMore, `Show ${cut} more from the days between`);
+      let day = -1;
+      syncList(
+        storyList,
+        storyCache,
+        shown,
+        (e) => (e ? `${e.tick}|${e.kind}|${e.text}|${e.then ?? ''}` : 'more'),
+        (e) => (e ? storyLine(s2, e) : storyMoreRow),
+        (li, e) => {
+          if (!e) return;
+          setText(li.firstElementChild as HTMLElement, e.day === day ? '' : `Day ${e.day}`);
+          li.classList.toggle('insp-story-day', e.day !== day);
+          day = e.day;
+          const people = e.parts.filter((p) => p.who);
+          li.querySelectorAll<HTMLElement>('button.insp-person').forEach((b, i) => {
+            const who = people[i]?.who;
+            if (who?.fate) b.dataset.tip = `${who.name}, ${who.fate}`;
+          });
+        },
+      );
+      storyGap.hidden = story.complete;
+
+      // family (rebuilt only when somebody was born or died)
+      const ids = (list: StoryPerson[]): string => list.map((p) => `${p.id}${p.alive ? '' : 'd'}`).join(',');
+      const { living, total } = story.descendants;
+      const fk = [story.parents, story.grandparents, story.siblings, story.children, story.grandchildren].map(ids).concat(`${story.childCount}`, `${living}/${total}`).join('|');
+      if (force || fk !== famKey) {
+        famKey = fk;
+        const row = (host: HTMLElement, label: string, people: StoryPerson[], none: string, extra = '', max = 6): void => {
+          host.hidden = !people.length && !none;
+          if (!host.hidden) nameRow(host, label, people.map((ref) => ({ ref })), none, extra, max);
         };
-        const rk = [friends, enemies, others].map((g) => g.map((r) => `${r.id}${personRef(s2, r.id).alive ? 1 : 0}`).join(',')).join('|');
-        if (force || rk !== relKey) {
-          relKey = rk;
-          nameRow(relFriends, 'Friends', friends.map(refOf), 'None');
-          nameRow(relEnemies, 'Enemies', enemies.map(refOf), 'None');
-          nameRow(relOthers, 'Knows', others.map(refOf), 'Nobody else yet');
+        row(famParents, 'Parents', story.parents, story.founder ? (story.born <= 0 ? 'None, it was here from the start' : 'None, it was brought in later') : 'Unknown');
+        row(famGrand, 'Grandparents', story.grandparents, '');
+        row(famSibs, 'Siblings', [...story.siblings].sort((x, y) => Number(y.alive) - Number(x.alive)), '');
+        const lost = story.childCount - story.children.length;
+        row(famKids, 'Children', story.children, alive ? 'None yet' : 'None', lost > 0 ? `${lost} earlier ones are no longer on record` : '', 8);
+        row(famGrandkids, 'Grandchildren', [...story.grandchildren].sort((x, y) => Number(y.alive) - Number(x.alive)), '');
+        famDesc.hidden = total <= story.children.length;
+        if (!famDesc.hidden) {
+          const text = `${living} living, ${total} in all`;
+          redrawn(famDesc, () => {
+            nameRow(famDesc, 'Descendants', [], '', living ? '' : text);
+            if (!living) return;
+            const b = h('button', 'insp-person', text);
+            b.type = 'button';
+            b.dataset.tip = `List the living descendants of ${story.name}`;
+            b.addEventListener('click', () => openList({ of: id }));
+            famDesc.querySelector('.insp-names')!.append(b);
+          });
         }
+      }
 
-        // life story (newest first)
-        const hist = [...a.history].reverse();
-        syncList(
-          histList,
-          histCache,
-          hist,
-          (e) => `${e.tick}|${e.text}`,
-          (e) => {
-            const li = h('li');
-            li.append(h('span', 'insp-hist-t', clockOfTick(s2, e.tick)), h('span', 'insp-hist-x', plainText(e.text)));
-            return li;
-          },
-          () => {},
-        );
-        if (!hist.length) {
-          if (!histList.childElementCount) histList.append(h('li', 'insp-muted', 'Nothing remarkable yet.'));
-        } else histList.querySelector('.insp-muted')?.remove();
+      // friends and enemies (rebuilt only when the people or their groups change)
+      const rels: Relationship[] = a ? [...a.relationships] : [];
+      const refOf = (r: Relationship) => {
+        const p = storyPerson(s2, r.id);
+        const kin = r.kin === 1 ? ' Parent or child.' : r.kin === 2 ? ' Sibling.' : '';
+        const aff = `${r.affinity >= 0 ? '+' : ''}${r.affinity.toFixed(2)}`;
+        return { ref: p, tip: `${p.name}${p.fate ? `, ${p.fate}` : ''}. Affinity ${aff} after ${r.interactions} ${r.interactions === 1 ? 'meeting' : 'meetings'}.${kin}` };
+      };
+      const groups = a
+        ? [
+            rels.filter((r) => r.affinity >= SOCIAL_TUNING.friend && !r.kin).sort((x, y) => y.affinity - x.affinity),
+            rels.filter((r) => r.affinity <= SOCIAL_TUNING.grudge).sort((x, y) => x.affinity - y.affinity),
+            rels.filter((r) => r.affinity < SOCIAL_TUNING.friend && r.affinity > SOCIAL_TUNING.grudge).sort((x, y) => Math.abs(y.affinity) - Math.abs(x.affinity)),
+          ].map((g) => g.map(refOf))
+        : [story.friends.map((ref) => ({ ref })), story.enemies.map((ref) => ({ ref })), []];
+      relSec.hidden = !alive && !story.friends.length && !story.enemies.length;
+      const rk = groups.map((g) => ids(g.map((p) => p.ref))).join('|');
+      if (force || rk !== relKey) {
+        relKey = rk;
+        nameRow(relFriends, 'Friends', groups[0], 'None');
+        nameRow(relEnemies, 'Enemies', groups[1], 'None');
+        relOthers.hidden = !alive;
+        if (alive) nameRow(relOthers, 'Knows', groups[2], 'Nobody else yet');
+      }
 
+      const tr = story.traits;
+      const genes = story.genes;
+      (traitSec.parentElement as HTMLElement).hidden = !genes;
+      if (genes && tr) {
         for (const r of traitRows) {
-          const gv = a.genes[GENES.indexOf(r.g)] ?? 0;
+          const gv = genes[GENES.indexOf(r.g)] ?? 0;
           setWidth(r.fill, gv);
           setText(r.val, geneValueText(gv));
           const eff = geneEffect(r.g, tr, dl);
@@ -715,68 +795,22 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
           derived,
           `Maximum health ${Math.round(tr.maxHealth)}, stomach ${Math.round(tr.maxFood)}, strength ${tr.strength.toFixed(2)}, adult at ${days(tr.maturityAge, dl)}.`,
         );
-
-        setMeter(sForage, a.skills.forage, `${Math.round(a.skills.forage * 100)}%`);
-        setMeter(sCombat, a.skills.combat, `${Math.round(a.skills.combat * 100)}%`);
-        setMeter(sSocial, a.skills.social, `${Math.round(a.skills.social * 100)}%`);
-        const stt = a.stats;
-        setText(statCells['Children'], String(a.offspring));
-        setText(statCells['Food eaten'], Math.round(stt.foodEaten).toLocaleString('en-US'));
-        setText(statCells['Distance walked'], `${Math.round(stt.distance).toLocaleString('en-US')} units`);
-        setText(statCells['Fights'], String(stt.fights));
-        setText(statCells['Kills'], String(stt.kills));
-        setText(statCells['Food shared'], Math.round(stt.shared).toLocaleString('en-US'));
-        setText(statCells['Food received'], Math.round(stt.received).toLocaleString('en-US'));
       }
 
-      // family (rebuilt only when its content changes)
-      const parents = a ? a.parents : rec ? rec.parents : ([NONE, NONE] as [AgentId, AgentId]);
-      const pRefs = parents.filter((p) => p !== NONE).map((p) => personRef(s2, p));
-      const gRefs: PersonRef[] = [];
-      let parentsKnown = 0;
-      let parentsFounders = 0;
-      for (const p of parents) {
-        if (p === NONE) continue;
-        const pp = parentsOf(s2, p);
-        if (!pp) continue;
-        parentsKnown++;
-        if (pp[0] === NONE && pp[1] === NONE) parentsFounders++;
-        for (const g of pp) if (g !== NONE && !gRefs.some((r) => r.id === g)) gRefs.push(personRef(s2, g));
-      }
-      const idx = getChildIndex(s2);
-      const sibIds: AgentId[] = [];
-      for (const p of parents) {
-        if (p === NONE) continue;
-        for (const c of idx.get(p) ?? []) if (c !== id && !sibIds.includes(c)) sibIds.push(c);
-      }
-      const sRefs = sibIds.map((k) => personRef(s2, k)).sort((x, y) => Number(y.alive) - Number(x.alive));
-      const kids = a ? a.children : (idx.get(id) ?? []);
-      const kRefs = kids.map((k) => personRef(s2, k));
-      const offspring = a ? a.offspring : rec ? rec.offspring : kids.length;
-      const d = descendants(s2, id);
-      const key = [
-        pRefs.map((p) => `${p.id}${p.alive}`).join(','),
-        gRefs.map((p) => `${p.id}${p.alive}`).join(','),
-        sRefs.map((p) => `${p.id}${p.alive}`).join(','),
-        kRefs.map((p) => `${p.id}${p.alive}`).join(','),
-        offspring,
-        d.living,
-        d.total,
-      ].join('|');
-      if (force || key !== famKey) {
-        famKey = key;
-        const founder = parents[0] === NONE && parents[1] === NONE;
-        nameRow(famParents, 'Parents', pRefs.map((ref) => ({ ref })), founder ? 'None, a founder' : 'Unknown');
-        const noGrand = founder ? 'None' : parentsKnown > 0 && parentsFounders === parentsKnown ? 'None, the parents are founders' : 'Unknown';
-        nameRow(famGrand, 'Grandparents', gRefs.map((ref) => ({ ref })), noGrand);
-        nameRow(famSibs, 'Siblings', sRefs.map((ref) => ({ ref })), 'None known');
-        const unlisted = offspring > kRefs.length ? `${offspring - kRefs.length} earlier ones not listed` : '';
-        nameRow(famKids, 'Children', kRefs.map((ref) => ({ ref })), 'None yet', unlisted, 8);
-        famDesc.textContent = '';
-        famDesc.append(
-          h('span', 'insp-row-label', 'Descendants'),
-          h('span', 'insp-names', d.total ? `${d.living} living, ${d.total} known in all` : 'None yet'),
-        );
+      const { skills, stats } = story;
+      (skillSec.parentElement as HTMLElement).hidden = !skills || !stats;
+      if (skills && stats) {
+        setMeter(sForage, skills.forage, `${Math.round(skills.forage * 100)}%`);
+        setMeter(sCombat, skills.combat, `${Math.round(skills.combat * 100)}%`);
+        setMeter(sSocial, skills.social, `${Math.round(skills.social * 100)}%`);
+        const cell = (k: string, v: number, unit = ''): void => setText(statCells[k], `${Math.round(v).toLocaleString('en-US')}${unit}`);
+        cell('Children', story.childCount);
+        cell('Food eaten', stats.foodEaten);
+        cell('Distance walked', stats.distance, ' units');
+        cell('Fights', stats.fights);
+        cell('Kills', stats.kills);
+        cell('Food shared', stats.shared);
+        cell('Food received', stats.received);
       }
     }
 
@@ -785,54 +819,48 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
 
   function update(s: Simulation, selectedId: number, forceNow = false): void {
     const id = selectedId ?? NONE;
-    if (s !== sim) {
+    if (id !== selected && id !== NONE) listing = false; // somebody was chosen
+    selected = id;
+    // somebody else than before, or back from the list; not the same creature in another copy of its world
+    const other = view?.id !== id || !finder.el.hidden;
+    const entered = !usingPointer() && document.activeElement !== container && keyboardIn(container);
+    if (s !== sim || (view && view.id !== id)) {
       sim = s;
-      if (view) view.root.remove();
+      view?.root.remove();
       view = null;
-      lastAgent = null;
-      childIdx = null;
-      desc = { living: 0, total: 0, tick: -1, id: NONE };
     }
-    if (id === NONE || id === undefined || id === null) {
-      if (view) {
-        view.root.remove();
-        view = null;
-      }
-      lastAgent = null;
-      empty.hidden = false;
-      return;
-    }
-    const live = s.getAgent(id) ?? null;
-    let force = forceNow;
-    let entered = false; // the keyboard was at a control of the creature shown before
-    if (!view || view.id !== id) {
-      entered = !usingPointer() && document.activeElement !== container && keyboardIn(container);
-      if (view) view.root.remove();
-      view = buildView(s, id);
-      container.append(view.root);
-      lastAgent = live;
-      force = true;
-    }
-    if (live) lastAgent = live;
-    const agent = live ?? (lastAgent && lastAgent.id === id ? lastAgent : null);
-    const rec = s.lineageById.get(id) ?? null;
-    if (!agent && !rec) {
-      // unknown id (pruned from lineage): show the empty state
-      view.root.hidden = true;
-      empty.hidden = false;
-      return;
-    }
-    view.root.hidden = false;
-    empty.hidden = true;
     // throttle: once per tick change, at most about 8 times a second
     const now = typeof performance !== 'undefined' ? performance.now() : 0;
-    if (!force && (s.state.tick === lastTick || now - lastTime < 120)) return;
+    if (view && !other && !listing && !forceNow && (s.state.tick === lastTick || now - lastTime < 120)) return;
+    const story = id === NONE || listing ? null : creatureStory(s, id);
+    if (!story) {
+      // nobody selected, somebody the registry no longer knows, or the list was asked for
+      const opened = finder.el.hidden;
+      finder.el.hidden = false;
+      if (view) view.root.hidden = true;
+      finder.update(s, id, opened);
+      if (opened) {
+        container.scrollTop = listScroll;
+        if (entered) finder.focus(id);
+      }
+      return;
+    }
+    const force = forceNow || !view || other;
+    if (!finder.el.hidden) {
+      listScroll = container.scrollTop;
+      finder.el.hidden = true;
+    }
+    if (!view) {
+      view = buildView(s, id);
+      container.append(view.root);
+    }
+    view.root.hidden = false;
     lastTick = s.state.tick;
     lastTime = now;
-    view.refresh(s, agent, rec, force);
-    if (entered) {
-      container.scrollTop = 0;
-      view.root.querySelector<HTMLElement>('.insp-name')?.focus({ preventScroll: true });
+    view.refresh(s, s.getAgent(id) ?? null, story, force);
+    if (other) {
+      container.scrollTop = 0; // a person is met by name, not in the middle of a life
+      if (entered) view.root.querySelector<HTMLElement>('.insp-name')?.focus({ preventScroll: true });
     }
   }
 
@@ -842,5 +870,9 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       followed = id;
       view?.showFollow();
     },
+    showSelected() {
+      listing = false;
+    },
+    openList,
   };
 }

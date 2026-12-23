@@ -1,0 +1,226 @@
+/* OWNER: people. Favorites, who needs help and the list of creatures. */
+
+/* the star of a favorite in a notice and in lists: the same shape and color as on the map */
+.fav-mark {
+  display: inline-block;
+  color: var(--ochre);
+}
+.fav-mark svg {
+  display: block;
+  fill: currentColor;
+}
+.toast-title .fav-mark {
+  margin-right: 5px;
+  vertical-align: -2px;
+}
+
+/* who needs help: a sentence whose numbers lead to the one worst off (needs.ts) */
+.needs {
+  margin: 4px 0 0;
+}
+.needs-go {
+  font: inherit;
+  color: var(--text);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.needs-go:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
+}
+.needs-go:focus-visible {
+  outline: 2px solid var(--ochre);
+  outline-offset: 1px;
+}
+
+/* the list of creatures (finder.ts) */
+.find [hidden],
+.find[hidden] {
+  display: none;
+}
+.find-back,
+.insp-find {
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.find-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 0 10px -4px;
+  color: var(--accent);
+}
+.find-back:hover,
+.insp-find:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.find-note {
+  margin: 0 0 8px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.find-text {
+  width: 100%;
+}
+.find-by {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 6px;
+}
+.find-by .select:last-child {
+  grid-column: 1 / -1;
+}
+.find-of {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+}
+.find-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.find-x:hover {
+  color: var(--text);
+}
+.find-h {
+  margin: 18px 0 3px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.find-link {
+  padding: 0;
+}
+.find-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  margin: 18px 0 3px;
+  color: var(--muted);
+}
+.find-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.find-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 3px 2px 3px 0;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  background: none;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.find-list li:first-child .find-item {
+  border-top-color: transparent;
+}
+.find-item:hover {
+  background: var(--panel-2);
+}
+.find-item[aria-current] {
+  box-shadow: inset 2px 0 0 var(--ochre);
+  padding-left: 8px;
+}
+.find-sw {
+  flex: none;
+  width: 10px;
+  height: 10px;
+}
+.find-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.find-dead .find-name,
+.find-label {
+  color: var(--muted);
+}
+.find-need {
+  color: var(--rust-text);
+  white-space: nowrap;
+}
+.find-val,
+.find-who {
+  margin-left: auto;
+  text-align: right;
+}
+.find-val {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.find-more {
+  width: 100%;
+  justify-content: center;
+  margin-top: 8px;
+}
+.find-item:focus-visible,
+.find-back:focus-visible,
+.find-x:focus-visible,
+.insp-find:focus-visible {
+  outline: 2px solid var(--ochre);
+  outline-offset: -1px;
+}
+/* the way to the list stands at the end of the line that says who it is */
+.insp-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+}
+.insp-find {
+  margin-left: auto;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .needs-go,
+  .find-item,
+  .find-back,
+  .insp-find {
+    min-height: 44px;
+  }
+  .insp-find {
+    margin-block: -12px;
+    padding-left: 12px;
+  }
+  .find-x {
+    width: 44px;
+    height: 44px;
+  }
+  /* iOS zooms the page into a text box or list with smaller text */
+  .find-text,
+  .find-by .select {
+    font-size: 1rem;
+  }
+}

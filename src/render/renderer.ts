@@ -16,7 +16,8 @@ import { isAdult } from '../sim/lifecycle';
 import { Camera } from './camera';
 import { TerrainLayer, type GroundView } from './terrainLayer';
 import { LEGEND_WIDTH, OverlayLayer } from './overlays';
-import { DisasterFx } from './effects';
+import { Care } from './care';
+import { DisasterFx, reducedMotion } from './effects';
 import { AgentPainter, DETAIL_ZOOM, MIN_DOT_PX, agentRadius, type AgentColorMode } from './agents';
 import { CampLabels, spotAt } from './campLabels';
 import { LifeMarks } from './marks';
@@ -121,6 +122,8 @@ export class Renderer {
   dpr = 1;
   /** Where creatures are drawn between two ticks: the app captures and poses it, everything here reads it. */
   readonly motion = new Motion();
+  /** The signs of care: favorites' stars, the glow of a healed creature, falling food. */
+  readonly care = new Care();
 
   private terrain = new TerrainLayer();
   private overlays = new OverlayLayer();
@@ -395,6 +398,7 @@ export class Renderer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     const ins = view.insets ?? NO_INSETS;
+    this.care.draw(ctx, sim, this.motion, this.toSX, this.toSY, z, vw, vh, sel ? sel.id : -1, time, reducedMotion());
     this.painter.beginLabels();
     // what will lie over the map takes its place before anything is written: controls, minimap, legends, notes
     const covers = view.covers ?? [];

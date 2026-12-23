@@ -1514,7 +1514,9 @@ try {
       assert(added > before.n * 5 * 0.8, `added ${added.toFixed(1)} over ${before.n} tiles (want about ${before.n * 5})`);
       const amt = await ev(() => window.app.sim.state.interventionLog.at(-1).intervention.amount);
       assert(amt === 5, `intervention amount ${amt}`);
-      return `+${added.toFixed(0)} food on ${before.n} tiles`;
+      const said = await page.locator('.toasts .toast-msg').textContent();
+      assert(/^(You brought food to .+\. .+ (starving|hungry)\.|Added food to \d+ tiles?\. Nobody is close to it yet\.)$/.test(said), `notice "${said}"`);
+      return `+${added.toFixed(0)} food on ${before.n} tiles. ${said}`;
     });
     await check('fertilize: the brush adds the fertility shown on the slider', async () => {
       await page.keyboard.press('6');
@@ -2946,7 +2948,7 @@ try {
       await frames(2);
       const killed = await page.locator('.toast .toast-msg').textContent();
       const alive = await ev((id) => Boolean(window.app.sim.getAgent(id)), id);
-      assert(healed === `Healed ${name}.` && killed === `Killed ${name}.` && !alive, `"${healed}", then "${killed}", alive ${alive}`);
+      assert(new RegExp(`^${name} (is (healed|fed|rested)|was well, full and rested already)`).test(healed) && killed === `Killed ${name}.` && !alive, `"${healed}", then "${killed}", alive ${alive}`);
       await page.keyboard.press('Escape');
       return `${healed} ${killed}`;
     });
@@ -3300,21 +3302,52 @@ try {
   // =================================================================== Agent tab
   await section('agent tab', async () => {
     await fresh('eden', 12345, 1500);
-    await check('with nothing selected it asks to click an agent', async () => {
+    await check('with nothing selected it lists all creatures: records first, then the oldest; a name, a state and an order are answered', async () => {
       await ev(() => window.app.select(-1));
       await setTab('Creature');
-      const t = await ev(() => {
-        const e = document.querySelector('.pane-inspector .insp-empty');
-        return e && window.__ui.visible(e) ? e.textContent : '';
+      await sleep(200);
+      const want = await ev(() => {
+        const s = window.app.sim;
+        const by = (f) => s.state.agents.reduce((p, a) => (f(a) > f(p) ? a : p)).name;
+        return { n: s.state.agents.length, oldest: by((a) => a.age), hungry: s.state.agents.filter((a) => a.food <= 0.65 * a.traits.maxFood).length, name: s.state.agents[7].name };
       });
-      assert(t === 'Click a creature on the map, or press N, to see what it is doing and why.', `empty state "${t}"`);
+      const list = () => ev(() => ({ hint: document.querySelector('.find .find-note')?.textContent, count: document.querySelector('.find .find-count span').textContent, first: document.querySelector('.find ul[aria-label="Creatures"] .find-name')?.textContent, rows: document.querySelectorAll('.find ul[aria-label="Creatures"] li').length, records: [...document.querySelectorAll('.find-records .find-label')].filter((e) => window.__ui.visible(e)).map((e) => e.textContent) }));
+      const all = await list();
+      assert(all.hint === 'Click a creature on the map, press N, or look for one here.' && all.count === `${want.n} creatures.` && all.first === want.oldest && all.rows === Math.min(50, want.n) && all.records[0] === 'Longest life', JSON.stringify(all));
+      await page.locator('.find select[aria-label="Which creatures"]').selectOption('hungry');
+      const hungry = await list();
+      assert(new RegExp(`^(${want.hungry}|No) hungry creatures?\\.$`).test(hungry.count) && !hungry.records.length, JSON.stringify(hungry));
+      await page.locator('.find-link', { hasText: 'Show everyone' }).click();
+      await page.locator('.find-text').fill(want.name.slice(0, 3).toLowerCase());
+      const named = await list();
+      assert(named.first?.toLowerCase().startsWith(want.name.slice(0, 3).toLowerCase()) && named.rows < all.rows, JSON.stringify(named));
+      return `${all.count} ${hungry.count} ${named.count}`;
+    });
+    await check('the list by keyboard: down into it, Enter opens a creature, "Find another" comes back to its row, and "Back to" leaves it', async () => {
+      await page.locator('.find-text').fill('');
+      await page.locator('.find-text').press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      const at = () => ev(() => ({ text: document.activeElement.querySelector('.find-name')?.textContent ?? document.activeElement.textContent, cls: document.activeElement.className, sel: window.app.view.selectedId }));
+      const row = await at();
+      await page.keyboard.press('Enter');
+      await sleep(200);
+      const met = await at();
+      await page.locator('.insp-find').press('Enter');
+      await sleep(200);
+      const again = await at();
+      await page.locator('.find-back').press('Enter');
+      await sleep(200);
+      const back = await at();
+      assert(/find-item/.test(row.cls) && met.text === row.text && met.cls === 'insp-name' && met.sel !== -1, JSON.stringify([row, met]));
+      assert(again.text === row.text && /find-item/.test(again.cls) && back.text === row.text && back.cls === 'insp-name', JSON.stringify([again, back]));
+      return row.text;
     });
     const fam = await ev(() => {
       const sim = window.app.sim;
       const a = sim.state.agents.find((x) => x.children.some((c) => sim.getAgent(c))) || sim.state.agents.find((x) => x.relationships.some((r) => sim.getAgent(r.id)));
       return a && { id: a.id, name: a.name, x: a.x, y: a.y };
     });
-    await check('a selected agent: name, tribe, age, what it is doing, needs, why, genes', async () => {
+    await check('a selected agent: name, tribe, age, what it is doing, needs, life story and family; why and genes are folded', async () => {
       assert(fam, 'no agent with living relatives');
       await page.keyboard.press('1');
       await ev((id) => window.app.select(id), fam.id);
@@ -3330,7 +3363,9 @@ try {
           meta: q('.insp-meta-2')?.textContent ?? '',
           doing: q('.insp-doing')?.textContent ?? '',
           needs: vis('.insp-needs .insp-meter').map((m) => m.querySelector('.insp-meter-label').textContent),
-          utils: vis('.insp-util').length,
+          utils: document.querySelectorAll('.pane-inspector .insp-util').length,
+          story: vis('.insp-story li').map((x) => [x.firstChild.textContent, x.lastChild.textContent]),
+          star: q('.insp-fav')?.getAttribute('aria-pressed'),
           genes: document.querySelectorAll('.pane-inspector .insp-trait').length,
           heads: vis('.insp-h').map((x) => x.textContent),
           folds: [...document.querySelectorAll('.pane-inspector summary.insp-sec-title')].map((x) => x.textContent),
@@ -3338,14 +3373,17 @@ try {
         };
       });
       assert(st.name === fam.name && st.badge === true, `name ${st.name}, dead badge hidden ${st.badge}`);
-      assert(st.tribe && /days? old/.test(st.meta) && /generation \d+/.test(st.meta), `tribe "${st.tribe}", "${st.meta}"`);
+      assert(st.tribe && /(\d+ days?|less than a day) old/.test(st.meta) && /generation \d+/.test(st.meta), `tribe "${st.tribe}", "${st.meta}"`);
       assert(/^[A-Z].*\.$/.test(st.doing), `doing "${st.doing}"`);
       assert(['Health', 'Hunger', 'Energy', 'Carrying'].every((n) => st.needs.includes(n)), `needs ${st.needs}`);
       assert(st.utils >= 2 && st.genes === 12, `${st.utils} options, ${st.genes} genes`);
-      assert(['Now', 'Why', 'Relationships', 'Family'].every((n) => st.heads.includes(n)), `sections ${st.heads}`);
-      assert(st.folds.join(',') === 'Genes,Skills and lifetime,Life story', `folds ${st.folds}`);
-      assert(st.btns.join(',') === 'Follow,Show on map,Heal,Kill', `buttons ${st.btns}`);
-      return `${st.name}, ${st.tribe}: ${st.doing}`;
+      assert(st.heads.join(',') === 'Now,Life story,Family', `sections ${st.heads}`);
+      assert(st.folds.join(',') === 'Why it does this,Friends and enemies,Genes,Skills and lifetime', `folds ${st.folds}`);
+      assert(st.btns.join(',') === 'Follow,Show on map,Heal,Kill' && st.star === 'false', `buttons ${st.btns}, star ${st.star}`);
+      // from birth on: the first line has its day, and every line is a sentence without raw ticks
+      assert(/^Day \d+$/.test(st.story[0]?.[0]) && /^(Born to|Here when|Came into|Arrived)/.test(st.story[0][1]), `first line ${st.story[0]}`);
+      for (const [, line] of st.story) assert(/^[A-Z].*\.$/.test(line) && !/generation|virulence|experimenter/.test(line), `line "${line}"`);
+      return `${st.name}, ${st.tribe}: ${st.doing} ${st.story[0].join(': ')}`;
     });
     await check('clicking a relative selects it and shows it on the map', async () => {
       const target = await ev(() => {
@@ -3399,11 +3437,22 @@ try {
       await sleep(300);
       const meter = await page.locator('.pane-inspector .insp-m-health .insp-meter-val').textContent();
       assert(meter === `${Math.round(r.hp)} of ${Math.round(r.maxHp)}`, `health meter "${meter}"`);
+      const said = await page.locator('.toasts .toast-msg').textContent();
+      const last = await page.locator('.pane-inspector .insp-story .insp-by-you').last().textContent();
+      assert(/^\S+ is healed(, fed and (rested|cured)|, fed, rested and cured| and fed)\. Before: health 50%, hunger 70%/.test(said) && /Healed(,| and) fed.* by you/.test(last), `"${said}", life story "${last}"`);
+      return said;
     });
-    await check('Kill (smite) kills it; the tab shows the death and disables the buttons', async () => {
+    await check('Kill (smite) kills it; the tab tells the death and its whole story, and goes on with a living child, who takes over the star', async () => {
       const t0 = await tick();
-      const id = await ev(() => window.app.view.selectedId);
-      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Kill') }).click();
+      const id = await ev((id) => {
+        window.app.select(id);
+        return id;
+      }, fam.id);
+      await frames(3);
+      await page.locator('.pane-inspector .insp-fav').click();
+      const lines = await page.locator('.pane-inspector .insp-story li').allTextContents();
+      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Kill') }).focus();
+      await page.keyboard.press('Enter');
       await waitTick(t0 + 1);
       await sleep(400);
       const st = await ev(
@@ -3411,15 +3460,25 @@ try {
           alive: !!window.app.sim.getAgent(id),
           badge: document.querySelector('.pane-inspector .insp-badge')?.hidden === false ? document.querySelector('.pane-inspector .insp-badge').textContent : '',
           banner: document.querySelector('.pane-inspector .insp-death')?.textContent,
-          disabled: [...document.querySelectorAll('.pane-inspector .insp-btn')].every((b) => b.disabled),
+          btns: [...document.querySelectorAll('.pane-inspector .insp-btn')].filter((b) => window.__ui.visible(b)).map((b) => b.textContent),
+          focus: document.activeElement?.textContent,
           now: window.__ui.visible(document.querySelector('.pane-inspector .insp-doing')),
+          lines: [...document.querySelectorAll('.pane-inspector .insp-story li')].map((l) => l.textContent),
+          fav: window.app.sim.state.favorites,
         }),
         id,
       );
-      assert(!st.alive && st.badge === 'Dead' && /^Smitten by you/.test(st.banner ?? '') && st.disabled && !st.now, JSON.stringify(st));
-      return st.banner;
+      assert(!st.alive && st.badge === 'Dead' && /^Killed by you on day \d+, .* old\.$/.test(st.banner ?? '') && !st.now, JSON.stringify(st));
+      assert(st.lines.length === lines.length + 1 && st.lines[0] === lines[0] && /Killed by you, .* old\.$/.test(st.lines.at(-1)), `story before ${JSON.stringify(lines)}, after ${JSON.stringify(st.lines)}`);
+      assert(st.btns.length === 1 && /^Go on with /.test(st.btns[0]) && st.focus === st.btns[0] && st.fav?.join() === String(id), `buttons ${st.btns}, focus on "${st.focus}", favorites ${st.fav}`);
+      await page.keyboard.press('Enter');
+      await sleep(300);
+      const next = await ev(() => ({ name: document.querySelector('.pane-inspector .insp-name').textContent, sel: window.app.view.selectedId, follow: window.app.followId, star: document.querySelector('.pane-inspector .insp-fav').getAttribute('aria-pressed'), parents: window.app.sim.getAgent(window.app.view.selectedId)?.parents }));
+      assert(st.btns[0] === `Go on with ${next.name}` && next.parents?.includes(id) && next.follow === next.sel && next.star === 'true', JSON.stringify(next));
+      await ev(() => window.app.stopFollow());
+      return `${st.banner} ${st.btns[0]}`;
     });
-    await check('genes, skills and life story fold and unfold', async () => {
+    await check('why, friends, genes and skills fold and unfold', async () => {
       const n = await page.locator('.pane-inspector summary.insp-sec-title').count();
       for (let i = 0; i < n; i++) {
         const sum = page.locator('.pane-inspector summary.insp-sec-title').nth(i);
@@ -3444,6 +3503,26 @@ try {
       assert(st.lines[0].includes(st.n.toLocaleString('en-US')), `first sentence "${st.lines[0]}" vs ${st.n} agents`);
       for (const l of st.lines) assert(/^[A-Z0-9].*[.!?]$/.test(l) && !/[\u2012-\u2015]/.test(l), `sentence "${l}"`);
       return st.lines.join(' ');
+    });
+    await check('who needs help: the last line of Now counts them, and a click goes to the one worst off', async () => {
+      const want = await ev(() => {
+        const s = window.app.sim;
+        const a = s.state.agents.find((x) => x.age > x.traits.maturityAge && x.age < 0.7 * x.traits.longevity);
+        a.food = 0;
+        a.health = 0.02 * a.traits.maxHealth;
+        return { id: a.id, name: a.name, n: s.state.agents.filter((x) => x.food <= 0.2 * x.traits.maxFood).length };
+      });
+      await sleep(1100);
+      const line = await page.locator('.pane-stats .an-now .needs').textContent();
+      const n = /^Who needs help: ([\d,]+) creatures? (?:is|are) starving\b.*\.$/.exec(line)?.[1];
+      assert(Number(n?.replace(/,/g, '')) === want.n, `"${line}" for ${want.n} starving`);
+      await page.locator('.pane-stats .needs-go').first().click();
+      await sleep(600);
+      const st = await ev(() => ({ sel: window.app.view.selectedId, name: document.querySelector('.pane-inspector .insp-name')?.textContent, tab: document.querySelector('.tab.on')?.textContent }));
+      assert(st.sel === want.id && st.name === want.name, `${JSON.stringify(st)}, not ${want.name}`);
+      await ev(() => window.app.select(-1));
+      await setTab('Overview');
+      return line;
     });
     await check('key numbers: a label, a value and a trend line each', async () => {
       const st = await ev(() => [...document.querySelectorAll('.pane-stats .an-key')].map((k) => ({ l: k.querySelector('.an-key-label').textContent, v: k.querySelector('.an-key-value').textContent, spark: window.__ui.canvasStats(k.querySelector('canvas.an-spark')).opaque })));
@@ -4692,6 +4771,36 @@ try {
       const st = await ev(() => ({ max: window.__toastMax, n: window.__toastLog.length, kinds: [...new Set(window.__toastLog.map((t) => t.cls.replace(/^toast /, '')))] }));
       assert(st.max <= 1, `${st.max} notices at once`);
       return `${st.n} notices shown, kinds ${st.kinds.join(', ')}`;
+    });
+    await check('the star makes a favorite: marked on the map, its death told with the way on to a living child, who takes over the star', async () => {
+      await fresh('eden', 12345, 1500);
+      const who = await ev(() => {
+        const s = window.app.sim;
+        const a = s.state.agents.find((x) => x.children.some((c) => s.getAgent(c)));
+        window.app.select(a.id);
+        window.app.setTab('inspector');
+        return { id: a.id, name: a.name };
+      });
+      await sleep(200);
+      await page.locator('.pane-inspector .insp-fav').click();
+      const star = await ev(() => ({ pressed: document.querySelector('.pane-inspector .insp-fav').getAttribute('aria-pressed'), kept: window.app.sim.state.favorites }));
+      assert(star.pressed === 'true' && star.kept?.join() === String(who.id), JSON.stringify(star));
+      await ev((id) => {
+        const a = window.app;
+        a.select(-1);
+        a.toaster.clear();
+        a.lastEventToast = -Infinity;
+        a.sim.getAgent(id).health = 0;
+        a.stepOnce();
+      }, who.id);
+      await page.locator('.toasts .toast', { hasText: who.name }).waitFor({ timeout: 4000 });
+      const t = await page.locator('.toasts .toast').textContent();
+      assert(/ old\./.test(t) && /Go on with \S+/.test(t), `notice "${t}"`);
+      await page.locator('.toasts .toast-act', { hasText: 'Go on with' }).click();
+      const next = await ev(() => ({ sel: window.app.view.selectedId, follow: window.app.followId, parents: window.app.sim.getAgent(window.app.view.selectedId)?.parents, kept: window.app.sim.state.favorites }));
+      assert(next.parents?.includes(who.id) && next.follow === next.sel && next.kept.includes(next.sel), JSON.stringify(next));
+      await ev(() => window.app.stopFollow());
+      return t;
     });
     await check('tooltips appear on hover', async () => {
       await fresh('eden', 12345, 30);
