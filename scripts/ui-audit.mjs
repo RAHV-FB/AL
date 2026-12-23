@@ -1799,25 +1799,29 @@ try {
         window.app.setSpeed(4);
         window.app.setPaused(false);
       });
-      await sleep(1500);
+      // on a busy machine the same walk takes longer
+      let extent = 0;
+      for (let i = 0; i < 12 && extent < 20; i++) {
+        await sleep(500);
+        extent = await ev(() => {
+          const r = window.app.renderer;
+          let x0 = Infinity,
+            y0 = Infinity,
+            x1 = -Infinity,
+            y1 = -Infinity;
+          for (let i = 0; i < r.trailLen; i++) {
+            const k = ((r.trailHead - 1 - i + r.trail.length / 2) % (r.trail.length / 2)) * 2;
+            x0 = Math.min(x0, r.trail[k]);
+            x1 = Math.max(x1, r.trail[k]);
+            y0 = Math.min(y0, r.trail[k + 1]);
+            y1 = Math.max(y1, r.trail[k + 1]);
+          }
+          return r.trailLen > 1 ? Math.hypot(x1 - x0, y1 - y0) : 0;
+        });
+      }
       await ev(() => {
         window.app.setPaused(true);
         window.app.setSpeed(2);
-      });
-      const extent = await ev(() => {
-        const r = window.app.renderer;
-        let x0 = Infinity,
-          y0 = Infinity,
-          x1 = -Infinity,
-          y1 = -Infinity;
-        for (let i = 0; i < r.trailLen; i++) {
-          const k = ((r.trailHead - 1 - i + r.trail.length / 2) % (r.trail.length / 2)) * 2;
-          x0 = Math.min(x0, r.trail[k]);
-          x1 = Math.max(x1, r.trail[k]);
-          y0 = Math.min(y0, r.trail[k + 1]);
-          y1 = Math.max(y1, r.trail[k + 1]);
-        }
-        return r.trailLen > 1 ? Math.hypot(x1 - x0, y1 - y0) : 0;
       });
       if (extent >= 20) break;
     }
@@ -2911,6 +2915,126 @@ try {
     });
   });
 
+  // =================================================================== my tribe
+  await section('my tribe', async () => {
+    const mine = () =>
+      ev(() => {
+        const s = window.app.sim.state;
+        const n = s.agents.filter((a) => a.alive && a.tribeId === s.myTribe).length;
+        const vis = (q) => window.__ui.visible(document.querySelector(q));
+        return { id: s.myTribe, n, line: vis('.mt-line') ? window.__ui.text('.mt-text').replace(/\u00a0/g, ' ') : '', chip: vis('.mt-chip') ? window.__ui.text('.mt-chip-n') : '', label: document.querySelector('.mt-chip').getAttribute('aria-label') };
+      });
+    /** Kill members through the simulation, as anything in the world would, and let `ticks` pass in the app. */
+    const lose = async (keep, ticks = 35) => {
+      await ev((keep) => {
+        const { sim } = window.app;
+        const list = sim.state.agents.filter((a) => a.alive && a.tribeId === sim.state.myTribe);
+        for (const a of list.slice(keep)) sim.enqueue({ kind: 'killAgent', id: a.id });
+      }, keep);
+      await stepN(ticks);
+    };
+    const notices = () => ev(() => window.__toastLog.filter((t) => t.text.startsWith('My tribe')).map((t) => t.text));
+    await fresh('two-civs', 12345, 40);
+    await setTab('Overview');
+    let name = '';
+    await check('the flag beside a tribe makes it the user\'s, with the keyboard, and says so in words', async () => {
+      const row = page.locator('.pane-stats .an-tribe-row').nth(1);
+      name = await row.locator('.an-tribe-name').textContent();
+      const flag = row.locator('.mt-flag');
+      const before = await mine();
+      assert(before.id === undefined && !before.line && !before.chip, JSON.stringify(before));
+      assert((await flag.getAttribute('aria-label')) === `Make the ${name} my tribe`, await flag.getAttribute('aria-label'));
+      await flag.focus();
+      await page.keyboard.press('Enter');
+      await frames(3);
+      const st = await mine();
+      assert((await flag.getAttribute('aria-pressed')) === 'true' && (await flag.evaluate((b) => b === document.activeElement)), 'the flag is not pressed or lost the focus');
+      assert(new RegExp(`^My tribe: ${name}, ${st.n} members, (1st|2nd) of 2`).test(st.line), `"${st.line}" for ${st.n} members`);
+      assert(new RegExp(`^${st.n}, (1st|2nd) of 2$`).test(st.chip) && st.label.startsWith(`My tribe: ${name}, ${st.n} members`), `"${st.chip}", "${st.label}"`);
+      assert((await row.locator('.an-tribe-rel').textContent()).startsWith('My tribe. '), 'the row does not say it in words');
+      return st.line;
+    });
+    await check('with the panel closed the top bar still shows it, and a click leads to its camp', async () => {
+      await ev(() => { window.app.showSide(false); window.__ui.centre(10, 10, 1); });
+      await page.locator('.mt-chip').click();
+      await sleep(700);
+      const d = await ev(() => {
+        const t = window.app.sim.getTribe(window.app.sim.state.myTribe);
+        return Math.hypot(t.homeX - window.app.camera.x, t.homeY - window.app.camera.y);
+      });
+      await ev(() => window.app.showSide(true));
+      assert(d < 3, `camera ${d.toFixed(1)} units from its camp`);
+    });
+    await check('undo, going back and a saved file keep it', async () => {
+      const id = (await mine()).id;
+      const r = await ev(async () => {
+        const a = window.app;
+        a.enqueue({ kind: 'addFood', x: 400, y: 400, radius: 40, amount: 20 });
+        await window.__ui.frames(3);
+        a.undo();
+        await window.__ui.frames(3);
+        return a.sim.state.myTribe;
+      });
+      assert(r === id, `tribe ${r} after undo, ${id} before`);
+      return `tribe ${id}`;
+    });
+    await check('a loss, its last members and its end are told once each, with the cause', async () => {
+      await ev(() => { window.app.toaster.clear(); window.app.lastEventToast = -Infinity; window.app.stepOnce(); });
+      const n0 = (await notices()).length;
+      const { n } = await mine();
+      await lose(Math.floor(n / 2));
+      await waitFor((k) => window.__toastLog.filter((t) => t.text.startsWith('My tribe')).length > k, n0, 4000);
+      await lose(3);
+      await waitFor((k) => window.__toastLog.filter((t) => t.text.startsWith('My tribe')).length > k + 1, n0, 14_000);
+      await page.locator('.toasts .toast-x').first().click();
+      await lose(0, 65);
+      await waitFor((k) => window.__toastLog.filter((t) => t.text.startsWith('My tribe')).length > k + 2, n0, 14_000);
+      const told = (await notices()).slice(n0);
+      assert(new RegExp(`^My tribeThe ${name} fell from \\d+ to \\d+ members within a day: \\d+ were killed by you`).test(told[0]), told[0]);
+      assert(/^My tribeOnly 3 of the .+ are left\. The last 24 they lost were all killed by you\./.test(told[1]), told[1]);
+      assert(new RegExp(`^My tribeThe ${name} are gone: .*killed by you\\.`).test(told[2]), told[2]);
+      assert(told.every((t) => /Take me there$/.test(t)), told.join(' | '));
+      await stepN(65);
+      await sleep(9000);
+      const all = await ev(() => window.__toastLog.slice(-6).map((t) => t.text));
+      assert((await notices()).length === n0 + 3 && all.filter((t) => t.includes('are gone') || t.includes('died out')).length === 1, `told again: ${all.join(' | ')}`);
+      return told[2];
+    });
+    await check('gone, it stays on top with the cause until the user lets go of it', async () => {
+      await setTab('Overview');
+      const st = await mine();
+      assert(/, gone since day 1: .*killed by you\.$/.test(st.line) && st.chip === 'gone', JSON.stringify(st));
+      await page.locator('.mt-x').click();
+      await frames(2);
+      const after = await mine();
+      assert(after.id === undefined && !after.line && !after.chip, JSON.stringify(after));
+      return st.line;
+    });
+    await check('a tribe the user places is theirs, in one line, and one click takes that back', async () => {
+      await fresh('eden', 12345, 20);
+      await ev(() => { window.app.setTool('spawn'); window.app.toaster.clear(); });
+      const spot = await ev(() => window.__ui.findTerrain(window.__ui.TERRAIN.Grass, 6, undefined, undefined, 90));
+      await clickWorld(spot.x, spot.y, { zoom: 1.2 });
+      await waitFor(() => /are your tribe now\./.test(window.__ui.text('.toasts .toast')), null, 4000);
+      const st = await mine();
+      assert(st.id !== undefined && st.n === 20 && st.line.startsWith('My tribe: '), JSON.stringify(st));
+      await page.locator('.toasts .toast button', { hasText: 'Not mine' }).click();
+      await frames(2);
+      assert((await mine()).id === undefined, 'still the user\'s after "Not mine"');
+      await ev(() => window.app.setTool('inspect'));
+      return st.line;
+    });
+    await check('another world starts without one', async () => {
+      await setTab('Overview');
+      await page.locator('.pane-stats .mt-flag').first().click();
+      assert((await mine()).id !== undefined, 'no tribe chosen');
+      await fresh('eden', 12346, 5);
+      await ev(() => window.app.updatePanels(true));
+      const st = await mine();
+      assert(st.id === undefined && !st.line && !st.chip, JSON.stringify(st));
+    });
+  });
+
   // =================================================================== Events tab
   await section('events tab', async () => {
     await fresh('two-civs', 12345, 60);
@@ -3826,6 +3950,51 @@ try {
       const st = await ev(() => ({ open: window.app.startOpen, running: window.app.running, id: window.app.sim.state.scenarioId, t: window.app.sim.tick }));
       await ctx.close();
       assert(!st.open && st.running && st.id === 'eden' && st.t > 0, JSON.stringify(st));
+    });
+    await check('a copied link holds the whole run: it says what it will change, then gives the same world', async () => {
+      const { ctx, p } = await openPage(1280, 720, 'url', '#run=two-civs&seed=77');
+      page = p;
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+      const made = await ev(() => {
+        const { app } = window;
+        const s = app.sim;
+        app.setPaused(true);
+        while (s.tick < 60) s.step();
+        app.enqueue({ kind: 'spawn', x: 700.123, y: 400.777, count: 9, radius: 40, tribe: 'new', tribeName: 'Newcomers' });
+        for (let i = 0; i < 5; i++) app.enqueue({ kind: 'addFood', x: 300 + i * 11.37, y: 420.5, radius: 40, amount: 4, stroke: 21 });
+        app.enqueue({ kind: 'setConfig', patch: { foodRegen: 0.6 } });
+        while (s.tick < 120) s.step();
+        app.showSettings(true);
+        return { tick: s.tick, hash: s.hash() };
+      });
+      await p.locator('.drawer button', { hasText: 'Copy a link to this run' }).click();
+      await waitFor(() => /Link copied/.test(document.querySelector('.toast')?.textContent ?? ''));
+      const link = await ev(() => navigator.clipboard.readText());
+      await ctx.close();
+      const again = await openPage(1280, 720, 'url', link.slice(link.indexOf('#')));
+      page = again.p;
+      await waitFor(() => document.querySelector('.modal.confirm'));
+      const said = await ev(() => ({ text: document.querySelector('.modal.confirm').innerText, tick: window.app.sim.tick, running: window.app.running }));
+      await page.keyboard.press('Enter');
+      await waitFor(() => window.app.running);
+      const got = await ev((tick) => {
+        const { app } = window;
+        app.setPaused(true);
+        while (app.sim.tick < tick) app.sim.step();
+        return { tick: app.sim.tick, hash: app.sim.hash() };
+      }, made.tick);
+      await again.ctx.close();
+      assert(/This link replays 3 changes/.test(said.text) && /added 9 creatures/.test(said.text) && said.tick === 0 && !said.running, JSON.stringify(said));
+      assert(got.tick === made.tick && got.hash === made.hash, `${JSON.stringify(got)} instead of ${JSON.stringify(made)}`);
+    });
+    await check('a damaged link is refused with a sentence, and the experiment starts without it', async () => {
+      const { ctx, p } = await openPage(1280, 720, 'url', '#run=eden&seed=9&log=zThisIsNotALog');
+      page = p;
+      await waitFor(() => document.querySelector('.toast'));
+      await sleep(300);
+      const st = await ev(() => ({ toast: document.querySelector('.toast').innerText, running: window.app.running, seed: window.app.sim.config.seed, t: window.app.sim.tick }));
+      await ctx.close();
+      assert(/The link was not understood/.test(st.toast) && st.running && st.seed === 9 && st.t > 0, JSON.stringify(st));
     });
   });
 
