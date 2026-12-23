@@ -50,7 +50,7 @@ import {
   withdrawFood,
 } from './social';
 import { basalBurn, canMate, geneticDistance, reproduce } from './genetics';
-import { VITALS, growthFactor, isAdult } from './lifecycle';
+import { VITALS, growthFactor, isAdult, senescence } from './lifecycle';
 import { temperatureAt } from './disasters';
 import { clearPath, escapeImpassable, halt, moveToward, stepDir } from './steering';
 import { sameRegion } from './pathfinding';
@@ -287,6 +287,18 @@ function pct(v: number): number {
 
 function hungerLabel(h: number): string {
   return h >= 0.8 ? 'Starving' : h >= 0.6 ? 'Very hungry' : h >= 0.35 ? 'Hungry' : h >= 0.15 ? 'Peckish' : 'Sated';
+}
+
+/**
+ * Why its health is low, in the words of its thoughts. A wound heals within a day, so a creature that was not
+ * struck (or near a falling meteor) that recently is failing from old age, or weak after hunger or an illness.
+ */
+export function weakness(a: Agent, tick: number, day: number): 'Wounded' | 'Frail with age' | 'Weak' {
+  const since = tick - day;
+  const old = senescence(a) > 0;
+  const struck = a.relationships.some((r) => r.lastTick > since && (r.id === a.lastAttackerId || (!old && r.affinity < 0)));
+  if (struck || a.memory.danger.some((m) => m.value >= 1 && m.tick > since)) return 'Wounded';
+  return old ? 'Frail with age' : 'Weak';
 }
 
 function terrainName(sim: Simulation, x: number, y: number): string {
@@ -1844,7 +1856,7 @@ export function think(sim: Simulation, a: Agent): void {
     case I_REST: {
       if (a.energy < 0.15) thought = `Exhausted (energy ${pct(a.energy)}%), resting`;
       else if (sick > 0) thought = 'Feeling sick, resting to recover';
-      else if (hp < 0.5) thought = `Wounded (${pct(hp)}% health), resting`;
+      else if (hp < 0.5) thought = `${weakness(a, tick, sim.config.dayLength)} (${pct(hp)}% health), resting`;
       else if (sleepy > 0 && (night > 0.5 || sleepy * NIGHT_SLEEP > Math.pow(fatigue, 1.5) * 1.3))
         thought =
           night <= 0.5
@@ -1972,7 +1984,7 @@ export function think(sim: Simulation, a: Agent): void {
       a.targetY = tb.homeY;
       thought = homeward
         ? hp < 0.5
-          ? `Wounded (${pct(hp)}% health), heading home after a raid`
+          ? `${weakness(a, tick, sim.config.dayLength)} (${pct(hp)}% health), heading home after a raid`
           : 'Heading home after a raid'
         : fear > 0.4
           ? 'Shaken, retreating to camp'
