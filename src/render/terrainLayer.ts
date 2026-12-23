@@ -403,8 +403,11 @@ export class TerrainLayer {
 
   // ---------------------------------------------------------------- terrain and keys
 
-  /** Make sure the static tile data reflects `world`. Returns true when anything was rebuilt. */
-  syncTerrain(world: WorldState): boolean {
+  /**
+   * Make sure the static tile data reflects `world`. Returns true when anything was rebuilt. A world seen for the
+   * first time is painted at once in its own season and food capacity.
+   */
+  syncTerrain(world: WorldState, env?: EnvState, foodCapacity = 1): boolean {
     const W = world.width;
     const H = world.height;
     const fresh = world !== this.world || W !== this.W || H !== this.H;
@@ -431,13 +434,12 @@ export class TerrainLayer {
       this.overview = { canvas: c, ctx: c.getContext('2d')!, L: ov, tx0: 0, ty0: 0, tw: W, th: H, keys: new Uint32Array((W + 2) * (H + 2)), pal: -1, ver: 0, used: 0, seen: 0, bytes: 0, row: -1, rpal: 0, rver: 0, back: null, backCtx: null };
       this.ovSpare = null;
       this.vegTick = -1;
+      this.cap = foodCapacity > 0 && Number.isFinite(foodCapacity) ? foodCapacity : 1;
+      this.ensurePalette(env, true);
     }
     this.computeStatic(world);
     this.computeKeys(world, this.cap);
-    if (fresh) {
-      if (this.palKey < 0) this.ensurePalette(undefined, true);
-      this.paintFull(this.overview!);
-    }
+    if (fresh) this.paintFull(this.overview!);
     return true;
   }
 

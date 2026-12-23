@@ -145,6 +145,7 @@ describe('a world that stands still', () => {
       'other controls': () => (view.covers = [0, 0, 120, 90]),
       'the camera moves': () => renderer.camera.panBy(3, 0),
       'the canvas changes size': () => (canvas.width = 790),
+      'a favorite': () => (sim.state.favorites = [id]),
       'a tick': () => sim.step(),
       'an edit without a tick': () => renderer.invalidate(),
     };
@@ -217,6 +218,23 @@ describe('a world that stands still', () => {
     const d = renderer.stats.drawn;
     renderer.render(sim, view, 1e7);
     expect(renderer.stats.drawn).toBe(d + 1);
+  });
+});
+
+describe('the first frame of another world (start, load, undo)', () => {
+  it('has its own season on the ground and its own creatures on the minimap', () => {
+    const { renderer, view, frames } = setup(60);
+    const parts = renderer as unknown as { terrain: { groundImg: ImageData; palVer: number; overview: { pal: number; row: number } }; minimap: { ctx: { ops: number } } };
+    frames(5); // the minimap was drawn in the first of these: its next turn would be in five frames
+    const other = Simulation.create({ scenario: getScenario('eden'), seed: 43 });
+    Object.assign(other.state.env, { season: 3, seasonProgress: 0.3 });
+    const mini = parts.minimap.ctx.ops;
+    renderer.render(other, view, 1200);
+    expect(parts.minimap.ctx.ops).toBeGreaterThan(mini);
+    expect(parts.terrain.overview).toMatchObject({ pal: parts.terrain.palVer, row: -1 });
+    const first = parts.terrain.groundImg.data.slice();
+    for (let i = 1; i <= 60; i++) renderer.render(other, view, 1200 + i * 17);
+    expect(parts.terrain.groundImg.data).toEqual(first);
   });
 });
 
