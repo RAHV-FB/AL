@@ -164,12 +164,41 @@ export class MyTribe {
   tells(ev: SimEvent): boolean {
     const t = myTribe(this.host.sim());
     if (!t) return false;
-    if (ev.category === 'tribe') return ev.tribeId === t.id || this.news.about('last', ev.tribeId);
+    // (a split of the tribe itself, or of an enemy whose war goes on, is filed under the tribe that is new)
+    if (ev.category === 'tribe') return ev.tribeId === t.id || this.news.about('last', ev.tribeId) || (!!ev.tribes?.includes(t.id) && / split from /.test(ev.message));
     if (ev.category !== 'conflict') return false;
     const name = theTribe(t).toLowerCase();
     const text = ev.message.toLowerCase();
     const i = text.indexOf(name);
     return i >= 0 && !/[\w-]/.test(text[i + name.length] ?? '');
+  }
+
+  /** The button of a piece of news that leaves the user a choice: after a split, to go with those who left. */
+  offer(n: TribeNews): { label: string; run: () => void } | undefined {
+    const sim = this.host.sim();
+    const d = n.kind === 'split' && n.other !== undefined ? sim.getTribe(n.other) : undefined;
+    if (!d || d.extinctTick !== -1) return undefined;
+    return { label: `Go with ${theTribe(d)}, ${n.went} members`, run: () => {
+      if (this.host.sim() === sim) this.take(sim, d, 'Change back');
+    } };
+  }
+
+  /** Another tribe becomes the user's: said in one line, and one click takes it back. */
+  private take(sim: Simulation, t: Tribe, back: string, onBack?: () => void): void {
+    const before = myTribe(sim);
+    if (!setMyTribe(sim, t.id)) return;
+    this.news.clear();
+    this.host.changed();
+    this.host.say(`${cap(theTribe(t))} are your tribe now${before && before.extinctTick === -1 ? `, instead of ${theTribe(before)}` : ''}.`, {
+      timeout: 7000,
+      action: {
+        label: back,
+        run: () => {
+          onBack?.();
+          if (this.host.sim() === sim && setMyTribe(sim, before?.id)) this.host.changed();
+        },
+      },
+    });
   }
 
   // ------------------------------------------------------------------ a tribe the user has placed
@@ -199,20 +228,6 @@ export class MyTribe {
     for (let i = evs.length - 1; i >= 0 && id === NONE; i--) if (evs[i].category === 'intervention' && (evs[i].tribeId ?? NONE) >= next) id = evs[i].tribeId!;
     const t = sim.getTribe(id);
     if (!t || t.extinctTick !== -1) return; // no room for them, or no new tribe can be founded any more
-    const before = myTribe(sim);
-    setMyTribe(sim, t.id);
-    this.news.clear();
-    this.host.changed();
-    const alive = before && before.extinctTick === -1;
-    this.host.say(`${cap(theTribe(t))} are your tribe now${alive ? `, instead of ${theTribe(before)}` : ''}.`, {
-      timeout: 7000,
-      action: {
-        label: alive ? 'Change back' : 'Not mine',
-        run: () => {
-          this.notMine = true;
-          if (this.host.sim() === sim && setMyTribe(sim, before?.id)) this.host.changed();
-        },
-      },
-    });
+    this.take(sim, t, myTribe(sim)?.extinctTick === -1 ? 'Change back' : 'Not mine', () => (this.notMine = true));
   }
 }

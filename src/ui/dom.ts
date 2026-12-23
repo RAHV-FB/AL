@@ -294,12 +294,15 @@ export interface ToastOpts {
   title?: string;
   /** A small mark before the title (a tribe's shape). */
   mark?: HTMLElement;
+  /** How long it stays (ms). Infinity: until it is closed, one of its buttons is used or another notice comes. */
   timeout?: number;
   onClick?: () => void;
   /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. */
   action?: { label: string; run: () => void };
   /** A second button beside it. */
   also?: { label: string; run: () => void };
+  /** Screen readers have heard it already: it is only shown. */
+  quiet?: boolean;
 }
 
 /** At most one notice at a time: a new one replaces the one on screen. */
@@ -380,7 +383,7 @@ export class Toaster {
     const ms = opts.timeout ?? (kind === 'error' ? 8000 : 4000);
     const hold = () => window.clearTimeout(this.timer);
     const resume = () => {
-      if (this.cur !== el || el.matches(':hover') || el.contains(document.activeElement)) return;
+      if (ms === Infinity || this.cur !== el || el.matches(':hover') || el.contains(document.activeElement)) return;
       window.clearTimeout(this.timer);
       this.timer = window.setTimeout(dismiss, Math.min(ms, 2500));
     };
@@ -398,9 +401,9 @@ export class Toaster {
     this.cur = el;
     // Undo has its key; any other button is worth a mention
     const button = opts.action && opts.action.label !== 'Undo' ? `Button${opts.also ? 's' : ''}: ${opts.action.label}${opts.also ? `, ${opts.also.label}` : ''}.` : '';
-    this.say([opts.title, message, button].filter(Boolean).join(' '), kind === 'error');
+    if (!opts.quiet) this.say([opts.title, message, button].filter(Boolean).join(' '), kind === 'error');
     this.lastShown = performance.now();
-    this.timer = window.setTimeout(dismiss, ms);
+    if (ms < Infinity) this.timer = window.setTimeout(dismiss, ms); // (a timer takes Infinity for 0)
     return dismiss;
   }
 
@@ -642,7 +645,7 @@ export function mediaMatches(query: string): boolean {
 const TOUCH_WORDS: [RegExp, string][] = [
   [/Scroll to zoom, drag to move\./g, 'Pinch to zoom, drag to move.'],
   [/Scroll to zoom/g, 'Pinch to zoom'],
-  [/ Shift-click a creature to kill it\./g, ' To kill one, select it with Inspect and press Kill.'],
+  [/ Shift-click a creature to kill it\./g, ' To kill one, select it with Inspect and press Kill this creature, at the end of its page.'],
   [/Hold the button still/g, 'Hold your finger still'],
   [/\b([Dd])ouble-click/g, '$1ouble-tap'],
   [/\bClick(s|ed|ing)?\b/g, 'Tap$1'],

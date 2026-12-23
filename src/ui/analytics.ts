@@ -11,6 +11,7 @@ import { MARKER_NAME, isColorMarker } from '../render/geneLayer';
  * in node tests.
  */
 import './analytics.css';
+import type { SimConfig } from '../sim/types';
 import type { Simulation } from '../sim/simulation';
 import {
   DEATH_CAUSES,
@@ -446,6 +447,19 @@ function daysLeftText(d: Disaster, tick: number, dl: number): string {
 
 const capFirst = (t: string): string => (t ? t[0].toUpperCase() + t.slice(1) : t);
 
+/** What it takes to say a distance or a speed in words: tiles of the map and the hours of its day. */
+export type Measures = Pick<SimConfig, 'tileSize' | 'dayLength'>;
+
+/** A distance as readers see it everywhere, in tiles of the map: "9.8 tiles", "154 tiles". */
+export function tilesText(units: number, config: Measures): string {
+  const n = units / config.tileSize;
+  const text = n < 9.95 ? n.toFixed(1).replace(/\.0$/, '') : fmtInt(Math.round(n));
+  return `${text} ${text === '1' ? 'tile' : 'tiles'}`;
+}
+
+/** A speed (units per tick) likewise: "4.4 tiles an hour". */
+export const speedText = (perTick: number, config: Measures): string => `${tilesText((perTick * Math.max(1, config.dayLength)) / 24, config)} an hour`;
+
 /**
  * Text written by the simulation (thoughts, life stories, event messages), shown without dashes: a spaced dash
  * between two clauses becomes a comma, a dash between numbers becomes "to".
@@ -563,7 +577,7 @@ export function nowSentences(sim: Simulation): NowSentence[] {
 
   // the hard population cap (a setting): births and spawns stop there, whatever the food, until somebody dies
   const maxAgents = s.config.maxAgents;
-  if (maxAgents > 0 && pop >= maxAgents) add(0.5, 1.5, `The population has reached the cap of ${fmtInt(maxAgents)} set for this world: a baby can be born only when another creature has died.`);
+  if (maxAgents > 0 && pop >= maxAgents) add(0.5, 1.5, `The population has reached the limit of ${fmtInt(maxAgents)} set for this world: a baby can be born only when another creature has died.`);
 
   // 3. food against what the land can hold, and how many its regrowth could feed
   const { food, capacity: cap } = landFood(sim);
@@ -778,7 +792,7 @@ const GENERATION_TIP =
  * chart), what the newest generation is, and a button that colours the creatures on the map by the trait that
  * changed most. The DOM is rebuilt only when the text changes.
  */
-function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, onShowGene?: (gene: number) => void, geneShown?: () => number): { update(sim: Simulation): void } {
+function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, onShowGene?: (gene: number) => void, geneShown?: () => number): { update(sim: Simulation, samples: readonly StatsSample[]): void } {
   // not a live region: its percentages change with every sample, and a screen reader would never be silent
   const head = h('p', 'an-evo-text');
   const yard = h('p', 'an-evo-gen');
@@ -790,10 +804,10 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
   body.append(head, yard, numbers, gen, actions);
   let key = '';
   const view = {
-    update(sim: Simulation): void {
+    update(sim: Simulation, samples: readonly StatsSample[]): void {
       let e: ReturnType<typeof describeEvolution>;
       try {
-        e = describeEvolution(sim);
+        e = describeEvolution(sim, samples);
       } catch {
         return;
       }
@@ -837,7 +851,7 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
             : `Color every creature on the map by its ${name}, from low (dark blue) to high (yellow). Layers, Color by gene, picks another trait.`;
         b.addEventListener('click', () => {
           onShowGene(shown >= 0 ? -1 : gi);
-          view.update(sim);
+          view.update(sim, samples);
         });
         actions.append(b);
         if (hadFocus) b.focus({ preventScroll: true });
@@ -882,7 +896,7 @@ function evolutionTable(e: EvolutionSummary): HTMLElement[] {
   const note = h(
     'p',
     'an-evo-gen',
-    'Averages of the living, from 0 to 100. By chance: who has children and who dies is partly luck, so an average can move this far although nothing favors it. That was measured here, by passing made-up genes that do nothing down the real family tree. Only larger changes are named above. SD: standard deviations, which measure a change by how much the creatures differ from each other.',
+    'Averages of the living, from 0 to 100. By chance: who has children and who dies is partly luck, so an average moves even when nothing favors it, in about 99 of 100 cases by no more than this. That was measured here, by passing made-up genes that do nothing down the real family tree. Only larger changes are named above. SD: standard deviations, which measure a change by how much the creatures differ from each other.',
   );
   return [table, note];
 }
@@ -945,7 +959,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const popHead = h('div', 'an-h-row');
   popB.head.before(popHead);
   popHead.append(popB.head, range.control());
-  const popChart = new LineChart(popB.body, { height: 120, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Population over time' });
+  const popChart = new LineChart(popB.body, { whole: true, height: 120, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Population over time' });
   // what happened (marks.ts), on the time axis of this and every other time chart, and its key
   const markKey = h('p', 'an-mkey');
   popB.body.append(markKey);
@@ -1051,7 +1065,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
 
   // tribes
   const secTribes = section('Tribe sizes', 'Members per tribe, stacked, in the tribe colors of the map. Tribes beyond the 8 largest are grouped as other tribes.', true);
-  const tribeChart = new StackedAreaChart(secTribes, { height: 140, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Tribe sizes' });
+  const tribeChart = new StackedAreaChart(secTribes, { whole: true, height: 140, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Tribe sizes' });
   const tribeLegend = h('div', 'an-legend');
   secTribes.append(tribeLegend);
 
@@ -1059,7 +1073,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const secBD = section('Births and deaths', 'Births and deaths over the last day, counted anew at every moment. While births are above deaths, the population grows.', true);
   const bdLegend = h('div', 'an-legend');
   secBD.append(bdLegend);
-  const bdChart = new LineChart(secBD, { height: 110, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Births and deaths over the last day' });
+  const bdChart = new LineChart(secBD, { whole: true, height: 110, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Births and deaths over the last day' });
   renderLegend(bdLegend, [
     { name: 'Births, last day', color: BIRTHS, line: true },
     { name: 'Deaths, last day', color: DEATHS, line: true, dash: DEATHS_DASH },
@@ -1088,6 +1102,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     xFormat: dayFmt,
     xHoverFormat: dayHover,
     emptyText: 'No deaths in this time range',
+    whole: true,
     ariaLabel: 'Deaths by cause',
   });
   const deathLegend = h('div', 'an-legend');
@@ -1160,7 +1175,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const secBeh = section('Behavior', 'What the creatures are doing right now, and how many hold each role over time.');
   const actChart = new BarChart(sub(secBeh, 'Doing now'), { height: 190, orientation: 'horizontal', color: COLORS.sage, showShare: true, emptyText: NOBODY, ariaLabel: 'What creatures are doing now' });
   const roleWrap = sub(secBeh, 'Roles over time');
-  const roleChart = new StackedAreaChart(roleWrap, { height: 130, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Roles over time' });
+  const roleChart = new StackedAreaChart(roleWrap, { whole: true, height: 130, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Roles over time' });
   const roleLegend = h('div', 'an-legend');
   roleWrap.append(roleLegend);
 
@@ -1169,7 +1184,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     [popChart, 'creatures'],
     [bdChart, 'in the last day'],
     [vitChart, 'average, % of full'],
-    [foodChart, 'food units'],
+    [foodChart, 'food'],
     [fertChart, 'average soil fertility'],
     [tribeChart, 'members'],
     [deathChart, 'deaths in the last day'],
@@ -1209,6 +1224,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   /** The charts show the world as it stands now, not as it was at the last sample (see update). */
   let settled = false;
   let lastKey = '';
+  /** The history up to now, as the charts show it. */
+  let rows: StatsSample[] = [];
   let view: { samples: StatsSample[]; x: Float64Array; key: string } | null = null;
 
   function selectGene(i: number): void {
@@ -1289,7 +1306,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const { food, capacity } = landFood(s);
     const pct = Math.round((100 * food) / capacity);
     landShare = capacity > 0 ? (pct > 100 ? 'over 100%' : `${pct}%`) : fmtInt(food);
-    landTitle = `Plant food on the map (${formatNum(Math.round(food))} units), as a share of what the land can hold.`;
+    landTitle = `Plant food on the map (${formatNum(Math.round(food))}), as a share of what the land can hold.`;
     updateNow(s);
   }
 
@@ -1416,13 +1433,15 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     updateSlow(s);
     updateKeys(s);
     updateTribes(s);
-    evo.update(s);
     const st = s.state.stats;
     const taken = st.samples.length;
     const key = `${world}|${taken}|${taken ? st.samples[taken - 1].tick : -1}|${still ? tick : ''}|${rangeIdx}|${s.config.maxAgents}|${edits}`;
-    if (!force && key === lastKey) return;
+    const due = force || key !== lastKey;
+    if (due) rows = samplesNow(s);
+    evo.update(s, rows); // what it calls "Now" is what the charts below end with
+    if (!due) return;
     lastKey = key;
-    const all = samplesNow(s);
+    const all = rows;
     const n0 = all.length;
     const lastSample = all[n0 - 1];
 
@@ -1480,7 +1499,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
 
     // population, with the cap once the population comes near it
     const pop = series((v) => v.population);
-    const capLine = pop.some((v) => v >= s.config.maxAgents * 0.6) ? [{ y: s.config.maxAgents, label: `Cap ${fmtInt(s.config.maxAgents)}` }] : [];
+    const capLine = pop.some((v) => v >= s.config.maxAgents * 0.6) ? [{ y: s.config.maxAgents, label: `Limit ${fmtInt(s.config.maxAgents)}` }] : [];
     popChart.setOptions({ refLines: capLine });
     popChart.setData({ x, series: [{ name: 'Population', color: COLORS.sage, values: pop, fill: true }] }, key);
 

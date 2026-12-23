@@ -64,6 +64,23 @@ describe('the watch', () => {
     expect(w.step(sim)).toEqual([]);
   });
 
+  it('a star taken off and set again does not bring the news of the time between', () => {
+    const sim = world();
+    const [a, b, c] = sim.state.agents;
+    setFavorite(sim, a.id, true);
+    setFavorite(sim, c.id, true);
+    const w = new FavoriteWatch();
+    w.step(sim);
+    setFavorite(sim, a.id, false);
+    sim.step();
+    w.step(sim);
+    logLife(sim, a, `Attacked by ${b.name}`);
+    sim.step();
+    w.step(sim);
+    setFavorite(sim, a.id, true);
+    expect(texts(w.step(sim)).filter((t) => t.startsWith(`${a.name}: `))).toEqual([]);
+  });
+
   it('hunger is told when it begins, and again only after the creature has eaten', () => {
     const sim = world();
     const a = sim.state.agents[0];

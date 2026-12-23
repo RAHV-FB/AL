@@ -138,7 +138,7 @@ describe('brain: decisions', () => {
     sim.spatial.rebuild(sim.state.agents);
     think(sim, a);
     expect(a.action).toBe('deposit');
-    expect(a.thought).toMatch(/stockpile/);
+    expect(a.thought).toMatch(/for the store|to the store/);
     const carried0 = a.carried;
     brainTicks(sim, [a], 800, () => a.carried < carried0);
     expect(dist(a, { x: tribe.homeX, y: tribe.homeY })).toBeLessThan(25);
