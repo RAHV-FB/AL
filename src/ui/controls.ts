@@ -135,7 +135,7 @@ export function buildToolPanel(app: App): ToolPanel {
     },
     'rows two',
   );
-  const intensity = slider({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, value: app.settings.intensity, help: 'How strong the disaster is: below 50% is mild, 50 to 75% is serious and 80% or more is severe. The note above says what to expect at this strength.', fmt: (v) => `${Math.round(v * 100)}%`, onInput: (v) => { app.settings.intensity = v; refreshChoice(); refreshDisaster(); } });
+  const intensity = slider({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, value: app.settings.intensity, help: 'How strong the disaster is: below 50% is mild, 50 to 75% is serious and 80% or more is severe. The note above says what to expect at this strength. A plague is also deadlier the higher the disease virulence is in the settings.', fmt: (v) => `${Math.round(v * 100)}%`, onInput: (v) => { app.settings.intensity = v; refreshChoice(); refreshDisaster(); } });
   const duration = slider({ label: 'Duration', min: 0.25, max: 12, step: 0.25, value: app.settings.durationDays, help: 'How long it lasts, in days.', fmt: fmtDays, onInput: (v) => (app.settings.durationDays = v) });
   const wholeLabel = h('span');
   const whole = h(

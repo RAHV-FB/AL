@@ -22,27 +22,24 @@ function response(lostPerDay: number): string {
   return 'That is mild: few creatures will notice.';
 }
 
-/** What to expect inside the circle of a disaster of this strength and radius (world units). */
+/** What to expect inside the circle of a disaster of this strength and radius (world units), in three short lines. */
 export function disasterOutlook(kind: DisasterKind, intensity: number, radius: number): string {
   const f = disasterForce(kind, intensity, radius);
   const slower = `${pct(1 - f.growth)} slower`;
+  const lost = f.lostPerDay >= 0.05 ? ` and ${pct(f.lostPerDay)} of them ${kind === 'coldsnap' ? 'freeze' : 'wither'} each day` : '';
   switch (kind) {
     case 'drought':
-      if (f.lostPerDay < 0.05) return `Plants in the circle grow ${slower}. ${response(f.lostPerDay)}`;
-      return `Plants in the circle grow ${slower}, and ${pct(f.lostPerDay)} of them wither each day. Thirsty creatures use up their food ${pct(f.thirst)} faster. ${response(f.lostPerDay)}`;
+      return `Plants grow ${slower}${lost}.${lost && ` Thirsty creatures need ${pct(f.thirst)} more food.`} ${response(f.lostPerDay)}`;
+    case 'coldsnap':
+      return `It gets ${Math.round(f.colder)}°C colder, so creatures need more food. Plants grow ${slower}${lost}. ${response(f.lostPerDay)}`;
     case 'blight':
-      return `Nearly all plants in the circle rot at once, and new ones grow ${slower}. The soil loses ${pct(f.soil)} of its fertility, ${pct(f.soilForGood)} for good. ${response(Math.max(f.lostPerDay, 0.1))}`;
-    case 'coldsnap': {
-      const cold = `It gets ${Math.round(f.colder)}°C colder in the circle, so creatures burn more food to keep warm.`;
-      if (f.lostPerDay < 0.05) return `${cold} Plants grow ${slower}. ${response(f.lostPerDay)}`;
-      return `${cold} Plants grow ${slower}, and ${pct(f.lostPerDay)} of them freeze each day. ${response(f.lostPerDay)}`;
-    }
+      return `Nearly all plants rot at once and grow back ${slower}. The soil loses ${pct(f.soil)} of its fertility, ${pct(f.soilForGood)} for good. ${response(Math.max(f.lostPerDay, 0.1))}`;
     case 'bloom':
-      return `The circle fills with food. Plants grow ${times(f.growth)}, and parents there are ready for another child ${times(f.births)}. Expect a crowd and many births.`;
+      return `The circle fills with food. Plants grow ${times(f.growth)}, and parents are ready for another child ${times(f.births)}. Expect a crowd.`;
     case 'plague':
-      return `About ${pct(f.caught)} of the creatures in the circle fall ill at once, and the ground there stays contagious. Most creatures flee. The weak and the old die first; whoever recovers is immune for about 5 days. How deadly it is also depends on the disease virulence in the settings.`;
+      return `About ${pct(f.caught)} of the creatures there fall ill at once, and the ground stays contagious. Many flee. The weak and the old die first; the others end up immune for about 5 days.`;
     case 'meteor':
-      return `Kills everyone in the inner ${pct(f.core)} of the circle and wounds others up to one and a half times as far out. A camp that is hit loses up to ${pct(f.store)} of its stored food. The crater stays.`;
+      return `Kills everyone in the inner ${pct(f.core)} of the circle and wounds others up to one and a half times as far out. A camp it hits loses up to ${pct(f.store)} of its food. The crater stays.`;
   }
 }
 
@@ -54,7 +51,7 @@ export function wholeMapOutlook(kind: DisasterKind, intensity: number): string {
     case 'blight':
     case 'coldsnap':
       if (f.lostPerDay < 0.05) return '';
-      return `Nobody can walk away from it there, so it is milder than in a circle: ${pct(f.lostPerDay)} of the plants ${kind === 'coldsnap' ? 'freeze' : 'wither'} each day.`;
+      return `Milder than in a circle, because nobody can walk away: ${pct(f.lostPerDay)} of the plants ${kind === 'coldsnap' ? 'freeze' : 'wither'} each day.`;
     case 'plague':
       return `About ${pct(f.caught)} of all creatures fall ill at once, and more as long as it lasts.`;
     case 'meteor':

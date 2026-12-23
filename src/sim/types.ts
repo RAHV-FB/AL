@@ -382,7 +382,7 @@ export interface Disaster {
   shared?: { n: number; kind: DisasterKind | null };
   /** Started by the user (absent: by the world itself or by the experiment). */
   origin?: 'user';
-  /** For the end entry of a disaster the user started: who was inside when it began (a circle)… */
+  /** For the end entry of a disaster the user started or the experiment announced: who was inside when it began (a circle)… */
   there?: AgentId[];
   /** …or how many were alive then (the whole map). */
   before?: number;

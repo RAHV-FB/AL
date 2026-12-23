@@ -69,12 +69,12 @@ describe('brush tools: preview radius equals the applied radius', () => {
   it('the text of the disaster tool says what to expect at the chosen strength, in the simulation\'s own numbers', () => {
     const tool = toolById('disaster');
     const text = (disaster: ToolSettings['disaster'], intensity: number) => choiceHelp(tool, { ...DEFAULT_SETTINGS, disaster, intensity, radius: DEFAULT_SETTINGS.sizes.disaster });
-    expect(text('drought', 0.7)).toBe('Drought: Plants in the circle grow 90% slower, and 85% of them wither each day. Thirsty creatures use up their food 85% faster. Most creatures move away, and the hungriest may starve.');
-    expect(text('drought', 0.3)).toBe('Drought: Plants in the circle grow 25% slower. That is mild: few creatures will notice.');
-    expect(text('coldsnap', 0.7)).toContain('It gets 11°C colder in the circle');
+    expect(text('drought', 0.7)).toBe('Drought: Plants grow 90% slower and 85% of them wither each day. Thirsty creatures need 85% more food. Most creatures move away, and the hungriest may starve.');
+    expect(text('drought', 0.3)).toBe('Drought: Plants grow 25% slower. That is mild: few creatures will notice.');
+    expect(text('coldsnap', 0.7)).toContain('It gets 11°C colder');
     expect(disasterOutlook('coldsnap', 1, 0)).toContain('It gets 20°C colder');
     expect(text('meteor', 1)).toContain('Kills everyone in the inner 80% of the circle');
-    expect(text('plague', 1)).toContain('About 80% of the creatures in the circle fall ill at once');
+    expect(text('plague', 1)).toContain('About 80% of the creatures there fall ill at once');
     expect(wholeMapOutlook('plague', 1)).toContain('About 20% of all creatures fall ill at once');
     for (const kind of DISASTER_KINDS) {
       for (const intensity of [0.1, 0.35, 0.5, 0.7, 1]) {

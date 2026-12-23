@@ -1469,9 +1469,9 @@ try {
       await setRange(slider('.tool-panel', 'Intensity'), 0.7);
       const usual = await note();
       assert(/grow 25% slower\. That is mild/.test(mild), `at 30%: "${mild}"`);
-      assert(/grow 90% slower, and 85% of them wither each day/.test(usual), `at 70%: "${usual}"`);
+      assert(/grow 90% slower and 85% of them wither each day/.test(usual), `at 70%: "${usual}"`);
       const whole = await ev(() => [...document.querySelectorAll('.tool-panel .tp-whole .tp-note')].filter((n) => window.__ui.visible(n)).map((n) => n.textContent).join(''));
-      assert(/^Nobody can walk away from it there/.test(whole), `whole map: "${whole}"`);
+      assert(/^Milder than in a circle/.test(whole), `whole map: "${whole}"`);
       return usual;
     });
     await check('every tool keeps a size of its own', async () => {

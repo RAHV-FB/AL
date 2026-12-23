@@ -882,12 +882,11 @@ export function startDisaster(
   if (kind === 'meteor') dur = T.meteorDuration;
 
   const d: Disaster = { id: s.nextDisasterId++, kind, x: cx, y: cy, radius: r, startTick: s.tick, duration: dur, intensity: I, active: true };
-  if (origin === 'user') {
-    d.origin = 'user';
-    if (kind !== 'meteor' && kind !== 'plague') {
-      if (r > 0) d.there = s.agents.filter((a) => a.alive && inside(d, a.x, a.y)).map((a) => a.id);
-      else d.before = sim.population;
-    }
+  if (origin === 'user') d.origin = 'user';
+  // the end entry tells what came of a disaster that somebody waits for: the user's own, or one the experiment announced
+  if ((origin === 'user' || sim.scriptNote) && kind !== 'meteor' && kind !== 'plague') {
+    if (r > 0) d.there = s.agents.filter((a) => a.alive && inside(d, a.x, a.y)).map((a) => a.id);
+    else d.before = sim.population;
   }
   s.disasters.push(d);
   enforceCap(sim);

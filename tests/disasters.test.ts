@@ -337,6 +337,24 @@ describe('disasters: agents', () => {
   });
 });
 
+describe('disasters: what an experiment announced is answered', () => {
+  it('the end entry of a scripted drought says who starved and who moved away', () => {
+    const sim = makeSim();
+    const here = Array.from({ length: 5 }, (_, i) => addAgent(sim, 760 + i * 15, 500));
+    sim.scriptNote = 'Day 10: a drought hits the eastern plains.';
+    startDisaster(sim, 'drought', 800, 500, 200, 0.75, 600);
+    expect(sim.scriptNote).toBeNull();
+    here[0].x = here[1].x = 1200;
+    sim.killAgent(here[2], 'starvation');
+    at(sim, 600);
+    expect(sim.state.events.at(-1)?.message).toBe('The drought in the center is over. Plant regrowth is back to normal. 1 creature starved there, and 2 of the 5 creatures there moved away.');
+    // one the world started by itself reports as before
+    startDisaster(sim, 'drought', 800, 500, 200, 0.75, 600);
+    at(sim, 1200);
+    expect(sim.state.events.at(-1)?.message).toBe('The drought in the center is over. Plant regrowth is back to normal. No one starved in the area while it lasted.');
+  });
+});
+
 describe('disasters: random events & robustness', () => {
   it('no random disasters when disasterRate = 0', () => {
     const sim = makeSim({ disasterRate: 0 });
