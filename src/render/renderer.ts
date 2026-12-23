@@ -19,12 +19,13 @@ import { LEGEND_WIDTH, OverlayLayer } from './overlays';
 import { DisasterFx } from './effects';
 import { AgentPainter, DETAIL_ZOOM, MIN_DOT_PX, agentRadius, type AgentColorMode } from './agents';
 import { CampLabels, spotAt } from './campLabels';
+import { LifeMarks } from './marks';
 import { Minimap } from './minimap';
 import { Motion } from './motion';
-import { GENE_LEGEND_WIDTH, drawGeneLegend, drawGeneWash, geneLayerIndex, geneScale } from './geneLayer';
+import { GENE_LEGEND_HEIGHT, GENE_LEGEND_WIDTH, drawGeneLegend, drawGeneWash, geneLayerIndex, geneScale } from './geneLayer';
 import { GENE_WORDS } from '../ui/evolution';
 import { GENES } from '../sim/types';
-import { PICK_PX, pickAgentAt } from './pick';
+import { PICK_PX, pickAgents } from './pick';
 import { NIGHT_WASH, PAL, TIE, flatPanel, tribeColor, tribeOutline } from './colors';
 
 export type OverlayKind = 'none' | 'food' | 'fertility' | 'density' | 'territory' | 'disease' | 'climate' | 'gene';
@@ -58,6 +59,8 @@ export interface ViewOptions {
   tiesLegend?: boolean;
   /** Screen areas (CSS px) covered by UI panels; minimap & legends stay clear of them. */
   insets?: { top: number; right: number; bottom: number; left: number };
+  /** Parts of the map under controls and open panels (x0, y0, x1, y1 in CSS px, one after the other): no names there. */
+  covers?: readonly number[];
 }
 
 export interface RenderStats {
@@ -89,6 +92,8 @@ const STRONG_ENEMY = -0.5;
 const MAX_LINE = 160;
 /** Legend row for the territory edges drawn at close zoom. */
 const EDGE_LABEL = 'Territory edge';
+/** Measures of the connections legend (CSS px): inner margin, row, title, space above the territory row. */
+const TIES_LEGEND = { pad: 8, row: 17, title: 14, gap: 5 };
 
 /** Kinds of ties between agents (index into TIE_COLOR). */
 const FAMILY = 0;
@@ -111,6 +116,8 @@ export class Renderer {
   private overlays = new OverlayLayer();
   private fx = new DisasterFx();
   private painter = new AgentPainter(this.motion);
+  /** Births, deaths and fights as they happen, and the ring on a place the user asked to see. */
+  readonly marks = new LifeMarks();
   private minimap = new Minimap();
   private frame = 0;
   private lastTime = -1;
@@ -140,6 +147,7 @@ export class Renderer {
   private camZ = 1;
   private readonly toSX = (x: number) => (x - this.camX) * this.camZ + this.camera.viewW / 2;
   private readonly toSY = (y: number) => (y - this.camY) * this.camZ + this.camera.viewH / 2;
+  private readonly drawnAt = (id: number) => this.painter.drawnAt(id);
   /** Keeps agent labels clear of a label box (CSS px) written by another layer. */
   private readonly reserveLabel = (x0: number, y0: number, x1: number, y1: number): boolean => this.painter.reserve(x0, y0, x1, y1);
 
@@ -273,6 +281,7 @@ export class Renderer {
     const gene = geneLayerIndex(view.geneLayer);
     this.overlays.update(sim, ground, this.frame);
     this.fx.sync(sim, time);
+    this.marks.sync(sim, time);
 
     // ---- background: flat, no pattern
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -314,6 +323,7 @@ export class Renderer {
     this.updateTrail(sel);
     if (sel) this.drawSelectionWorld(ctx, sel, view, z);
 
+    this.painter.minDot = view.overlay === 'density' ? 1.2 : MIN_DOT_PX;
     if (geneOn) {
       const [glo, ghi] = geneScale(sim, gene);
       this.painter.collectGene(sim, z, b.x0, b.y0, b.x1, b.y1, 10, gene, glo, ghi);
@@ -327,6 +337,7 @@ export class Renderer {
     this.stats.connections = lines;
     if (sel && this.tieAgents.length) this.drawPartnerRings(ctx, z);
     if (view.showCamps && !campsUnder) this.drawCamps(ctx, sim, z);
+    this.marks.draw(ctx, time, z);
     if (view.brush) this.drawBrush(ctx, view.brush, z);
 
     // ---- screen space (CSS px)
@@ -334,6 +345,32 @@ export class Renderer {
     ctx.globalAlpha = 1;
     const ins = view.insets ?? NO_INSETS;
     this.painter.beginLabels();
+    // what will lie over the map takes its place before anything is written: controls, minimap, legends, notes
+    const covers = view.covers ?? [];
+    for (let i = 0; i + 3 < covers.length; i += 4) this.painter.block(covers[i], covers[i + 1], covers[i + 2], covers[i + 3]);
+    const mm = this.minimap.rect;
+    mm.visible = view.showMinimap !== false && vw > 480 && vh > 320;
+    if (mm.visible) {
+      mm.w = Math.round(Math.max(130, Math.min(220, vw * 0.15)));
+      mm.h = Math.round((mm.w * WH) / WW);
+      mm.x = ins.left + 14;
+      mm.y = vh - ins.bottom - 14 - mm.h;
+      this.painter.block(mm.x - 4, mm.y - 4, mm.x + mm.w + 4, mm.y + mm.h + 4);
+    }
+    const lr = this.legendRect;
+    lr.visible = view.showLegend !== false && view.overlay !== 'none';
+    if (lr.visible) {
+      lr.w = geneOn ? GENE_LEGEND_WIDTH : LEGEND_WIDTH;
+      lr.h = geneOn ? GENE_LEGEND_HEIGHT : this.overlays.legendHeight(sim, ground);
+      lr.x = vw - ins.right - 12 - lr.w;
+      lr.y = vh - ins.bottom - 12 - lr.h;
+      if (mm.visible && lr.x < mm.x + mm.w + 12) lr.y = Math.min(lr.y, mm.y - 12 - lr.h); // a narrow map: above the minimap
+      this.painter.block(lr.x, lr.y, lr.x + lr.w, lr.y + lr.h);
+    }
+    const cr = this.connectionsLegendRect;
+    this.placeConnectionsLegend(ctx, lines > 0 && view.tiesLegend !== false, edges, ins, vh);
+    if (cr.visible) this.painter.block(cr.x, cr.y, cr.x + cr.w, cr.y + cr.h);
+    this.fx.placeNotes(ctx, time, vw, vh, ins, this.reserveLabel);
     this.painter.drawSelectedName(ctx, sim, z, cam.x, cam.y, vw, vh, view.showLabels, sel ? sel.id : -1);
     if (view.showCamps) this.campLabels.draw(ctx, sim, z, this.campSize(z) * z, this.toSX, this.toSY, vw, vh, this.reserveLabel);
     else this.campLabels.spots.length = 0;
@@ -344,26 +381,20 @@ export class Renderer {
     this.painter.drawScreen(ctx, sim, z, cam.x, cam.y, vw, vh, view.showLabels, sel ? sel.id : -1, night);
     this.stats.labels = this.painter.labelsDrawn;
     if (sel && this.tieAgents.length) this.drawTieMarkers(ctx, sel, vw, vh, ins);
-    this.fx.drawScreen(ctx, time, vw, vh, ins);
+    this.marks.drawPing(ctx, time, this.toSX, this.toSY);
+    this.fx.drawScreen(ctx);
 
-    const lr = this.legendRect;
-    lr.visible = false;
-    if (view.showLegend !== false && view.overlay !== 'none') {
-      const right = vw - ins.right - 12;
-      const bottom = vh - ins.bottom - 12;
-      lr.h = geneOn ? drawGeneLegend(ctx, sim, gene, GENE_WORDS[GENES[gene]], right, bottom) : this.overlays.drawLegend(ctx, sim, ground, right, bottom, this.campLabels.spots);
-      lr.w = geneOn ? GENE_LEGEND_WIDTH : LEGEND_WIDTH;
-      lr.x = right - lr.w;
-      lr.y = bottom - lr.h;
-      lr.visible = lr.h > 0;
+    if (lr.visible) {
+      const right = lr.x + lr.w;
+      const bottom = lr.y + lr.h;
+      if (geneOn) drawGeneLegend(ctx, sim, gene, GENE_WORDS[GENES[gene]], right, bottom);
+      else this.overlays.drawLegend(ctx, sim, ground, right, bottom);
     }
-    if (view.showMinimap !== false && vw > 480 && vh > 320) {
-      const mw = Math.round(Math.max(130, Math.min(220, vw * 0.15)));
-      const mh = Math.round((mw * WH) / WW);
-      this.minimap.update(sim, this.terrain, this.fx, this.frame, time, mw, mh, dpr);
-      this.minimap.draw(ctx, cam, sim, ins.left + 14, vh - ins.bottom - 14 - mh, mw, mh);
-    } else this.minimap.rect.visible = false;
-    this.drawConnectionsLegend(ctx, lines > 0 && view.tiesLegend !== false, edges, ins, vh);
+    if (mm.visible) {
+      this.minimap.update(sim, this.terrain, this.fx, this.frame, time, mm.w, mm.h, dpr);
+      this.minimap.draw(ctx, cam, sim, mm.x, mm.y, mm.w, mm.h);
+    }
+    if (cr.visible) this.drawConnectionsLegend(ctx, edges);
 
     const ms = performance.now() - t0;
     this.stats.drawMs = this.stats.drawMs > 0 ? this.stats.drawMs * 0.9 + ms * 0.1 : ms;
@@ -371,16 +402,23 @@ export class Renderer {
 
   /** Nearest agent within `maxPx` screen pixels of a point (CSS px) beyond its drawn dot, or null (see pick.ts). */
   pickAgent(sim: Simulation, sx: number, sy: number, maxPx = PICK_PX): Agent | null {
-    return pickAgentAt(this.camera, sim.state.agents, sx, sy, maxPx, this.motion.sync(sim));
+    return this.pickAgents(sim, sx, sy, maxPx, 1)[0] ?? null;
+  }
+
+  /** Agents within `maxPx` screen pixels of a point, the one on top there first (at most `limit`): none under a legend. */
+  pickAgents(sim: Simulation, sx: number, sy: number, maxPx = PICK_PX, limit = 8): Agent[] {
+    for (const r of [this.legendRect, this.connectionsLegendRect, this.minimapRect]) if (r.visible && sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) return [];
+    return pickAgents(this.camera, sim.state.agents, sx, sy, maxPx, limit, this.motion.sync(sim), sim === this.lastSim ? this.drawnAt : undefined);
   }
 
   /**
-   * Tribe whose camp, name on the map or row in the legend is within `reach` px of a point (CSS px), or -1.
-   * For clicks and hints: a creature under the pointer should win over a camp, but not over what is drawn over
-   * the creatures (`over`: names and legend rows only).
+   * Tribe whose row in the territory legend, camp or name on the map is within `reach` px of a point (CSS
+   * px), or -1. For clicks and hints: a creature under the pointer should win over a camp, but not over what is
+   * drawn on top of the creatures (`over`: names and legend rows only).
    */
   tribeAt(sx: number, sy: number, reach = 0, over = false): number {
-    return spotAt(this.campLabels.spots, sx, sy, reach, over);
+    const row = this.legendRect.visible ? spotAt(this.overlays.rows, sx, sy) : -1;
+    return row >= 0 ? row : spotAt(this.campLabels.spots, sx, sy, reach, over);
   }
 
   // ------------------------------------------------------------ lighting
@@ -768,7 +806,7 @@ export class Renderer {
    * Legend for the lines on the map, above the minimap (screen space), while connection lines are drawn:
    * the three connection styles, plus the territory edge when territory edges are on the map too.
    */
-  private drawConnectionsLegend(
+  private placeConnectionsLegend(
     ctx: CanvasRenderingContext2D,
     lines: boolean,
     edges: boolean,
@@ -778,21 +816,22 @@ export class Renderer {
     const r = this.connectionsLegendRect;
     r.visible = false;
     if (!lines) return;
-    const pad = 8;
-    const row = 17;
-    const title = 14;
-    const rows = 3 + (edges ? 1 : 0);
-    const gap = edges ? 5 : 0;
+    const { pad, row, title } = TIES_LEGEND;
     ctx.font = `400 11px ${FONT}`;
     let tw = ctx.measureText('Enemies').width;
     if (edges) tw = Math.max(tw, ctx.measureText(EDGE_LABEL).width);
-    const w = Math.max(112, Math.ceil(pad + 30 + tw + pad + 2));
-    const h = pad * 2 + title + row * rows + gap;
+    r.w = Math.max(112, Math.ceil(pad + 30 + tw + pad + 2));
+    r.h = pad * 2 + title + row * (3 + (edges ? 1 : 0)) + (edges ? TIES_LEGEND.gap : 0);
     const mm = this.minimap.rect;
     const bottom = mm.visible ? mm.y - 4 - 8 : vh - ins.bottom - 14;
-    const x = ins.left + 14 - (mm.visible ? 4 : 0);
-    const y = bottom - h;
-    if (y < ins.top + 8) return;
+    r.x = ins.left + 14 - (mm.visible ? 4 : 0);
+    r.y = bottom - r.h;
+    r.visible = r.y >= ins.top + 8;
+  }
+
+  private drawConnectionsLegend(ctx: CanvasRenderingContext2D, edges: boolean): void {
+    const { pad, row, title, gap } = TIES_LEGEND;
+    const { x, y, w, h } = this.connectionsLegendRect;
     flatPanel(ctx, x, y, w, h);
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
@@ -841,11 +880,6 @@ export class Renderer {
       ctx.fillText(EDGE_LABEL, x + pad + 30, yy);
     }
     ctx.textBaseline = 'alphabetic';
-    r.x = x;
-    r.y = y;
-    r.w = w;
-    r.h = h;
-    r.visible = true;
   }
 
   // ------------------------------------------------------------ selection

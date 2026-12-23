@@ -76,6 +76,9 @@ export function actionLabel(iv: Intervention, sim: Simulation): string {
   }
 }
 
+/** Such a label inside a sentence: "Undone: killed Bein". Only its first letter changes, never a name. */
+export const inSentence = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
+
 /**
  * Interventions with the same key belong to one action and share one restore point: every stamp of a brush
  * stroke, and a slider while it is being dragged. Null: always an action of its own.

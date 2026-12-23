@@ -210,6 +210,7 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
     lastId = 0;
     firstId = 0;
     announcer.clear();
+    live.textContent = ''; // what was said about another world is no longer true
   }
 
   function row(ev: SimEvent, s: Simulation): HTMLElement {
@@ -273,7 +274,8 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
         fresh.push(events[k]);
       }
       if (!quiet) {
-        for (const ev of fresh.reverse()) if (shows(ev)) announcer.push(plainText(ev.message));
+        // what the user did has been said already, by the notice about it
+        for (const ev of fresh.reverse()) if (shows(ev) && !kindsOf(ev).includes('you')) announcer.push(plainText(ev.message));
         announcer.flush(now);
       }
       list.insertBefore(frag, list.firstChild);

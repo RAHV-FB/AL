@@ -11,12 +11,17 @@
  */
 import type { Simulation } from '../sim/simulation';
 import { TERRAIN, type Tribe } from '../sim/types';
-import { makeRamp, type Ramp, drawTribeMark, tribeColor, tribeRgb } from './colors';
 import type { TribeSpot } from './campLabels';
+import { makeRamp, type Ramp, drawTribeMark, tribeColor, tribeRgb } from './colors';
+import { clip } from './geneLayer';
 import type { OverlayKind } from './renderer';
 
 /** Width of the overlay legend panel (CSS px). */
 export const LEGEND_WIDTH = 184;
+/** Inner margin of the panel, height of a row of the territory legend, and the most rows it shows. */
+const LEGEND_PAD = 10;
+const ROW_H = 18;
+const MAX_ROWS = 6;
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const C_PANEL = '#1c1b18';
@@ -24,35 +29,40 @@ const C_BORDER = '#3e3b34';
 const C_TEXT = '#e8e3d8';
 const C_MUTED = '#aba596';
 
-// Flat ramps (no neon). stops: [t, r, g, b, a]
+// Flat ramps (no neon). stops: [t, r, g, b, a]. In every one of them brighter means more, and the five steps
+// of the legend differ clearly in lightness, so they can be told apart without colour.
 const RAMP = {
-  // bare earth to deep green
+  // bare dark earth to bright green
   food: makeRamp([
-    [0, 222, 208, 168, 220],
-    [0.3, 200, 184, 120, 215],
-    [0.55, 150, 166, 92, 215],
-    [0.8, 86, 130, 70, 222],
-    [1, 38, 90, 50, 232],
+    [0.1, 62, 46, 36, 232],
+    [0.3, 100, 82, 46, 232],
+    [0.5, 122, 124, 58, 232],
+    [0.7, 146, 168, 82, 232],
+    [0.9, 198, 218, 136, 236],
   ]),
-  // sand to moss
+  // worn-out dark soil to fresh cool green
   fertility: makeRamp([
-    [0, 222, 196, 140, 215],
-    [0.5, 180, 172, 106, 210],
-    [1, 92, 124, 70, 215],
+    [0.1, 56, 44, 40, 232],
+    [0.3, 94, 76, 58, 232],
+    [0.5, 116, 114, 78, 232],
+    [0.7, 122, 154, 106, 232],
+    [0.9, 154, 199, 132, 236],
   ]),
-  // transparent to ochre to rust
+  // on the dimmed map: rust to pale yellow
   density: makeRamp([
-    [0, 214, 166, 72, 0],
-    [0.12, 214, 166, 72, 90],
-    [0.5, 212, 140, 64, 160],
-    [1, 207, 91, 69, 210],
+    [0.1, 104, 50, 38, 225],
+    [0.3, 156, 74, 42, 232],
+    [0.5, 206, 112, 48, 236],
+    [0.7, 236, 166, 70, 240],
+    [0.9, 252, 226, 140, 245],
   ]),
-  // muted yellow-green
+  // on the dimmed map: dark olive to pale yellow-green
   disease: makeRamp([
-    [0, 178, 182, 102, 0],
-    [0.15, 178, 182, 102, 95],
-    [0.6, 160, 170, 76, 165],
-    [1, 138, 154, 58, 215],
+    [0.1, 62, 70, 34, 225],
+    [0.3, 98, 114, 42, 232],
+    [0.5, 142, 160, 54, 236],
+    [0.7, 194, 206, 88, 240],
+    [0.9, 240, 246, 174, 245],
   ]),
   // dark orange where growth is held back, light blue where it is boosted: apart for every kind of colour
   // vision, and in lightness too (darker is slower, lighter is faster)
@@ -120,6 +130,9 @@ export class OverlayLayer {
   private territorySig = -1;
   private tribeTiles = new Map<number, number>();
   private rgb = [0, 0, 0];
+  /** Rows of the territory legend drawn last (screen area of each tribe), for clicks on them. */
+  readonly rows: TribeSpot[] = [];
+  private listed: Tribe[] = [];
 
   /** The world changed although no tick passed (an edit while paused): rebuild at the next update. */
   invalidate(): void {
@@ -264,12 +277,12 @@ export class OverlayLayer {
     const norm = 1 / Math.max(disease ? 0.08 : 0.25, max);
     const lut = disease ? RAMP.disease : RAMP.density;
     // below this a tile stays clear (a lone agent spread over its neighbours does not tint the land)
-    const floor = disease ? 0.1 : 0.04;
+    const floor = disease ? 0.1 : 0.15;
     const d = this.tileImg!.data;
     for (let i = 0; i < N; i++) {
       let v = g[i] * norm;
       v = v > 1 ? 1 : v;
-      if (disease) v = Math.sqrt(v);
+      v = Math.sqrt(v); // so that one big crowd does not leave every other place in the lowest step
       const o = i * 4;
       if (v < floor) {
         d[o + 3] = 0;
@@ -399,6 +412,11 @@ export class OverlayLayer {
     const smooth = ctx.imageSmoothingEnabled;
     ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = kind === 'territory' ? 1 : 0.9;
+    if (kind === 'density' || kind === 'disease') {
+      // these cover only the land where creatures are: the rest of the map steps back
+      ctx.fillStyle = 'rgba(19,18,16,0.55)';
+      ctx.fillRect(0, 0, sim.worldW, sim.worldH);
+    }
     ctx.drawImage(this.tileC, 0, 0, sim.worldW, sim.worldH);
     ctx.globalAlpha = 1;
     ctx.imageSmoothingEnabled = smooth;
@@ -420,54 +438,65 @@ export class OverlayLayer {
     }
   }
 
+  /** Tiles a tribe holds, as last counted for the map. */
+  private tilesOf(t: Tribe): number {
+    return this.tribeTiles.get(t.id) ?? t.territory ?? 0;
+  }
+
+  /** Height of a layer's legend (CSS px), known before it is drawn so that names on the map keep clear of it. */
+  legendHeight(sim: Simulation, kind: OverlayKind): number {
+    if (kind === 'none' || kind === 'gene') return 0; // the gene layer draws its own legend (geneLayer.ts)
+    if (kind !== 'territory') return LEGENDS[kind].note ? 74 : 58;
+    this.listed = sim.state.tribes.filter((t) => t.extinctTick === -1 || (this.tribeTiles.get(t.id) ?? 0) > 0).sort((a, b) => this.tilesOf(b) - this.tilesOf(a));
+    const n = this.listed.length;
+    return LEGEND_PAD * 2 + 16 + Math.max(1, Math.min(MAX_ROWS, n)) * ROW_H + (n > MAX_ROWS ? 16 : 0);
+  }
+
   /**
    * Draw a compact legend with its bottom-right corner at (right, bottom) in CSS px
-   * (ctx in CSS-pixel screen space). Returns the legend height.
+   * (ctx in CSS-pixel screen space).
    */
-  drawLegend(ctx: CanvasRenderingContext2D, sim: Simulation, kind: OverlayKind, right: number, bottom: number, spots?: TribeSpot[]): number {
-    if (kind === 'none' || kind === 'gene') return 0; // the gene layer draws its own legend (geneLayer.ts)
-    const pad = 10;
+  drawLegend(ctx: CanvasRenderingContext2D, sim: Simulation, kind: OverlayKind, right: number, bottom: number): void {
+    this.rows.length = 0;
+    if (kind === 'none' || kind === 'gene') return;
+    const pad = LEGEND_PAD;
     const w = LEGEND_WIDTH;
+    const h = this.legendHeight(sim, kind);
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
     if (kind === 'territory') {
-      const tribes: Tribe[] = [];
-      for (const t of sim.state.tribes) if (t.extinctTick === -1 || (this.tribeTiles.get(t.id) ?? 0) > 0) tribes.push(t);
-      tribes.sort((a, b) => (this.tribeTiles.get(b.id) ?? b.territory ?? 0) - (this.tribeTiles.get(a.id) ?? a.territory ?? 0));
-      const shown = Math.min(6, tribes.length);
-      const rowH = 18;
-      const h = pad * 2 + 16 + Math.max(1, shown) * rowH + (tribes.length > shown ? 16 : 0);
+      const tribes = this.listed;
+      const shown = Math.min(MAX_ROWS, tribes.length);
       const x = right - w;
       const y = bottom - h;
+      const end = x + w - pad;
       legendPanel(ctx, x, y, w, h);
       ctx.font = `600 12px ${FONT}`;
       ctx.fillStyle = C_TEXT;
       ctx.fillText('Tribal territory', x + pad, y + pad + 11);
       ctx.font = `12px ${FONT}`;
-      if (!shown) {
-        ctx.fillStyle = C_MUTED;
-        ctx.fillText('No tribes yet', x + pad, y + pad + 32);
-      }
+      ctx.fillStyle = C_MUTED;
+      if (shown) ctx.fillText('tiles', end - ctx.measureText('tiles').width, y + pad + 11);
+      else ctx.fillText('No tribes yet', x + pad, y + pad + 32);
       for (let i = 0; i < shown; i++) {
         const t = tribes[i];
-        const yy = y + pad + 32 + i * rowH;
+        const yy = y + pad + 32 + i * ROW_H;
+        const tiles = this.tilesOf(t).toLocaleString('en-US');
+        const tx = end - ctx.measureText(tiles).width;
         drawTribeMark(ctx, t.hue, x + pad + 5, yy - 4, 5.5);
         ctx.fillStyle = C_TEXT;
-        ctx.fillText(clip(t.name, 16), x + pad + 18, yy);
+        ctx.fillText(clip(ctx, t.name, tx - 8 - (x + pad + 18)), x + pad + 18, yy);
         ctx.fillStyle = C_MUTED;
-        const tiles = this.tribeTiles.get(t.id) ?? t.territory ?? 0;
-        const s = `${tiles} tiles`;
-        ctx.fillText(s, x + w - pad - ctx.measureText(s).width, yy);
-        spots?.push({ id: t.id, x0: x, y0: yy - 13, x1: x + w, y1: yy + 5, over: true }); // a click opens its page
+        ctx.fillText(tiles, tx, yy);
+        this.rows.push({ id: t.id, x0: x, y0: yy - 13, x1: x + w, y1: yy + 5 });
       }
       if (tribes.length > shown) {
         ctx.fillStyle = C_MUTED;
         ctx.fillText(`${tribes.length - shown} more`, x + pad, y + h - pad);
       }
-      return h;
+      return;
     }
     const spec = LEGENDS[kind];
-    const h = spec.note ? 74 : 58;
     const x = right - w;
     const y = bottom - h;
     legendPanel(ctx, x, y, w, h);
@@ -505,7 +534,6 @@ export class OverlayLayer {
       ctx.fillStyle = C_MUTED;
       ctx.fillText(spec.note, x + pad, y + 66);
     }
-    return h;
   }
 }
 
@@ -515,10 +543,6 @@ export function legendSteps(kind: keyof typeof LEGENDS): (string | null)[] {
   const { ramp } = LEGENDS[kind];
   if (ramp) return CLASS_OFS.map((o) => css(ramp, o));
   return [css(RAMP.climateDown, CLIMATE_STRONG), css(RAMP.climateDown, CLIMATE_MILD), null, css(RAMP.climateUp, CLIMATE_MILD), css(RAMP.climateUp, CLIMATE_STRONG)];
-}
-
-function clip(s: string, n: number): string {
-  return s.length > n ? s.slice(0, n - 1) + '…' : s;
 }
 
 /** Plain panel: flat fill, 1 px border, 2 px radius, no shadow (screen space). */

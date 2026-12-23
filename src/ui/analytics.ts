@@ -706,8 +706,8 @@ const GENERATION_TIP =
  * changed most. The DOM is rebuilt only when the text changes.
  */
 function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, onShowGene?: (gene: number) => void): { update(sim: Simulation): void } {
+  // not a live region: its percentages change with every sample, and a screen reader would never be silent
   const head = h('p', 'an-evo-text');
-  head.setAttribute('aria-live', 'polite');
   const gen = h('p', 'an-evo-gen');
   const actions = h('div', 'an-evo-actions');
   body.append(head, gen, actions);
