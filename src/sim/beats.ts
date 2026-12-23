@@ -325,6 +325,9 @@ export function markSplit(sim: Simulation, t: Tribe): void {
 /** "died of hunger", "were killed by you": what several creatures died of. */
 const diedOf = (cause: DeathCause): string => `${cause === 'smitten' || cause === 'removed' ? 'were' : 'died'} ${CAUSE_WORDS[cause].many}`;
 
+/** Tribes named in one entry about many that end together, the largest first; the others are counted. */
+const MAX_NAMED = 8;
+
 /** A tribe that has just come to an end, and the tribes it was at war with. */
 export interface Ended {
   t: Tribe;
@@ -349,9 +352,11 @@ export function tellEnds(sim: Simulation, gone: Ended[]): void {
     if (e.cause && same.length > 1) {
       if (same[0] !== e) continue; // told with the first of them
       const list = same.map((o) => o.t).sort((p, q) => q.peakMembers - p.peakMembers);
+      const largest = list.slice(0, list.length > MAX_NAMED + 1 ? MAX_NAMED : list.length);
       t = list[0];
-      tribes = list.slice(1, 13).map((o) => o.id);
-      const names = list.map((o, i) => `${theTribe(o)} (${o.peakMembers}${i ? '' : ' members at their peak'})`);
+      tribes = largest.slice(1).map((o) => o.id);
+      const names = largest.map((o, i) => `${theTribe(o)} (${o.peakMembers}${i ? '' : ' members at their peak'})`);
+      if (largest.length < list.length) names.push(`${list.length - largest.length} others`);
       text = `${cap(numberWord(list.length))} tribes have died out, all ${CAUSE_WORDS[e.cause].many}: ${listText(names)}.`;
     }
     const major = t.peakMembers >= Math.max(10, BEATS.endWeight * most);
@@ -409,12 +414,12 @@ function tellFamine(sim: Simulation, st: ToldState): void {
   let hungry = 0;
   for (const a of sim.state.agents) if (a.alive && a.food < BEATS.hungry * a.traits.maxFood) hungry++;
   const f = st.famine;
-  if (!f && hungry >= BEATS.famineHungry * pop && st.starved >= Math.max(BEATS.famineMin, BEATS.famineStarved * pop)) {
+  if (!f && pop > 0 && hungry >= BEATS.famineHungry * pop && st.starved >= Math.max(BEATS.famineMin, BEATS.famineStarved * pop)) {
     const since = sim.state.tick - dayLength(sim);
     let dead = 0;
     for (const l of sim.state.lineage) if (l.deathCause === 'starvation' && l.deathTick > since) dead++;
     st.famine = { from: sim.state.tick, starved: dead, tribes: 0 };
-    sim.log('population', 'bad', `Famine: ${dead} creatures have starved in the past day, and ${hungry} of the ${pop} still alive have a stomach less than a quarter full.`);
+    sim.log('population', 'bad', `Famine: ${dead} creatures have starved in the past day, and ${hungry} of the ${pop} still alive ${hungry === 1 ? 'has' : 'have'} a stomach less than a quarter full.`);
   } else if (f && (pop === 0 || (hungry < BEATS.overHungry * pop && st.starved < Math.max(1, BEATS.overStarved * pop)))) {
     delete st.famine;
     if (pop > 0) {

@@ -8,6 +8,7 @@ import {
   actionText,
   aftermathText,
   childNear,
+  crowdIn,
   doingText,
   fateText,
   helpedText,
@@ -26,6 +27,7 @@ import {
   pickWallLine,
   rollCall,
   struckText,
+  undoneHelpText,
   undoneText,
   wallText,
   wounded,
@@ -161,6 +163,14 @@ describe('help someone', () => {
     expect(needText(sim, pickNeedy(sim)!)).toBe(`${a.name} is badly wounded.`);
   });
 
+  it('after Undo it says again what the help had changed, and nothing else', () => {
+    const well = { hunger: 0, health: 100, energy: 100, ill: false };
+    expect(undoneHelpText('Zo', { ...well, hunger: 49 }, well)).toBe('Undone: Zo is 49% hungry again.');
+    expect(undoneHelpText('Zo', { ...well, health: 31 }, well)).toBe('Undone: Zo has 31% of its health again.');
+    expect(undoneHelpText('Zo', { ...well, hunger: 20, ill: true }, well)).toBe('Undone: Zo is ill again.');
+    expect(undoneHelpText('Zo', { ...well, energy: 12 }, well)).toBe('Undone: Zo has 12% of its energy again.');
+  });
+
   it('says so when nobody is in need', () => {
     for (const a of all(sim)) {
       a.food = 0.8 * a.traits.maxFood;
@@ -178,7 +188,7 @@ describe('help someone', () => {
   it('looks after the one that was helped, dead or alive', () => {
     const a = all(sim)[5];
     const n = needsOf(a);
-    expect(laterText(sim, a.id, a.name, 300)).toBe(`Half a day later, ${a.name} is ${n.hunger}% hungry and has ${n.health}% of its health.`);
+    expect(laterText(sim, a.id, a.name, 300)).toBe(`Half a day later, ${a.name} was ${n.hunger}% hungry and had ${n.health}% of its health.`);
     now(sim, { kind: 'killAgent', id: a.id });
     const words = laterText(sim, a.id, a.name, 600);
     expect(words.startsWith(`${a.name} `)).toBe(true);
@@ -209,6 +219,13 @@ describe('drop a meteor', () => {
       expect(said).toContain(`killed ${dead.length} `);
       expect(said).toContain(`hurt ${hurt.length} more`);
     }
+  });
+
+  it('speaks of a crowd only while there is one', () => {
+    const c = pickCrowd(sim, 75)!;
+    expect(crowdIn(sim, c.x, c.y, 75)).toBe(true);
+    for (const a of all(sim).slice(1)) now(sim, { kind: 'killAgent', id: a.id });
+    expect(crowdIn(sim, all(sim)[0].x, all(sim)[0].y, 75)).toBe(false);
   });
 
   it('counts who runs, and how many of the wounded live', () => {

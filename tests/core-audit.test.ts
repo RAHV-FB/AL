@@ -12,7 +12,7 @@ import { DEFAULT_CONFIG } from '../src/sim/config';
 import { LIMITS, TERRAIN_INFO } from '../src/sim/constants';
 import { SCENARIOS, getScenario } from '../src/sim/presets';
 import { checkInvariants } from '../scripts/qa-helpers';
-import { TERRAIN, type Intervention, type InterventionRecord, type ScenarioDef, type TerrainType } from '../src/sim/types';
+import { NONE, TERRAIN, type Intervention, type InterventionRecord, type ScenarioDef, type TerrainType } from '../src/sim/types';
 
 const EMPTY: ScenarioDef = {
   id: 'core-audit', name: 'Core audit', tagline: '', description: '', lookFor: [],
@@ -64,7 +64,8 @@ describe('intervention spawns join the world at once (they used to wait for the 
     sim.run(31);
     const t = sim.state.tribes.find((x) => x.name === 'The Second Pack')!;
     expect(t).toBeDefined();
-    const actual = sim.state.agents.filter((a) => a.tribeId === t.id).length;
+    // (those who arrived: a young one that the pack has at once is counted with the next recount, like every birth)
+    const actual = sim.state.agents.filter((a) => a.tribeId === t.id && a.parents[0] === NONE).length;
     expect(actual).toBeGreaterThan(0);
     expect(t.members).toBe(actual); // was 0 until the next recount, 30 ticks later
     expect(t.extinctTick).toBe(-1);

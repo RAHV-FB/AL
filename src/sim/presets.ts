@@ -350,7 +350,7 @@ export const SCENARIOS: ScenarioDef[] = [
       'On day 4 a plague breaks out in the central harbor. Every three days it comes to another island: north-west, south-east, north-east, south-west, and then to all of them again. ' +
       'Some die, most recover and cannot catch it again for about five days. See how a crowd spreads a disease, how water stops it, and how a people becomes resistant.',
     lookFor: [
-      'Each outbreak racing through one crowded camp while the islands next door stay healthy, because few creatures wade across while they are ill',
+      'Each outbreak racing through one crowded island while the islands next door stay healthy, because hardly anyone ever wades across',
       'Who dies: about one in four of the sick, mostly creatures with a weak immune system',
       'Immunity rising in the gene charts from outbreak to outbreak, because the survivors are the parents of the next generation',
       'The number of creatures recovering within days, until winter (days 10 to 12) or the next outbreak cuts it down again',
@@ -400,13 +400,13 @@ export const SCENARIOS: ScenarioDef[] = [
     tagline: 'Twelve giant raiders hunt 200 small foragers',
     description:
       'Two hundred small, gentle foragers share the land with a pack of twelve giant raiders, who are fast and strong but poor at gathering plants. ' +
-      'A kill is a meal: whoever kills another creature eats it, so hungry raiders hunt, and they leave alone whoever would get away. A second pack of ten appears on day 7. ' +
-      'The run shows how many hunters the foragers can feed, and what the hunt does to the genes of the foragers.',
+      'Hungry raiders hunt: they eat from whoever they kill, and they let a creature go that would get away. A second pack of ten appears on day 7. ' +
+      'See whether the packs can raise enough young to last, and how the foragers bear the hunt.',
     lookFor: [
-      'The first kills, usually between day 3 and day 5: raiders run down foragers who are too slow to get away, and eat them',
-      'The pack growing to twice its size within about four days, because well-fed raiders raise many young',
-      'Whether the foragers go on growing in number once the second pack hunts, too, or start to shrink',
-      'Foragers may become faster from generation to generation, because the slow ones are eaten (see "speed" in the gene charts)',
+      'The first pack doubles within about five days, before the hunt has properly begun',
+      'The first kills come around day 4 or 5. In the second week the raiders kill between 6 and 20 foragers a day',
+      'The fate of the packs: well-fed raiders raise young and hold out. Hungry ones grow old without children, and their pack dwindles',
+      'The foragers grow to 600 or 700, then lose numbers in the second week: many are old, some are killed, and few are born in winter',
     ],
     config: {
       aggressionBias: 1.8,
