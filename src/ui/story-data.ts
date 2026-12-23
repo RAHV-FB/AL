@@ -492,9 +492,11 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
   // one blow: a disaster or a plague that killed many
   for (const b of beats) {
     if (!b.kind || !b.dead || b.dead < 5) continue;
-    // (of a meteor the same number as under "What you did")
-    const pop = (b.kind === 'meteor' ? aliveJustBefore(r, b, beats) : populationAt(n.series, b.tick - 1)) ?? populationAt(n.series, b.tick) ?? n.peak;
-    const share = Math.min(1, b.dead / Math.max(1, pop, n.now));
+    const lived = populationAt(n.series, b.tick - 1) ?? populationAt(n.series, b.tick) ?? n.peak;
+    // of a meteor the same number as under "What you did"; how great it was goes by the whole day, or the second of
+    // two meteors, which found only a few left, would count as the end of everybody
+    const pop = (b.kind === 'meteor' ? aliveJustBefore(r, b, beats) : null) ?? lived;
+    const share = Math.min(1, b.dead / Math.max(1, pop, lived, n.now));
     const great = share >= 0.25;
     const title =
       b.kind === 'meteor' ? (b.you ? 'The day you dropped a meteor' : 'The day the meteor fell')
