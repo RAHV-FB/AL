@@ -8,7 +8,7 @@
  */
 import './analytics.css';
 import { keyboardIn, redrawn, usingPointer } from './a11y';
-import { forPointer } from './dom';
+import { forPointer, isCoarsePointer } from './dom';
 import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type LineageRecord, type Relationship, type Traits } from '../sim/types';
 import { ACTION_LABELS, OPTION_LABELS, GENE_DESCRIPTIONS, GENE_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, plainText } from './analytics';
@@ -302,7 +302,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
   container.textContent = '';
   container.classList.add('insp-root');
   const empty = h('div', 'insp-empty');
-  empty.append(h('p', '', forPointer('Click a creature on the map to see what it is doing and why.')));
+  empty.append(h('p', '', forPointer(isCoarsePointer() ? 'Click a creature on the map to see what it is doing and why.' : 'Click a creature on the map, or press N, to see what it is doing and why.')));
   container.append(empty);
 
   let sim: Simulation | null = null;

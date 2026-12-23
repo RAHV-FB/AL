@@ -2938,7 +2938,7 @@ try {
         const e = document.querySelector('.pane-inspector .insp-empty');
         return e && window.__ui.visible(e) ? e.textContent : '';
       });
-      assert(t === 'Click a creature on the map to see what it is doing and why.', `empty state "${t}"`);
+      assert(t === 'Click a creature on the map, or press N, to see what it is doing and why.', `empty state "${t}"`);
     });
     const fam = await ev(() => {
       const sim = window.app.sim;

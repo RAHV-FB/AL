@@ -1175,8 +1175,11 @@ export class App {
     m.classList.toggle('show', show);
     this.el.backBtn.setAttribute('aria-expanded', String(show));
     this.el.backBtn.classList.toggle('on', show);
-    if (show && !usingPointer()) m.querySelector<HTMLElement>('.menu-item')?.focus();
-    else if (!show && m.contains(document.activeElement)) this.el.backBtn.focus();
+    if (show && !usingPointer()) {
+      const first = m.querySelector<HTMLElement>('.menu-item');
+      if (first) first.focus();
+      else this.speaker.say(m.querySelector('.back-note')?.textContent ?? '', 'back'); // nothing to go back to yet
+    } else if (!show && m.contains(document.activeElement)) this.el.backBtn.focus();
   }
 
   private fillBackMenu(): void {
