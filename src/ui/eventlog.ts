@@ -1,13 +1,14 @@
 /**
- * Events tab (OWNER: UI panels): newest-first feed of sim.state.events with category filter chips, plain
- * times ("Day 3, 14:00") and click-to-jump. Rows are appended incrementally (tracks the last event id) and
- * the DOM is capped at MAX_ROWS.
+ * Events tab (OWNER: UI panels): what happened, newest first, in plain sentences and times ("Day 3, 14:00").
+ * A click on a kind shows only that kind, a second click shows all again; a search box finds a name; a click on
+ * an event moves the map to its place. The list holds exactly the events the simulation still keeps, so the
+ * number on a kind is the number of rows it shows. Rows are added incrementally, by event id.
  */
 import './analytics.css';
 import type { Simulation } from '../sim/simulation';
 import type { EventCategory, SimEvent } from '../sim/types';
-import { clockOfTick, plainText } from './analytics';
-import { icon } from './dom';
+import { clockOfTick, dayOfTick, plainText } from './analytics';
+import { chips, fmtInt, h, icon, plural } from './dom';
 import { Announcer, liveRegion } from './a11y';
 
 /** Screen readers hear at most one summary of new events per this many ms (the list itself is not live). */
@@ -17,36 +18,62 @@ export interface EventLogPanel {
   update(sim: Simulation): void;
 }
 
-const MAX_ROWS = 300;
+export type KindId = 'all' | 'fights' | 'tribes' | 'births' | 'disasters' | 'disease' | 'evolution' | 'world' | 'you';
 
-/** Categories in filter order, with the icon name (dom.ts icon set) and the filter label. */
-export const EVENT_CATEGORIES: { id: EventCategory; label: string; icon: string }[] = [
-  { id: 'population', label: 'Population', icon: 'users' },
-  { id: 'tribe', label: 'Tribes', icon: 'flag' },
-  { id: 'conflict', label: 'Conflict', icon: 'swords' },
-  { id: 'disaster', label: 'Disasters', icon: 'bolt' },
-  { id: 'disease', label: 'Disease', icon: 'virus' },
-  { id: 'evolution', label: 'Evolution', icon: 'dna' },
-  { id: 'environment', label: 'Environment', icon: 'sun' },
-  { id: 'intervention', label: 'You', icon: 'hand' },
-  { id: 'scenario', label: 'Scenario', icon: 'flask' },
-  { id: 'record', label: 'Records', icon: 'star' },
-];
-const CAT = new Map(EVENT_CATEGORIES.map((c) => [c.id, c]));
-
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
+export interface EventKind {
+  id: KindId;
+  label: string;
+  icon: string;
+  /** The log's categories filed under this kind; each category belongs to exactly one kind. */
+  cats: readonly EventCategory[];
+  tip: string;
+  /** Start of the sentence for an empty list, as in "No fights so far." */
+  none: string;
 }
 
-function safeIcon(name: string, size: number): Element {
-  try {
-    return icon(name, size, 'ev-ic');
-  } catch {
-    return h('span', 'ev-ic');
-  }
+/** The kinds a person can ask for, in the order of the filter. */
+export const EVENT_KINDS: readonly EventKind[] = [
+  { id: 'fights', label: 'Fights', icon: 'swords', cats: ['conflict'], tip: 'Wars, peace, raids and killings', none: 'No fights' },
+  { id: 'tribes', label: 'Tribes', icon: 'flag', cats: ['tribe'], tip: 'Tribes that form, split, grow, make friends or die out', none: 'No news about tribes' },
+  { id: 'births', label: 'Births and deaths', icon: 'users', cats: ['population'], tip: 'How many live and die, with a summary of every day', none: 'No births or deaths' },
+  { id: 'disasters', label: 'Disasters', icon: 'bolt', cats: ['disaster'], tip: 'Droughts, cold snaps, blights and meteors, and times of plenty', none: 'No disasters' },
+  { id: 'disease', label: 'Disease', icon: 'virus', cats: ['disease'], tip: 'Plagues and epidemics', none: 'No disease' },
+  { id: 'evolution', label: 'Evolution', icon: 'dna', cats: ['evolution', 'record'], tip: 'New generations, traits that change, and records', none: 'No news about evolution' },
+  { id: 'world', label: 'World', icon: 'sun', cats: ['environment', 'scenario'], tip: 'The seasons, and what the experiment itself sets off', none: 'No change of season' },
+  { id: 'you', label: 'You', icon: 'hand', cats: ['intervention'], tip: 'Everything you did to this world', none: 'You have not changed anything' },
+];
+const KIND_OF = new Map(EVENT_KINDS.flatMap((k) => k.cats.map((c) => [c, k] as const)));
+
+/** The kinds an event is shown under. A disaster you started is both a disaster and something you did. */
+export function kindsOf(ev: Pick<SimEvent, 'category' | 'message'>): KindId[] {
+  const own = KIND_OF.get(ev.category)?.id;
+  const out: KindId[] = ['all'];
+  if (own) out.push(own);
+  if (own !== 'you' && ev.message.startsWith('You ')) out.push('you');
+  return out;
+}
+
+/** Whether the event's sentence contains the searched text (capital letters make no difference). */
+export function mentions(ev: Pick<SimEvent, 'message'>, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  return !q || plainText(ev.message).toLowerCase().includes(q);
+}
+
+/** How many rows each kind shows for this search. */
+export function countKinds(events: readonly SimEvent[], query: string): Map<KindId, number> {
+  const n = new Map<KindId, number>([['all', 0]]);
+  for (const k of EVENT_KINDS) n.set(k.id, 0);
+  for (const ev of events) if (mentions(ev, query)) for (const k of kindsOf(ev)) n.set(k, n.get(k)! + 1);
+  return n;
+}
+
+/** An empty list, in a sentence. `sinceDay`: the day of the oldest event still kept, when earlier ones were dropped. */
+export function noEventsText(kind: KindId, query: string, sinceDay: number | null): string {
+  const k = EVENT_KINDS.find((o) => o.id === kind);
+  const when = sinceDay === null ? 'so far' : `since day ${fmtInt(sinceDay)}`;
+  const q = query.trim();
+  if (q) return k ? `Nothing under ${k.label} mentions "${q}" ${when}.` : `No event mentions "${q}" ${when}.`;
+  return k ? `${k.none} ${when}.` : 'No events yet. They appear here as they happen, newest first.';
 }
 
 /** onJump(x, y) moves the camera to an event's location. */
@@ -54,83 +81,107 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
   container.textContent = '';
   container.classList.add('ev-root');
 
-  const hidden = new Set<EventCategory>();
-  const counts = new Map<EventCategory, number>();
-
-  // filter chips: one compact row of icons, with the label and count in the tooltip
-  const chips = h('div', 'ev-chips');
-  chips.setAttribute('role', 'group');
-  chips.setAttribute('aria-label', 'Show or hide kinds of events');
-  const allChip = h('button', 'ev-chip ev-chip-all', 'All');
-  allChip.type = 'button';
-  allChip.setAttribute('aria-pressed', 'true');
-  allChip.dataset.tip = 'Show every kind of event, or hide them all';
-  chips.append(allChip);
-  const chipEls = new Map<EventCategory, { btn: HTMLButtonElement; label: string }>();
-  const chipTip = (c: { id: EventCategory; label: string }) => {
-    const n = counts.get(c.id) ?? 0;
-    return `${c.label} (${n > 999 ? '999+' : n}). Click to show or hide, double-click to show only these.`;
-  };
-  for (const c of EVENT_CATEGORIES) {
-    const btn = h('button', `ev-chip ev-c-${c.id}`);
-    btn.type = 'button';
-    btn.setAttribute('aria-pressed', 'true');
-    btn.setAttribute('aria-label', c.label);
-    btn.dataset.tip = chipTip(c);
-    btn.append(safeIcon(c.icon, 15));
-    btn.addEventListener('click', () => {
-      if (hidden.has(c.id)) hidden.delete(c.id);
-      else hidden.add(c.id);
-      applyFilter();
-    });
-    btn.addEventListener('dblclick', () => {
-      hidden.clear();
-      for (const o of EVENT_CATEGORIES) if (o.id !== c.id) hidden.add(o.id);
-      applyFilter();
-    });
-    chipEls.set(c.id, { btn, label: c.label });
-    chips.append(btn);
-  }
-  allChip.addEventListener('click', () => {
-    if (hidden.size === 0) for (const c of EVENT_CATEGORIES) hidden.add(c.id);
-    else hidden.clear();
-    applyFilter();
-  });
-  container.append(chips);
-  const filterNote = h('p', 'ev-filter-note');
-  filterNote.hidden = true;
-  container.append(filterNote);
-
-  // not a live region: at high speed dozens of rows arrive each second, so a screen reader would never
-  // stop talking. A separate polite region summarises what came in, at most once every ANNOUNCE_GAP_MS.
-  const list = h('ol', 'ev-list');
-  list.setAttribute('aria-label', 'Events, newest first');
-  container.append(list);
-  const live = liveRegion(container);
-  const announcer = new Announcer((text) => (live.textContent = text), ANNOUNCE_GAP_MS);
-  let lastUpdate = -Infinity;
-  const empty = h('p', 'ev-empty', 'No events yet. They appear here as they happen, newest first.');
-  container.append(empty);
-
-  function applyFilter(): void {
-    for (const c of EVENT_CATEGORIES) {
-      const on = !hidden.has(c.id);
-      chipEls.get(c.id)!.btn.setAttribute('aria-pressed', String(on));
-      list.classList.toggle(`ev-hide-${c.id}`, !on);
-    }
-    allChip.setAttribute('aria-pressed', String(hidden.size === 0));
-    if (hidden.size === 0) filterNote.hidden = true;
-    else {
-      const shown = EVENT_CATEGORIES.filter((c) => !hidden.has(c.id)).map((c) => c.label.toLowerCase());
-      filterNote.textContent = shown.length ? `Showing ${shown.join(', ')}.` : 'All kinds of events are hidden.';
-      filterNote.hidden = false;
-    }
-  }
-
   let sim: Simulation | null = null;
   let lastId = 0;
   let firstId = 0;
   let seenEdits = 0;
+  let kind: KindId = 'all';
+  let query = '';
+
+  // ---------------------------------------------------------------- filter
+  const kindIds: KindId[] = ['all', ...EVENT_KINDS.map((k) => k.id)];
+  const choice = chips<KindId>(
+    kindIds.map((id) => {
+      const k = EVENT_KINDS.find((o) => o.id === id);
+      return k ? { value: id, label: k.label, icon: k.icon, tip: k.tip } : { value: id, label: 'All', tip: 'Every kind of event' };
+    }),
+    kind,
+    (v) => {
+      kind = v === kind ? 'all' : v; // a second click on the chosen kind shows all again
+      choice.set(kind);
+      applyFilter();
+    },
+  );
+  choice.el.id = 'ev-kinds';
+  choice.el.classList.add('ev-kinds');
+  choice.el.setAttribute('aria-label', 'Kind of event');
+  const numbers = new Map(kindIds.map((id) => [id, h('span', { class: 'ev-n' })]));
+  kindIds.forEach((id, i) => choice.el.children[i].append(' ', numbers.get(id)!)); // the space is for screen readers: "Fights 9"
+
+  // small windows: the kinds fold away behind one button, so the tab opens on events and not on its filter
+  const kindsText = h('span', null, 'All kinds');
+  const kindsBtn = h('button', { type: 'button', class: 'btn ev-kinds-btn', 'aria-expanded': 'false', 'aria-controls': 'ev-kinds', onclick: () => openKinds(!container.classList.contains('ev-open')) }, kindsText, icon('chevronDown', 14));
+  const openKinds = (open: boolean) => {
+    const inside = choice.el.contains(document.activeElement);
+    container.classList.toggle('ev-open', open);
+    kindsBtn.setAttribute('aria-expanded', String(open));
+    if (!open && inside) kindsBtn.focus({ preventScroll: true }); // does nothing while the button is not shown
+  };
+  choice.el.addEventListener('click', (e) => {
+    if ((e.target as Element).closest('.chip')) openKinds(false);
+  });
+
+  const search = h('input', { type: 'search', class: 'text ev-search', placeholder: 'Find a name or word', 'aria-label': 'Find a name or word in the events', autocomplete: 'off', spellcheck: 'false' });
+  search.addEventListener('input', () => {
+    query = search.value;
+    applyFilter();
+  });
+  search.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !search.value) return;
+    e.preventDefault(); // Escape empties the box first; the next one leaves it
+    query = search.value = '';
+    applyFilter();
+  });
+
+  const noteText = h('span');
+  const showAll = h('button', { type: 'button', class: 'link', onclick: () => {
+    const focused = document.activeElement === showAll;
+    kind = 'all';
+    query = search.value = '';
+    choice.set(kind);
+    applyFilter();
+    if (focused) (kindsBtn.offsetParent ? kindsBtn : (choice.el.firstElementChild as HTMLElement)).focus({ preventScroll: true });
+  } }, 'Show all');
+  const note = h('p', { class: 'ev-note', hidden: true }, noteText, showAll);
+  container.append(h('div', { class: 'ev-find' }, search, kindsBtn), choice.el, note);
+
+  // ---------------------------------------------------------------- list
+  // not a live region: at high speed dozens of rows arrive each second, so a screen reader would never
+  // stop talking. A separate polite region summarizes what came in, at most once every ANNOUNCE_GAP_MS.
+  const list = h('ol', { class: 'ev-list', 'aria-label': 'Events, newest first' });
+  const empty = h('p', { class: 'ev-empty' }, noEventsText('all', '', null));
+  const end = h('p', { class: 'ev-end', hidden: true }, 'Earlier events are no longer kept.');
+  container.append(list, empty, end);
+  const live = liveRegion(container);
+  const announcer = new Announcer((text) => (live.textContent = text), ANNOUNCE_GAP_MS);
+  let lastUpdate = -Infinity;
+
+  const shows = (ev: SimEvent) => kindsOf(ev).includes(kind) && mentions(ev, query);
+
+  /** Everything around the rows: the numbers on the kinds, the line that says what is shown, and the end of the list. */
+  function refresh(): void {
+    const events = sim?.state.events ?? [];
+    const n = countKinds(events, query);
+    for (const [id, el] of numbers) el.textContent = fmtInt(n.get(id)!);
+    const shown = n.get(kind)!;
+    kindsText.textContent = kind === 'all' ? 'All kinds' : EVENT_KINDS.find((k) => k.id === kind)!.label;
+    kindsBtn.classList.toggle('on', kind !== 'all');
+    note.hidden = kind === 'all' && !query.trim();
+    noteText.textContent = `Showing ${fmtInt(shown)} of ${plural(events.length, 'event')}.`;
+    const dropped = sim !== null && events.length > 0 && events[0].id > 1; // ids count from 1
+    empty.hidden = shown > 0;
+    empty.textContent = noEventsText(kind, query, dropped ? dayOfTick(sim!, events[0].tick) : null);
+    end.hidden = !dropped;
+  }
+
+  function applyFilter(): void {
+    const byId = new Map((sim?.state.events ?? []).map((ev) => [String(ev.id), ev]));
+    for (const li of list.children as HTMLCollectionOf<HTMLElement>) {
+      const ev = byId.get(li.dataset.id!);
+      li.hidden = !ev || !shows(ev);
+    }
+    refresh();
+  }
 
   /** Redraw recent rows whose event changed in place (a brush stroke's running total). */
   function refreshEdited(s: Simulation): void {
@@ -148,6 +199,7 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
         for (const c of [...li.classList]) if (c.startsWith('ev-s-')) li.classList.remove(c);
         li.classList.add(sev);
       }
+      li.hidden = !shows(ev);
     }
   }
 
@@ -155,30 +207,18 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
     list.textContent = '';
     lastId = 0;
     firstId = 0;
-    counts.clear();
     announcer.clear();
-    for (const c of EVENT_CATEGORIES) chipEls.get(c.id)!.btn.dataset.tip = chipTip(c);
   }
 
   function row(ev: SimEvent, s: Simulation): HTMLElement {
-    const c = CAT.get(ev.category) ?? { id: ev.category, label: ev.category, icon: '' };
-    const li = h('li', `ev-row ev-c-${ev.category} ev-s-${ev.severity}`);
-    li.dataset.id = String(ev.id);
-    const ic = h('span', 'ev-icon');
-    ic.append(safeIcon(c.icon, 15));
-    ic.dataset.tip = c.label;
-    const body = h('span', 'ev-body');
-    const msg = h('span', 'ev-msg', plainText(ev.message));
-    const time = h('span', 'ev-time', clockOfTick(s, ev.tick));
-    time.dataset.tip = `Tick ${ev.tick}`;
-    body.append(msg, time);
-    li.append(ic, body);
+    const k = KIND_OF.get(ev.category);
+    const parts = [
+      h('span', { class: 'ev-icon', tip: k?.label }, icon(k?.icon ?? 'info', 15, 'ev-ic')),
+      h('span', { class: 'ev-body' }, h('span', { class: 'ev-msg' }, plainText(ev.message)), h('span', { class: 'ev-time', tip: `Tick ${ev.tick}` }, clockOfTick(s, ev.tick))),
+    ];
+    const li = h('li', { class: `ev-row ev-c-${ev.category} ev-s-${ev.severity}`, 'data-id': String(ev.id), hidden: !shows(ev) });
     const hasPos = typeof ev.x === 'number' && typeof ev.y === 'number' && Number.isFinite(ev.x) && Number.isFinite(ev.y);
     if (hasPos || ev.agentId !== undefined) {
-      li.classList.add('ev-jump');
-      li.tabIndex = 0;
-      li.setAttribute('role', 'button');
-      li.dataset.tip = hasPos ? 'Show this place on the map' : 'Show this creature on the map, if it is still alive';
       const go = () => {
         if (hasPos) onJump(ev.x as number, ev.y as number);
         else if (sim && ev.agentId !== undefined) {
@@ -186,62 +226,54 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
           if (a) onJump(a.x, a.y);
         }
       };
-      li.addEventListener('click', go);
-      li.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          // the row's own action only: the global Space shortcut (pause) must not run as well
-          e.preventDefault();
-          e.stopPropagation();
-          go();
-        }
-      });
-    }
+      li.classList.add('ev-jump');
+      li.append(h('button', { type: 'button', class: 'ev-line', tip: hasPos ? 'Show this place on the map' : 'Show this creature on the map, if it is still alive', onclick: go }, parts, icon('target', 14, 'ev-where')));
+    } else li.append(h('div', { class: 'ev-line' }, parts));
     return li;
   }
 
   function update(s: Simulation): void {
     const events = s.state.events;
     const now = performance.now();
+    const newest = events.length ? events[events.length - 1].id : 0;
     // a backlog (first fill, or the tab was hidden for a while) is shown but not announced
     let quiet = now - lastUpdate > 2000 || lastId === 0;
+    let changed = false;
     lastUpdate = now;
     // new simulation, restart or load: rebuild
-    if (s !== sim || (events.length && events[0].id < firstId && lastId > 0) || (events.length && events[events.length - 1].id < lastId)) {
+    if (s !== sim || newest < lastId || (events.length && events[0].id < firstId)) {
       sim = s;
       reset();
-      quiet = true;
+      quiet = changed = true;
     }
     if (s.eventEdits !== seenEdits) {
       seenEdits = s.eventEdits;
       refreshEdited(s);
+      changed = true;
     }
     announcer.flush(now);
-    if (!events.length) {
-      empty.hidden = list.childElementCount > 0;
-      return;
+    if (newest > lastId) {
+      // events are in id order: draw those that came in since the last time, newest on top
+      const frag = document.createDocumentFragment();
+      const fresh: SimEvent[] = [];
+      for (let k = events.length - 1; k >= 0 && events[k].id > lastId; k--) {
+        frag.append(row(events[k], s));
+        fresh.push(events[k]);
+      }
+      if (!quiet) {
+        for (const ev of fresh.reverse()) if (shows(ev)) announcer.push(plainText(ev.message));
+        announcer.flush(now);
+      }
+      list.insertBefore(frag, list.firstChild);
+      lastId = newest;
+      changed = true;
     }
-    const newest = events[events.length - 1].id;
-    if (newest <= lastId) return;
-    // collect new events (they are appended in id order)
-    let i = events.length - 1;
-    while (i > 0 && events[i - 1].id > lastId) i--;
-    const start = Math.max(i, events.length - MAX_ROWS);
-    const frag = document.createDocumentFragment();
-    for (let k = events.length - 1; k >= start; k--) frag.append(row(events[k], s));
-    for (let k = i; k < events.length; k++) {
-      const cat = events[k].category;
-      counts.set(cat, (counts.get(cat) ?? 0) + 1);
-      if (!quiet && !hidden.has(cat)) announcer.push(plainText(events[k].message));
-    }
-    if (!quiet) announcer.flush(now);
-    list.insertBefore(frag, list.firstChild);
-    while (list.childElementCount > MAX_ROWS) list.lastElementChild!.remove();
-    lastId = newest;
-    firstId = events[0].id;
-    for (const c of EVENT_CATEGORIES) chipEls.get(c.id)!.btn.dataset.tip = chipTip(c);
-    empty.hidden = true;
+    // one row for each event that is still kept
+    while (list.childElementCount > events.length) list.lastElementChild!.remove();
+    firstId = events.length ? events[0].id : 0;
+    if (changed) refresh();
   }
 
-  applyFilter();
+  refresh();
   return { update };
 }

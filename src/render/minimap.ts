@@ -34,6 +34,12 @@ export class Minimap {
   /** Placement in CSS px (valid after draw). */
   readonly rect = { x: 0, y: 0, w: 0, h: 0, visible: false };
 
+  /** The world changed although no tick passed (an edit while paused): redraw at the next update. */
+  invalidate(): void {
+    this.lastTick = -1;
+    this.lastFrame = -1e9;
+  }
+
   update(sim: Simulation, terrain: TerrainLayer, fx: DisasterFx, frame: number, time: number, w: number, h: number, dpr: number): void {
     const pw = Math.max(1, Math.round(w * dpr));
     const ph = Math.max(1, Math.round(h * dpr));
