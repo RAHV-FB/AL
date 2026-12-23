@@ -45,7 +45,7 @@ export function pointCollector(): { points: LabPoint[]; add(s: StatsSample): voi
       if (s.tick <= seen) return;
       seen = s.tick;
       births += s.births;
-      added += (s as { added?: number }).added ?? 0;
+      added += s.added ?? 0;
       deaths += s.deaths;
       for (const k in s.deathsByCause) {
         const n = s.deathsByCause[k as DeathCause];
