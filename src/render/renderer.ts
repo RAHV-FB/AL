@@ -54,6 +54,8 @@ export interface ViewOptions {
   showMinimap?: boolean;
   /** Overlay legend in the bottom-right corner (default true). */
   showLegend?: boolean;
+  /** Keep the map in even daylight, for speeds at which nights would flash by and for people who asked for less motion. */
+  steadyLight?: boolean;
   /** Screen areas (CSS px) covered by UI panels; minimap & legends stay clear of them. */
   insets?: { top: number; right: number; bottom: number; left: number };
 }
@@ -74,6 +76,8 @@ export interface RenderStats {
 const TAU = Math.PI * 2;
 const TRAIL_N = 240;
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+/** Time (ms) in which the map's light goes over to the even daylight of ViewOptions.steadyLight, or back. */
+const LIGHT_MS = 500;
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 /** Lines between agents per frame at most (the selected agent's ties come on top). */
 const MAX_LINES = 600;
@@ -113,6 +117,10 @@ export class Renderer {
   private frame = 0;
   private lastTime = -1;
   private lastSim: Simulation | null = null;
+  /** How even the light is: 0 follows day and night, 1 is steady daylight (-1: nothing drawn yet). */
+  private steady = -1;
+  /** Opacity of the night over the map in the last frame. */
+  private dark = 0;
   private bounds = { x0: 0, y0: 0, x1: 0, y1: 0 };
   private viewRect = { x0: 0, y0: 0, x1: 0, y1: 0 };
   private ground: GroundView = { x0: 0, y0: 0, x1: 0, y1: 0, zoom: 1 };
@@ -249,6 +257,9 @@ export class Renderer {
 
     cam.setWorld(sim.worldW, sim.worldH);
     cam.update(dt);
+    const even = view.steadyLight ? 1 : 0;
+    if (this.steady < 0) this.steady = even;
+    else if (this.steady !== even) this.steady = even ? Math.min(1, this.steady + dt / LIGHT_MS) : Math.max(0, this.steady - dt / LIGHT_MS);
     const dpr = this.canvas.width / Math.max(1, cam.viewW);
     const z = cam.zoom;
     const vw = cam.viewW;
@@ -297,7 +308,7 @@ export class Renderer {
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     this.drawFrost(ctx, env, WW, WH);
-    const night = this.drawNight(ctx, env, sim, WW, WH);
+    const night = this.drawNight(ctx, env, sim, even === 1, WW, WH);
     ctx.strokeStyle = PAL.border2;
     ctx.lineWidth = px;
     ctx.strokeRect(0, 0, WW, WH);
@@ -399,15 +410,21 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  /** Flat darkening of the world at night (no tint, vignette or gradient). Returns the night amount 0..1. */
-  private drawNight(ctx: CanvasRenderingContext2D, env: EnvState | undefined, sim: Simulation, WW: number, WH: number): number {
-    if (!env || sim.state.config?.dayNight === false) return 0;
-    const day = Number.isFinite(env.daylight) ? Math.max(0, Math.min(1, env.daylight)) : 1;
+  /**
+   * Flat darkening of the world at night (no tint, vignette or gradient). On the way to a steady light it
+   * only ever gets lighter, however fast the nights come. Returns the night amount 0..1, however dark the map is.
+   */
+  private drawNight(ctx: CanvasRenderingContext2D, env: EnvState | undefined, sim: Simulation, steady: boolean, WW: number, WH: number): number {
+    const day = env && sim.state.config?.dayNight !== false && Number.isFinite(env.daylight) ? Math.max(0, Math.min(1, env.daylight)) : 1;
     let n = 1 - day;
     n = n * n * (3 - 2 * n);
-    if (n < 0.01) return 0;
+    if (n < 0.01) n = 0;
     const [r, g, b, a] = NIGHT_WASH;
-    ctx.fillStyle = `rgba(${r},${g},${b},${(n * a).toFixed(3)})`;
+    const s = this.steady;
+    const dark = n * a * (1 - s * s * (3 - 2 * s));
+    this.dark = steady ? Math.min(dark, this.dark) : dark;
+    if (this.dark < 0.005) return n;
+    ctx.fillStyle = `rgba(${r},${g},${b},${this.dark.toFixed(3)})`;
     ctx.fillRect(0, 0, WW, WH);
     return n;
   }

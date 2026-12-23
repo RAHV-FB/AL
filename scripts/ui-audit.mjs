@@ -878,6 +878,45 @@ try {
       return rates.map((r, i) => `${SPEED_LABELS[i]}=${r.toFixed(0)}`).join(' ');
     });
     await pickSpeed(2);
+    await check('night darkens the map up to 8x; above, and with reduced motion, the light stays even', async () => {
+      const was = await ev(() => {
+        const app = window.app;
+        const was = { paused: !app.running, overlay: app.view.overlay };
+        app.setPaused(true);
+        app.setOverlay('none');
+        app.fitWorld();
+        for (let i = 0; i < 1300 && app.sim.state.env.daylight > 0.02; i++) app.sim.step();
+        return was;
+      });
+      /** Mean light (0 to 255) of the middle of the map at speed `i`, once it no longer changes. */
+      const light = async (i) => {
+        await ev((i) => window.app.setSpeed(i), i);
+        await sleep(900);
+        return ev(() => {
+          const c = window.app.renderer.canvas;
+          const d = c.getContext('2d').getImageData(Math.round(c.width * 0.35), Math.round(c.height * 0.3), Math.round(c.width * 0.3), Math.round(c.height * 0.4)).data;
+          let s = 0;
+          for (let i = 0; i < d.length; i += 4) s += (d[i] + d[i + 1] + d[i + 2]) / 3;
+          return s / (d.length / 4);
+        });
+      };
+      const l = { '1x': await light(2), '8x': await light(5), '16x': await light(6), '64x': await light(8), Max: await light(9), 'back at 1x': await light(2) };
+      const moon = await ev(() => window.app.el.dayIcon.classList.contains('night'));
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      l['1x, reduced motion'] = await light(2);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await ev((was) => {
+        window.app.setOverlay(was.overlay);
+        window.app.setPaused(was.paused);
+      }, was);
+      const text = Object.entries(l)
+        .map(([k, v]) => `${k} ${v.toFixed(0)}`)
+        .join(', ');
+      for (const k of ['1x', '8x', 'back at 1x']) assert(l[k] < l['64x'] * 0.75, `not darker at ${k}: ${text}`);
+      for (const k of ['16x', 'Max', '1x, reduced motion']) assert(Math.abs(l[k] - l['64x']) < 3, `the light differs at ${k}: ${text}`);
+      assert(moon, 'the clock does not show the moon at night');
+      return text;
+    });
     await check('the speed menu closes on a click elsewhere', async () => {
       await page.locator('.speed-label').click();
       const open = await page.locator('.speed-menu').isVisible();

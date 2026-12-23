@@ -35,6 +35,8 @@ export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
 const SPEED_LABELS = ['1/4x', '1/2x', '1x', '2x', '4x', '8x', '16x', '32x', '64x', 'Max'];
 /** Ticks per second at 1x. */
 const BASE_TPS = 30;
+/** Above this speed nights would pass as flashes (three a second at 64x), so the map keeps an even daylight. */
+const NIGHT_MAX_SPEED = 8;
 /** Ticks in a default day (for the plain speed descriptions). */
 const DAY_TICKS = DEFAULT_CONFIG.dayLength;
 /** A speed in everyday words: "a day every 20 s", "2 days a second". */
@@ -2281,12 +2283,15 @@ export class App {
   }
 
   private renderSafe(now: number): void {
+    const sp = SPEEDS[this.speedIdx];
+    this.view.steadyLight = this.reduceMotion || sp === 0 || sp > NIGHT_MAX_SPEED;
     try {
       if (this.startOpen) {
         const sv = this.startView as unknown as Record<string, unknown>;
         const v = this.view as unknown as Record<string, unknown>;
         for (const t of VIEW_TOGGLES) if (t.key !== 'showMinimap') sv[t.key] = v[t.key];
         sv.showRelations = v.showRelations;
+        sv.steadyLight = v.steadyLight;
         const ins = this.startView.insets!;
         ins.left = this.startColW;
         this.renderer.render(this.shownSim, this.startView, now);
