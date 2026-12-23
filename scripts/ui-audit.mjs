@@ -1123,6 +1123,7 @@ try {
       await page.locator('.modal-back.show').waitFor({ state: 'visible', timeout: 10_000 });
       const st = await ev(() => ({ rows: document.querySelectorAll('.modal .key-row').length, heads: [...document.querySelectorAll('.modal .key-grid h3')].map((x) => x.textContent), guide: [...document.querySelectorAll('.modal .help-h')].map((x) => x.textContent), title: document.querySelector('.modal h2').textContent }));
       assert(st.rows >= 25 && st.title === 'Help' && st.heads.join(',') === 'Mouse,Tools,Keyboard' && st.guide.join(',') === 'What am I looking at?,Map key,Things to try,A few words,Mouse and keyboard', JSON.stringify(st));
+      assert(/^Letters too small\? .*press plus/.test(await page.locator('.modal .help-guide > p').first().textContent()), 'Help does not begin with how to make the letters larger');
       await page.locator('.modal').getByRole('button', { name: 'Close' }).click();
       assert(!(await page.locator('.modal-back').isVisible()), 'overlay still visible after close');
       return `${st.rows} rows: ${st.heads.join(', ')}`;
@@ -4767,7 +4768,8 @@ try {
       'Population limit': 'maxAgents',
     };
     await check('the drawer: world rules, this run, save and load, notices, performance', async () => {
-      const st = await ev(() => ({ heads: [...document.querySelectorAll('.drawer .dsec h3')].map((x) => x.textContent), title: document.querySelector('.drawer h2').textContent, fold: document.querySelector('.drawer details.fold summary').textContent }));
+      const st = await ev(() => ({ heads: [...document.querySelectorAll('.drawer .dsec h3')].map((x) => x.textContent), title: document.querySelector('.drawer h2').textContent, fold: document.querySelector('.drawer details.fold summary').textContent, letters: document.querySelector('.drawer .letters').textContent }));
+      assert(/^Letters too small\? .*press plus/.test(st.letters), 'no word on how to make the letters larger');
       assert(st.title === 'Settings' && st.heads.join('|') === 'World rules|This run|Save and load|Notices|Performance' && st.fold === 'More settings', JSON.stringify(st));
     });
     await check('"Stop time at big moments" offers never, your own and everybody, says what each means, and is remembered', async () => {
