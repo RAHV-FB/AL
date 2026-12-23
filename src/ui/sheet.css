@@ -10,7 +10,7 @@
   /* the options of the tool in hand lie higher than the sheet otherwise (styles.css), and would cover its lines */
   .al.sheet-full .tool-panel, .al.sheet-drag .tool-panel { z-index: 4; }
   /* a notice over a sheet in full height: at its end, not over its first lines */
-  .al.sheet-full .toasts { position: fixed; top: auto; bottom: 10px; }
+  .al.al.sheet-full .stage .toasts { position: fixed; top: auto; bottom: 10px; } /* (more specific than where notices stand beside the first steps) */
   .al.sheet-settle .side { transition: height 0.16s ease-out; }
 }
 @media (pointer: coarse) and (max-width: 43.75em) and (min-height: 31.3125em) {
