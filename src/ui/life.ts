@@ -7,11 +7,12 @@ import { clockOfTick } from './analytics';
 import { fmtInt, h, plural } from './dom';
 import { exportFileName } from './export';
 import { plainLink } from './link';
-import { childrenOf, creatureStory, storyPerson, type CreatureStory, type StoryPerson } from './story';
+import { linkNames, type Line } from './namelinks';
+import { childrenOf, creatureStory, storyPerson, type CreatureStory, type StoryEntry, type StoryPerson } from './story';
 import { listOf } from './story-base';
 import { scenarioName } from './story-data';
 import { mapPicture, PAPER, tallPicture } from './story-draw';
-import { bareAddress, closing, entry, heading, openPaper, small, TYPE, type Doc, type Host } from './story-page';
+import { bareAddress, closing, entry, heading, openerOn, openPaper, sentence, small, TYPE, type Doc, type Host } from './story-page';
 
 /** Who it is, in a few plain sentences. */
 export function lifeLead(st: CreatureStory): string {
@@ -27,8 +28,8 @@ export function lifeLead(st: CreatureStory): string {
   return said.join(' ');
 }
 
-/** Its family, nearest first: [who, their names and what became of them]. */
-export function lifeFamily(sim: Simulation, st: CreatureStory): [string, string][] {
+/** Its family, nearest first: [who, their names and what became of them, the ids of those named]. */
+export function lifeFamily(sim: Simulation, st: CreatureStory): [string, string, AgentId[]][] {
   const some = (people: StoryPerson[], fate = true, lost = 0): string => {
     const shown = people.slice(0, 12).map((p) => (fate && p.fate ? `${p.name} (${p.fate})` : p.name));
     const gone = lost ? ` ${fmtInt(lost)} more ${lost === 1 ? 'is' : 'are'} no longer on record.` : '';
@@ -43,7 +44,7 @@ export function lifeFamily(sim: Simulation, st: CreatureStory): [string, string]
     [st.childCount === 1 ? 'Child' : 'Children', st.children, true, st.childCount - st.children.length],
     [grown.length === 1 ? 'Living grandchild' : 'Living grandchildren', grown, false],
   ];
-  return rows.filter(([, people]) => people.length).map(([title, people, fate, lost]) => [title, some(people, fate, lost)]);
+  return rows.filter(([, people]) => people.length).map(([title, people, fate, lost]) => [title, some(people, fate, lost), people.slice(0, 12).filter((p) => p.known).map((p) => p.id)]);
 }
 
 const TITLES = { days: 'Its days', family: 'Its family' };
@@ -61,7 +62,9 @@ export function openLife(app: Host, id: AgentId): void {
   const link = plainLink(sim, location.href);
   const told = `${st.name} ${st.alive ? 'lives' : 'lived'} in a world of Artificial Life, a simulation of evolution. Experiment: ${scenarioName(sim)}. Seed: ${sim.config.seed}. Told on ${clock.replace(/^Day/, 'day')}.`;
   // days told once: the first line of a day carries it
-  const days = st.entries.map((e, i) => ({ day: i && st.entries[i - 1].day === e.day ? '' : `Day ${fmtInt(e.day)}`, text: e.then ? `${e.text} ${e.then}` : e.text, you: e.byYou }));
+  const line = (e: StoryEntry): Line => [...e.parts.flatMap((p): Line => (p.who?.known ? [{ text: p.text, agent: p.who.id }] : linkNames(sim, p.text, [], [], e.tick))), ...(e.then ? [{ text: ` ${e.then}` }] : [])];
+  const days = st.entries.map((e, i) => ({ day: i && st.entries[i - 1].day === e.day ? '' : `Day ${fmtInt(e.day)}`, text: e.then ? `${e.text} ${e.then}` : e.text, line: line(e), you: e.byYou }));
+  const open = openerOn(app, sim);
   const a = sim.getAgent(id);
   const caption = a ? `${st.name} on ${clock.replace(/^Day/, 'day')}.` : null;
   const wide = Math.min(860, Math.max(300, window.innerWidth));
@@ -79,10 +82,10 @@ export function openLife(app: Host, id: AgentId): void {
     body: h(
       'article',
       { class: 'paper' },
-      h('header', null, h('p', { class: 'paper-top' }, h('span', null, scenarioName(sim)), h('span', null, clock)), h('h2', { id: 'story-title' }, title), h('p', { class: 'paper-lead' }, lead)),
+      h('header', null, h('p', { class: 'paper-top' }, h('span', null, scenarioName(sim)), h('span', null, clock)), h('h2', { id: 'story-title' }, title), sentence(h('p', { class: 'paper-lead' }), linkNames(sim, lead, [], st.tribe ? [st.tribe.id] : [], sim.tick), open)),
       picture ? h('figure', { class: 'paper-figure' }, picture, h('figcaption', null, caption!)) : null,
-      h('section', null, h('h3', null, TITLES.days), h('ol', { class: 'paper-days' }, ...days.map((d) => h('li', { class: d.you ? 'by-you' : '' }, h('b', null, d.day), h('span', null, d.text)))), st.complete ? null : h('p', { class: 'paper-note' }, GAP)),
-      family.length ? h('section', null, h('h3', null, TITLES.family), h('dl', { class: 'paper-people' }, ...family.map(([who, names]) => h('div', null, h('dt', null, who), h('dd', null, names))))) : null,
+      h('section', null, h('h3', null, TITLES.days), h('ol', { class: 'paper-days' }, ...days.map((d) => h('li', { class: d.you ? 'by-you' : '' }, h('b', null, d.day), sentence(h('span', null), d.line, open)))), st.complete ? null : h('p', { class: 'paper-note' }, GAP)),
+      family.length ? h('section', null, h('h3', null, TITLES.family), h('dl', { class: 'paper-people' }, ...family.map(([who, names, ids]) => h('div', null, h('dt', null, who), sentence(h('dd', null), linkNames(sim, names, ids, []), open))))) : null,
       h('footer', null, h('p', null, told), h('p', { class: 'paper-link' }, h('a', { href: link, target: '_blank', rel: 'noopener' }, bareAddress(link)))),
     ),
     text: async () => [title, '', lead, '', TITLES.days, ...st.entries.map((e, i) => `Day ${fmtInt(e.day)}: ${days[i].text}`), ...(st.complete ? [] : [GAP]), ...(family.length ? ['', TITLES.family, ...family.map(([who, names]) => `${who}: ${names}`)] : []), '', told, link].join('\n'),

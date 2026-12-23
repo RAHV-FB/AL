@@ -34,11 +34,12 @@ import { closeOnLeave, DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActiv
 import { buildMapKey, helpGestures, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSentence, type RestorePoint } from './history';
 import type { ChartMark } from './marks';
-import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope } from './moments';
+import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope, nearDeath } from './moments';
 import { againText, createTimePanel, momentWords, type TimePanel } from './timeline';
 import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept } from './keep';
 import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
 import { openedWords } from './loadnote';
+import { StepBudget } from './budget';
 import { carryFavorites, isFavorite, setFavorite } from './favorites';
 import { FavoriteDesk } from './favnews';
 import type { Query } from './find';
@@ -79,9 +80,7 @@ export function dayPace(secondsPerDay: number): string {
   const perSec = 1 / secondsPerDay;
   return `${perSec < 1.5 ? 'about a day' : `${Math.round(perSec)} days`} a second`;
 }
-/** Hard budget for simulation stepping per animation frame (ms). */
-const STEP_BUDGET_MS = 12;
-/** The same on the way to another moment: nothing moves on screen but the progress bar. */
+/** Time for the simulation in one frame (ms) on the way to another moment: nothing moves on screen but the progress bar. (Else: budget.ts) */
 const TRIP_BUDGET_MS = 40;
 const PAN_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 /** Keys that act once however long they are held: repeated, they would flip back and forth or run through every step. */
@@ -311,6 +310,10 @@ export class App {
   private panelErrLogged = false;
   /** Smoothed cost of one simulation tick in ms (see simulate()). */
   private tickCost = 1;
+  /** What the simulation may use of each frame, what it took of the last one, and what that took besides (ms). */
+  private readonly budget = new StepBudget();
+  private stepMs = 0;
+  private restMs = 0;
   private lastEventId = 0;
   /** Restore points: before each of the user's actions (Undo) and at each new day (go back in time). */
   readonly history = new History(isCoarsePointer() ? HISTORY_LIMITS_TOUCH : HISTORY_LIMITS);
@@ -327,7 +330,7 @@ export class App {
   /** The day of the last tick, as the clock counts it. */
   private today = 1;
   /** What the "Paused" label on the map says when it was not the user who paused (null), and its button. `at`: the events of this tick are told by it. */
-  private stopped: { text: string; go?: { label: string; run: () => void }; at?: number; untouched?: boolean } | null = null;
+  private stopped: { text: string; go?: { label: string; run: () => void }; at?: number; why?: readonly Moment[]; untouched?: boolean } | null = null;
   /** Whose big moments stop time (Settings, Notices). */
   stopScope: StopScope = STOP_SCOPES.find((s) => s === store.get('stops')) ?? 'mine';
   private readonly moments = new MomentWatch();
@@ -815,7 +818,9 @@ export class App {
     el.paused = h('button', { type: 'button', class: 'pill', onclick: () => { this.playPause(); this.toMap(); }, tip: 'Click or press Space to continue' }, icon('pause', 13), el.pausedWhy);
     el.follow = h('button', { type: 'button', class: 'pill', onclick: () => { this.stopFollow(); this.toMap(); }, tip: 'Stop following (F, or move the map)' });
     el.pausedGo = h('button', { type: 'button', class: 'pill-go', onclick: () => this.stopped?.go?.run() });
-    el.stop = h('div', { class: 'stop-box' }, el.paused, el.pausedGo);
+    el.pausedOn = h('button', { type: 'button', class: 'pill-on', onclick: () => { this.setPaused(false); this.toMap(); } });
+    el.stopWays = h('div', { class: 'stop-ways' }, el.pausedGo, el.pausedOn);
+    el.stop = h('div', { class: 'stop-box' }, el.paused, el.stopWays);
     el.pills = h('div', { class: 'pills' }, el.stop, el.follow);
     // layers (top right)
     el.mapTr = h('div', { class: 'map-tr' }, this.mapKey.button, this.layers.button, this.layers.menu);
@@ -1446,12 +1451,16 @@ export class App {
       if (mark.x !== undefined && mark.y !== undefined) this.flyTo(mark.x, mark.y, true);
     }
     if (!end) return;
-    // the "Paused" label says what is possible now; to look for a moment, the panel stays, unless it hides the map
-    this.stopped = { text: againText(this.sim, end, mark, true), go: { label: 'Back to my run', run: () => this.goBackTo(end.id) } };
-    this.updateTransport();
+    this.sayAgain(end, mark); // to look for a moment, the panel stays, unless it hides the map
     if (mark || mediaMatches(COMPACT_QUERY)) this.toggleBackMenu(false);
     else this.timePanel.open();
     this.speaker.say(againText(this.sim, end, mark));
+  }
+
+  /** An earlier moment of a run is on screen (again): the "Paused" label says so, and what is possible now. */
+  private sayAgain(end: RestorePoint, mark: ChartMark | null = null): void {
+    this.stopped = { text: againText(this.sim, end, mark, true), go: { label: 'Back to my run', run: () => this.goBackTo(end.id) } };
+    this.updateTransport();
   }
 
   /** "day 6, 14:20" */
@@ -1486,6 +1495,7 @@ export class App {
     this.runId = this.history.slot ??= this.runId;
     holdSlot(this.runId);
     this.keptTick = -1;
+    if (this.history.end) this.sayAgain(this.history.end); // also after Undo of what had begun another run
     this.updateUndo();
   }
 
@@ -1778,7 +1788,7 @@ export class App {
       title: 'My tribe',
       mark: t && tribeMarkEl(t),
       timeout: n.kind === 'gone' ? 20000 : 9000,
-      ...(this.sim.population === 0 ? this.afterTheEnd() : { action: { label: 'Take me there', run: () => this.goTo(n.x, n.y) } }),
+      ...(this.sim.population === 0 ? this.afterTheEnd() : { action: this.mine.offer(n) ?? { label: 'Take me there', run: () => this.goTo(n.x, n.y) } }),
     });
     return true;
   }
@@ -1810,7 +1820,7 @@ export class App {
   }
 
   /** Open the page of a creature named in a sentence, living or dead. */
-  private openAgent(id: number): void {
+  openAgent(id: number): void {
     this.showAgent(id, false);
     if (!usingPointer()) this.focusCreature();
   }
@@ -1855,6 +1865,7 @@ export class App {
       // say what was done, with Undo at hand: a brush stroke says it when it ends, a setting shows its own value
       if (iv.kind !== 'setConfig' && !this.painter.painting) this.sayDone();
     }
+    this.recheckStop();
     if (iv.kind === 'disaster' && this.tool.id === 'disaster') this.putAwayLater();
     // while paused no tick comes to refresh the panels: the frame loop does it for the edit
     if (!this.running) this.needsApply = true;
@@ -2063,12 +2074,24 @@ export class App {
   private halt(why: Moment[]): void {
     this.running = false;
     this.perfDirty = true;
-    const text = why.slice(0, 2).map((m) => m.text).join(' ');
-    const at = why.find((m) => m.agentId !== undefined || m.x !== undefined);
-    const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : at && this.wayOn(at);
-    this.stopped = { text: `Paused. ${text}`, go, at: this.sim.tick - 1 };
+    this.stopFor(why);
+    this.speaker.say(`${this.stopped!.text}${isCoarsePointer() ? '' : ' Space goes on.'}`);
+  }
+
+  /** What the label says and offers while time stands still for these moments. */
+  private stopFor(why: readonly Moment[], at = this.sim.tick - 1): void {
+    const where = why.find((m) => m.agentId !== undefined || m.x !== undefined);
+    const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : where && this.wayOn(where);
+    this.stopped = { text: why.length ? `Paused. ${why.slice(0, 2).map((m) => m.text).join(' ')}` : 'Paused', go, at, why };
     this.updateTransport();
-    this.speaker.say(`Paused. ${text}${isCoarsePointer() ? '' : ' Space goes on.'}`);
+  }
+
+  /** After something was done while time stood still: somebody the label calls close to death may be well now, or gone. */
+  private recheckStop(): void {
+    const { why, at } = this.stopped ?? {};
+    const near = (m: Moment): boolean => m.agentId !== undefined && / close to death\.$/.test(m.text);
+    const still = why?.filter((m) => !near(m) || nearDeath(this.sim.getAgent(m.agentId!)));
+    if (still && still.length < why!.length) this.stopFor(still, at);
   }
 
   /** The button on that label: to the place or the creature; after the death of a favorite on to a living child, as its notice offers. */
@@ -2076,7 +2099,7 @@ export class App {
     const id = m.agentId;
     if (id === undefined || this.sim.getAgent(id)) return { label: 'Take me there', run: () => this.showMoment(m) };
     const heir = creatureStory(this.sim, id)?.heir;
-    if (heir) return { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) };
+    if (heir) return { label: `Go on with ${heir.name}`, run: () => { this.goOnWith(id, heir.id); this.setPaused(false); } };
     return { label: 'Read its story', run: () => { this.revealSide(); this.showMoment(m); } };
   }
 
@@ -2126,6 +2149,10 @@ export class App {
     this.el.pausedWhy.textContent = s?.text ?? 'Paused';
     this.el.pausedGo.textContent = s?.go?.label ?? '';
     this.el.pausedGo.style.display = s?.go ? '' : 'none';
+    const itself = s?.at !== undefined; // time stopped by itself: the way on is right there
+    this.el.pausedOn.textContent = itself ? 'Go on' : '';
+    this.el.pausedOn.style.display = itself ? '' : 'none';
+    this.el.stopWays.style.display = s?.go || itself ? '' : 'none';
   }
 
   private safeStep(n: number): number {
@@ -3467,7 +3494,10 @@ export class App {
   // ============================================================== frame loop
   private frame = (now: number): void => {
     requestAnimationFrame(this.frame);
-    const dt = this.lastFrame ? Math.min(250, Math.max(0, now - this.lastFrame)) : 16;
+    const began = performance.now();
+    const passed = this.lastFrame ? Math.max(0, now - this.lastFrame) : 16;
+    const dt = Math.min(250, passed);
+    this.budget.frame(now, dt, this.restMs, this.stepMs);
     // no frames for a second: the page was hidden, not slow
     if (now - this.lastFrame > 1000) this.perfDirty = true;
     this.lastFrame = now;
@@ -3475,7 +3505,9 @@ export class App {
     this.applyGlide(dt);
     if (this.drag?.kind === 'paint') this.painter.hold(this.settings.radius, performance.now(), this.tool.airbrush);
     else if (this.keyStroke) this.paintByKey();
-    this.simulate(dt);
+    const t = performance.now();
+    this.simulate(Math.min(1000, passed)); // (all of a slow frame counts, or the chosen speed is not kept; a page that was hidden does not catch up)
+    this.stepMs = performance.now() - t;
     this.renderer.motion.pose(this.shownSim, this.tickAcc);
     this.updateCamera(now, dt);
     this.updateHover();
@@ -3514,6 +3546,7 @@ export class App {
       this.lastPerf = now;
       if (now - this.lastKept >= KEEP_EVERY_MS && !this.startOpen && !this.drag) this.keepNow();
     }
+    this.restMs = performance.now() - began - this.stepMs;
   };
 
   private simulate(dt: number): void {
@@ -3530,7 +3563,7 @@ export class App {
     // Another tick is run only if it is expected to finish inside the budget. Checking only
     // "budget not yet exceeded" overshoots by up to one tick (several ms at ~1000 agents), which
     // pushes busy frames past the display refresh.
-    const fits = () => this.running && performance.now() - t0 + this.tickCost <= STEP_BUDGET_MS; // (afterStep may stop time)
+    const fits = () => this.running && performance.now() - t0 + this.tickCost <= this.budget.ms; // (afterStep may stop time)
     try {
       if (this.running) {
         const sp = SPEEDS[this.speedIdx];
@@ -3542,7 +3575,7 @@ export class App {
           this.tickAcc = 1;
         } else {
           const perSec = BASE_TPS * sp;
-          this.tickAcc = Math.min(this.tickAcc + (dt / 1000) * perSec, perSec * 0.25 + 1);
+          this.tickAcc = Math.min(this.tickAcc + (dt / 1000) * perSec, perSec * Math.max(0.25, dt / 1000) + 1);
           let n = Math.floor(this.tickAcc);
           this.tickAcc -= n;
           while (n > 0) {
