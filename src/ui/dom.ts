@@ -297,8 +297,8 @@ export interface ToastOpts {
   onClick?: () => void;
   /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. */
   action?: { label: string; run: () => void };
-  /** A second button beside it, for a notice that asks for a choice. */
-  other?: { label: string; run: () => void };
+  /** A second button beside it. */
+  also?: { label: string; run: () => void };
 }
 
 /** At most one notice at a time: a new one replaces the one on screen. */
@@ -329,9 +329,9 @@ export class Toaster {
     const close = h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss' }, icon('x', 14));
     const el = h(
       'div',
-      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}${opts.other ? ' toast-choice' : opts.action && message.length > 90 ? ' toast-long' : ''}`, role: 'group', 'aria-label': 'Notice' },
+      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}${opts.action && (opts.also || message.length > 90) ? ' toast-long' : ''}`, role: 'group', 'aria-label': 'Notice' },
       h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
-      ...[opts.action, opts.other].map((act) =>
+      ...[opts.action, opts.also].map((act) =>
         act
           ? h(
               'button',
@@ -396,7 +396,7 @@ export class Toaster {
     this.el.append(el);
     this.cur = el;
     // Undo has its key; any other button is worth a mention
-    const button = opts.action && opts.action.label !== 'Undo' ? `Button${opts.other ? 's' : ''}: ${opts.action.label}${opts.other ? `, ${opts.other.label}` : ''}.` : '';
+    const button = opts.action && opts.action.label !== 'Undo' ? `Button${opts.also ? 's' : ''}: ${opts.action.label}${opts.also ? `, ${opts.also.label}` : ''}.` : '';
     this.say([opts.title, message, button].filter(Boolean).join(' '), kind === 'error');
     this.lastShown = performance.now();
     this.timer = window.setTimeout(dismiss, ms);

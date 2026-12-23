@@ -1758,6 +1758,8 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
         kids: whole(t, 'kids'),
         kills: whole(t, 'kills'),
         blood: bool(r, 'told.blood', t.blood, true),
+        ...(t.hunger === undefined ? {} : { hunger: bool(r, 'told.hunger', t.hunger, true) }),
+        ...(t.ill === undefined ? {} : { ill: bool(r, 'told.ill', t.ill, true) }),
         age: whole(t, 'age'),
         line: whole(t, 'line'),
         met: list(r, 'told.met', t.met, MAX_TRIBES_HARD, true, (id) => (isInt(id) && id >= 1 && id < refs.nextTribeId ? id : null)) as unknown as number[],

@@ -9,7 +9,7 @@ import { goalIn, goalOf, judge, startGoal } from './goals';
 export interface GoalHost {
   /** The world on screen. */
   sim(): Simulation;
-  /** Time stops on this very tick; the map says why. */
+  /** Time stops on this very tick; the pause label says why (a sentence). */
   stop(why: string): void;
   /** Time goes on. */
   goOn(): void;
@@ -105,13 +105,13 @@ export class Goals {
     this.hush = () => {};
     const end = judge(sim);
     if (!end) return;
-    this.host.stop(end.won ? 'the goal is reached' : 'the goal is missed');
+    this.host.stop(end.won ? 'The goal is reached.' : 'The goal is missed.');
     this.hush = this.host.say(end.why, {
       kind: end.won ? 'good' : 'bad',
       title: end.won ? 'Goal reached.' : 'Goal missed.',
       timeout: 10 * 60_000, // time stands still: it stays until it is answered
       action: { label: 'Try again', run: () => this.host.again() },
-      other: { label: 'Go on', run: () => this.host.goOn() },
+      also: { label: 'Go on', run: () => this.host.goOn() },
     });
   }
 
