@@ -623,6 +623,17 @@ export interface StatsState {
   chronicle?: ChronicleState;
 }
 
+/** A goal the user plays for in this run (what it asks for: ui/goals.ts). */
+export interface GoalState {
+  id: string;
+  /** Creatures with an id from this one on were not there when the run began. */
+  first: AgentId;
+  /** The tribe it is about, when that is one the user places. */
+  tribe?: TribeId;
+  /** How it ended (absent = it is still open): won or lost, when, and the reason in words. */
+  end?: { won: boolean; tick: number; why: string };
+}
+
 // ---------------------------------------------------------------- root state
 export interface SimState {
   version: number; // save format version
@@ -684,6 +695,8 @@ export interface SimState {
    * reads it and it is not part of the hash.
    */
   myTribe?: TribeId;
+  /** The goal the user chose for this run (absent = free play). Kept and ignored by the simulation like `myTribe`. */
+  goal?: GoalState;
   /**
    * Creatures the user marked as favorites, in the order they were marked (absent = none), at most
    * LIMITS.favorites. Kept with the world and in saves; the simulation keeps the stories of them and their families.
