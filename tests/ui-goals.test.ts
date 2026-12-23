@@ -61,7 +61,7 @@ describe('goals and the world', () => {
   it('the README lists them with their experiments and numbers', () => {
     const lines = README.split('\n').filter((l) => GOALS.some((g) => l.includes(` | ${g.title} | `)));
     expect(lines.length).toBe(GOALS.length);
-    const numbers = { 'own-tribe': [OWN.size, OWN.days], winter: [WINTER.need, WINTER.day] } as Record<string, number[]>;
+    const numbers = { 'own-tribe': [OWN.size, OWN.days, OWN.need], winter: [WINTER.need, WINTER.day] } as Record<string, number[]>;
     for (const g of GOALS) {
       const line = lines.find((l) => l.includes(g.title))!;
       expect(line).toContain(`| ${findScenario(g.scenario)!.name} |`);
@@ -291,11 +291,15 @@ describe('the goal about a tribe of your own', () => {
     sim.step();
     judge(sim);
     expect(sim.state.goal!.tribe).toBe(t.id);
-    expect(goalOf(sim)!.look(sim, sim.state.goal!).text).toMatch(/^the Wolf Pack must last until day 21\. 20 members, 20 days to go\.$/);
+    expect(goalOf(sim)!.look(sim, sim.state.goal!).text).toBe('the Wolf Pack must have at least 40 members on day 21. 20 members now, 20 days to go.');
     eve(sim, 1 + OWN.days);
     sim.step();
-    const end = judge(sim)!;
-    expect(end).toMatchObject({ won: true, why: `The Wolf Pack have lasted ${OWN.days} days. They have 20 members now.` });
+    expect(judge(sim)).toMatchObject({ won: false, why: 'The Wolf Pack have lasted 20 days, but have only 20 of the 40 members it takes.' });
+    sim.state.goal = { id: 'own-tribe', first: sim.state.nextAgentId, tribe: t.id }; // the same with as many as it takes
+    applyIntervention(sim, { kind: 'spawn', x: 400, y: 300, count: OWN.need - OWN.size, radius: 40, template: LONERS, tribe: t.id });
+    sim.state.goal.first = sim.state.nextAgentId;
+    sim.step();
+    expect(judge(sim)).toMatchObject({ won: true, why: 'The Wolf Pack have lasted 20 days and have 40 members. It took 40.' });
   });
 
   it('does not count creatures added to it later', () => {
@@ -307,7 +311,7 @@ describe('the goal about a tribe of your own', () => {
     const t = sim.state.tribes[0];
     const first = of(sim, t);
     applyIntervention(sim, { kind: 'spawn', x: 400, y: 300, count: 4, radius: 40, template: LONERS, tribe: t.id });
-    expect(goalOf(sim)!.look(sim, sim.state.goal!).text).toContain(' 5 members,');
+    expect(goalOf(sim)!.look(sim, sim.state.goal!).text).toContain(' 5 members now,');
     kill(sim, first, 5, 'old_age');
     sim.run(31);
     expect(t.members).toBe(4);

@@ -72,7 +72,7 @@ export function createNeedsCard(go: (id: AgentId) => void): NeedsCard {
         const text = `${fmtInt(n)} ${i ? '' : n === 1 ? 'creature ' : 'creatures '}${n === 1 ? 'is' : 'are'} ${need}`;
         const b = el.querySelectorAll<HTMLButtonElement>('.needs-go')[i];
         if (b.textContent !== text) b.textContent = text;
-        b.dataset.tip = `Go to ${next.name}, who is worst off (health ${Math.round(healthOf(next) * 100)}%, hunger ${Math.round(hungerOf(next) * 100)}%)`;
+        b.dataset.tip = `Go to ${next.name}, who is ${next === who[0] ? 'worst off' : 'the next worst off'} (health ${Math.round(healthOf(next) * 100)}%, hunger ${Math.round(hungerOf(next) * 100)}%)`;
       });
     },
   };

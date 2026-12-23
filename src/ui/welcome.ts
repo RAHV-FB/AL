@@ -658,8 +658,12 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         // whom the step is about has died, or needs no help any more: find somebody else
         if ((step === 'meet' && !app.sim.getAgent(aim.id)) || (step === 'help' && !needText(app.sim, aim as Needy))) {
           const id = step;
-          letGo();
-          choose(id);
+          // on a small screen that would close the panel or the map key: not one that was opened since, to be read
+          if (mediaMatches(COMPACT_QUERY) && (app.el.sideBtn.classList.contains('on') || host.mapKey.isOpen)) cancel();
+          else {
+            letGo();
+            choose(id);
+          }
         }
         paint(now);
         makeWay();

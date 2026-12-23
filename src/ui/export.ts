@@ -6,7 +6,7 @@ import type { Simulation } from '../sim/simulation';
 import { DEATH_CAUSES, GENES, NONE, type Role } from '../sim/types';
 import { ACTION_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, dayPosOfTick, overLastDay } from './analytics';
 import { icon } from './dom';
-import { changesMade, runLink } from './link';
+import { changesMade, changesOf, runLink } from './link';
 import { chartsPicture, type PictureChart } from './picture';
 import { changesInName, changesInWords, experimentName, runColumns, runCsv, runHeader } from './runfile';
 import { samplesNow } from './samples';
@@ -344,7 +344,7 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
         const sim = o.getSim();
         if (!sim) return;
         const name = exportFileName(sim, 'settings-and-actions', 'csv');
-        const n = changesMade(sim.state.interventionLog).length; // a brush stroke is one, as in the file's name
+        const n = changesMade(changesOf(sim)).length; // a brush stroke is one, as in the file's name
         void runLink(sim, location.href).then((l) => {
           downloadCsv(name, runCsv(sim, l));
           done(`Saved ${name} (${n === 0 ? 'you changed nothing so far' : `${n} ${n === 1 ? 'change' : 'changes'}`}).`);
