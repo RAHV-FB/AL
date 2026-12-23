@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
-import { attack } from '../src/sim/social';
+import { infect } from '../src/sim/disease';
+import { attack, theTribe } from '../src/sim/social';
 import type { Agent, Intervention } from '../src/sim/types';
 import { actionLabel } from '../src/ui/history';
 import { hungerOf } from '../src/ui/kindness';
@@ -27,6 +28,11 @@ const act = (sim: Simulation, ...ivs: Intervention[]): Outcome => {
       sim.applyPending();
     });
   return o;
+};
+/** " of the Simlyiarari", or '' for a creature without a tribe. */
+const of = (sim: Simulation, a: Agent): string => {
+  const t = sim.getTribe(a.tribeId);
+  return t ? ` of ${theTribe(t)}` : '';
 };
 /** Everybody else far away, `who` side by side on open grass with these stomachs (0 to 1). */
 function meadow(sim: Simulation, stomachs: number[]): Agent[] {
@@ -112,7 +118,25 @@ describe('after healing', () => {
     const o = act(sim, { kind: 'boostAgent', id: a.id });
     expect(o.text(sim)).toBe(`${a.name} is healed and fed. Before: health 48%, hunger 75%.`);
     expect(a.history.at(-1)!.text).toBe('Healed and fed by you');
-    expect(sim.state.events.at(-1)!.message).toBe(`${a.name} was healed and fed.`);
+    expect(sim.state.events.at(-1)!.message).toBe(`${a.name}${of(sim, a)} was healed and fed by you.`);
+  });
+
+  it('an illness is cured with it, told once', () => {
+    const sim = world();
+    const [a, b] = sim.state.agents;
+    for (const x of [a, b]) {
+      x.food = x.traits.maxFood;
+      x.energy = 1;
+      infect(sim, x, 0.5);
+    }
+    a.health = 0.48 * a.traits.maxHealth;
+    b.health = b.traits.maxHealth;
+    expect(act(sim, { kind: 'boostAgent', id: a.id }).text(sim)).toBe(`${a.name} is healed and cured. Before: health 48%.`);
+    expect(a.history.map((e) => e.text).slice(-2)).toEqual([expect.stringMatching(/^Fell ill/), 'Healed and cured by you']);
+    expect(sim.state.events.at(-1)!.message).toBe(`${a.name}${of(sim, a)} was healed by you and is no longer ill.`);
+    expect(act(sim, { kind: 'boostAgent', id: b.id }).text(sim)).toBe(`${b.name} is cured.`);
+    expect(b.history.at(-1)!.text).toBe('Cured by you');
+    expect(sim.state.events.at(-1)!.message).toBe(`${b.name}${of(sim, b)} was cured by you.`);
   });
 
   it('and nothing when it wanted for nothing', () => {

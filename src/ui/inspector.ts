@@ -6,7 +6,8 @@
  * does what it does, its friends and enemies, genes and skills are folded.
  */
 import './analytics.css';
-import { forPointer, icon } from './dom';
+import { keyboardIn, redrawn, usingPointer } from './a11y';
+import { forPointer, icon, isCoarsePointer } from './dom';
 import { isFavorite } from './favorites';
 import type { MineButton } from './mytribeview';
 import type { Simulation } from '../sim/simulation';
@@ -42,6 +43,8 @@ export interface InspectorHandlers {
   onFavorite(id: number, on: boolean): void;
   /** `from` is dead: go on with `to`, its child or a later descendant. */
   onGoOn(from: number, to: number): void;
+  /** A button did something to the creature: keyboard focus may go to the map, where that can be seen. */
+  onActed?(): void;
   /** The button that makes the creature's tribe the user's own (mytribeview.ts). */
   mineButton?(): MineButton;
 }
@@ -49,6 +52,8 @@ export interface InspectorHandlers {
 export interface Inspector {
   /** `force`: refresh now even though the tick did not change (an edit applied while paused). */
   update(sim: Simulation, selectedId: number, force?: boolean): void;
+  /** The creature the camera follows (-1: none), for the Follow button. */
+  setFollowed(id: number): void;
 }
 
 /** What the agent is doing, as one short sentence ("Fighting Ada Brook."). Pure; also used by the map's hover card. */
@@ -252,6 +257,8 @@ interface View {
   root: HTMLElement;
   /** `a` is null once it is dead; the story tells both. */
   refresh(sim: Simulation, a: Agent | null, story: CreatureStory, force: boolean): void;
+  /** Make the Follow button say whether the camera follows this creature. */
+  showFollow(): void;
 }
 
 /** A longer life story shows its beginning and its latest days first, with a button for the days between. */
@@ -262,13 +269,14 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
   container.textContent = '';
   container.classList.add('insp-root');
   const empty = h('div', 'insp-empty');
-  empty.append(h('p', '', forPointer('Click a creature on the map to see what it is doing and why.')));
+  empty.append(h('p', '', forPointer(isCoarsePointer() ? 'Click a creature on the map to see what it is doing and why.' : 'Click a creature on the map, or press N, to see what it is doing and why.')));
   container.append(empty);
 
   let sim: Simulation | null = null;
   let view: View | null = null;
   let lastTick = -1;
   let lastTime = 0;
+  let followed: AgentId = NONE;
 
   const pick = (p: StoryPerson) => {
     handlers.onSelect(p.id);
@@ -307,7 +315,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
   };
 
   /** A labelled row of names, at most `max` shown until the rest is asked for. */
-  const nameRow = (host: HTMLElement, label: string, people: { ref: StoryPerson; tip?: string }[], emptyText: string, extra = '', max = 6) => {
+  const nameRow = (host: HTMLElement, label: string, people: { ref: StoryPerson; tip?: string }[], emptyText: string, extra = '', max = 6): void => redrawn(host, () => {
     host.textContent = '';
     host.append(h('span', 'insp-row-label', label));
     const list = h('span', 'insp-names');
@@ -319,16 +327,14 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       more.type = 'button';
       more.setAttribute('aria-label', `Show ${people.length - max} more: ${label.toLowerCase()}`);
       more.addEventListener('click', () => {
-        const byKey = document.activeElement === more;
         host.dataset.all = '1';
         nameRow(host, label, people, emptyText, extra, max);
-        if (byKey) (host.querySelectorAll('.insp-person')[max] as HTMLElement | undefined)?.focus();
       });
       list.append(more);
     }
     if (extra) list.append(h('span', 'insp-muted', extra));
     host.append(list);
-  };
+  });
 
   function buildView(s: Simulation, id: AgentId): View {
     const root = h('div', 'insp-body');
@@ -337,7 +343,8 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     // ---------------------------------------------------------------- header
     const head = h('div', 'insp-head');
     const nameLine = h('div', 'insp-name-line');
-    const name = h('div', 'insp-name');
+    const name = h('h2', 'insp-name');
+    name.tabIndex = -1; // takes the keyboard focus when the panel turns to another creature
     const badge = h('span', 'insp-badge', 'Dead');
     const bFav = h('button', 'insp-fav');
     bFav.type = 'button';
@@ -365,7 +372,13 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     const bBoost = h('button', 'insp-btn insp-btn-small', 'Heal');
     const bKill = h('button', 'insp-btn insp-btn-small insp-btn-bad', 'Kill');
     for (const b of [bFollow, bShow, bBoost, bKill]) b.type = 'button';
-    bFollow.dataset.tip = 'Keep the camera on this creature';
+    const showFollow = () => {
+      const on = followed === id;
+      setText(bFollow, on ? 'Stop following' : 'Follow');
+      bFollow.setAttribute('aria-pressed', String(on));
+      bFollow.dataset.tip = on ? 'Let the camera go its own way again (F)' : 'Keep the camera on this creature (F)';
+    };
+    showFollow();
     bShow.dataset.tip = 'Move the camera to this creature';
     bBoost.dataset.tip = 'Fully heal, feed and rest this creature (bless it)';
     bKill.dataset.tip = 'Kill this creature (smite it)';
@@ -373,6 +386,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     bShow.addEventListener('click', () => (handlers.onShowOnMap ? handlers.onShowOnMap(id) : handlers.onSelect(id)));
     bBoost.addEventListener('click', () => handlers.onBoost(id));
     bKill.addEventListener('click', () => handlers.onKill(id));
+    for (const b of [bShow, bBoost, bKill]) b.addEventListener('click', () => handlers.onActed?.());
     const actGroup = h('span', 'insp-btns-act');
     actGroup.append(bBoost, bKill);
     btns.append(bFollow, bShow, actGroup);
@@ -754,12 +768,16 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       }
     }
 
-    return { id, root, refresh };
+    return { id, root, refresh, showFollow };
   }
 
   function update(s: Simulation, selectedId: number, forceNow = false): void {
     const id = selectedId ?? NONE;
+    let other = !view; // somebody else than before, not the same creature in another copy of its world
+    let entered = false; // the keyboard was at a control of the creature shown before
     if (s !== sim || (view && view.id !== id)) {
+      other = view?.id !== id;
+      entered = other && !usingPointer() && document.activeElement !== container && keyboardIn(container);
       sim = s;
       view?.root.remove();
       view = null;
@@ -783,7 +801,15 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     lastTick = s.state.tick;
     lastTime = now;
     view.refresh(s, s.getAgent(id) ?? null, story, force);
+    if (other) container.scrollTop = 0; // a person is met by name, not in the middle of a life
+    if (entered) view.root.querySelector<HTMLElement>('.insp-name')?.focus({ preventScroll: true });
   }
 
-  return { update };
+  return {
+    update,
+    setFollowed(id) {
+      followed = id;
+      view?.showFollow();
+    },
+  };
 }

@@ -1,12 +1,13 @@
 /**
- * Start screen, headless: the seed box accepts exactly the seeds the simulation can use, and every
+ * Start screen, headless: the seed box accepts exactly the seeds the simulation can use, every
  * experiment has the texts the start screen shows (a short line, a description and 2 to 4 points to
- * watch for), with no dashes once they pass through plainText().
+ * watch for), with no dashes once they pass through plainText(), and the sentence beside the random
+ * disasters switch names what the experiment brings by itself.
  */
 import { describe, expect, it } from 'vitest';
 import { SCENARIOS } from '../src/sim/presets';
 import { DEFAULT_CONFIG } from '../src/sim/config';
-import { defaultSeedOf, parseSeed } from '../src/ui/start';
+import { defaultSeedOf, disasterNoteText, parseSeed, scheduledText } from '../src/ui/start';
 import { plainText } from '../src/ui/analytics';
 
 describe('seed box', () => {
@@ -41,7 +42,7 @@ describe('experiment texts on the start screen', () => {
       const desc = plainText(sc.description);
       const look = (sc.lookFor ?? []).slice(0, 4).map(plainText);
       expect(tag.length).toBeGreaterThan(8);
-      expect(tag.length).toBeLessThan(120);
+      expect(tag.length, 'one line in the list, never cut off').toBeLessThanOrEqual(52);
       expect(desc.length).toBeGreaterThan(40);
       expect(look.length).toBeGreaterThanOrEqual(2);
       for (const t of [tag, desc, ...look]) {
@@ -51,4 +52,29 @@ describe('experiment texts on the start screen', () => {
       }
     });
   }
+});
+
+describe('what happens by itself', () => {
+  const text = (id: string) => scheduledText(SCENARIOS.find((s) => s.id === id)!);
+
+  it('names every event of the schedule with the day on the clock', () => {
+    expect(text('eden')).toBe('abundance on day 5');
+    expect(text('fittest')).toBe('a drought on day 4, a cold snap on day 8 and a plague on day 11');
+    expect(text('plague-island')).toBe('a plague on days 4 and 11');
+    expect(text('predators')).toBe('10 new creatures on day 7');
+    expect(text('evolab')).toBe('a drought, a cold snap or abundance every 2 days from day 3 on');
+    for (const sc of SCENARIOS) {
+      const evs = (sc.scheduled ?? []).filter((e) => !e.repeat);
+      for (const e of evs) expect(scheduledText(sc), sc.id).toMatch(new RegExp(`\\b${Math.floor(e.tick / DEFAULT_CONFIG.dayLength) + 1}\\b`));
+    }
+  });
+
+  it('never says that nothing happens while the experiment has events of its own', () => {
+    for (const sc of SCENARIOS) {
+      const off = disasterNoteText(sc, false);
+      expect(off).toMatch(/^Nothing strikes at random\./);
+      if (sc.scheduled?.length) for (const t of [off, disasterNoteText(sc, true)]) expect(t).toContain(`Planned in any case: ${scheduledText(sc)}.`);
+    }
+    expect(scheduledText({ ...SCENARIOS[0], scheduled: [] })).toBe('');
+  });
 });

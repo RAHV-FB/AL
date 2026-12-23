@@ -4,15 +4,16 @@
  * out once: ids that finished fading are remembered, so a disaster the simulation still lists during its
  * own fade window (DISASTER_TUNING.fadeTicks) is never drawn again, paused or not.
  * Local disasters get a flat tint, an edge outlined in a colour per kind over a dark under-stroke, and a
- * sparse texture (cracks for drought, hatching for blight, spores for plague, sprouts for a bloom, flakes
- * for cold). A fresh meteor impact gets a short flash, two shockwave rings and flying debris, then a
- * glowing crater that cools to a scorch mark over a few seconds, with its casualty count over it. With
- * prefers-reduced-motion the flash, rings and debris are left out. Labels say what the disaster has done
- * ("Drought: 12 starved") and stay a moment after it is over. Whole-map disasters tint the world lightly
- * and get a short note at the top of the map. Flat fills only: no gradients, glows or additive blending.
+ * sparse texture (cracks for drought, hatching for blight, spores for plague, sprouts for a bloom, drifts and
+ * falling snow for cold). A fresh meteor impact gets a short flash, two shockwave rings and flying debris, then
+ * a glowing crater that cools to a scorch mark over a few seconds, with its casualty count over it. With
+ * prefers-reduced-motion the flash, rings and debris are left out and the snow hangs still. Labels say what the
+ * disaster has done ("Drought: 12 starved") and stay a moment after it is over. Whole-map disasters tint the
+ * world lightly and get a short note at the top of the map. Flat fills only: no gradients, glows or additive
+ * blending.
  */
 import type { Simulation } from '../sim/simulation';
-import type { Disaster, DisasterKind } from '../sim/types';
+import { TERRAIN, type Disaster, type DisasterKind } from '../sim/types';
 import { PAL, flatPanel } from './colors';
 
 interface Tracked {
@@ -22,6 +23,31 @@ interface Tracked {
   stamp: number;
   /** Seen within a few ticks of its start: play the impact (meteor). */
   fresh: boolean;
+  /** Plague: living creatures in its area that are infected now. */
+  sick: number;
+  /** Meteor: its casualty count is on the map in this frame. */
+  counted: boolean;
+  /** Cold snap: the snow that lies on the ground (see snowCover). */
+  cover: Cover | null;
+}
+
+/** A picture with one pixel for each tile, laid over the world from (x, y) at w × h world units. */
+interface Cover {
+  c: HTMLCanvasElement;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The note of a whole-map disaster, placed before the names so that they keep clear of it. */
+interface Note {
+  text: string;
+  color: string;
+  alpha: number;
+  x: number;
+  y: number;
+  w: number;
 }
 
 const FADE_IN = 600;
@@ -74,7 +100,7 @@ const TINT: Record<DisasterKind, [string, number]> = {
   bloom: ['#8fb573', 0.14],
   plague: ['#b4b35c', 0.16],
   meteor: ['#2a1d16', 0.3],
-  coldsnap: ['#d4e2ec', 0.18],
+  coldsnap: ['#dfe9f0', 0.16],
 };
 
 const DASH: Partial<Record<DisasterKind, [number, number]>> = {
@@ -104,8 +130,11 @@ export function reducedMotion(): boolean {
 
 const count = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
 
-/** What a disaster has done so far, in a few words ("12 starved"), or '' when nothing yet. */
-export function disasterToll(d: Disaster): string {
+/**
+ * What a disaster has done so far, in a few words ("12 starved"), or '' when nothing yet. `sick` is the number
+ * of creatures a plague has infected now: the one stored with the disaster is from its first moment.
+ */
+export function disasterToll(d: Disaster, sick = 0): string {
   switch (d.kind) {
     case 'meteor': {
       const k = Math.max(count(d.killed), count(d.deaths));
@@ -113,8 +142,7 @@ export function disasterToll(d: Disaster): string {
     }
     case 'plague': {
       const n = count(d.deaths);
-      const inf = count(d.infected);
-      return n > 0 ? `${n} died` : inf > 0 ? `${inf} infected` : '';
+      return n > 0 ? `${n} died` : sick > 0 ? `${sick} infected` : '';
     }
     case 'bloom':
       return '';
@@ -126,9 +154,9 @@ export function disasterToll(d: Disaster): string {
 }
 
 /** Map label of a disaster: its name, " over" once it ended, and its toll. */
-export function disasterText(d: Disaster, ended: boolean, global = false): string {
+export function disasterText(d: Disaster, ended: boolean, global = false, sick = 0): string {
   const name = DISASTER_LABEL[d.kind] ?? d.kind;
-  const toll = disasterToll(d);
+  const toll = disasterToll(d, sick);
   // a meteor strike is over the moment it lands: no "over" for it
   const done = ended && d.kind !== 'meteor';
   const head = global ? (done ? `${name} is over` : `${name} across the whole map`) : done ? `${name} over` : name;
@@ -144,6 +172,13 @@ export class DisasterFx {
   private lastTick = -1;
   private dash = [0, 0];
   private noDash: number[] = [];
+  private notes: Note[] = [];
+  /** Snow: seconds it has been falling and how far (world units per px/s of speed). It stands still while the world does. */
+  private snowed = 0;
+  private fallen = 0;
+  private fallStep = 0;
+  private lastTime = 0;
+  private movedAt = -Infinity;
   /** Number of disasters currently drawn (for stats/debug). */
   visible = 0;
 
@@ -155,6 +190,10 @@ export class DisasterFx {
       this.done.clear();
       this.lastSim = sim;
     }
+    const ticked = tick !== this.lastTick;
+    if (ticked) this.movedAt = time;
+    this.fallStep = time - this.movedAt < 500 && !reducedMotion() ? Math.max(0, Math.min(50, time - this.lastTime)) / 1000 : 0;
+    this.lastTime = time;
     this.lastTick = tick;
     const stamp = ++this.stamp;
     const list = sim.state.disasters ?? [];
@@ -171,10 +210,11 @@ export class DisasterFx {
           this.done.add(d.id);
           continue;
         }
-        t = { d, firstSeen: time, endedAt: -1, stamp, fresh };
+        t = { d, firstSeen: time, endedAt: -1, stamp, fresh, sick: 0, counted: false, cover: d.kind === 'coldsnap' ? snowCover(sim, d) : null };
         this.tracked.set(d.id, t);
       }
       t.d = d;
+      if (d.kind === 'plague' && (ticked || t.firstSeen === time)) t.sick = over ? 0 : infectedIn(sim, d);
       t.stamp = stamp;
       if (over && t.endedAt < 0) t.endedAt = time;
       else if (!over && t.endedAt >= 0) t.endedAt = -1;
@@ -201,7 +241,7 @@ export class DisasterFx {
 
   /** How long an ended disaster stays on the map (ms after it ended): longer when its label has a toll. */
   private lingerOf(t: Tracked): number {
-    return disasterToll(t.d) ? LABEL_OUT : FADE_OUT;
+    return disasterToll(t.d, t.sick) ? LABEL_OUT : FADE_OUT;
   }
 
   /** A fresh meteor still showing its impact, scorch or casualty count. */
@@ -209,19 +249,17 @@ export class DisasterFx {
     return t.fresh && t.d.kind === 'meteor' && time - t.firstSeen < Math.max(SCORCH_MS, CASUALTY_MS + CASUALTY_FADE);
   }
 
-  private alphaOf(t: Tracked, time: number): number {
+  /** How strongly a disaster shows; `hold` keeps an ended one that long (ms) before it fades out. */
+  private alphaOf(t: Tracked, time: number, hold = 0): number {
     let a = Math.min(1, Math.max(0, time - t.firstSeen) / FADE_IN);
-    if (t.endedAt >= 0) a *= Math.max(0, 1 - (time - t.endedAt) / FADE_OUT);
+    if (t.endedAt >= 0) a *= Math.max(0, Math.min(1, 1 - (time - t.endedAt - hold) / FADE_OUT));
     const inten = Number.isFinite(t.d.intensity) ? Math.max(0, Math.min(1, t.d.intensity)) : 0.7;
     return a * (0.6 + 0.4 * inten);
   }
 
   /** Alpha of a label: like the mark, but an ended disaster with a toll holds its label a while first. */
   private labelAlpha(t: Tracked, time: number): number {
-    if (t.endedAt < 0) return this.alphaOf(t, time);
-    const hold = this.lingerOf(t) - FADE_OUT;
-    const since = time - t.endedAt;
-    return this.alphaOf(t, since < hold ? t.endedAt : time - hold);
+    return this.alphaOf(t, time, this.lingerOf(t) - FADE_OUT);
   }
 
   /**
@@ -232,6 +270,8 @@ export class DisasterFx {
     this.visible = 0;
     if (!this.tracked.size) return;
     const px = 1 / zoom;
+    this.snowed += this.fallStep;
+    this.fallen += this.fallStep * px;
     // a disaster near the edge must not spill its tint and outline over the empty canvas around the world
     let clip = false;
     for (const t of this.tracked.values()) {
@@ -267,7 +307,7 @@ export class DisasterFx {
         ctx.globalAlpha = A * tint[1] * 0.55;
         ctx.fillStyle = tint[0];
         ctx.fillRect(0, 0, worldW, worldH);
-        if (kind === 'coldsnap') this.flakesInView(ctx, d.id, x0, y0, x1, y1, zoom, A, worldW, worldH);
+        if (kind === 'coldsnap') this.snow(ctx, t, Math.max(0, x0), Math.max(0, y0), Math.min(worldW, x1), Math.min(worldH, y1), px, A);
         continue;
       }
       if (d.x + R < x0 || d.x - R > x1 || d.y + R < y0 || d.y - R > y1) continue;
@@ -282,7 +322,7 @@ export class DisasterFx {
       }
       const col = DISASTER_COLOR[kind] ?? PAL.ochre;
       if (kind === 'blight') this.hatch(ctx, d.x, d.y, R, Math.max(10 * px, R / 9), col, A * 0.55, px);
-      else if (kind === 'coldsnap') this.flakesInCircle(ctx, d, px, A);
+      else if (kind === 'coldsnap') this.snow(ctx, t, Math.max(x0, d.x - R), Math.max(y0, d.y - R), Math.min(x1, d.x + R), Math.min(y1, d.y + R), px, A);
       else if (kind === 'drought') this.cracks(ctx, d, px, zoom, A);
       else if (kind === 'plague') this.spores(ctx, d, px, zoom, A);
       else if (kind === 'bloom') this.sprouts(ctx, d, px, zoom, A);
@@ -535,62 +575,48 @@ export class DisasterFx {
     ctx.stroke();
   }
 
-  /** A few small six-armed flakes inside a local cold snap (fixed places, no animation). */
-  private flakesInCircle(ctx: CanvasRenderingContext2D, d: Disaster, px: number, A: number): void {
-    const R = d.radius;
-    const n = Math.max(5, Math.min(22, Math.round((R * R) / 2600)));
-    const s = 3.6 * px;
-    ctx.beginPath();
-    for (let i = 0; i < n; i++) {
-      const a = h(d.id, i, 1) * TAU;
-      const rr = Math.sqrt(h(d.id, i, 2)) * R * 0.9;
-      flake(ctx, d.x + Math.cos(a) * rr, d.y + Math.sin(a) * rr, s);
+  /**
+   * Snow over the part (x0,y0)-(x1,y1) of a cold snap: drifts lie on the ground, and three sheets of white
+   * flakes fall, the bigger ones faster, each as one piece, so that it snows evenly at every zoom.
+   */
+  private snow(ctx: CanvasRenderingContext2D, t: Tracked, x0: number, y0: number, x1: number, y1: number, px: number, A: number): void {
+    const { d, cover } = t;
+    const R = d.radius > 0 ? d.radius : Infinity;
+    if (cover) {
+      ctx.globalAlpha = Math.min(1, A);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(cover.c, cover.x, cover.y, cover.w, cover.h);
     }
-    this.strokeFlakes(ctx, px, A);
-  }
-
-  /** Sparse flakes over the visible part of the world during a whole-map cold snap (anchored to the ground). */
-  private flakesInView(ctx: CanvasRenderingContext2D, id: number, x0: number, y0: number, x1: number, y1: number, zoom: number, A: number, worldW: number, worldH: number): void {
-    const px = 1 / zoom;
-    const cell = Math.pow(2, Math.round(Math.log2(150 / zoom)));
-    const i0 = Math.max(0, Math.floor(x0 / cell));
-    const j0 = Math.max(0, Math.floor(y0 / cell));
-    const i1 = Math.min(Math.floor(worldW / cell), Math.floor(x1 / cell));
-    const j1 = Math.min(Math.floor(worldH / cell), Math.floor(y1 / cell));
-    if ((i1 - i0 + 1) * (j1 - j0 + 1) > 400) return;
-    const s = 3.6 * px;
-    ctx.beginPath();
-    for (let j = j0; j <= j1; j++) {
-      for (let i = i0; i <= i1; i++) {
-        const fx = (i + 0.15 + 0.7 * h(id, i * 977 + j, 1)) * cell;
-        const fy = (j + 0.15 + 0.7 * h(id, i * 977 + j, 2)) * cell;
-        if (fx > worldW || fy > worldH) continue;
-        flake(ctx, fx, fy, s);
+    ctx.fillStyle = '#ffffff';
+    // the room each flake of a sheet has to itself: 30 to 42 px on screen, the same land for a range of zooms
+    const cell = Math.pow(2, Math.round(2 * Math.log2((R < Infinity ? 36 : 44) * px)) / 2);
+    for (let k = 0; k < 3; k++) {
+      const r = (1 + 0.6 * k) * px;
+      const dx = 6 * Math.sin(this.snowed * 0.5 + k * 2) * px + this.fallen * 3 * (k - 1);
+      const dy = this.fallen * (13 + 8 * k);
+      ctx.beginPath();
+      for (let j = Math.floor((y0 - dy) / cell); j * cell + dy < y1; j++) {
+        for (let i = Math.floor((x0 - dx) / cell); i * cell + dx < x1; i++) {
+          const x = (i + h(d.id + k, i * 977 + j, 1)) * cell + dx;
+          const y = (j + h(d.id + k, i * 977 + j, 2)) * cell + dy;
+          if (x < x0 || x > x1 || y < y0 || y > y1 || Math.hypot(x - d.x, y - d.y) + r > R) continue;
+          ctx.moveTo(x + r, y);
+          ctx.arc(x, y, r, 0, TAU);
+        }
       }
+      ctx.globalAlpha = Math.min(1, A * (0.7 + 0.12 * k));
+      ctx.fill();
     }
-    this.strokeFlakes(ctx, px, A);
-  }
-
-  private strokeFlakes(ctx: CanvasRenderingContext2D, px: number, A: number): void {
-    ctx.lineCap = 'round';
-    ctx.globalAlpha = A * 0.45;
-    ctx.strokeStyle = PAL.ink;
-    ctx.lineWidth = 2.6 * px;
-    ctx.stroke();
-    ctx.globalAlpha = A * 0.95;
-    ctx.strokeStyle = '#e3edf3';
-    ctx.lineWidth = 1.1 * px;
-    ctx.stroke();
-    ctx.lineCap = 'butt';
+    ctx.globalAlpha = 1;
   }
 
   /**
    * Labels of local disasters (screen space, CSS px): above the top of the mark, or, when that is above the
    * map area (zoomed in inside a disaster), just inside the top of the map area where it crosses the mark.
-   * A fresh meteor impact also gets its casualty count over the crater. `view` is the visible world
-   * rectangle, `top` the first free CSS px row of the map area. `reserve` records each label box so agent
-   * labels keep clear of it; when it returns false (the box is taken) the label moves up a row, so labels
-   * of nearby disasters do not print over each other.
+   * A fresh meteor impact also gets its casualty count over the crater; its label then leaves the toll out.
+   * `view` is the visible world rectangle, `top` the first free CSS px row of the map area. `reserve` takes a
+   * label box when it is free, so agent labels keep clear of it; when it returns false the label moves aside
+   * over its mark, then up a row, so it never lies under a control or over another disaster's label.
    */
   drawLabels(
     ctx: CanvasRenderingContext2D,
@@ -614,6 +640,7 @@ export class DisasterFx {
     // casualty counts first, so the names make room for them
     for (const t of this.tracked.values()) {
       const d = t.d;
+      t.counted = false;
       if (!(t.fresh && d.kind === 'meteor' && d.radius > 0 && d.killed !== undefined)) continue;
       const age = time - t.firstSeen;
       const A = age < CASUALTY_MS ? 1 : 1 - (age - CASUALTY_MS) / CASUALTY_FADE;
@@ -626,6 +653,13 @@ export class DisasterFx {
       const injured = count(d.injured);
       const big = killed > 0 ? `${killed} killed` : 'No one killed';
       const small = injured > 0 ? `${injured} injured` : '';
+      ctx.font = `700 17px ${FONT}`;
+      let w = ctx.measureText(big).width / 2 + 3;
+      ctx.font = `500 12px ${FONT}`;
+      if (small) w = Math.max(w, ctx.measureText(small).width / 2 + 3);
+      // without room for it the label below tells the toll
+      if (reserve && reserve(sx - w, sy - 20, sx + w, sy + (small ? 17 : 1)) === false) continue;
+      t.counted = true;
       ctx.globalAlpha = Math.min(1, A);
       ctx.font = `700 17px ${FONT}`;
       ctx.strokeStyle = PAL.ink;
@@ -633,16 +667,13 @@ export class DisasterFx {
       ctx.strokeText(big, sx, sy);
       ctx.fillStyle = killed > 0 ? IMPACT.toll : PAL.text;
       ctx.fillText(big, sx, sy);
-      let w = ctx.measureText(big).width / 2 + 3;
       if (small) {
         ctx.font = `500 12px ${FONT}`;
         ctx.lineWidth = 3.2;
         ctx.strokeText(small, sx, sy + 16);
         ctx.fillStyle = PAL.text;
         ctx.fillText(small, sx, sy + 16);
-        w = Math.max(w, ctx.measureText(small).width / 2 + 3);
       }
-      if (reserve) reserve(sx - w, sy - 20, sx + w, sy + (small ? 17 : 1));
     }
     ctx.font = `500 12px ${FONT}`;
     // inside labels go below the controls at the top of the map and below any whole-map notes
@@ -655,10 +686,14 @@ export class DisasterFx {
       if (!(R > 0)) continue;
       const A = this.labelAlpha(t, time);
       if (A < 0.05) continue;
-      const text = disasterText(d, t.endedAt >= 0);
+      const text = t.counted ? DISASTER_LABEL[d.kind] : disasterText(d, t.endedAt >= 0, false, t.sick);
+      const w = ctx.measureText(text).width / 2 + 3;
       // the top of the mark inside the world
       let sx = toSX(Math.max(0, Math.min(worldW, d.x)));
       let sy = toSY(Math.max(0, d.y - R)) - 5;
+      // how far it may slide sideways and still belong to the mark
+      let x0 = sx;
+      let x1 = sx;
       if (sy < top + 14) {
         // the top is above the map area: write the label inside the mark, at the top of the map area
         if (!view) continue;
@@ -672,23 +707,29 @@ export class DisasterFx {
         const hi = Math.min(d.x + hw - half, view.x1 - half - 8 / zoom, worldW - half);
         if (lo > hi) continue;
         sx = toSX(Math.max(lo, Math.min(hi, d.x)));
+        x0 = toSX(lo);
+        x1 = toSX(hi);
       } else {
         if (sx < -80 || sx > viewW + 80 || sy > viewH + 40) continue;
         // keep the label on the canvas, still above the mark
         const half = ctx.measureText(text).width / 2 + 4;
         const lo = Math.max(half, toSX(d.x - R));
         const hi = Math.min(viewW - half, toSX(d.x + R));
-        if (lo <= hi) sx = Math.max(lo, Math.min(hi, sx));
-      }
-      const w = ctx.measureText(text).width / 2 + 3;
-      if (reserve) {
-        // move up a row while the place is taken (another disaster's label); give up after a few rows
-        let k = 0;
-        while (k < 4 && reserve(sx - w, sy - 16, sx + w, sy + 1) === false) {
-          sy -= 17;
-          k++;
+        if (lo <= hi) {
+          sx = Math.max(lo, Math.min(hi, sx));
+          x0 = lo;
+          x1 = hi;
         }
-        if (k === 4) continue;
+      }
+      if (reserve) {
+        // while the place is taken (another label, a control over the map) move aside, then up; give up after a few rows
+        let x: number | null = null;
+        for (let k = 0; k < 4 && x === null; k++) {
+          if (k) sy -= 17;
+          x = slide(sx, x0, x1, (c) => reserve(c - w, sy - 16, c + w, sy + 1) !== false);
+        }
+        if (x === null) continue;
+        sx = x;
       }
       ctx.globalAlpha = Math.min(1, A * 1.2);
       ctx.strokeStyle = PAL.ink;
@@ -702,30 +743,43 @@ export class DisasterFx {
     ctx.textBaseline = 'alphabetic';
   }
 
-  /** Notes for whole-map disasters, at the top centre of the map (screen space, CSS px). */
-  drawScreen(ctx: CanvasRenderingContext2D, time: number, viewW: number, viewH: number, insets: { top: number; right: number; bottom: number; left: number }): void {
+  /**
+   * Find room for the notes of whole-map disasters: at the top centre of the map, or the nearest free place to
+   * a side of it. `reserve` takes a box when it is free (screen space, CSS px). Call it before the names.
+   */
+  placeNotes(ctx: CanvasRenderingContext2D, time: number, viewW: number, viewH: number, insets: { top: number; right: number; bottom: number; left: number }, reserve: (x0: number, y0: number, x1: number, y1: number) => boolean): void {
+    this.notes.length = 0;
     if (!this.tracked.size) return;
     let y = insets.top + 48;
     const cx = (insets.left + viewW - insets.right) / 2;
     ctx.font = `500 12px ${FONT}`;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
     for (const t of this.tracked.values()) {
       const d = t.d;
       if (d.radius > 0) continue;
       const A = this.labelAlpha(t, time);
       if (A < 0.05) continue;
-      if (y > viewH * 0.4) break;
-      const text = disasterText(d, t.endedAt >= 0, true);
+      const text = disasterText(d, t.endedAt >= 0, true, t.sick);
       const w = ctx.measureText(text).width + 34;
-      const x = Math.round(cx - w / 2) + 0.5;
-      ctx.globalAlpha = Math.min(1, A * 1.3);
-      flatPanel(ctx, x, y + 0.5, w, 26);
-      ctx.fillStyle = DISASTER_COLOR[d.kind] ?? PAL.ochre;
-      ctx.fillRect(x + 11, y + 9.5, 8, 8);
+      let x: number | null = null;
+      for (; x === null && y < viewH * 0.6; y += 32) x = slide(Math.round(cx - w / 2), 8, viewW - 8 - w, (c) => reserve(c, y, c + w, y + 27));
+      if (x === null) return;
+      this.notes.push({ text, color: DISASTER_COLOR[d.kind] ?? PAL.ochre, alpha: Math.min(1, A * 1.3), x: x + 0.5, y: y - 32, w });
+    }
+  }
+
+  /** Draw the notes of whole-map disasters where placeNotes put them (screen space, CSS px). */
+  drawScreen(ctx: CanvasRenderingContext2D): void {
+    if (!this.notes.length) return;
+    ctx.font = `500 12px ${FONT}`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    for (const n of this.notes) {
+      ctx.globalAlpha = n.alpha;
+      flatPanel(ctx, n.x, n.y + 0.5, n.w, 26);
+      ctx.fillStyle = n.color;
+      ctx.fillRect(n.x + 11, n.y + 9.5, 8, 8);
       ctx.fillStyle = PAL.text;
-      ctx.fillText(text, x + 25, y + 14);
-      y += 32;
+      ctx.fillText(n.text, n.x + 25, n.y + 14);
     }
     ctx.globalAlpha = 1;
     ctx.textBaseline = 'alphabetic';
@@ -737,13 +791,74 @@ export class DisasterFx {
   }
 }
 
-/** Six-armed flake: three lines through the centre. */
-function flake(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): void {
-  for (let k = 0; k < 3; k++) {
-    const a = (k * Math.PI) / 3 + Math.PI / 2;
-    const c = Math.cos(a) * s;
-    const sn = Math.sin(a) * s;
-    ctx.moveTo(x - c, y - sn);
-    ctx.lineTo(x + c, y + sn);
+/**
+ * Snow that lies on the land in a cold snap: soft drifts, thinner toward its edge and none on water. A small
+ * picture with one pixel for each tile, made once.
+ */
+function snowCover(sim: Simulation, d: Disaster): Cover | null {
+  if (typeof document === 'undefined') return null;
+  const { width, height, tileSize: ts, terrain } = sim.state.world;
+  const R = d.radius > 0 ? d.radius : Infinity;
+  const i0 = Math.max(0, Math.floor((d.x - R) / ts));
+  const j0 = Math.max(0, Math.floor((d.y - R) / ts));
+  const w = Math.min(width, Math.ceil((d.x + R) / ts)) - i0;
+  const hh = Math.min(height, Math.ceil((d.y + R) / ts)) - j0;
+  if (!(w > 0) || !(hh > 0)) return null;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = hh;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  const img = g.createImageData(w, hh);
+  for (let j = 0; j < hh; j++) {
+    for (let i = 0; i < w; i++) {
+      const o = (j * w + i) * 4;
+      const x = i0 + i;
+      const y = j0 + j;
+      img.data[o] = 244;
+      img.data[o + 1] = 248;
+      img.data[o + 2] = 251;
+      const ground = terrain[y * width + x];
+      if (ground === TERRAIN.DeepWater || ground === TERRAIN.Water) continue;
+      const edge = R < Infinity ? 1 - step(0.72, 1, Math.hypot((x + 0.5) * ts - d.x, (y + 0.5) * ts - d.y) / R) : 1;
+      const n = 0.62 * noise(d.id, x / 5, y / 4.5) + 0.38 * noise(d.id + 1, x / 2.2, y / 2);
+      img.data[o + 3] = 185 * edge * step(0.33, 0.6, n);
+    }
   }
+  g.putImageData(img, 0, 0);
+  return { c, x: i0 * ts, y: j0 * ts, w: w * ts, h: hh * ts };
+}
+
+/** 0 below a, 1 above b, smooth between them. */
+function step(a: number, b: number, v: number): number {
+  const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Smooth noise from 0 to 1. */
+function noise(id: number, x: number, y: number): number {
+  const i = Math.floor(x);
+  const j = Math.floor(y);
+  const u = step(0, 1, x - i);
+  const v = step(0, 1, y - j);
+  const at = (a: number, b: number) => h(id, a * 977 + b, 6);
+  return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
+}
+
+/** The place nearest to `x` between `lo` and `hi` that `take` accepts, in steps of 12 px to both sides; null when there is none. */
+function slide(x: number, lo: number, hi: number, take: (x: number) => boolean): number | null {
+  if (take(x)) return x;
+  for (let d = 12; x - d >= lo || x + d <= hi; d += 12) {
+    if (x - d >= lo && take(x - d)) return x - d;
+    if (x + d <= hi && take(x + d)) return x + d;
+  }
+  return null;
+}
+
+/** Living creatures inside a plague's area that are infected now. */
+function infectedIn(sim: Simulation, d: Disaster): number {
+  const R2 = d.radius > 0 ? d.radius * d.radius : Infinity;
+  let n = 0;
+  for (const a of sim.state.agents) if (a.alive && a.infection > 0 && (a.x - d.x) ** 2 + (a.y - d.y) ** 2 <= R2) n++;
+  return n;
 }

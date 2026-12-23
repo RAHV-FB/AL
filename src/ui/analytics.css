@@ -698,7 +698,10 @@ details[open] > .insp-sec-title::before {
 }
 .insp-btn {
   color: var(--_text);
-  padding: 4px 10px;
+  padding: 4px 8px;
+}
+.insp-btn.insp-btn-primary {
+  min-width: 8.6em; /* as wide as "Stop following", so that nothing moves when it is pressed */
 }
 .insp-btn-primary {
   background: var(--_accent);
@@ -711,15 +714,34 @@ details[open] > .insp-sec-title::before {
   background: var(--accent-hover, #9fc285);
   border-color: var(--accent-hover, #9fc285);
 }
+.insp-btn-primary[aria-pressed='true'],
+.insp-btn-primary[aria-pressed='true']:hover {
+  background: none;
+  color: var(--_text);
+}
+/* Kill stands apart from Heal: a slip of the hand must not take a life */
 .insp-btns-act {
   display: inline-flex;
-  gap: 4px;
+  gap: 16px;
   margin-left: auto;
 }
 .insp-btn-small {
   font-size: 0.71875rem;
-  padding: 2px 7px;
+  min-height: 26px;
+  padding: 2px 8px;
   color: var(--_muted);
+}
+/* the narrow side panel (styles.css): the four buttons still fit in one row */
+@media (max-width: 1360px) {
+  .insp-btn {
+    padding: 4px 6px;
+  }
+  .insp-btn-small {
+    padding: 2px 6px;
+  }
+  .insp-btns-act {
+    gap: 12px;
+  }
 }
 .insp-btn-bad:hover:not(:disabled) {
   border-color: var(--_bad);
@@ -928,22 +950,22 @@ details[open] > .insp-sec-title::before {
   background: none;
   border: 0;
   border-radius: 0;
+  min-height: 24px;
   padding: 0;
   cursor: pointer;
   text-align: left;
+  text-decoration: underline var(--outline);
+  text-underline-offset: 4px;
   white-space: nowrap;
-  text-decoration: underline;
-  text-decoration-color: var(--_faint);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
 }
 span.insp-person {
+  min-height: 0;
   cursor: default;
   text-decoration: none;
 }
 .insp-person:hover {
   color: var(--_accent);
-  text-decoration-color: var(--_accent);
+  text-decoration-color: currentColor;
 }
 .insp-person.insp-dead {
   color: var(--_muted);
@@ -995,7 +1017,10 @@ span.insp-person {
 .insp-nowrap {
   white-space: nowrap;
 }
-/* in a sentence a name is a name, whether that creature still lives is in its tooltip */
+/* in a sentence a name is as high as its line, and it is a name: whether that creature still lives is in its tooltip */
+.insp-story .insp-person {
+  min-height: 0;
+}
 .insp-story .insp-person.insp-dead {
   color: inherit;
 }
@@ -1205,6 +1230,7 @@ span.insp-person {
 /* touch screens: buttons in the panels at least 44 px (Apple's minimum touch target) */
 @media (pointer: coarse) {
   .insp-btn,
+  button.insp-person,
   .an-seg,
   .an-chip,
   .an-ml .an-link,
@@ -1236,8 +1262,10 @@ span.insp-person {
   .insp-story li {
     padding: 6px 0;
   }
-  .insp-story .insp-person {
+  .insp-story button.insp-person {
     position: relative;
+    min-width: 0;
+    min-height: 0;
   }
   .insp-story .insp-person::after {
     content: '';
