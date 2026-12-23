@@ -881,7 +881,7 @@ function evolutionTable(e: EvolutionSummary): HTMLElement[] {
   const note = h(
     'p',
     'an-evo-gen',
-    'Averages of the living, from 0 to 100. By chance: who has children and who dies is partly luck, so an average can move this far although nothing favors it. That was measured here, by passing made-up genes that do nothing down the real family tree. Only larger changes are named above. SD: standard deviations, which measure a change by how much the creatures differ from each other.',
+    'Averages of the living, from 0 to 100. By chance: who has children and who dies is partly luck, so an average moves even when nothing favors it, in about 99 of 100 cases by no more than this. That was measured here, by passing made-up genes that do nothing down the real family tree. Only larger changes are named above. SD: standard deviations, which measure a change by how much the creatures differ from each other.',
   );
   return [table, note];
 }
