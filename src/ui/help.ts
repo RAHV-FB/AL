@@ -149,7 +149,7 @@ export function helpGuide(onFour: () => string): HTMLElement {
         h('dt', null, 'Seed'),
         h('dd', null, "The world's recipe number: the same number always gives the same world."),
         h('dt', null, 'Branch'),
-        h('dd', null, 'When you go back in time and do something else, the world goes on differently from there: that is a new branch. "Back to my world" returns to the one you left.'),
+        h('dd', null, 'When you go back in time and do something else, the world goes on differently from there: that is a new branch. The world you left is kept, and "Go back in time" offers the way back to it.'),
         h('dt', null, 'Generation'),
         h('dd', null, 'The first creatures are generation 0, their children generation 1, and so on.'),
         h('dt', null, 'On bad terms, at war'),

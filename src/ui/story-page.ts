@@ -456,6 +456,7 @@ interface Place {
 export function openPaper(app: Host, sim: Simulation, doc: Doc, goOn = false, place: Place | null = null): void {
   closeStory();
   const before = place ? place.before : document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (place && before?.isConnected) before.focus({ preventScroll: true }); // it goes back there when the sheet is closed
   const focus = new DialogFocus();
   focus.opened(null);
   const wasRunning = goOn || app.running;
@@ -524,7 +525,7 @@ export function openPaper(app: Host, sim: Simulation, doc: Doc, goOn = false, pl
     root.classList.remove('story-open');
     appEl?.removeAttribute('inert');
     document.title = oldTitle;
-    focus.closed(layer, before?.isConnected ? before : null); // (come back to, the sheet was opened by a button that has gone since)
+    focus.closed(layer);
     if (follow) app.way.leave({ name: doc.back ?? doc.name, open: (run) => openPaper(app, sim, doc, run, link && { link, top, before }) }, wasRunning);
     else if (wasRunning) app.setPaused(false);
   };
