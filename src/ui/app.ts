@@ -2698,6 +2698,7 @@ export class App {
       // the double-click of a mouse has an event of its own, at the speed chosen in the system settings
       if (!t.mouse) this.doubleTap(t.x, t.y);
     } else {
+      this.lastPick.id = -1; // a tap on a tribe's name picks nobody: a second one must not follow whoever was picked before
       if (!this.startOpen) this.clickAt(t.x, t.y, t.shift, t.tool, t.finger ? TOUCH_REACH : PICK_PX);
       this.firstTap = select ? { x: t.px, y: t.py, t: t.t, id: this.startOpen ? -1 : this.lastPick.id } : null;
     }
@@ -3836,6 +3837,8 @@ export class App {
     const o = this.canvas.getBoundingClientRect();
     for (const e of this.stage.querySelectorAll(':scope > :not(canvas, .sr-only, .hover-card, .ripple, .pills, .map-tr, .toasts), .pills > *, .map-tr > *, .toasts > *')) {
       const r = e.getBoundingClientRect();
+      // a frame or a drawing laid over all of the map hides nothing
+      if (r.width > o.width - 4 && r.height > o.height - 4) continue;
       if (r.width > 1 && r.height > 1) out.push(r.left - o.left - 2, r.top - o.top - 2, r.right - o.left + 2, r.bottom - o.top + 2);
     }
     return out;

@@ -80,10 +80,10 @@ function balance(sim: Simulation): string {
 
 /**
  * Day 13 is the first day of the second spring: the founders' first winter is over. The number lies between what was
- * measured in Survival of the Fittest: a world left alone has 53 to 80 creatures by then, one that is fed about 200
- * (a dab of Add food where most of the hungry are, in four places, six times a day).
+ * measured in Survival of the Fittest with three seeds: a world left alone had 53, 73 and 88 creatures by then, one
+ * that was fed (a dab of Add food where most of the hungry are, in four places, six times a day) 186 and more.
  */
-export const WINTER = { need: 100, day: 13 };
+export const WINTER = { need: 120, day: 13 };
 
 const winter: Goal = {
   id: 'winter',

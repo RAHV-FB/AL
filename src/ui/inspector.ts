@@ -571,7 +571,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       else paintLonerSwatch(sw, story.hue);
       mine?.update(tribe ? s2.getTribe(tribe.id) : undefined);
       setText(tribeName, tribe ? tribe.name + (tribe.diedOut ? ' (died out)' : '') : 'No tribe');
-      const members = tribe ? (s2.getTribe(tribe.id)?.members ?? 0) : 0;
+      const members = tribe ? s2.state.agents.reduce((n, x) => n + (x.alive && x.tribeId === tribe.id ? 1 : 0), 0) : 0; // now: Tribe.members lags behind
       const page = Boolean(tribe && s2.getTribe(tribe.id)); // the world forgets tribes that are long gone
       tribeName.dataset.tip = tribe ? `${tribe.name}: ${members} ${members === 1 ? 'member' : 'members'}.${page ? ' Click to read about them.' : ''}` : 'Not a member of any tribe';
       tribeName.dataset.tribe = String(tribe ? tribe.id : NONE);
