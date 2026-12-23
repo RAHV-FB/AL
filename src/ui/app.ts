@@ -16,7 +16,7 @@ import { GENES, NONE, type GeneName, type TribeId } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
 import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
-import { createInspector, describeAction, type Inspector, type InspectorHandlers } from './inspector';
+import { createInspector, describeAction, doingShort, nowLines, type Inspector, type InspectorHandlers } from './inspector';
 import type { NameOpener } from './namelinks';
 import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
@@ -42,7 +42,7 @@ import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touche
 import { openedWords } from './loadnote';
 import { StepBudget } from './budget';
 import { carryFavorites, isFavorite, setFavorite } from './favorites';
-import { FavoriteDesk } from './favnews';
+import { FavoriteDesk, afterName } from './favnews';
 import type { Query } from './find';
 import { creatureStory } from './story';
 import { createNeedsCard, type NeedsCard } from './needs';
@@ -866,7 +866,7 @@ export class App {
           row(['Click'], 'Select a creature (Inspect tool)'),
           row(['Double-click'], 'On a creature: follow it up close. On the ground: zoom in there.'),
           row(['Alt', 'and', 'Scroll'], 'Brush size'),
-          row(['Shift', 'and', 'Click'], 'Kill a creature (Heal or kill tool)'),
+          row(['Shift', 'and', 'Click'], 'Kill a creature (Feed and heal tool)'),
           h('h3', null, 'Tools'),
           ...TOOLS.map((t) => row([t.key], t.name)),
         ),
@@ -885,7 +885,7 @@ export class App {
           row(['N'], 'Select the creature nearest the center, then the next one out (Shift+N goes back)'),
           row(['Enter'], 'Open the selected creature in the side panel'),
           row(['Enter'], 'With a tool: use it in the middle of the map. Arrow keys or N aim, and holding Enter keeps a brush painting.'),
-          row(['Shift', 'and', 'Enter'], 'Kill the selected creature (Heal or kill tool)'),
+          row(['Shift', 'and', 'Enter'], 'Kill the selected creature (Feed and heal tool)'),
           row(['F'], 'Follow the selected creature'),
           row(['O'], 'Next data layer (Shift+O for the previous one)'),
           row(['Ctrl', 'and', 'Z'], 'Undo what you did last'),
@@ -1535,7 +1535,10 @@ export class App {
       this.freshTimer = window.setTimeout(() => b.classList.remove('fresh'), 4000);
       return;
     }
-    this.toaster.show(text, { kind: o.short ? 'bad' : 'info', timeout: Math.max(3600, text.length * 85), action: o.changed ? { label: 'Undo', run: () => this.undo() } : undefined });
+    // long enough to be read. Undo must still be there when somebody reaches for it: a finger needs longer, a life taken by mistake longest
+    const touch = isCoarsePointer();
+    const stay = !o.changed ? 0 : o.killed ? (touch ? 30000 : 15000) : touch ? 12000 : 0;
+    this.toaster.show(text, { kind: o.short ? 'bad' : 'info', timeout: Math.max(3600, text.length * 85, stay), action: o.changed ? { label: 'Undo', run: () => this.undo() } : undefined });
     this.doneToast = this.toaster.el.lastElementChild;
   }
   /** The notice about the user's latest action (with its Undo), and the timer that ends the Undo button's highlight. */
@@ -1770,7 +1773,7 @@ export class App {
     this.lastEventToast = now;
     const read = () => this.showAgent(n.id, true);
     const { heir } = n;
-    this.toaster.show(n.text, {
+    this.toaster.show(afterName(n.text), {
       kind: n.good ? 'good' : 'major',
       title: n.name,
       mark: h('i', { class: 'fav-mark', 'aria-hidden': 'true' }, icon('star', 15)),
@@ -1950,7 +1953,7 @@ export class App {
       case 'bless': {
         const a = this.agentAtClick(sx, sy, false, reach);
         if (!a) {
-          if (!this.welcome.missed()) this.confirm(isCoarsePointer() ? 'Tap a creature to heal it.' : 'Click a creature to heal it, or Shift-click it to kill it.', { timeout: 2500 });
+          if (!this.welcome.missed()) this.confirm(isCoarsePointer() ? 'Tap a creature to feed and heal it.' : 'Click a creature to feed and heal it, or Shift-click it to kill it.', { timeout: 2500 });
           return;
         }
         const at = this.renderer.motion.sync(sim);
@@ -2238,11 +2241,19 @@ export class App {
     } else this.confirm('Select a creature first (Inspect tool), then press F.', { timeout: 2600 });
   }
 
+  /** The box "Following …": whom, what it says it is doing, and since when. */
+  private chip = { id: -1, doing: '', at: 0 };
+
   private updateFollowChip(): void {
     const a = this.followId !== -1 ? this.sim.getAgent(this.followId) : undefined;
     this.inspector?.setFollowed(a ? a.id : -1);
     this.el.follow.style.display = a ? '' : 'none';
-    const label = a ? `Following ${a.name}` : '';
+    // whom, and what it is doing. When the clock runs fast a word stays long enough to be read
+    const now = performance.now();
+    const doing = a ? doingShort(a) : '';
+    const same = a !== undefined && this.chip.id === a.id;
+    if (!same || (doing !== this.chip.doing && now - this.chip.at >= 1000)) this.chip = { id: a ? a.id : -1, doing, at: now };
+    const label = a ? `Following ${a.name}: ${this.chip.doing}` : '';
     if (a && this.text.follow !== label) {
       this.text.follow = label;
       this.el.follow.replaceChildren(icon('target', 14), h('span', { class: 'pill-name' }, label), icon('x', 13, 'pill-x'));
@@ -3324,7 +3335,7 @@ export class App {
     const aims = this.keyAim && this.tool.brush;
     if (aims) this.toolPanel.fold(true); // as with the arrow keys: nothing may cover the circle
     if (aims || s.x < ins.left + m || s.y < ins.top + m || s.x > cam.viewW - ins.right - m || s.y > cam.viewH - ins.bottom - m) this.flyTo(a.x, a.y, false);
-    const next = aims ? 'The circle is on it.' : this.tool.id === 'bless' ? 'Enter heals it, Shift and Enter kills it.' : 'Press Enter to open it, F to follow, N for the next creature.';
+    const next = aims ? 'The circle is on it.' : this.tool.id === 'bless' ? 'Enter feeds and heals it, Shift and Enter kills it.' : 'Press Enter to open it, F to follow, N for the next creature.';
     this.speaker.say(`${a.name} selected. ${describeAction(sim, a)} ${next}`, 'selected');
   }
 
@@ -3409,7 +3420,7 @@ export class App {
     return { x: this.camera.viewW / 2, y: this.camera.viewH / 2 };
   }
 
-  /** The creature that Heal or kill acts on from the keyboard: the selected one, else the one nearest the middle of the map. */
+  /** The creature that Feed and heal acts on from the keyboard: the selected one, else the one nearest the middle of the map. */
   private aimedCreature(): Agent | null {
     if (this.tool.id !== 'bless' || !this.aimPoint()) return null;
     const cam = this.camera;
@@ -3778,7 +3789,7 @@ export class App {
       a = this.renderer.pickAgent(this.sim, this.pointer.x, this.pointer.y);
       this.hoverAt = { x: this.pointer.x, y: this.pointer.y };
     }
-    if (!a) a = this.aimedCreature(); // Heal or kill from the keyboard: the creature Enter would heal
+    if (!a) a = this.aimedCreature(); // Feed and heal from the keyboard: the creature Enter would heal
     const id = a ? a.id : -1;
     if (id !== this.view.hoverId) {
       this.view.hoverId = id;
@@ -3809,9 +3820,8 @@ export class App {
     if (a) {
       const tribe = sim.getTribe(a.tribeId);
       const age = `${ageDays(a.age, sim.config.dayLength)} old`; // as in the Creature tab
-      // the same sentence and thought text as the Agent tab
-      const doing = describeAction(sim, a);
-      const said = a.thought ? plainText(a.thought) : '';
+      // the same two lines as in the Creature tab
+      const { doing, why: said } = nowLines(sim, a);
       const thought = said.length > 80 ? `${said.slice(0, 78).trimEnd()}...` : said;
       // while the creatures are colored by a gene, the hovered one's value of it
       const gi = this.view.overlay === 'gene' ? geneLayerIndex(this.view.geneLayer) : -1;

@@ -188,14 +188,14 @@ function yourActs(r: Reading): string[] {
     const span = rec.deathTick - tick;
     const text =
       rec.deathTick === -1
-        ? `On ${day(tick)} you healed ${rec.name}, who is still alive${since ? ` and has had ${since} since` : ''}.`
-        : `On ${day(tick)} you healed ${rec.name}, who lived for another ${spanText(sim, span).replace(/^an? /, '')}${since ? `, had ${since} in that time` : ''} and ${rec.deathCause ? DIED[rec.deathCause] : 'died'} on ${day(rec.deathTick)}.`;
+        ? `On ${day(tick)} you fed and healed ${rec.name}, who is still alive${since ? ` and has had ${since} since` : ''}.`
+        : `On ${day(tick)} you fed and healed ${rec.name}, who lived for another ${spanText(sim, span).replace(/^an? /, '')}${since ? `, had ${since} in that time` : ''} and ${rec.deathCause ? DIED[rec.deathCause] : 'died'} on ${day(rec.deathTick)}.`;
     acts.push({ tick, weight: 24 + Math.min(14, 4 * kids), text });
   }
   if (healed.length > 3) {
     const rest = healed.slice(3);
     const alive = rest.filter((x) => x.rec.deathTick === -1).length;
-    acts.push({ tick: rest[0].tick, weight: 12, text: `You healed ${count(rest.length)} other ${rest.length === 1 ? 'creature' : 'creatures'}, ${alive ? `${count(alive)} of them still alive` : 'none of them alive now'}.` });
+    acts.push({ tick: rest[0].tick, weight: 12, text: `You fed and healed ${count(rest.length)} other ${rest.length === 1 ? 'creature' : 'creatures'}, ${alive ? `${count(alive)} of them still alive` : 'none of them alive now'}.` });
   }
 
   // creatures added

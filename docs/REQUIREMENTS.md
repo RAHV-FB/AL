@@ -81,7 +81,7 @@ Summary: 75 requirements traced. 73 are Done, 2 are Partial and none are Missing
 | X1 | Pause, resume, accelerate, slow | Done | `app.ts` (`togglePause`, `setSpeed`; `SPEEDS`: ¼× to 64× and Max) | Space, `.`, `<` and `>`, and the top-bar buttons. |
 | X2 | Zoom and pan | Done | `app.ts` (`onWheel`: wheel; `applyKeyPan`: WASD and arrows; `onPointerMove`: drag; `fitWorld`: `0` fits the world) | Minimap click or drag. |
 | X3 | Inspect agents | Done | `app.ts` (`clickAt`, inspect); `ui/inspector.ts` (`createInspector`) | |
-| X4 | Add and remove agents | Done | `tools.ts` (`TOOLS`), applied in `interventions.ts` (`spawn`, `remove`) | Inspector kill, plus the Heal or kill tool (bless and smite: `killAgent` and `boostAgent`). |
+| X4 | Add and remove agents | Done | `tools.ts` (`TOOLS`), applied in `interventions.ts` (`spawn`, `remove`) | "Kill this creature" at the end of its page, plus the Feed and heal tool with Shift (bless and smite: `killAgent` and `boostAgent`). |
 | X5 | Create populations with different genetics | Done | `ui/designer.ts` (`PopulationDesigner`: gene sliders, spread, archetypes, tribe choice) | |
 | X6 | Add and remove food | Done | `tools.ts` (`TOOLS`), applied in `interventions.ts` (`addFood`, `removeFood`) | |
 | X7 | Modify terrain and build obstacles | Done | `tools.ts` (`TOOLS`), applied in `interventions.ts` (`paintTerrain`, walls) | Agents trapped by new terrain are moved to open ground. |

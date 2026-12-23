@@ -187,7 +187,7 @@ describe('restore points', () => {
     const a = sim.state.agents[0];
     expect(actionLabel({ kind: 'killAgent', id: a.id }, sim)).toBe(`Killed ${a.name}`);
     expect(inSentence('Killed Bein')).toBe('killed Bein'); // a name keeps its capital letter
-    expect(actionLabel({ kind: 'boostAgent', id: 999999 }, sim)).toBe('Healed a creature');
+    expect(actionLabel({ kind: 'boostAgent', id: 999999 }, sim)).toBe('Fed and healed a creature');
     expect(actionLabel(meteor(sim), sim)).toBe('Meteor');
     expect(actionLabel({ kind: 'paintTerrain', x: 1, y: 1, radius: 9, terrain: 0 }, sim)).toMatch(/^Painted [a-z ]+$/);
     expect(actionLabel({ kind: 'setConfig', patch: { foodRegen: 2 } }, sim)).toBe('Changed plant regrowth');
