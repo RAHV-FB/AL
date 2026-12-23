@@ -63,11 +63,12 @@
 /* notices sit above it */
 .stage.hint-on .toasts { bottom: var(--hint-top, 64px); }
 
-/* where to click or drag: a ring round a creature, a dashed circle or line for a place */
+/* where to click or drag: a ring round a creature, a dashed circle or line for a place; it pulses for four
+   seconds, then stands still (nothing blinks on and on beside the text, and a paused page comes to rest) */
 .wl-mark { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; pointer-events: none; }
 .wl-mark * { fill: none; stroke-linecap: round; }
 .wl-halo { stroke: rgba(19, 18, 16, 0.7); stroke-width: 6; }
-.wl-dash { stroke: var(--text); stroke-width: 2.5; animation: wl-mark 1s ease-in-out infinite alternate; }
+.wl-dash { stroke: var(--text); stroke-width: 2.5; animation: wl-mark 1s ease-in-out 4 alternate; }
 .wl-mark.place .wl-dash { stroke-dasharray: 9 8; }
 @keyframes wl-mark { from { stroke-opacity: 1; } to { stroke-opacity: 0.55; } }
 .al.start-open .wl-mark { display: none; }
