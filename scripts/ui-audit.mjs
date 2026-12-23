@@ -836,7 +836,16 @@ try {
       assert(st.sel === 'Two Civilizations' && st.seed === '4242', `selected ${st.sel}, seed box "${st.seed}"`);
     });
     await check('opened from a running world, "Back to my world" is the one filled button, and the page says that the world is kept', async () => {
+      // a world of a few seconds is not kept yet, and then the page does not say so
+      const young = await ev(() => document.querySelectorAll('.st-kept .st-note').length);
+      await ev(() => {
+        const a = window.app;
+        a.closeStart();
+        for (let i = 0; i < 200; i++) a.sim.step();
+        a.openStart();
+      });
       await page.locator('.st-kept .st-note').waitFor({ timeout: 5000 });
+      assert(!young, 'said to be kept before it was');
       const st = await ev(() => ({ filled: [...document.querySelectorAll('.start .btn.primary')].map((b) => b.innerText.replace(/\s+/g, ' ')), note: document.querySelector('.st-kept .st-note').textContent }));
       assert(st.filled.length === 1 && /^Back to my world Two Civilizations, day \d+, \d+ creatures$/.test(st.filled[0]) && st.note === 'Your world is kept, whatever you start here.', JSON.stringify(st));
     });
