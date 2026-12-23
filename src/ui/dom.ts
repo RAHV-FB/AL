@@ -637,6 +637,7 @@ const TOUCH_WORDS: [RegExp, string][] = [
   [/Scroll to zoom/g, 'Pinch to zoom'],
   [/ Shift-click a creature to kill it \(smite\)\./g, ' To kill one (smite), select it with Inspect and press Kill.'],
   [/Hold the button still/g, 'Hold your finger still'],
+  [/Hover a row for more\. Help \(H\)/g, 'Rest a finger on a row for more. Help'],
   [/\b([Dd])ouble-click/g, '$1ouble-tap'],
   [/\bClick(s|ed|ing)?\b/g, 'Tap$1'],
   [/\bclick(s|ed|ing)?\b/g, 'tap$1'],

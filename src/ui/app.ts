@@ -49,6 +49,7 @@ import { ToolRail } from './toolrail';
 import { WhereMap } from './where';
 import { Sheet } from './sheet';
 import { sideEdge } from './sideedge';
+import './phone.css';
 import { ExtinctCard } from './extinct';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
@@ -2225,6 +2226,7 @@ export class App {
   showSide(show: boolean): void {
     this.root.classList.toggle('no-side', !show);
     if (!show) this.sheet.setFull(false);
+    if (show && mediaMatches(SHEET_QUERY)) this.mapKey.set(false); // it would cover what the sheet leaves of the map
     // a phone or small window always starts with the panel closed: keep the desktop choice
     if (!mediaMatches(COMPACT_QUERY)) store.set('hideSide', show ? '0' : '1');
     this.markSide();
