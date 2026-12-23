@@ -696,7 +696,7 @@ export class DisasterFx {
       if (A < 0.05) continue;
       const text = t.counted ? DISASTER_LABEL[d.kind] : disasterText(d, t.endedAt >= 0, false, t.sick);
       const w = (ctx.measureText(text).width + NOTE_PAD) / 2;
-      let row = -NOTE_H - 3;
+      let row = -12;
       // the top of the mark inside the world
       let sx = toSX(Math.max(0, Math.min(worldW, d.x)));
       let sy = toSY(Math.max(0, d.y - R)) - 5;
@@ -732,9 +732,9 @@ export class DisasterFx {
         x1 = lo <= hi ? hi : sx;
       }
       if (reserve) {
-        // while the place is taken (another label, a control over the map) move aside, then a row on; give up after a few rows
+        // while the place is taken (another label, a control over the map) move aside, then a little on; give up after 84 px
         let x: number | null = null;
-        for (let k = 0; k < 4 && x === null; k++) {
+        for (let k = 0; k < 8 && x === null; k++) {
           if (k) sy += row;
           if (sy - NOTE_H - 2 < top) break;
           x = slide(sx, x0, x1, (c) => reserve(c - w - 2, sy - NOTE_H - 2, c + w + 2, sy + 2) !== false);
