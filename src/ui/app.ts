@@ -21,7 +21,7 @@ import { createInspector, describeAction, nowLines, type Inspector, type Inspect
 import type { NameOpener } from './namelinks';
 import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
-import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
+import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, nearestPress, plural, store, Toaster, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
 import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, isTapBeside, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type FingerAt, type TapAt } from './gesture';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
@@ -2951,6 +2951,7 @@ export class App {
     for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const) this.root.addEventListener(t, (e) => this.onFinger(e), true);
     document.addEventListener('pointerdown', (e) => this.notePress(e), true);
     document.addEventListener('click', (e) => this.guardClick(e), true);
+    nearestPress();
     document.addEventListener('dblclick', (e) => this.onDoubleClick(e), true);
     // a finger's tap acts on its click, when what it lands on is settled: acting on the lift opened the
     // side panel first, and the click then pressed whatever had come up under the finger

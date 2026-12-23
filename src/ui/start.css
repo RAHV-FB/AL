@@ -39,6 +39,7 @@
 .st-hello svg { color: var(--accent); }
 .st-hello:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
 .st-hello:hover { background: var(--raised); }
+button.st-hello:enabled::after { inset: 0 0 min(0px, 100% - var(--hit)); } /* (above it the list ends) */
 .st-hello .st-item-name { font-size: 0.875rem; } /* one line on a phone, too */
 .st-list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
 .st-entry { border-bottom: 1px solid var(--border); }
