@@ -840,8 +840,10 @@ let wfCost = new Float32Array(0);
 let wfCostOf: object | null = null;
 let wfCostVer = -1;
 let wfDist = new Float64Array(0);
-let wfHeapNode = new Int32Array(0);
-let wfHeapKey = new Float64Array(0);
+/** Tiles still to be walked on from, in one chain per tile of distance (band): its first entry; and of each entry the tile and the entry after it. */
+let wfFirst = new Int32Array(0);
+let wfTile = new Int32Array(0);
+let wfNext = new Int32Array(0);
 const WF_DX = [1, -1, 0, 0, 1, 1, -1, -1];
 const WF_DY = [0, 0, 1, -1, 1, -1, 1, -1];
 const WF_LEN = [1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2];
@@ -871,68 +873,50 @@ function computeWalkField(sim: Simulation, src: number, out: Float32Array): void
   dist.fill(Infinity);
   out.fill(Infinity);
   if (src < 0 || src >= N || cost[src] === 0) return;
-  const capacity = 8 * N + 16;
-  if (wfHeapNode.length < capacity) {
-    wfHeapNode = new Int32Array(capacity);
-    wfHeapKey = new Float64Array(capacity);
-  }
-  const hn = wfHeapNode;
-  const hk = wfHeapKey;
-  let len = 0;
   const limit = WALK_FIELD_MAX / ts; // tile units
+  const capacity = 8 * N + 16;
+  if (wfTile.length < capacity) {
+    wfTile = new Int32Array(capacity);
+    wfNext = new Int32Array(capacity);
+  }
+  if (wfFirst.length !== Math.floor(limit) + 1) wfFirst = new Int32Array(Math.floor(limit) + 1);
+  const first = wfFirst;
+  const tiles = wfTile;
+  const next = wfNext;
+  // The tiles are taken band by band. Within a band their order does not matter, because no step is shorter than
+  // 1 (open grass): the distances are exactly those of a search that always takes the nearest tile, without the
+  // cost of keeping all of them sorted.
+  first.fill(-1);
   dist[src] = 0;
-  hn[0] = src;
-  hk[0] = 0;
-  len = 1;
-  while (len > 0) {
-    // pop the minimum
-    const node = hn[0];
-    const key = hk[0];
-    len--;
-    if (len > 0) {
-      const ln = hn[len];
-      const lk = hk[len];
-      let i = 0;
-      for (;;) {
-        const l = 2 * i + 1;
-        if (l >= len) break;
-        const r = l + 1;
-        const c = r < len && hk[r] < hk[l] ? r : l;
-        if (!(hk[c] < lk)) break;
-        hn[i] = hn[c];
-        hk[i] = hk[c];
-        i = c;
+  tiles[0] = src;
+  next[0] = -1;
+  first[0] = 0;
+  let len = 1;
+  for (let band = 0; band < first.length; band++) {
+    for (let e = first[band]; e >= 0; e = first[band]) {
+      first[band] = next[e];
+      const node = tiles[e];
+      const key = dist[node];
+      if (key < band) continue; // a shorter way was found in the meantime, and it was walked on from there
+      const cx = node % W;
+      const cy = (node - cx) / W;
+      const cc = cost[node];
+      for (let k = 0; k < 8; k++) {
+        const nx = cx + WF_DX[k];
+        const ny = cy + WF_DY[k];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const nb = ny * W + nx;
+        const nc = cost[nb];
+        if (nc === 0) continue;
+        const nd = key + WF_LEN[k] * 0.5 * (cc + nc);
+        if (!(nd < dist[nb]) || nd > limit) continue;
+        if (k >= 4 && (cost[cy * W + nx] === 0 || cost[ny * W + cx] === 0)) continue; // no corner cutting
+        dist[nb] = nd;
+        const at = Math.floor(nd);
+        tiles[len] = nb;
+        next[len] = first[at];
+        first[at] = len++;
       }
-      hn[i] = ln;
-      hk[i] = lk;
-    }
-    if (key > dist[node]) continue; // stale entry
-    if (key > limit) break;
-    const cx = node % W;
-    const cy = (node - cx) / W;
-    const cc = cost[node];
-    for (let k = 0; k < 8; k++) {
-      const nx = cx + WF_DX[k];
-      const ny = cy + WF_DY[k];
-      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-      const nb = ny * W + nx;
-      const nc = cost[nb];
-      if (nc === 0) continue;
-      if (k >= 4 && (cost[cy * W + nx] === 0 || cost[ny * W + cx] === 0)) continue; // no corner cutting
-      const nd = key + WF_LEN[k] * 0.5 * (cc + nc);
-      if (!(nd < dist[nb])) continue;
-      dist[nb] = nd;
-      // push
-      let i = len++;
-      while (i > 0) {
-        const p = (i - 1) >> 1;
-        if (!(nd < hk[p])) break;
-        hn[i] = hn[p];
-        hk[i] = hk[p];
-        i = p;
-      }
-      hn[i] = nb;
-      hk[i] = nd;
     }
   }
   for (let i = 0; i < N; i++) {
