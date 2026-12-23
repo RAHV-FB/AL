@@ -43,7 +43,7 @@ import {
 } from './types';
 import { generateWorld } from './world';
 import { initEnvironment, updateEnvironment, updateResources } from './ecology';
-import { noteDisasterDeath, updateDisasters } from './disasters';
+import { noteDisasterDeath, settleClimate, updateDisasters } from './disasters';
 import { updateDisease } from './disease';
 import { think, act } from './brain';
 import { updateVitals } from './lifecycle';
@@ -88,7 +88,7 @@ export class Simulation {
   private pendingBirths: Agent[] = [];
   private stepping = false;
   /** True while step() applies interventions (phase 1, before any agent is processed). */
-  private intervening = false;
+  intervening = false;
   private deadThisTick = 0;
   /** How many dead creatures still have their story (LineageRecord.story). */
   private stories = 0;
@@ -178,7 +178,7 @@ export class Simulation {
         .sort((p, q) => p.tick - q.tick);
       if (replay.length) state.pendingReplay = replay;
     }
-    sim.log('scenario', 'info', `Experiment "${scenario.name}" started (seed ${config.seed})${foundersText(sim)}.`, state.tribes.length ? { tribes: state.tribes.slice(0, 12).map((t) => t.id) } : undefined);
+    sim.log('scenario', 'info', `Experiment "${scenario.name}" started${foundersText(sim)}.`, state.tribes.length ? { tribes: state.tribes.slice(0, 12).map((t) => t.id) } : undefined);
     // old rivalries between founding tribes (by name): a starting attitude whose enmity cools only slowly
     for (const rv of scenario.rivalries ?? []) {
       if (!rv || typeof rv.a !== 'string' || typeof rv.b !== 'string') continue;
@@ -246,6 +246,8 @@ export class Simulation {
     //    as they do when the interventions were applied while paused (applyPending).
     this.applyDue();
     if (this.deadThisTick) this.flush();
+    // the first row of the statistics is the world before anything has happened in it
+    if (s.tick === 0) updateStats(this);
 
     // 2-4. environment
     updateEnvironment(this);
@@ -311,6 +313,7 @@ export class Simulation {
       }
     } finally {
       this.intervening = false;
+      settleClimate(this);
     }
   }
 

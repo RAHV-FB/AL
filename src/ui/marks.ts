@@ -163,7 +163,7 @@ export function collectMarks(sim: Simulation): ChartMarks {
       // the other entries of a dragged slider are steps on the way
       if (a.iv.kind === 'setConfig') for (const p of a.at) for (const e of byTick.get(p.tick) ?? []) if (fits(e)) told.add(e);
     } else if (logFrom !== null && a.at[0].tick <= logFrom) {
-      marks.push({ tick: a.at[0].tick, kind: 'you', text: `${actionLabel(a.iv, sim)}.`, x: a.at[0].x, y: a.at[0].y });
+      marks.push({ tick: a.at[0].tick, kind: 'you', text: `${actionLabel(a.iv, sim, a.at[0].tick)}.`, x: a.at[0].x, y: a.at[0].y });
     }
   }
 

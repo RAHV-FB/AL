@@ -24,6 +24,20 @@ describe('disaster marks', () => {
     }
   });
 
+  it('draws at most a dozen of one kind at one place, and names them once', () => {
+    const many = Array.from({ length: 40 }, (_, i): Disaster => ({ ...drought(false), id: i + 1, x: 100 + (i % 10) }));
+    const fx = new DisasterFx();
+    fx.sync(fakeSim([...many, { ...drought(false), id: 99, x: 900 }], 100), 0);
+    const drawn: number[] = [];
+    fx.forEach((d) => drawn.push(d.id), 1000);
+    expect(drawn).toEqual([...many.slice(-12).map((d) => d.id), 99]);
+    const whole = new DisasterFx();
+    whole.sync(fakeSim(many.map((d) => ({ ...d, radius: 0 })), 100), 0);
+    let notes = 0;
+    whole.placeNotes({ measureText: () => ({ width: 50 }) } as unknown as CanvasRenderingContext2D, 1000, 1000, 800, { top: 0, right: 0, bottom: 0, left: 0 }, () => ++notes > 0);
+    expect(notes).toBe(1);
+  });
+
   it('does not show a disaster that was already over when first seen (a loaded save)', () => {
     const fx = new DisasterFx();
     fx.sync(fakeSim([drought(true)], 350), 0);

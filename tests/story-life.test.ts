@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { loadSim, serializeSim } from '../src/sim/persistence';
 import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { lifeFamily, lifeLead } from '../src/ui/life';
@@ -11,11 +12,31 @@ describe('the life of one creature on a page', () => {
 
   it('says "both" of two, and whose meteor it was', () => {
     const st = creatureStory(sim, sim.state.agents[0].id)!;
-    const two = { ...st, alive: true, childCount: 2, descendants: { living: 2, total: 2, ids: [] } };
+    const two = { ...st, alive: true, childCount: 2, descendants: { living: 2, total: 2, ids: [], whole: true } };
     expect(lifeLead(two)).toContain('It has 2 children, both alive.');
     expect(lifeLead({ ...two, childCount: 1 })).toContain('It has 1 child. Both of its descendants are alive.');
-    expect(lifeLead({ ...two, descendants: { living: 3, total: 3, ids: [] } })).toContain('It has 2 children. All 3 of its descendants are alive.');
+    expect(lifeLead({ ...two, descendants: { living: 3, total: 3, ids: [], whole: true } })).toContain('It has 2 children. All 3 of its descendants are alive.');
     expect(lifeLead({ ...two, alive: false, how: 'was killed by your meteor', diedOnDay: 6 })).toContain(`${st.name} was killed by your meteor on day 6, `);
+  });
+
+  it('claims nothing about relatives whose records were let go, and names the parents its own log still names', () => {
+    const old = Simulation.create({ scenario: getScenario('two-civs'), seed: 7, config: { disasterRate: 0, dayLength: 200 } });
+    old.run(1500);
+    const child = old.state.agents.find((a) => a.alive && a.history[0]?.text.startsWith('Born to') && a.parents.every((p) => old.state.lineage.some((l) => l.id === p)))!;
+    const [mother, father] = child.parents.map((p) => old.state.lineage.find((l) => l.id === p)!);
+    expect(creatureStory(old, child.id)!.entries[0].text).toBe(`Born to ${mother.name} and ${father.name}.`);
+    old.state.lineage = old.state.lineage.filter((l) => l !== mother && l !== father);
+    const world = loadSim(serializeSim(old));
+    const st = creatureStory(world, child.id)!;
+    expect(st.entries[0].text).toBe(`Born to ${mother.name} and ${father.name}.`);
+    expect(st.entries[0].parts.every((p) => !p.who)).toBe(true); // nothing to open
+    world.getAgent(child.id)!.history.shift();
+    const later = creatureStory(world, child.id)!;
+    expect(later.entries[0].text).toBe('Born to parents no longer on record.');
+    expect(later.parents).toEqual([]);
+    const some = { ...st, alive: false, childCount: 5, children: st.children.slice(0, 0), descendants: { living: 0, total: 3, ids: [], whole: false } };
+    expect(lifeLead(some)).toContain('It had 5 children. None of its descendants still on record is alive.');
+    expect(lifeLead({ ...some, descendants: { ...some.descendants, living: 2 } })).toContain('At least 2 of its descendants are alive.');
   });
 
   it('says who it is and what became of its family, for the living and the dead', () => {
