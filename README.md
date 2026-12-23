@@ -44,7 +44,7 @@ The app opens on a start screen. It lists the [experiments](#experiments) and sh
 - **Start paused:** the new world waits at its first moment until you press Play. The choice is remembered.
 - **With a goal:** two experiments can be played for a [goal](#goals).
 
-The island on the start screen lives: from about a second after you choose an experiment its creatures walk, eat and have children at normal speed, and the nights, when they sleep, pass quickly. That is only a look ahead. Start begins at the first moment of the world, and the numbers on the page describe that moment. The island stands still when your device is set to reduce motion, and after two minutes in which nobody touches the page.
+The island on the start screen lives: from about a second after you choose an experiment its creatures walk, eat and have children at normal speed, and the nights, when they sleep, pass quickly. That is only a look ahead. Start begins at the first moment of the world, and the numbers on the page describe that moment. The island stands still when your device is set to reduce motion, and after two minutes in which nobody touches the page. A world of your own, when you open the start screen over it, waits there paused.
 
 A run starts at 1× (30 ticks per second). The start screen also continues a world you ran before, loads a saved one and shows the keyboard shortcuts. The Experiments button, with the experiment's name, at the top left brings it back.
 
