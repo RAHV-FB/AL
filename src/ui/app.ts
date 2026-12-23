@@ -1187,7 +1187,7 @@ export class App {
       this.freshTimer = window.setTimeout(() => b.classList.remove('fresh'), 4000);
       return;
     }
-    this.toaster.show(text, { kind: o.short ? 'bad' : 'info', timeout: Math.max(3600, text.length * 60), action: o.changed ? { label: 'Undo', run: () => this.undo() } : undefined });
+    this.toaster.show(text, { kind: o.short ? 'bad' : 'info', timeout: Math.max(3600, text.length * 85), action: o.changed ? { label: 'Undo', run: () => this.undo() } : undefined });
     this.doneToast = this.toaster.el.lastElementChild;
   }
   /** The notice about the user's latest action (with its Undo), and the timer that ends the Undo button's highlight. */
