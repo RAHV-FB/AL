@@ -1504,8 +1504,9 @@ export class App {
     if (!o || !this.history.undoPoint) return;
     const text = o.text(this.sim);
     if (!o.changed) {
-      // nothing happened, so there is nothing to undo either
-      this.history.dropAction();
+      // nothing happened, so there is nothing to undo either, and an earlier moment is still only watched again
+      const back = this.history.dropAction();
+      if (back) this.travel({ tick: back.tick, kind: 'moment' }, back);
       this.updateUndo();
     } else if (this.welcome.acted()) {
       // one of the first things to try: its box says what came of it, with Undo
