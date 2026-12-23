@@ -1458,7 +1458,9 @@ span.insp-person {
   .insp-story .insp-person::after {
     content: '';
     position: absolute;
-    inset: -8px -3px;
+    inset: -8px auto -8px 50%;
+    width: max(44px, 100% + 6px);
+    transform: translateX(-50%);
   }
   /* iOS zooms the page into a text box with smaller text */
   .ev-search {
