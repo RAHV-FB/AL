@@ -10,6 +10,7 @@ import { findScenario } from '../src/sim/presets';
 import type { Intervention } from '../src/sim/types';
 import { actionLabel, copyState, History, inSentence, Trip } from '../src/ui/history';
 import { agoText } from '../src/ui/keep';
+import { firstMoment } from '../src/ui/replay';
 
 const make = (id: string, ticks: number, seed = 7): Simulation => {
   const sim = Simulation.create({ scenario: findScenario(id)!, seed });
@@ -90,6 +91,109 @@ describe('Undo', () => {
     const first = a.hash();
     a.run(15);
     expect(h.goTo(p, a).hash()).toBe(first);
+  });
+});
+
+describe('a world that is opened again', () => {
+  const day = 120;
+  const small = () => Simulation.create({ scenario: findScenario('eden')!, seed: 7, config: { dayLength: day, worldWidth: 60, worldHeight: 40, maxAgents: 60 } });
+  const wall = (stroke: number, x: number): Intervention => ({ kind: 'paintTerrain', x, y: 160, radius: 12, terrain: 7, stroke });
+  const go = (h: History, w: Simulation, n: number) => {
+    for (let i = 0; i < n; i++) {
+      w.step();
+      h.tick(w);
+    }
+  };
+  const act = (h: History, w: Simulation, iv: Intervention, now: number) => {
+    h.before(w, iv, now);
+    w.enqueue(iv);
+    w.applyPending();
+  };
+  const ride = (h: History, w: Simulation, tick: number) => {
+    const trip = new Trip(h.route(tick, w)!);
+    while (!trip.run(1000));
+    return trip;
+  };
+  /** The page is closed and opened again: only the state is left of it. */
+  const reopen = (w: Simulation) => {
+    const h = new History();
+    const again = simFromClone(copyState(w));
+    h.start(again);
+    return { h, w: again };
+  };
+
+  it('at an earlier moment goes on as it did, to the end that was kept beside it', () => {
+    let w = small();
+    const h = new History();
+    h.start(w);
+    go(h, w, 100);
+    act(h, w, food(1, 200), 0);
+    go(h, w, 100);
+    const end = w.hash();
+    w = h.arrive(ride(h, w, 60), w);
+    const there = w.hash();
+    const next = reopen(w);
+    next.h.resume(simFromClone(h.end!.state));
+    expect(next.w.hash()).toBe(there);
+    expect(next.h.span(next.w)).toEqual({ from: 60, to: 200, now: 60 });
+    // what was done later happens again, and the way forth leads to the very same end
+    go(next.h, next.w, 140);
+    expect(next.w.hash()).toBe(end);
+    const other = reopen(w);
+    other.h.resume(simFromClone(h.end!.state));
+    expect(other.h.goTo(other.h.end!, other.w).hash()).toBe(end);
+    expect(other.h.end).toBeNull();
+  });
+
+  it('can go back to before it was closed, and take back what was done then: its first moment is made anew', () => {
+    const w = small();
+    const h = new History();
+    h.start(w);
+    go(h, w, 80);
+    const before = w.hash();
+    act(h, w, wall(1, 200), 0);
+    act(h, w, food(2, 240), 9000); // in the same pause
+    go(h, w, 90);
+    const between = w.hash();
+    act(h, w, wall(3, 300), 90_000);
+    const closed = w.hash(); // and closed at once
+    const next = reopen(w);
+    expect(next.h.opened).toBe(170);
+    expect(next.h.olderDeeds(next.w, 6)).toEqual([]); // nothing earlier is within reach yet
+    const first = firstMoment(next.w.state, findScenario('eden'))!;
+    next.h.startsWith(first);
+    expect(next.h.span(next.w).from).toBe(0);
+    const deeds = next.h.olderDeeds(next.w, 6);
+    expect(deeds).toEqual([
+      { tick: 170, label: 'Built a wall' },
+      { tick: 80, label: 'Built a wall and 1 more' },
+    ]);
+    expect(next.h.olderDeeds(next.w, 1)).toEqual(deeds.slice(0, 1));
+    // the last one was done at the very tick the world was closed
+    const p = next.h.beforeDeed(ride(next.h, next.w, 170).sim, deeds[0].label);
+    const without = next.h.goTo(p, next.w);
+    expect(without.hash()).toBe(between);
+    expect(next.h.undoPoint).toBeNull();
+    expect(next.h.olderDeeds(without, 6)).toEqual(deeds.slice(1));
+    // no point of the world with the wall is left on the way: a later moment is reached without it
+    go(next.h, without, 30);
+    const later = without.hash();
+    expect(ride(next.h, without, 200).sim.hash()).toBe(later);
+    expect(ride(next.h, without, 80).sim.hash()).toBe(before);
+    // the world with the wall can be returned to
+    expect(next.h.goTo(next.h.left[0], without).hash()).toBe(closed);
+  });
+
+  it('has no first moment where the same world would not come out of it', () => {
+    const w = small();
+    w.run(20);
+    const eden = findScenario('eden')!;
+    const s = copyState(w);
+    expect(firstMoment(s, eden)?.tick).toBe(0);
+    expect(firstMoment(s, undefined)).toBeNull();
+    expect(firstMoment({ ...s, startVersion: 1 }, eden)).toBeNull();
+    expect(firstMoment({ ...s, interventionLogDropped: 3 }, eden)).toBeNull();
+    expect(firstMoment({ ...s, lineage: s.lineage.map((l) => ({ ...l, name: `${l.name}x` })) }, eden)).toBeNull();
   });
 });
 

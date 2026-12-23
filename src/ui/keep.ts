@@ -22,7 +22,11 @@ export interface KeptMeta {
   tribes: number;
   /** Camera position, to come back to the same view. */
   view?: { x: number; y: number; zoom: number };
+  /** An earlier moment of the world was on screen, and the numbers above are its own: the world itself goes on to here. */
+  end?: WorldEnd;
 }
+
+export type WorldEnd = Pick<KeptMeta, 'tick' | 'day' | 'creatures' | 'tribes'>;
 
 /** Worlds kept at most (the current one included); the ones not opened for longest go first. */
 export const KEPT_MAX = 8;
@@ -30,8 +34,12 @@ export const KEPT_MAX = 8;
 const DB_NAME = 'artificial-life';
 const META = 'meta';
 const WORLDS = 'worlds';
+/** Where the earlier moment on screen is kept, beside the world itself in slot `id`. */
+const momentOf = (id: string): string => `${id}@`;
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
+/** The same once it is open: a page that is closing cannot wait for it. */
+let opened: IDBDatabase | null = null;
 
 /** The database, or null where the browser offers none (private windows, blocked storage). */
 function db(): Promise<IDBDatabase | null> {
@@ -53,9 +61,10 @@ function db(): Promise<IDBDatabase | null> {
       // another tab with a newer version of the app may need to change the database
       d.onversionchange = () => {
         d.close();
-        dbPromise = null;
+        dbPromise = opened = null;
       };
-      resolve(d);
+      d.onclose = () => (dbPromise = opened = null); // the browser closed it (its data were cleared)
+      resolve((opened = d));
     };
     req.onerror = () => resolve(null);
     req.onblocked = () => resolve(null);
@@ -112,30 +121,73 @@ export async function openElsewhere(id: string): Promise<boolean> {
 /**
  * Keep `sim` in the slot `meta.id`, replacing what was there. The state is copied by the browser during this
  * call, so the simulation may run on at once. False when it could not be kept (no storage, or it is full).
+ * With `meta.end`, `sim` is an earlier moment of the world in that slot and is kept beside it; `end` is that world
+ * at its end, where the slot does not hold it yet.
  */
-export async function keepWorld(sim: Simulation, meta: Omit<KeptMeta, 'at'>): Promise<boolean> {
-  const d = await db();
+export async function keepWorld(sim: Simulation, meta: Omit<KeptMeta, 'at'>, end?: SimState): Promise<boolean> {
+  const d = opened ?? (await db());
   if (!d) return false;
   try {
     const tx = d.transaction([META, WORLDS], 'readwrite');
     const ok = done(tx);
     sim.state.rngState = sim.rng.getState();
     sim.state.disasterRngState = sim.disasterRng.getState();
-    tx.objectStore(WORLDS).put(sim.state, meta.id);
+    const worlds = tx.objectStore(WORLDS);
+    if (meta.end) {
+      worlds.put(sim.state, momentOf(meta.id));
+      if (end) worlds.put(end, meta.id);
+    } else {
+      worlds.put(sim.state, meta.id);
+      worlds.delete(momentOf(meta.id));
+    }
     tx.objectStore(META).put({ ...meta, at: Date.now() } satisfies KeptMeta);
-    // drop the oldest beyond the limit, in the same transaction
-    const metas = tx.objectStore(META).getAll() as IDBRequest<KeptMeta[]>;
-    metas.onsuccess = () => {
-      const old = metas.result.sort((a, b) => b.at - a.at).slice(KEPT_MAX);
-      for (const m of old) {
-        tx.objectStore(META).delete(m.id);
-        tx.objectStore(WORLDS).delete(m.id);
-      }
-    };
-    return await ok;
+    // Finished here and now. The page may be closing or reloading: then it hears no more answers, and a transaction
+    // that waits for one is thrown away, with the world in it.
+    tx.commit?.();
+    const kept = await ok;
+    if (kept) dropOldest(d);
+    return kept;
   } catch (err) {
     console.info('This world could not be kept on this device:', err);
     return false;
+  }
+}
+
+/** Remove the worlds beyond the limit, those not opened for longest first (it reads first, so never while keeping one). */
+function dropOldest(d: IDBDatabase): void {
+  try {
+    const tx = d.transaction([META, WORLDS], 'readwrite');
+    const metas = tx.objectStore(META).getAll() as IDBRequest<KeptMeta[]>;
+    metas.onsuccess = () => {
+      for (const { id } of metas.result.sort((a, b) => b.at - a.at).slice(KEPT_MAX)) {
+        tx.objectStore(META).delete(id);
+        tx.objectStore(WORLDS).delete(id);
+        tx.objectStore(WORLDS).delete(momentOf(id));
+      }
+    };
+  } catch {
+    /* closed meanwhile: next time */
+  }
+}
+
+/** The user goes on from the earlier moment of the world in slot `id` in a world of its own: that one is kept to its end, as it was. */
+export async function keepToEnd(id: string): Promise<void> {
+  const d = await db();
+  if (!d) return;
+  try {
+    const tx = d.transaction([META, WORLDS], 'readwrite');
+    const over = done(tx);
+    const metas = tx.objectStore(META);
+    const get = metas.get(id) as IDBRequest<KeptMeta | undefined>;
+    get.onsuccess = () => {
+      const { end, ...meta } = get.result ?? {};
+      if (!end) return;
+      metas.put({ ...meta, ...end });
+      tx.objectStore(WORLDS).delete(momentOf(id));
+    };
+    await over;
+  } catch {
+    /* it stays as it was kept */
   }
 }
 
@@ -157,14 +209,25 @@ export async function keptWorlds(): Promise<KeptMeta[]> {
 }
 
 /**
- * Open a kept world. It goes through the same checks as a save file, since an older or newer version of the app
- * may have kept it (`options` tells what was repaired). Throws a readable error when it is gone or cannot be used.
+ * Open a kept world as it was on screen: at its end, or at an earlier moment, and then with the world at its `end`.
+ * It goes through the same checks as a save file, since an older or newer version of the app may have kept it
+ * (`options` tells what was repaired). Throws a readable error when it is gone or cannot be used.
  */
-export async function openKept(id: string, options: LoadOptions = {}): Promise<Simulation> {
+export async function openKept(id: string, options: LoadOptions = {}): Promise<{ sim: Simulation; end?: Simulation }> {
   const d = await db();
-  const state = d ? ((await result(d.transaction(WORLDS).objectStore(WORLDS).get(id))) as SimState | undefined) : undefined;
+  const read = d?.transaction(WORLDS).objectStore(WORLDS);
+  const [state, moment] = (await Promise.all([id, momentOf(id)].map((k) => read && result(read.get(k))))) as (SimState | undefined)[];
   if (!state) throw new Error('This world is no longer on this device.');
-  return simFromClone(state, options);
+  if (moment) {
+    try {
+      const sim = simFromClone(moment, options);
+      const end = simFromClone(state);
+      return end.tick > sim.tick ? { sim, end } : { sim };
+    } catch (err) {
+      console.info('The earlier moment of a kept world cannot be read:', err);
+    }
+  }
+  return { sim: simFromClone(state, options) };
 }
 
 /** Remove a kept world from this device. Resolves to what puts it back exactly as it was (null: nothing was removed). */
@@ -176,14 +239,17 @@ export async function forgetKept(id: string): Promise<(() => Promise<void>) | nu
     const gone = done(tx);
     const meta = result(tx.objectStore(META).get(id));
     const world = result(tx.objectStore(WORLDS).get(id));
+    const moment = result(tx.objectStore(WORLDS).get(momentOf(id)));
     tx.objectStore(META).delete(id);
     tx.objectStore(WORLDS).delete(id);
-    const [m, w] = await Promise.all([meta, world]);
+    tx.objectStore(WORLDS).delete(momentOf(id));
+    const [m, w, at] = await Promise.all([meta, world, moment]);
     if (!(await gone) || !m || !w) return null;
     return async () => {
       const back = (await db())?.transaction([META, WORLDS], 'readwrite');
       back?.objectStore(META).put(m);
       back?.objectStore(WORLDS).put(w, id);
+      if (at) back?.objectStore(WORLDS).put(at, momentOf(id));
       if (back) await done(back);
     };
   } catch {

@@ -5733,6 +5733,79 @@ try {
       }
     });
 
+    await check('what is on screen when the page is left comes back, to the tick: after a reload, a closed tab, and at an earlier moment', async () => {
+      // nothing here asks the app to keep the world first: it has to see for itself that the page is going
+      let { ctx, p } = await openPage(1280, 800, 'leave', '#run=predators&seed=7');
+      try {
+        const runOn = (n) =>
+          p.evaluate(async (n) => {
+            const a = window.app;
+            window.addEventListener('pagehide', () => localStorage.setItem('left', JSON.stringify({ tick: a.sim.tick, day: Math.floor(a.sim.state.env.day) + 1, hash: a.sim.hash() })));
+            a.setSpeed(6);
+            a.setPaused(true);
+            a.safeStep(n);
+            a.setPaused(false); // it runs while the page is left
+            await new Promise((r) => setTimeout(r, 300));
+          }, n);
+        const comeBack = async (how) => {
+          const go = p.locator('.st-kept .st-kept-go').first();
+          const there = await go.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+          const left = await p.evaluate(() => JSON.parse(localStorage.getItem('left')));
+          assert(there, `${how}: left on day ${left.day}, and nothing is offered to go on with`);
+          const text = (await go.innerText()).replace(/\s+/g, ' ');
+          await p.evaluate(() => {
+            const a = window.app;
+            const set = a.setPaused;
+            a.setPaused = () => set.call(a, true); // hold it still to compare
+          });
+          await go.click();
+          await p.waitForFunction(() => !window.app.startOpen, null, { timeout: 15_000 });
+          const back = await p.evaluate(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash() }));
+          assert(text.startsWith(`Continue: Wolves Among Sheep, day ${left.day} `) && back.tick === left.tick && back.hash === left.hash, `${how}: left on day ${left.day}, tick ${left.tick}; the button says "${text}" and leads to tick ${back.tick}`);
+          await p.evaluate(() => delete window.app.setPaused);
+          return left;
+        };
+        await runOn(700);
+        await p.goto(`${url}#`);
+        await p.reload();
+        await comeBack('reload');
+
+        await runOn(100);
+        const next = await ctx.newPage();
+        const gone = p.waitForEvent('close');
+        await p.close({ runBeforeUnload: true });
+        await gone;
+        p = next;
+        await p.goto(url);
+        await comeBack('closed tab');
+
+        // back to just before something the user did, and away without pressing Play
+        const end = await p.evaluate(async () => {
+          const a = window.app;
+          a.setPaused(true);
+          const c = a.sim.state.agents[0];
+          const at = a.sim.tick;
+          a.enqueue({ kind: 'disaster', disaster: 'plague', x: c.x, y: c.y, radius: 150, intensity: 0.8, duration: 300 });
+          a.safeStep(250);
+          const end = { tick: a.sim.tick, hash: a.sim.hash() };
+          a.jumpTo(at - 40);
+          for (let i = 0; i < 300 && (a.trip || !a.history.end); i++) await new Promise((r) => setTimeout(r, 30));
+          window.addEventListener('pagehide', () => localStorage.setItem('left', JSON.stringify({ tick: a.sim.tick, day: Math.floor(a.sim.state.env.day) + 1, hash: a.sim.hash() })));
+          return end;
+        });
+        await p.reload();
+        const left = await comeBack('earlier moment');
+        const label = await p.locator('.stop-box').innerText();
+        assert(left.tick < end.tick && /^Paused\.? *You are on day \d+ again, /.test(label.replace(/\s+/g, ' ')), `label "${label}"`);
+        await p.locator('.stop-box button', { hasText: 'Back to my world' }).click();
+        const forth = await p.evaluate(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash() }));
+        assert(forth.tick === end.tick && forth.hash === end.hash, `the way forth leads to tick ${forth.tick}, the world had got to ${end.tick}`);
+        return `left on day ${left.day}, came back there, and on to its end`;
+      } finally {
+        await ctx.close();
+      }
+    });
+
     await check('a reload loses nothing: the start screen offers to continue the world', async () => {
       const { ctx, p } = await openPage(1280, 800, 'keep', '#run=eden&seed=12345');
       try {
