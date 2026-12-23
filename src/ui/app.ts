@@ -416,6 +416,11 @@ export class App {
       this.due.push(n);
       return true;
     };
+    this.favNews.onNews = (n) => {
+      const m = n.kind === 'death' && this.sim.tick !== this.stepped ? this.moments.died(this.sim, n.id, this.stopScope) : null;
+      if (m) this.due.push(m);
+      return m !== null;
+    };
 
     // ---------------------------------------------------------- layout
     this.toolPanel = buildToolPanel(this, this.canvas);
@@ -3463,7 +3468,7 @@ export class App {
         const id = this.followId;
         const story = creatureStory(this.sim, id);
         const heir = story?.heir;
-        // (of a favorite its own notice says it, and so does the reason why time has stopped)
+        // (of a favorite its own notice says it, or the label when time stopped for it)
         if (story && !(this.notices && isFavorite(this.sim, id)) && !this.stopped?.text.includes(story.name)) {
           this.confirm(`${story.name} ${deathPhrase(story.cause)}, ${story.age}. The camera stopped following.`, { timeout: 9000, action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) } : undefined });
         }

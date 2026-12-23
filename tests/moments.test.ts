@@ -7,6 +7,7 @@ import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import type { Agent } from '../src/sim/types';
 import { setFavorite } from '../src/ui/favorites';
+import { FavoriteDesk } from '../src/ui/favnews';
 import { MomentWatch, stopsFor, type StopScope } from '../src/ui/moments';
 import { setMyTribe, TribeWatch, type TribeNewsKind } from '../src/ui/mytribe';
 
@@ -28,7 +29,7 @@ const until = (sim: Simulation, w: MomentWatch, scope: StopScope, max: number) =
 const someone = (sim: Simulation): Agent => sim.state.agents.find((a) => a.alive && a.health > a.traits.maxHealth * 0.9 && a.food > a.traits.maxFood * 0.4 && a.age < a.traits.longevity / 2)!;
 
 describe('favorites', () => {
-  it('stops when a favorite is close to death and again when it has died, each once, and says why', () => {
+  it('stops when a favorite is close to death and says why; its death soon after only needs a notice', () => {
     const sim = make('eden', 5, 60);
     const a = someone(sim);
     setFavorite(sim, a.id, true);
@@ -38,11 +39,20 @@ describe('favorites', () => {
     const low = until(sim, w, 'mine', 1)!;
     expect(low).toEqual([{ text: `${a.name}, your favorite, is ill and close to death.`, x: a.x, y: a.y, agentId: a.id }]);
     expect(until(sim, w, 'mine', 3)).toBeNull();
-    Object.assign(a, { health: 1e-9, virulence: 1 }); // worse than what a well-fed body heals
-    const dead = until(sim, w, 'mine', 3)!;
-    expect(dead).toMatchObject([{ text: `${a.name}, your favorite, died of disease.`, agentId: a.id }]);
-    expect(sim.lineageById.get(a.id)!.deathTick).toBe(sim.tick - 1); // on that very tick
-    expect(until(sim, w, 'mine', 20)).toBeNull();
+    sim.killAgent(a, 'disease');
+    expect(w.died(sim, a.id, 'mine')).toBeNull();
+    expect(until(sim, w, 'mine', 3)).toBeNull();
+  });
+
+  it('stops when a favorite dies without warning', () => {
+    const sim = make('eden', 5, 60);
+    const a = someone(sim);
+    setFavorite(sim, a.id, true);
+    const w = new MomentWatch();
+    until(sim, w, 'mine', 1);
+    sim.killAgent(a, 'combat');
+    expect(w.died(sim, a.id, 'mine')).toEqual({ text: `${a.name}, your favorite, was killed in a fight.`, x: Math.round(a.x), y: Math.round(a.y), agentId: a.id });
+    expect(w.died(sim, a.id, 'never')).toBeNull();
   });
 
   it('a favorite that recovers can be in danger again; what the user does to it is no news', () => {
@@ -151,10 +161,13 @@ it('a world in which time stops is the same world, creature by creature', () => 
   const w = new MomentWatch();
   const t = new TribeWatch();
   let stops = 0;
+  const desk = new FavoriteDesk();
+  desk.onNews = (n) => n.kind === 'death' && !!w.died(watched, n.id, 'all') && ++stops > 0;
   for (let i = 0; i < 300; i++) {
     plain.step();
     watched.step();
-    // both watchers, as the app runs them; a stop is a pause: the next tick simply comes later
+    // all watchers, as the app runs them; a stop is a pause: the next tick simply comes later
+    desk.tick(watched, true, 0);
     stops += t.step(watched).filter((n) => stopsFor(watched, n, 'all')).length + w.step(watched, 'all').length;
   }
   expect(stops).toBeGreaterThan(0);
