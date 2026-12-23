@@ -45,6 +45,7 @@
 /* one line for newcomers in that place */
 .st-hello { width: 100%; margin-bottom: 6px; padding: 7px 10px; border: 1px solid var(--accent); border-radius: var(--r); }
 .st-hello:hover { background: var(--raised); }
+.st-hello .st-item-name { font-size: 0.875rem; } /* one line on a phone, too */
 .st-list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
 .st-entry { border-bottom: 1px solid var(--border); }
 .st-item {

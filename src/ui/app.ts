@@ -3269,6 +3269,8 @@ export class App {
     this.placeHoverCard();
   }
 
+  /** Where the four first things to try stand on the map (`y`: their upper edge; none: the lower edge of the map). */
+  private hintArea = { x0: 0, x1: 0, y: 0 };
   /** Size of the hover card, measured when its content changes (not every frame). */
   private hoverSize = { w: 0, h: 0 };
 
@@ -3282,7 +3284,9 @@ export class App {
     let x = this.pointer.x + 16;
     let y = this.pointer.y + 18;
     if (x + w > vw - 8) x = this.pointer.x - w - 12;
-    if (y + hh > vh - 8) y = this.pointer.y - hh - 12;
+    // above the pointer when it would cover the lower edge, or what the four first things to try say
+    const box = this.hintArea;
+    if (y + hh > (x < box.x1 && x + w > box.x0 ? box.y : vh) - 8) y = this.pointer.y - hh - 12;
     card.style.transform = `translate(${Math.round(Math.max(4, x))}px, ${Math.round(Math.max(4, y))}px)`;
   }
 
@@ -3365,6 +3369,7 @@ export class App {
     this.el.hint.classList.toggle('narrow', hintW < 500);
     this.el.hint.classList.toggle('stack', hintW < 500 && (hintW < 370 || isCoarsePointer()));
     this.el.hint.classList.toggle('tight', hintW < 300 && vh < 330);
+    this.hintArea = { x0: left, x1: hintH > 0 ? left + this.el.hint.offsetWidth : 0, y: vh - bottom - hintH };
     // notices sit above it
     this.stage.style.setProperty('--hint-top', `${hintH > 0 ? bottom + hintH + 10 : 18}px`);
     // the options panel stops above the minimap and the connections legend drawn just above it

@@ -41,8 +41,7 @@ export function mapKeyRows(compact: boolean): HTMLElement {
   return list;
 }
 
-/** Help sections shown above the list of controls. */
-/** `onFour`: show the four first things to try again (welcome.ts). */
+/** Help sections shown above the list of controls. `onFour`: show the four first things to try again (welcome.ts). */
 export function helpGuide(onFour: () => void): HTMLElement {
   const p = (...c: (string | HTMLElement)[]) => h('p', { class: 'help-p' }, ...c);
   const li = (...c: (string | HTMLElement)[]) => h('li', null, ...c);
