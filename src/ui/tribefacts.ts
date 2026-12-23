@@ -513,7 +513,7 @@ function numberRows(sim: Simulation, t: Tribe, own: readonly Agent[]): TribeFact
       age += a.age / own.length;
       roles[a.role] = (roles[a.role] ?? 0) + 1;
     }
-    out.push(['Ill now', fmt(ill)], ['Average age', `${(age / dl).toFixed(1)} days`]);
+    out.push(['Ill now', fmt(ill)], ['Average age', ageDays(age, dl)]);
     for (const [r, many] of ROLE_WORDS) if (roles[r]) out.push([many.charAt(0).toUpperCase() + many.slice(1), fmt(roles[r]!)]);
   }
   return out;

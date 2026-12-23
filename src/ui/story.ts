@@ -351,6 +351,9 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     // a group that came as a new tribe has it in every log, and its page names the one who founded it
     const own = /^Founded (.+)$/.exec(text);
     if (own && sim.state.tribes.some((t) => t.founderId !== id && Math.abs(t.foundedTick - e.tick) <= 1 && theTribe(t) === own[1])) text = `Helped found ${own[1]}`;
+    // nobody arrives in a world that has just begun: who was put into a tribe there was one of them all along
+    const member = e.tick <= 1 ? /^Arrived to join (.+)$/.exec(text) : null;
+    if (member) text = `A member of ${member[1]} from the start`;
     const parts = withPeople(sim, text, e, rec);
     const named = parts.find((p) => p.who);
     if (kind === 'death') {
@@ -358,7 +361,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
       continue; // told below, from the record
     }
     if (kind === 'child' && named && childNames.has(named.text)) continue; // told below, with the child itself
-    const age = kind === 'birth' || kind === 'old' ? `, ${old(e.tick)}` : '';
+    const age = !member && (kind === 'birth' || kind === 'old') ? `, ${old(e.tick)}` : '';
 
     // the same thing again on the same day is told once: attackers in one list, what you did with a count
     const attacker = kind === 'fight' ? (named ?? { text: text.slice('Attacked by '.length) }) : null;
