@@ -216,6 +216,8 @@ describe('evolution in the log', () => {
   it('is told once per step, in the words of the headline', () => {
     expect(CHRONICLE.geneStep).toBe(0.08);
     expect(run([0.52, 0.57, 0.59, 0.6, 0.59, 0.64, 0.67, 0.67])).toEqual(['Evolution since day 1: creatures are 11% faster.', 'Evolution since day 1: creatures are 21% faster.']);
+    // another step counts from what was told last: 14 points one day and 17 the next are the same news
+    expect(run([0.64, 0.67, 0.71, 0.72])).toEqual(['Evolution since day 1: creatures are 18% faster.', expect.stringMatching(/^Evolution since day 1: creatures are 2\d% faster\.$/)]);
     // back to the start is no news; the other way is
     expect(run([0.6, 0.5, 0.41])).toEqual(['Evolution since day 1: creatures are 13% faster.', 'Evolution since day 1: creatures are 11% slower.']);
   });
