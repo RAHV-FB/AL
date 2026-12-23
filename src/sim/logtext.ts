@@ -53,3 +53,8 @@ export function ageDays(ticks: number, dayLength: number): string {
   const n = tenths < 100 ? tenths / 10 : Math.floor(tenths / 10);
   return n < 1 ? 'less than a day' : `${String(n).replace(/\B(?=(\d{3})+$)/g, ',')} ${n === 1 ? 'day' : 'days'}`;
 }
+
+/** The first `n` characters of a text that a person typed, never with half an emoji at the end. */
+export function cutText(t: string, n: number): string {
+  return t.length <= n ? t : t.slice(0, n).replace(/[\uD800-\uDBFF]$/, '').replace(/\u200D$/, '');
+}

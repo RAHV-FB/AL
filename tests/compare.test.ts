@@ -67,6 +67,9 @@ describe('wording', () => {
   });
   it('mentions genes only once they clearly differ', () => {
     expect(geneVerdict(c(10, 10, 0.5, 0.52))).toBe('');
-    expect(geneVerdict(c(10, 10, 0.41, 0.48))).toBe('Average genes have drifted apart: speed 41 instead of 48 (from 0 to 100).');
+    expect(geneVerdict(c(10, 10, 0.41, 0.48))).toBe('Average genes differ: speed 41 instead of 48 (from 0 to 100).');
+    // an average of a handful, or of nobody, says nothing
+    expect(geneVerdict(c(9, 300, 0.41, 0.48))).toBe('');
+    expect(geneVerdict(c(300, 0, 0.41, 0.48))).toBe('');
   });
 });

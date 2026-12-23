@@ -23,6 +23,12 @@ export interface FavoriteNews {
   heir: StoryPerson | null;
 }
 
+/** The sentence of a life story as it goes on after the name: "had a child with Kal: Bru.", "was attacked by Toa." */
+export function afterName(text: string): string {
+  const verb = /^(Killed (by|in)|Attacked|Saved|Removed|Taken) /.test(text) ? 'was ' : /^Starving\b/.test(text) ? 'is ' : '';
+  return verb + text.charAt(0).toLowerCase() + text.slice(1);
+}
+
 interface Known {
   alive: boolean;
   /** Its story is known up to this tick, and of this tick these sentences. */
@@ -94,10 +100,12 @@ export class FavoriteWatch {
       if (a && !k.starving && hungry >= STARVING) {
         k.starving = true;
         const health = Math.round((100 * a.health) / Math.max(1, a.traits.maxHealth));
-        found.push({ id, name: a.name, kind: 'starving', text: `Starving. It has ${health}% of its health left.`, good: false, heir: null });
+        found.push({ id, name: a.name, kind: 'starving', text: health > 99 ? 'Starving, but still in full health.' : `Starving. It has ${health}% of its health left.`, good: false, heir: null });
       } else if (k.starving && hungry < 0.5) k.starving = false; // once it has eaten well, hunger is news again
       if (found.length) news = [...news, ...found];
     }
+    // one whose star was taken off starts anew when it gets it back: what happened in between is no news
+    if (this.known.size > ids.length) for (const id of [...this.known.keys()]) if (!ids.includes(id)) this.known.delete(id);
     return news;
   }
 

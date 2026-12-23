@@ -357,8 +357,8 @@ describe('no sentence claims what did not happen', () => {
 
   it('a first killing inside one tribe is not one between two tribes', () => {
     const say = (message: string): string => withLog(short('eden'), [{ tick: 300, category: 'conflict', message }], () => texts(short('eden')).find((t) => /Seix/.test(t))!);
-    expect(say('First blood: Seix of the Fokclan killed Ulm of the Fokclan.')).toBe('Seix killed Ulm, the first to die in a fight. Both belonged to the Fokclan.');
-    expect(say('First blood: Seix of the Fokclan killed Ulm of the Rourari.')).toBe('Seix of the Fokclan killed Ulm of the Rourari, the first killing between the two tribes.');
+    expect(say('First blood: Seix of the Fokclan killed Ulm of the Fokclan.')).toBe('Seix of the Fokclan killed Ulm of the same tribe. It was the first killing in this world.');
+    expect(say('First blood: Seix of the Fokclan killed Ulm of the Rourari.')).toBe('Seix of the Fokclan killed Ulm of the Rourari. It was the first killing between the two tribes.');
   });
 
   it('a tribe that shrank is still among the tribes, before small ones that came later', () => {
