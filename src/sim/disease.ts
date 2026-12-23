@@ -21,6 +21,7 @@
 import type { Simulation } from './simulation';
 import { logLife } from './lifelog';
 import { placeName } from './logtext';
+import { hypot } from './math';
 import { inTouch } from './steering';
 import type { Agent, Disaster, SimState } from './types';
 
@@ -145,7 +146,7 @@ function amongTheSick(sim: Simulation): { x: number; y: number } | undefined {
     y += a.y / sick.length;
   }
   let best: Agent | null = null;
-  for (const a of sick) if (!best || Math.hypot(a.x - x, a.y - y) < Math.hypot(best.x - x, best.y - y)) best = a;
+  for (const a of sick) if (!best || hypot(a.x - x, a.y - y) < hypot(best.x - x, best.y - y)) best = a;
   return best ? { x: best.x, y: best.y } : undefined;
 }
 

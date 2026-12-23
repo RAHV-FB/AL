@@ -17,6 +17,7 @@ import {
   doingText,
   fateText,
   helpedText,
+  helpVerb,
   laterText,
   metText,
   crowdIn,
@@ -387,8 +388,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       app.select(p.id);
       aim = p;
       closeUp(p.id);
-      const verb = p.need === 'ill' || p.need === 'wounded' ? 'heal' : p.need === 'tired' ? 'help' : 'feed';
-      begin(id, () => `${needText(app.sim, p)} ${app.keyAim ? 'Press Enter' : forPointer(beside ? 'Click right on it' : 'Click it')} to ${verb} it.`, { id: p.id }, keys);
+      begin(id, () => `${needText(app.sim, p)} ${app.keyAim ? 'Press Enter' : forPointer(beside ? 'Click right on it' : 'Click it')} to ${helpVerb(app.sim, p)} it.`, { id: p.id }, keys);
     } else if (id === 'meteor') {
       const c = pickCrowd(sim, METEOR.radius) ?? { x: sim.worldW / 2, y: sim.worldH / 2, n: 0 };
       const r = meteorRadius(sim, c.x, c.y, METEOR.intensity, METEOR.radius);

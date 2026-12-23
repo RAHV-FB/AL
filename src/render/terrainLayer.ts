@@ -28,6 +28,7 @@
  */
 import { TERRAIN_INFO } from '../sim/constants';
 import { TERRAIN, type EnvState, type TerrainType, type WorldState } from '../sim/types';
+import { PAL } from './colors';
 
 /** Overview resolution in px per tile for normal world sizes (smaller for very large worlds). */
 export const PX = 8;
@@ -291,6 +292,8 @@ interface Surface {
    */
   back: HTMLCanvasElement | null;
   backCtx: CanvasRenderingContext2D | null;
+  /** Bumped whenever the pixels it shows change. */
+  rev: number;
 }
 
 function makeCanvas(w: number, h: number): HTMLCanvasElement {
@@ -343,6 +346,11 @@ export class TerrainLayer {
   private ovSpare: HTMLCanvasElement | null = null;
   /** Placeholder canvas of chunks that have not started painting. */
   private blank: HTMLCanvasElement = makeCanvas(1, 1);
+  /** The view of the last frame (see draw), and the ground as it looks in it once the view stands still. */
+  private lastView: number[] = [];
+  private still: CanvasRenderingContext2D | null = null;
+  /** What `still` shows: the sum of the revisions it was made from (-1: nothing). */
+  private stillRev = -1;
   // scratch
   private stamp = new Int32Array(0);
   private stampVal = 1;
@@ -374,6 +382,7 @@ export class TerrainLayer {
     this.dropChunks();
     this.overview = null;
     this.ovSpare = null;
+    this.stillRev = -1;
   }
 
   private dropChunks(): void {
@@ -431,8 +440,9 @@ export class TerrainLayer {
       this.ovL = Math.max(1, Math.min(PX, Math.floor(4096 / Math.max(W, H))));
       const ov = this.ovL;
       const c = makeCanvas(W * ov, H * ov);
-      this.overview = { canvas: c, ctx: c.getContext('2d')!, L: ov, tx0: 0, ty0: 0, tw: W, th: H, keys: new Uint32Array((W + 2) * (H + 2)), pal: -1, ver: 0, used: 0, seen: 0, bytes: 0, row: -1, rpal: 0, rver: 0, back: null, backCtx: null };
+      this.overview = { canvas: c, ctx: c.getContext('2d')!, L: ov, tx0: 0, ty0: 0, tw: W, th: H, keys: new Uint32Array((W + 2) * (H + 2)), pal: -1, ver: 0, used: 0, seen: 0, bytes: 0, row: -1, rpal: 0, rver: 0, back: null, backCtx: null, rev: 0 };
       this.ovSpare = null;
+      this.stillRev = -1;
       this.vegTick = -1;
       this.cap = foodCapacity > 0 && Number.isFinite(foodCapacity) ? foodCapacity : 1;
       this.ensurePalette(env, true);
@@ -705,6 +715,7 @@ export class TerrainLayer {
     }
     s.pal = this.palVer;
     s.ver = this.keysVer;
+    s.rev++;
     if (s === this.overview) this.revision++;
   }
 
@@ -866,6 +877,7 @@ export class TerrainLayer {
       }
     }
     s.row = -1;
+    s.rev++;
     s.pal = s.rpal;
     // rows painted after a key change remember their own keys: the next sync repaints what differs
     s.ver = s.rver;
@@ -927,6 +939,7 @@ export class TerrainLayer {
 
   private paintDirty(s: Surface, list: Int32Array, n: number): void {
     const ctx = s.ctx;
+    s.rev++;
     const L = s.L;
     this.area += (n * L * L) / AREA_UNIT;
     const W = this.W;
@@ -1507,7 +1520,7 @@ export class TerrainLayer {
     // the canvas is only allocated when painting starts (beginRepaint): while panning fast, chunks
     // that scroll past before their turn cost nothing
     const canvas = this.blank;
-    c = { canvas, ctx: canvas.getContext('2d')!, L, tx0, ty0, tw, th, keys: new Uint32Array((tw + 2) * (th + 2)), pal: -1, ver: 0, used: this.frame, seen: performance.now(), bytes: 0, row: -1, rpal: 0, rver: 0, back: null, backCtx: null };
+    c = { canvas, ctx: canvas.getContext('2d')!, L, tx0, ty0, tw, th, keys: new Uint32Array((tw + 2) * (th + 2)), pal: -1, ver: 0, used: this.frame, seen: performance.now(), bytes: 0, row: -1, rpal: 0, rver: 0, back: null, backCtx: null, rev: 0 };
     this.chunks.set(key, c);
     return c;
   }
@@ -1608,18 +1621,19 @@ export class TerrainLayer {
     if (S <= ov.L * mag || tx1 <= tx0 || ty1 <= ty0) {
       this.lastLevel = 0;
       this.syncSurface(ov, true);
-      // exactly 1:1 stays nearest (no half-texel blending); smaller or slightly larger is filtered
-      ctx.imageSmoothingEnabled = Math.abs(S / ov.L - 1) > 0.01;
-      ctx.imageSmoothingQuality = S < ov.L * 0.5 ? 'medium' : 'low';
-      ctx.drawImage(ov.canvas, 0, 0, worldW, worldH);
-      ctx.imageSmoothingEnabled = true;
+      this.compose(ctx, tf, ov.rev, (c) => {
+        // exactly 1:1 stays nearest (no half-texel blending); smaller or slightly larger is filtered
+        c.imageSmoothingEnabled = Math.abs(S / ov.L - 1) > 0.01;
+        c.imageSmoothingQuality = S < ov.L * 0.5 ? 'medium' : 'low';
+        c.drawImage(ov.canvas, 0, 0, worldW, worldH);
+      });
       this.finish([]);
       return;
     }
 
     if (S > DIRECT_FROM * mag) {
       this.lastLevel = -1;
-      this.drawDirect(ctx, tf, ts, tx0, ty0, tx1, ty1, S);
+      this.compose(ctx, tf, this.keysVer + this.palVer, (c) => this.drawDirect(c, tf, ts, tx0, ty0, tx1, ty1, S));
       this.refreshOverview(ov);
       this.finish([]);
       return;
@@ -1660,6 +1674,53 @@ export class TerrainLayer {
     const ready = (c: Surface): boolean => c.row >= c.th && c.rpal === this.palVer;
     if (todo.every((c) => c.pal < 0 || c.pal === this.palVer || ready(c))) for (const c of todo) if (ready(c)) this.show(c);
     this.refreshOverview(ov);
+    let rev = 0;
+    for (const c of todo) rev = c.pal < 0 || rev < 0 ? -1 : rev + c.rev;
+    this.compose(ctx, tf, rev, (c) => this.drawChunks(c, todo, tf, ts, S, L));
+    this.evict();
+    this.finish(todo);
+  }
+
+  /**
+   * Draw the ground with `paint`. While neither the view nor the ground changes, it is only copied from the frame before:
+   * without a graphics card, scaling it takes longer than everything else on the map. `rev` tells the pixels it is
+   * made from apart (-1: still being painted). The background was filled just before, and is copied along.
+   */
+  private compose(ctx: CanvasRenderingContext2D, tf: DOMMatrix, rev: number, paint: (ctx: CanvasRenderingContext2D) => void): void {
+    const { width, height } = ctx.canvas;
+    const view = [tf.a, tf.d, tf.e, tf.f, width, height, this.lastLevel];
+    const moved = view.some((v, i) => v !== this.lastView[i]);
+    this.lastView = view;
+    if (moved || rev < 0) {
+      this.stillRev = -1;
+      paint(ctx);
+      ctx.imageSmoothingEnabled = true;
+      return;
+    }
+    const still = (this.still ??= makeCanvas(width, height).getContext('2d', { alpha: false })!);
+    if (this.stillRev !== rev) {
+      this.stillRev = rev;
+      if (still.canvas.width !== width) still.canvas.width = width;
+      if (still.canvas.height !== height) still.canvas.height = height;
+      still.setTransform(1, 0, 0, 1, 0, 0);
+      still.globalAlpha = 1;
+      still.fillStyle = PAL.bg;
+      still.fillRect(0, 0, width, height);
+      still.setTransform(tf);
+      paint(still);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(still.canvas, 0, 0);
+    ctx.setTransform(tf);
+    ctx.imageSmoothingEnabled = true;
+  }
+
+  /** Draw the chunks of level `L` that are on screen, or what there is in place of those still to be painted. */
+  private drawChunks(ctx: CanvasRenderingContext2D, todo: Surface[], tf: DOMMatrix, ts: number, S: number, L: number): void {
+    const ov = this.overview!;
+    const { a, d } = tf;
+    const T = CHUNK_PX / L;
     // draw at whole device pixels so neighbouring chunks meet without seams
     const oneToOne = Math.abs(S / L - 1) <= 0.01;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1696,9 +1757,6 @@ export class TerrainLayer {
       }
     }
     ctx.setTransform(tf);
-    ctx.imageSmoothingEnabled = true;
-    this.evict();
-    this.finish(todo);
   }
 
   /** Draw the chunks of the finer level `L` that are cached inside chunk `c`, scaled down (device pixels). */

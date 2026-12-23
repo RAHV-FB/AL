@@ -12,6 +12,7 @@ import {
   doingText,
   fateText,
   helpedText,
+  helpVerb,
   laterText,
   metText,
   meteorRadius,
@@ -161,6 +162,17 @@ describe('help someone', () => {
     a.infection = 0;
     a.health = 0.3 * a.traits.maxHealth;
     expect(needText(sim, pickNeedy(sim)!)).toBe(`${a.name} is badly wounded.`);
+  });
+
+  it('offers to heal only who is ill or wounded now', () => {
+    const [a] = all(sim);
+    const n = { id: a.id, need: 'wounded' } as const;
+    Object.assign(a, { infection: 0, energy: 1, food: 0.5 * a.traits.maxFood, health: 0.4 * a.traits.maxHealth });
+    expect(helpVerb(sim, n)).toBe('heal');
+    a.health = a.traits.maxHealth; // healed by itself while the box waited
+    expect(helpVerb(sim, n)).toBe('feed');
+    a.food = a.traits.maxFood;
+    expect(helpVerb(sim, n)).toBe('help');
   });
 
   it('after Undo it says again what the help had changed, and nothing else', () => {

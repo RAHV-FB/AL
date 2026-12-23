@@ -2,6 +2,8 @@
  * Deterministic seeded PRNG (sfc32). All simulation randomness MUST go through
  * an Rng instance — never Math.random(). State is 4 uint32s and serialisable.
  */
+import { cos, log } from './math';
+
 /**
  * Salts of the independent streams derived from one seed: 0 is the main stream (sim.rng),
  * 1 generates the world, 2 schedules random disasters (sim.disasterRng) and 3 seeds the
@@ -71,7 +73,7 @@ export class Rng {
     let u = this.next();
     if (u < 1e-12) u = 1e-12;
     const v = this.next();
-    return mean + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+    return mean + sd * Math.sqrt(-2 * log(u)) * cos(2 * Math.PI * v);
   }
 
   pick<T>(arr: readonly T[]): T {

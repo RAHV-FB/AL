@@ -18,7 +18,7 @@ export const SEASON_NAMES = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;
  * Version of the save format and of the rules behind it. Raise it when a change to SimState keeps older versions
  * from reading a save, or when the same seed and interventions no longer give the same run: a world made by an
  * older version then says so when it is replayed (SimState.startVersion).
- * 1: the release of 2026-12-01. 2: 32-bit territory and changed rules.
+ * 1: the release of 2026-12-01. 2: 32-bit territory, changed rules, and the same arithmetic in every browser (math.ts).
  */
 export const SAVE_VERSION = 2;
 

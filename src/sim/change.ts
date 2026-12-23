@@ -16,6 +16,7 @@
 import type { Simulation } from './simulation';
 import { DAY_START } from './ecology';
 import { TRAIT_RANGES } from './genetics';
+import { sq } from './math';
 import { theTribe } from './social';
 import { GENES, NONE, type GeneName, type StatsSample, type Tribe, type TribeId } from './types';
 import { GENE_WORDS } from './words';
@@ -161,7 +162,7 @@ export function driftSpread(sim: Simulation, since: number): number | null {
   for (let k = 0; k < then.length; k++) {
     const m0 = then[k] / n0;
     const m1 = now[k] / n1;
-    moved += (m1 - m0) ** 2;
+    moved += sq(m1 - m0);
     spread += (m0 * (1 - m0) + m1 * (1 - m1)) / 2;
   }
   return spread > 0 ? Math.sqrt(moved / spread) : null;
@@ -185,8 +186,8 @@ export function geneShift(first: GeneAverages, last: GeneAverages, i: number, { 
   const from = first.geneMeans[i];
   const to = last.geneMeans[i];
   if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
-  const v0 = Math.max(0, first.geneStd[i] || 0) ** 2;
-  const v1 = Math.max(0, last.geneStd[i] || 0) ** 2;
+  const v0 = sq(Math.max(0, first.geneStd[i] || 0));
+  const v1 = sq(Math.max(0, last.geneStd[i] || 0));
   const m = mix?.(i) ?? null;
   const split = m && m.groups > 1 ? m : null;
   const pooled = Math.sqrt((v0 + v1) / 2);
@@ -308,7 +309,7 @@ export function tribeMix(tribes: readonly Pick<Tribe, 'id' | 'parentTribeId'>[],
     const m0 = e.n0 > 0 ? e.g0 / e.n0 : e.g1 / e.n1;
     const m1 = e.n1 > 0 ? e.g1 / e.n1 : m0;
     out.inside += ((p0 + p1) / 2) * (m1 - m0);
-    out.apart += (p0 * (m0 - from) ** 2 + p1 * (m1 - to) ** 2) / 2;
+    out.apart += (p0 * sq(m0 - from) + p1 * sq(m1 - to)) / 2;
     const part = (p1 - p0) * ((m0 + m1) / 2 - middle);
     out.mix += part;
     if (part * sign > best) {

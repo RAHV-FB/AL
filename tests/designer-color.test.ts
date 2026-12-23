@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import { applyIntervention } from '../src/sim/interventions';
 import { NONE, TERRAIN } from '../src/sim/types';
-import { groupColor } from '../src/ui/designer';
+import { freeName, groupColor } from '../src/ui/designer';
 import { creatureStory } from '../src/ui/story';
 import { EMPTY } from './crowded-world';
 
@@ -60,4 +60,10 @@ describe('the story of a group that founds a tribe', () => {
       expect(rest).toEqual([a === founder ? '4: Founded the Testers.' : `4: Helped ${founder.name} found the Testers.`]);
     }
   });
+});
+
+it('a typed tribe name that is taken gets a number, so that two groups in a row are not two tribes of one name', () => {
+  expect(freeName('Redfolk', ['Ash'])).toBe('Redfolk');
+  expect(freeName('Redfolk', ['Ash', 'Redfolk'])).toBe('Redfolk 2');
+  expect(freeName('Redfolk', ['Redfolk', 'Redfolk 2'])).toBe('Redfolk 3');
 });

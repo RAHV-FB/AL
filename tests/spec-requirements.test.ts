@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import { SCENARIOS, findScenario } from '../src/sim/presets';
 import { DEFAULT_CONFIG, PARAM_SPECS } from '../src/sim/config';
+import { PUBLIC_URL } from '../src/ui/link';
 import { LIMITS, TERRAIN_INFO } from '../src/sim/constants';
 import { INTERVENTION_HELP } from '../src/sim/interventions';
 import { DISASTER_INFO } from '../src/sim/disasters';
@@ -186,8 +187,9 @@ describe('requirements: offline, self-contained, no network', () => {
     expect(html).toMatch(/<script type="module"[^>]*>/);
     expect(html, 'no external scripts').not.toMatch(/<script[^>]*\ssrc=/i);
     expect(html, 'no external stylesheets').not.toMatch(/<link[^>]*rel="stylesheet"/i);
+    // the only address in it is the app's own: links to a run made from the offline file point there (src/ui/link.ts)
     const urls = html.match(/https?:\/\/[^\s"'`)<>\\]+/g) ?? [];
-    expect(urls.filter((u) => !u.startsWith('http://www.w3.org/'))).toEqual([]);
+    expect(urls.filter((u) => !u.startsWith('http://www.w3.org/') && u !== PUBLIC_URL)).toEqual([]);
   });
 
   it('the app sources make no network or telemetry calls', () => {

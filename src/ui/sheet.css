@@ -7,6 +7,8 @@
   .side::before { content: ''; position: absolute; top: 4px; left: 50%; z-index: 1; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #5a554b; pointer-events: none; }
   .al.sheet-full .side, .al.sheet-drag .side { grid-area: 2 / 1 / span 2 / auto; z-index: 5; }
   .al.sheet-drag .side { align-self: end; }
+  /* the options of the tool in hand lie higher than the sheet otherwise (styles.css), and would cover its lines */
+  .al.sheet-full .tool-panel, .al.sheet-drag .tool-panel { z-index: 4; }
   /* a notice over a sheet in full height: at its end, not over its first lines */
   .al.sheet-full .toasts { position: fixed; top: auto; bottom: 10px; }
   .al.sheet-settle .side { transition: height 0.16s ease-out; }
