@@ -15,10 +15,10 @@ import { CAUSE_WORDS } from './words';
 import { NONE, type Agent, type AgentId, type DeathCause, type EventCategory, type ToldState, type Tribe, type TribeId } from './types';
 
 export const BEATS = {
-  /** Records are told from these numbers up (children, kills, age in whole days). */
+  /** Records are told from these numbers up (children, kills, age in whole days: the first to die of old age reach 10). */
   minKids: 6,
   minKills: 3,
-  minAge: 10,
+  minAge: 12,
   /** The death of a founder is told when it leaves so many living descendants; when it was killed in a fight or its
    *  tribe split from no other, also when that tribe has so many members … */
   founderLine: 20,
@@ -225,10 +225,18 @@ export function tellDeath(sim: Simulation, a: Agent): void {
   if (toldKilled(sim, a.id)) return;
   const who = t ? `${a.name}, founder of ${theTribe(t)},` : named(sim, a);
   const age = days > 0 ? ` at ${a.deathCause === 'old_age' ? '' : 'the age of '}${daysText(days * dl, dl)}` : '';
+  const killer = killerOf(sim, a);
+  const how = killer ? `was killed by ${named(sim, killer)}` : CAUSE_WORDS[a.deathCause].one;
   let left = '';
   if (line >= BEATS.founderLine) left = ` ${line} living descendants.`;
   else if (t) left = ` The tribe has ${count(sim.state.agents.filter((o) => o.alive && o.tribeId === t.id).length, 'member')}.`; // (t.members still counts the dead of this moment)
-  sim.log(t ? 'tribe' : 'record', 'info', `${first ? `${first.head}: ` : ''}${who} ${CAUSE_WORDS[a.deathCause].one}${age}${oldest ? ', older than any creature before' : ''}.${left}`, { ...placeOf(a), ...(t ? { tribeId: t.id } : {}) });
+  sim.log(t ? 'tribe' : 'record', 'info', `${first ? `${first.head}: ` : ''}${who} ${how}${age}${oldest ? ', older than any creature before' : ''}.${left}`, { ...placeOf(a), ...(t ? { tribeId: t.id } : {}), ...(killer ? { agents: [killer.id] } : {}) });
+}
+
+/** Who killed a in a fight in this tick (social.ts), if anybody did: some die later of their wounds. */
+function killerOf(sim: Simulation, a: Agent): Agent | undefined {
+  const last = a.history[a.history.length - 1];
+  return a.deathCause === 'combat' && last?.tick === sim.state.tick && last.text.startsWith('Killed by ') ? sim.getAgent(a.lastAttackerId) : undefined;
 }
 
 /** True when an entry of this very moment says already that the creature was killed: it is the last one named there. */
@@ -236,7 +244,7 @@ export function toldKilled(sim: Simulation, id: AgentId): boolean {
   const evs = sim.state.events;
   for (let i = evs.length - 1; i >= 0 && evs[i].tick === sim.state.tick; i--) {
     const { agents, message } = evs[i];
-    if (agents && agents[agents.length - 1] === id && message.includes(' killed ')) return true;
+    if (agents && agents[agents.length - 1] === id && / killed (?!by )/.test(message)) return true;
   }
   return false;
 }
