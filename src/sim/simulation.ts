@@ -385,9 +385,8 @@ export class Simulation {
     this.deadThisTick = 0;
     if (this.pendingBirths.length) {
       for (const b of this.pendingBirths) {
-        if (!b.alive) continue;
-        agents.push(b);
-        this.agentById.set(b.id, b);
+        if (b.alive) agents.push(b);
+        else this.agentById.delete(b.id); // died in the tick it was born
       }
       this.pendingBirths.length = 0;
     }
@@ -450,11 +449,11 @@ export class Simulation {
       const c = this.state.stats.counters;
       c.added = (c.added ?? 0) + 1;
     }
+    // known by id at once, also before it joins the array: its parents bond with it in this same tick, and a
+    // child that getAgent() could not find looked dead, so its link was the first to go from a full list
+    this.agentById.set(agent.id, agent);
     if (this.stepping && !this.intervening) this.pendingBirths.push(agent);
-    else {
-      this.state.agents.push(agent);
-      this.agentById.set(agent.id, agent);
-    }
+    else this.state.agents.push(agent);
   }
 
   /** Kill an agent (idempotent). It is removed from the world at the end of the tick. */
