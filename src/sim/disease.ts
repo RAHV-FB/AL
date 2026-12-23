@@ -287,12 +287,12 @@ export function recover(sim: Simulation, a: Agent): void {
   endInfection(sim, a, DISEASE.immuneMin + sim.rng.next() * (DISEASE.immuneMax - DISEASE.immuneMin));
 }
 
-function endInfection(sim: Simulation, a: Agent, immuneTicks: number): void {
+function endInfection(sim: Simulation, a: Agent, immuneTicks: number, byItself = true): void {
   a.infection = 0;
   a.virulence = 0;
   a.diseaseHp = undefined;
   a.immuneTicks = Math.round(immuneTicks);
-  pushHistory(sim, a, 'Recovered from illness (immune for a while)');
+  if (byItself) pushHistory(sim, a, 'Recovered from illness (immune for a while)');
   const c = sim.state.stats.counters;
   c.recoveries = (c.recoveries ?? 0) + 1;
   const ep = epidemicState(sim);
@@ -305,7 +305,7 @@ function endInfection(sim: Simulation, a: Agent, immuneTicks: number): void {
  */
 export function cure(sim: Simulation, a: Agent): boolean {
   if (!(a.infection > 0)) return false;
-  endInfection(sim, a, (DISEASE.immuneMin + DISEASE.immuneMax) / 2);
+  endInfection(sim, a, (DISEASE.immuneMin + DISEASE.immuneMax) / 2, false); // the life log says it with the healing
   return true;
 }
 
