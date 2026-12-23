@@ -2437,19 +2437,20 @@ export class App {
     this.el.help.classList.toggle('show', show);
     if (!show) return;
     modal.scrollTop = 0; // it opens at its title, where the focus goes, however far down it was read last time
+    modal.querySelector('.help-wait')!.textContent = ''; // (said last time)
     this.helpFocus.opened(modal.querySelector<HTMLElement>('.modal-head button'));
     if (part === 'keys') modal.querySelector('.help-controls')?.scrollIntoView();
   }
 
-  /** From Help: the four first things to try, again (on the start screen: as soon as a world runs). */
-  private showFour(): void {
-    this.showHelp(false);
-    if (this.startOpen) this.confirm('The four things to try wait on the map. Start an experiment.', { timeout: 6000 });
-    else if (mediaMatches(COMPACT_QUERY)) {
+  /** From Help: the four first things to try, again. On the start screen they wait for a world, and Help says so. */
+  private showFour(): string {
+    if (!this.startOpen) this.showHelp(false);
+    if (!this.startOpen && mediaMatches(COMPACT_QUERY)) {
       this.showSettings(false);
       this.showSide(false); // the map needs the room
     }
     this.welcome.open(true);
+    return this.startOpen ? 'They open on the map once you start an experiment.' : '';
   }
 
   // ============================================================== where keyboard focus goes

@@ -90,3 +90,9 @@
 .hint-box.flat .wl-say::before { display: none; }
 .hint-box.flat .wl-steps { grid-template-columns: repeat(4, 46px); }
 .hint-box.flat .wl-x { top: calc(50% - 22px); }
+
+/* its line in Help reads like the text around it, underlined; the finger's room reaches over the lines above and below */
+.help-list .help-four { font-size: inherit; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+@media (pointer: coarse) {
+  .help-list .help-four { margin-block: -11px; }
+}
