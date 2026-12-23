@@ -5218,7 +5218,7 @@ try {
       assert(hit.pop < before.pop, `the meteor killed nobody (${before.pop} -> ${hit.pop})`);
       assert(!hit.off && hit.label === 'Undo: meteor', `button "${hit.label}", disabled ${hit.off}`);
       // (that a whole tribe has died out by it is news of its own, and may be said)
-      assert(!/meteor|^You /i.test(hit.notice) && (await page.locator('.undo-btn.fresh').count()) === 1, `notice "${hit.notice}" over the map, or the Undo button is not lit`);
+      assert(!/^(Your? |Meteor)/.test(hit.notice) && (await page.locator('.undo-btn.fresh').count()) === 1, `notice "${hit.notice}" over the map, or the Undo button is not lit`);
       await page.locator('.undo-btn').click();
       await frames(3);
       const back = await look();
