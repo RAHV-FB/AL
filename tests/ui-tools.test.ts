@@ -4,7 +4,8 @@
  * control is covered in the browser by scripts/ui-audit.mjs.
  */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, METEOR_MAX_RADIUS, Painter, TOOLS, brushIntervention, effectiveRadius, readyText, toolById, type ToolSettings } from '../src/ui/tools';
+import { DEFAULT_SETTINGS, METEOR_MAX_RADIUS, Painter, TOOLS, brushIntervention, effectiveRadius, reachesWorld, readyText, toolById, type ToolId, type ToolSettings } from '../src/ui/tools';
+import { toolSummary } from '../src/ui/controls';
 import { Outcome } from '../src/ui/outcome';
 import { actionLabel } from '../src/ui/history';
 import { SCENARIOS } from '../src/sim/presets';
@@ -47,6 +48,20 @@ describe('brush tools: preview radius equals the applied radius', () => {
   });
 });
 
+describe('the folded line of the tool options', () => {
+  const line = (id: ToolId, settings: Partial<ToolSettings> = {}) =>
+    toolSummary({ tool: toolById(id), settings: { ...DEFAULT_SETTINGS, ...settings }, designer: { count: 20 }, sim: { state: { world: { tileSize: 8 } } } } as unknown as Parameters<typeof toolSummary>[0]);
+
+  it('says in a few words what the next click on the map will do', () => {
+    expect(line('disaster', { disaster: 'drought', radius: 120 })).toBe('Drought, 30 tiles');
+    expect(line('disaster', { disaster: 'meteor', radius: 300 })).toBe('Meteor, 30 tiles'); // the size it really has
+    expect(line('terrain', { terrain: 7, radius: 4 })).toBe('Wall, 1 tile');
+    expect(line('spawn')).toBe('20 creatures');
+    expect(line('addFood', { radius: 40 })).toBe('10 tiles wide');
+    expect(line('bless')).toBe('Click a creature');
+  });
+});
+
 describe('Painter', () => {
   it('fills a fast stroke with stamps no further apart than half the radius', () => {
     const pts: [number, number][] = [];
@@ -69,6 +84,59 @@ describe('Painter', () => {
       if (airbrush) expect(n).toBeGreaterThanOrEqual(3);
       else expect(n).toBe(1);
     }
+  });
+
+  it('a finger paints nothing until the stroke goes, and then from where it landed', () => {
+    const pts: [number, number, number][] = [];
+    const p = new Painter((x, y, s) => pts.push([x, y, s]), 1);
+    p.press(10, 20);
+    p.move(14, 20, 8, 100, true, true);
+    p.hold(8, 900, true);
+    expect(pts).toEqual([]);
+    p.go(120);
+    p.go(130); // only once
+    p.move(30, 20, 8, 200, false);
+    p.end(30, 20, 8, 210);
+    expect(pts[0]).toEqual([10, 20, 1]);
+    expect(pts.length).toBeGreaterThan(3);
+    expect(new Set(pts.map((q) => q[2])).size).toBe(1);
+  });
+
+  it('a press that turns into a pinch leaves nothing behind', () => {
+    let n = 0;
+    const p = new Painter(() => n++);
+    p.press(10, 20);
+    p.end();
+    p.go(500);
+    p.move(90, 20, 8, 600, true);
+    expect(n).toBe(0);
+    expect(p.painting).toBe(false);
+  });
+
+  it('rests while the pointer is off the map and goes on, as the same stroke, where it comes back', () => {
+    const pts: [number, number, number][] = [];
+    const p = new Painter((x, y, s) => pts.push([x, y, s]));
+    p.begin(0, 0, 0);
+    p.move(20, 0, 10, 50, false, true); // the edge
+    p.leave();
+    const before = pts.length;
+    p.move(400, 0, 10, 100, true);
+    p.hold(10, 900, true);
+    expect(pts.length).toBe(before);
+    p.enter(20, 300, 1000);
+    p.move(0, 300, 10, 1100, false);
+    p.end(0, 300, 10, 1110);
+    const after = pts.slice(before);
+    expect(after[0].slice(0, 2)).toEqual([20, 300]);
+    expect(after.every((q) => q[1] === 300)).toBe(true); // no paint between the two edges
+    expect(new Set(pts.map((q) => q[2])).size).toBe(1);
+  });
+
+  it('knows when the circle lies wholly beside the world', () => {
+    expect(reachesWorld(-10, 50, 20, 100, 80)).toBe(true);
+    expect(reachesWorld(-30, 50, 20, 100, 80)).toBe(false);
+    expect(reachesWorld(50, 101, 20, 100, 80)).toBe(false);
+    expect(reachesWorld(50, 40, 20, 100, 80)).toBe(true);
   });
 });
 
@@ -154,6 +222,23 @@ describe('what an action did, in one sentence', () => {
     expect(o.short).toBe(true);
     expect(o.text(sim)).toBe(`Added 5 of 20 creatures: the population cap of ${sim.config.maxAgents} is reached. Raise it under Settings, More settings.`);
     expect(act(sim, { kind: 'paintTerrain', x: t.homeX, y: t.homeY, radius: 20, terrain: TERRAIN.Wall }).text(sim)).toMatch(/^Painted \d+ tiles of wall\.$/);
+  });
+
+  it('knows what the map shows by itself, so that a notice need not cover the place', () => {
+    const sim = world();
+    const t = sim.state.tribes[0];
+    const at = { x: t.homeX, y: t.homeY };
+    const dl = sim.config.dayLength;
+    const spawn = (count: number): Intervention => ({ kind: 'spawn', ...at, radius: 40, count, tribe: 'none' });
+    expect(act(sim, { kind: 'disaster', disaster: 'meteor', ...at, radius: 60, intensity: 1, duration: 1 }).plain).toBe(true);
+    expect(act(sim, { kind: 'disaster', disaster: 'drought', ...at, radius: 60, intensity: 1, duration: dl }).plain).toBe(true);
+    expect(act(sim, { kind: 'disaster', disaster: 'drought', x: 0, y: 0, radius: 0, intensity: 1, duration: dl }).plain).toBe(false); // the whole map: no one place
+    expect(act(sim, { kind: 'disaster', disaster: 'plague', x: 4, y: 4, radius: 8, intensity: 1, duration: dl }).plain).toBe(false); // nobody caught it
+    expect(act(sim, spawn(5)).plain).toBe(true);
+    act(sim, { kind: 'setConfig', patch: { maxAgents: sim.population + 2 } });
+    expect(act(sim, spawn(5)).plain).toBe(false); // only some were added
+    expect(act(sim, { kind: 'fertilize', ...at, radius: 40, amount: 0.2 }).plain).toBe(false);
+    expect(act(sim, { kind: 'remove', x: 4, y: 4, radius: 8 }).plain).toBe(false); // nothing happened
   });
 
   it('an action taken between ticks gives the same world as one applied by the next tick', () => {
