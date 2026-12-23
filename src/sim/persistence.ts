@@ -203,6 +203,9 @@ class Repairs {
 }
 
 /** Number in [min,max]; NaN / non-numbers → def, out of range → clamped. Identity on valid values (incl. -0). */
+/** What a number above `max` becomes. A counter (they all end at BIG) goes on counting, so it is left room to grow before the next save. */
+const cut = (max: number): number => (max === BIG ? BIG / 2 : max);
+
 function num(r: Repairs, field: string, v: unknown, def: number, min = -BIG, max = BIG): number {
   if (typeof v !== 'number' || v !== v) {
     r.fix(field);
@@ -214,7 +217,7 @@ function num(r: Repairs, field: string, v: unknown, def: number, min = -BIG, max
   }
   if (v > max) {
     r.fix(field);
-    return max;
+    return cut(max);
   }
   return v;
 }
@@ -225,7 +228,7 @@ function int(r: Repairs, field: string, v: unknown, def: number, min: number, ma
     r.fix(field);
     return def;
   }
-  const i = clamp(Math.round(v), min, max);
+  const i = v > max ? cut(max) : clamp(Math.round(v), min, max);
   if (i !== v) r.fix(field);
   return i;
 }
@@ -307,7 +310,7 @@ const KNOWN = {
   record: new Set(['tick', 'intervention', 'note', 'repeat']),
   diplomacy: new Set(['wars', 'alliances', 'feuds', 'rivals']),
   epidemic: new Set(['fresh', 'active', 'pandemic', 'deaths', 'peak', 'cases', 'recovered', 'told', 'spread', 'outbreak']),
-  told: new Set(['kids', 'kills', 'blood', 'hunger', 'ill', 'age', 'line', 'met', 'high', 'starved', 'famine']),
+  told: new Set(['kids', 'kills', 'blood', 'hunger', 'ill', 'age', 'line', 'gen', 'met', 'high', 'starved', 'famine']),
   stroke: new Set(['stroke', 'kind', 'event', 'sums', 'tiles']),
 };
 
@@ -856,8 +859,8 @@ function sanitizeWorld(raw: unknown, r: Repairs): WorldState {
   raw.elevation = elevation;
   raw.climateMod = climateMod;
   raw.territory = territory; // values checked once tribe ids are known
-  raw.terrainVersion = int(r, 'world.terrainVersion', raw.terrainVersion ?? 0, 0, 0, Number.MAX_SAFE_INTEGER);
-  raw.navVersion = int(r, 'world.navVersion', raw.navVersion ?? 0, 0, 0, Number.MAX_SAFE_INTEGER);
+  raw.terrainVersion = int(r, 'world.terrainVersion', raw.terrainVersion ?? 0, 0, 0, BIG);
+  raw.navVersion = int(r, 'world.navVersion', raw.navVersion ?? 0, 0, 0, BIG);
   checkExtras(r, 'world', raw, KNOWN.world);
   return raw as unknown as WorldState;
 }
@@ -1696,7 +1699,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
   } else if (raw.startConfig !== undefined) r.fix('startConfig');
   // optional: how many log entries were dropped at the cap (replays are inexact once it is non-zero)
   const dropped = raw.interventionLogDropped;
-  if (dropped !== undefined) state.interventionLogDropped = int(r, 'interventionLogDropped', dropped, 0, 0, Number.MAX_SAFE_INTEGER);
+  if (dropped !== undefined) state.interventionLogDropped = int(r, 'interventionLogDropped', dropped, 0, 0, BIG);
   const trimmed = (Array.isArray(raw.interventionLog) ? raw.interventionLog.length : 0) - LIMITS.interventionLog;
   if (trimmed > 0) state.interventionLogDropped = (state.interventionLogDropped ?? 0) + trimmed;
   // optional: a "restart & replay" in progress and interventions enqueued but not yet applied
@@ -1738,11 +1741,11 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
         fresh: flag('fresh'),
         active: flag('active'),
         pandemic: flag('pandemic'),
-        deaths: int(r, 'epidemic.deaths', e.deaths, 0, 0, Number.MAX_SAFE_INTEGER),
-        peak: int(r, 'epidemic.peak', e.peak, 0, 0, Number.MAX_SAFE_INTEGER),
-        ...(e.cases === undefined ? {} : { cases: int(r, 'epidemic.cases', e.cases, 0, 0, Number.MAX_SAFE_INTEGER) }),
-        ...(e.recovered === undefined ? {} : { recovered: int(r, 'epidemic.recovered', e.recovered, 0, 0, Number.MAX_SAFE_INTEGER) }),
-        ...(e.told === undefined ? {} : { told: int(r, 'epidemic.told', e.told, 0, 0, Number.MAX_SAFE_INTEGER) }),
+        deaths: int(r, 'epidemic.deaths', e.deaths, 0, 0, BIG),
+        peak: int(r, 'epidemic.peak', e.peak, 0, 0, BIG),
+        ...(e.cases === undefined ? {} : { cases: int(r, 'epidemic.cases', e.cases, 0, 0, BIG) }),
+        ...(e.recovered === undefined ? {} : { recovered: int(r, 'epidemic.recovered', e.recovered, 0, 0, BIG) }),
+        ...(e.told === undefined ? {} : { told: int(r, 'epidemic.told', e.told, 0, 0, BIG) }),
       };
       // a save made before `told` existed had already logged that the epidemic spreads
       if (e.spread !== undefined ? flag('spread') : e.told === undefined && state.epidemic.active) state.epidemic.spread = true;
@@ -1756,7 +1759,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
   if (raw.told !== undefined) {
     const t = raw.told;
     if (isObj(t)) {
-      const whole = (o: Obj, k: string, fallback = 0): number => int(r, `told.${k}`, o[k], fallback, 0, Number.MAX_SAFE_INTEGER);
+      const whole = (o: Obj, k: string, fallback = 0): number => int(r, `told.${k}`, o[k], fallback, 0, BIG);
       const high: NonNullable<SimState['told']>['high'] = {};
       for (const [k, v] of Object.entries(isObj(t.high) ? t.high : (r.fix('told.high'), {}))) {
         if (refs.tribeIds.has(Number(k)) && Array.isArray(v) && v.length === 3 && v.every((n) => isInt(n) && n >= 0) && v[2] <= tick) high[Number(k)] = [v[0], v[1], v[2]];
@@ -1770,6 +1773,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
         ...(t.ill === undefined ? {} : { ill: bool(r, 'told.ill', t.ill, true) }),
         age: whole(t, 'age'),
         line: whole(t, 'line'),
+        ...(t.gen === undefined ? {} : { gen: whole(t, 'gen') }),
         met: list(r, 'told.met', t.met, MAX_TRIBES_HARD, true, (id) => (isInt(id) && id >= 1 && id < refs.nextTribeId ? id : null)) as unknown as number[],
         high,
         starved: num(r, 'told.starved', t.starved, 0, 0, BIG),

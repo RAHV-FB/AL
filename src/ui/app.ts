@@ -2065,10 +2065,19 @@ export class App {
     this.perfDirty = true;
     const text = why.slice(0, 2).map((m) => m.text).join(' ');
     const at = why.find((m) => m.agentId !== undefined || m.x !== undefined);
-    const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : at && { label: 'Take me there', run: () => this.showMoment(at) };
+    const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : at && this.wayOn(at);
     this.stopped = { text: `Paused. ${text}`, go, at: this.sim.tick - 1 };
     this.updateTransport();
     this.speaker.say(`Paused. ${text}${isCoarsePointer() ? '' : ' Space goes on.'}`);
+  }
+
+  /** The button on that label: to the place or the creature; after the death of a favorite on to a living child, as its notice offers. */
+  private wayOn(m: Moment): { label: string; run: () => void } {
+    const id = m.agentId;
+    if (id === undefined || this.sim.getAgent(id)) return { label: 'Take me there', run: () => this.showMoment(m) };
+    const heir = creatureStory(this.sim, id)?.heir;
+    if (heir) return { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) };
+    return { label: 'Read its story', run: () => { this.revealSide(); this.showMoment(m); } };
   }
 
   private showMoment(m: Moment): void {
@@ -2589,6 +2598,7 @@ export class App {
     const oldFit = Math.min(ow / sim.worldW, oh / sim.worldH);
     const whole = ow > 1 && oh > 1 && cam.targetZoom <= oldFit * 1.05;
     this.renderer.resize();
+    cam.setWorld(sim.worldW, sim.worldH); // how far out one can zoom belongs to the size of the window
     cam.x = cx;
     cam.y = cy;
     const nw = cam.viewW;
@@ -2615,6 +2625,7 @@ export class App {
     const apply = (): void => {
       const show = mq.matches ? false : store.get('hideSide') !== '1';
       this.root.classList.toggle('no-side', !show);
+      if (!show) this.sheet.setFull(false); // (as closing it does: it comes up over half of the map next time)
       this.markSide();
       this.relayout();
     };
@@ -3611,7 +3622,9 @@ export class App {
 
   private renderSafe(now: number): void {
     const sp = SPEEDS[this.speedIdx];
-    this.view.steadyLight = this.reduceMotion || sp === 0 || sp > NIGHT_MAX_SPEED;
+    const fast = sp === 0 || sp > NIGHT_MAX_SPEED;
+    this.view.steadyLight = this.reduceMotion || fast;
+    this.view.daysFlyBy = fast && this.running;
     this.camera.free = this.startOpen;
     try {
       if (this.startOpen) {
@@ -3884,7 +3897,9 @@ export class App {
     this.view.covers = this.mapCovers();
     // a legend taller than the room kept for it (a future renderer change) lays the panel out again
     const tall = !!rect && !!leg && leg.visible && leg.y < rect.y - LEGEND_ZONE ? Math.round(leg.y) : 0;
-    const key = rect ? `${rect.visible}|${Math.round(rect.x)}|${Math.round(rect.y)}|${Math.round(rect.w)}|${Math.round(rect.h)}|${vw}|${vh}|${ties}|${tall}|${strip}` : `none|${vw}|${vh}|${strip}`;
+    const data = this.renderer.legendRect; // of the data layer
+    const layer = data.visible ? `${Math.round(data.x)},${data.h}` : '';
+    const key = rect ? `${rect.visible}|${Math.round(rect.x)}|${Math.round(rect.y)}|${Math.round(rect.w)}|${Math.round(rect.h)}|${vw}|${vh}|${ties}|${tall}|${strip}|${layer}` : `none|${vw}|${vh}|${strip}|${layer}`;
     if (key === this.hudKey) return;
     this.hudKey = key;
     const onLeft = !!rect && rect.visible && rect.x < vw / 2;
@@ -3908,22 +3923,32 @@ export class App {
     const bottom = above ? Math.round(vh - rect!.y + 12) : 14;
     // ... and right of a tool rail that reaches down to it (or would to a longer sentence: its buttons keep their place)
     const hintH = this.el.hint.offsetHeight;
-    if (!folded && hintH > 0 && rail.offsetTop + rail.offsetHeight > vh - bottom - Math.max(hintH, 190)) left = Math.max(left, rail.offsetLeft + rail.offsetWidth + 8);
+    if (!folded && rail.offsetTop + rail.offsetHeight > vh - bottom - Math.max(hintH, 190)) left = Math.max(left, rail.offsetLeft + rail.offsetWidth + 8);
     this.el.hint.style.left = `${left}px`;
     this.el.hint.style.bottom = above ? `${bottom}px` : '';
-    const hintW = Math.round(vw - left - zoomW - 4);
+    const all = Math.round(vw - left - zoomW - 4);
+    // the legend of a data layer stands in the corner at the right, and the hint ends before it. Where that leaves too
+    // little for one row of its buttons (a small window), the legend stands above the hint instead; and where it would
+    // then stand in the middle of the map or under the buttons at the top (a phone), the hint waits
+    const beside = data.visible ? Math.round(data.x) - 12 - left : all;
+    const lift = beside < Math.min(all, 380);
+    const hintW = lift ? all : Math.min(all, beside);
+    const waits = lift && data.h > (vh < 360 ? vh - 174 : data.x < vw / 2 + 30 ? vh / 2 - 250 : Infinity);
     this.el.hint.style.maxWidth = `${Math.max(160, Math.min(580, hintW))}px`;
     // short words on its buttons where the full ones do not fit; on a low map with some width (a phone on its side)
     // the buttons stand beside the sentence, not under it
     const flat = vh < 360 && hintW >= 420;
     // a map too small for it (a phone with the side panel open) goes without: it would cover whom it talks about
-    this.el.hint.classList.toggle('squeezed', hintW < 220 || (vh < 360 && !flat));
+    this.el.hint.classList.toggle('squeezed', hintW < 220 || (vh < 360 && !flat) || waits);
     this.el.hint.classList.toggle('flat', flat);
     this.el.hint.classList.toggle('narrow', flat || hintW < 500);
     this.el.hint.classList.toggle('stack', flat || (hintW < 500 && (hintW < 370 || isCoarsePointer())));
-    this.hintArea = { x0: left, x1: hintH > 0 ? left + this.el.hint.offsetWidth : 0, y: vh - bottom - hintH };
+    const high = this.el.hint.offsetHeight; // in the form it has now
+    this.hintArea = { x0: left, x1: high > 0 ? left + this.el.hint.offsetWidth : 0, y: vh - bottom - high };
+    // (it does not come down again with a shorter sentence: that would be a constant up and down)
+    this.view.insets!.legend = lift && high > 0 ? Math.max(this.view.insets!.legend ?? 0, bottom + high) : 0;
     // notices sit above it
-    this.stage.style.setProperty('--hint-top', `${hintH > 0 ? bottom + hintH + 10 : 18}px`);
+    this.stage.style.setProperty('--hint-top', `${high > 0 ? bottom + high + 10 : 18}px`);
     // the options panel stops above the minimap and the connections legend drawn just above it
     // (read from the style sheet: the panel is often hidden here, with no layout of its own)
     const panel = this.toolPanel.el;

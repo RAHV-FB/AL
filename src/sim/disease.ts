@@ -190,7 +190,7 @@ function trackEpidemic(sim: Simulation, st: EpidemicState, infected: number): vo
   if (infected > st.peak) st.peak = infected;
   if (infected > threshold) st.active = true;
   if (st.active && !st.pandemic) {
-    const pop = sim.state.agents.length;
+    const pop = sim.population; // (the list still holds those who died in this tick)
     if (infected > Math.max(50, 0.25 * pop)) {
       st.pandemic = st.spread = true;
       const pct = pop > 0 ? Math.round((100 * infected) / pop) : 100;

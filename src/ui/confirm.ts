@@ -19,19 +19,22 @@ export interface ConfirmOpts {
 
 export type ConfirmChoice = 'ok' | 'alt' | 'cancel';
 
-let open = false;
+/** Takes the question on screen away as if its safe button had been pressed (null: none is asked). */
+let dismiss: (() => void) | null = null;
 
 /** True while a confirmation is on screen. */
 export function confirmOpen(): boolean {
-  return open;
+  return dismiss !== null;
 }
 
 /**
  * Ask a question in a modal dialog and resolve with the choice. Focus starts on the safe button (see `focus`), Tab
  * stays inside the dialog, Esc cancels, and no other keyboard shortcut reaches the app meanwhile.
- * Focus returns to where it was when the dialog closes.
+ * Focus returns to where it was when the dialog closes. One question at a time: a newer one takes the place of the one
+ * on screen, which changes nothing then (two links in a row, say: the first is out of date).
  */
 export function askConfirm(o: ConfirmOpts): Promise<ConfirmChoice> {
+  dismiss?.();
   return new Promise((resolve) => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const btn = (label: string, cls: string, choice: ConfirmChoice) => h('button', { type: 'button', class: `btn ${cls}`, onclick: () => done(choice) }, label);
@@ -74,13 +77,13 @@ export function askConfirm(o: ConfirmOpts): Promise<ConfirmChoice> {
     function done(choice: ConfirmChoice): void {
       if (settled) return;
       settled = true;
-      open = false;
+      dismiss = null;
       window.removeEventListener('keydown', onKey, true);
       back.remove();
       if (before && before.isConnected) before.focus();
       resolve(choice);
     }
-    open = true;
+    dismiss = () => done('cancel');
     window.addEventListener('keydown', onKey, true);
     document.body.append(back);
     (o.focus === 'ok' ? ok : cancel).focus();

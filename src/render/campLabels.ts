@@ -65,7 +65,7 @@ export class CampLabels {
   /** Camps and names drawn last frame, for clicks on them. */
   readonly spots: TribeSpot[] = [];
   private order: Tribe[] = [];
-  private houses: number[] = [];
+  readonly houses: number[] = [];
   private widths = new Map<string, number>();
   /** Place each tribe's name had last frame: names stay where they are while the zoom stands still. */
   private places = new Map<number, number>();
