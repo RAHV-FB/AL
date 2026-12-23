@@ -19,7 +19,7 @@
  * is deterministic and needs nothing extra persisted.
  */
 import type { Simulation } from './simulation';
-import { SEASON_NAMES, TERRAIN_INFO } from './constants';
+import { TERRAIN_INFO } from './constants';
 import { cos, pow } from './math';
 import { TERRAIN_COUNT, type EnvState, type SimConfig, type TerrainType } from './types';
 
@@ -95,7 +95,8 @@ const OVERFILL_KEEP = pow(1 - OVERFILL_DECAY, RESOURCE_STAGGER);
 // Per-terrain lookups (256 entries so corrupt terrain bytes read as barren instead of crashing).
 const MAX_FOOD = new Float64Array(256);
 const REGEN = new Float64Array(256);
-const PASSABLE = new Uint8Array(256);
+/** 1 for ground that can be walked on, by terrain. */
+export const PASSABLE = new Uint8Array(256);
 for (let t = 0; t < TERRAIN_COUNT; t++) {
   const info = TERRAIN_INFO[t as TerrainType];
   if (!info) continue;
@@ -223,11 +224,6 @@ export function updateEnvironment(sim: Simulation): void {
   const ev = SEASON_EVENTS[env.season];
   if (config.seasons) sim.log('environment', ev.severity, year + ev.text);
   else if (year) sim.log('environment', 'info', year.trim());
-}
-
-/** Display name of the current season ("Spring" … "Winter"). */
-export function seasonName(env: EnvState): string {
-  return SEASON_NAMES[env.season] ?? SEASON_NAMES[0];
 }
 
 // ------------------------------------------------------------------ resources
@@ -468,6 +464,7 @@ export function findFood(sim: Simulation, x: number, y: number, radius: number):
   const inv = 2 / r;
   let best = 0;
   let bestIdx = -1;
+  let cut = 0;
   for (let a = 0; a <= span; a++) {
     const ty = cy + OFFS[a];
     if (ty < 0 || ty >= H) continue;
@@ -484,10 +481,14 @@ export function findFood(sim: Simulation, x: number, y: number, radius: number):
       const idx = row + tx;
       const f = food[idx];
       if (!(f >= MIN_FORAGE_FOOD) || f <= best || !PASSABLE[terr[idx]]) continue; // the score is never above f
+      // too far off for what it holds: score > best means f - best > best * inv * distance (squared, and with room for rounding)
+      const more = f - best;
+      if (more * more < cut * d2) continue;
       const score = f / (1 + Math.sqrt(d2) * inv);
       if (score > best) {
         best = score;
         bestIdx = idx;
+        cut = 0.999999 * (best * inv) * (best * inv);
       }
     }
   }
@@ -523,22 +524,6 @@ export function totalFood(sim: Simulation): number {
     if (v > 0) sum += v;
   }
   return sum;
-}
-
-/** Mean soil fertility over tiles whose terrain can hold food (excludes deep water / walls). */
-export function averageFertility(sim: Simulation): number {
-  const w = sim.state.world;
-  const t = w.terrain;
-  const fe = w.fertility;
-  let sum = 0;
-  let count = 0;
-  for (let i = 0; i < t.length; i++) {
-    if (MAX_FOOD[t[i]] <= 0) continue;
-    const v = fe[i];
-    if (v > 0) sum += v;
-    count++;
-  }
-  return count ? sum / count : 0;
 }
 
 /** Peak of the per-tile regrowth curve REGROWTH_RATE·(f + ROOT_RESERVE·cap)·(1 − f/cap), in units of REGROWTH_RATE·cap. */

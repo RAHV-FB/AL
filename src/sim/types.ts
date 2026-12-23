@@ -225,8 +225,8 @@ export interface Agent {
    *   arrives, finds lush land or is fed.
    * - kind 'raid': the agent heads for the camp of tribe `tribe` (x,y follow the camp), crossing fords on its route
    *   and sleeping where it stops at night. Out to an enemy camp it plunders the stockpile; once loaded, hurt, the
-   *   war over or the store empty it turns for home, and `tribe` becomes its own tribe (brain.raidLeg tells the
-   *   two legs apart). The way home ends near camp.
+   *   war over or the store empty it turns for home, and `tribe` becomes its own tribe (this is how the two legs
+   *   are told apart). The way home ends near camp.
    * Saves made before `kind` existed hold migrations only (kind and tribe absent).
    */
   trek?: { x: number; y: number; until: number; kind?: 'migrate' | 'raid'; tribe?: TribeId };
@@ -762,6 +762,8 @@ export interface ToldState {
   age: number;
   /** Most living descendants of a creature whose death was told. */
   line: number;
+  /** Highest generation told (10, 20, ...); absent before the first one, and in older saves. */
+  gen?: number;
   /** Peoples (the first tribe of each family of tribes) that have met another people. */
   met: TribeId[];
   /** For each living tribe: its largest size since its last fall was told, how many creatures lived then, and when. */

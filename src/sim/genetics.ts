@@ -35,7 +35,7 @@ import type { Simulation } from './simulation';
 import { LIMITS } from './constants';
 import { GENE_COUNT, GENES, G, NONE, type Agent, type GenomeTemplate, type Traits } from './types';
 import { addHistory, createAgent, isAdult } from './lifecycle';
-import { tellChildren } from './beats';
+import { tellChildren, toldOf } from './beats';
 import { adjustRelationship } from './social';
 import { localFoodFraction } from './ecology';
 import { cos, sin } from './math';
@@ -267,8 +267,10 @@ export function reproCooldownFor(t: Traits, reproductionRate: number): number {
 
 /** Parent/child or (half-)siblings, from the parents arrays. */
 export function areCloseKin(a: Agent, b: Agent): boolean {
-  const [a0, a1] = a.parents;
-  const [b0, b1] = b.parents;
+  const a0 = a.parents[0];
+  const a1 = a.parents[1];
+  const b0 = b.parents[0];
+  const b1 = b.parents[1];
   if (a0 === b.id || a1 === b.id || b0 === a.id || b1 === a.id) return true;
   if (a0 !== NONE && (a0 === b0 || a0 === b1)) return true;
   if (a1 !== NONE && (a1 === b0 || a1 === b1)) return true;
@@ -324,9 +326,10 @@ function birthPosition(sim: Simulation, a: Agent, b: Agent): { x: number; y: num
   return { x: b.x, y: b.y };
 }
 
-/** Highest generation in the lineage registry (includes every living agent). */
+/** Highest generation there has been: told, sampled, or in the lineage registry (which lets go of old records). */
 function maxGenerationOnRecord(sim: Simulation): number {
-  let m = 0;
+  let m = toldOf(sim).gen ?? 0;
+  for (const e of sim.state.stats.samples) if (e.maxGeneration > m) m = e.maxGeneration;
   for (const rec of sim.state.lineage) if (rec.generation > m) m = rec.generation;
   for (const ag of sim.state.agents) if (ag.generation > m) m = ag.generation;
   return m;
@@ -396,6 +399,7 @@ export function reproduce(sim: Simulation, a: Agent, b: Agent): Agent | null {
   addHistory(sim, child, `Born to ${a.name} and ${b.name} (generation ${generation})`);
 
   if (isMilestone) {
+    toldOf(sim).gen = generation;
     sim.log('evolution', 'good', `Generation ${generation} reached with the birth of ${child.name}, child of ${a.name} and ${b.name}.`, {
       x: child.x,
       y: child.y,
