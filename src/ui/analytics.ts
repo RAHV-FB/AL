@@ -34,6 +34,8 @@ import { SOCIAL_TUNING } from '../sim/social';
 import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc, formatNum, formatPct } from './charts';
 import { GENE_WORDS, describeEvolution } from './evolution';
 import { buildExportBar } from './export';
+import { createMarkList, renderMarkKey, type EventMark } from './marklist';
+import { collectMarks, shortText } from './marks';
 
 export interface AnalyticsPanel {
   /** Refresh from the simulation (called a few times a second by the app; cheap when nothing changed). */
@@ -587,7 +589,7 @@ function renderLegend(el: HTMLElement, items: { name: string; color: string; val
  * `windowTicks`: early in a run it reaches back before the start, when nothing was counted, so the first
  * births are not extrapolated into a spike (37 births in the first 60 ticks used to read as 370 a day).
  */
-export function rollingRate(samples: StatsSample[], get: (s: StatsSample) => number, windowTicks: number, dayLen: number, interval: number): Float64Array {
+export function rollingRate(samples: StatsSample[], get: (s: StatsSample) => number, windowTicks: number, dayLen: number): Float64Array {
   const n = samples.length;
   const out = new Float64Array(n);
   let first = 0;
@@ -598,7 +600,8 @@ export function rollingRate(samples: StatsSample[], get: (s: StatsSample) => num
       sum -= get(samples[first]);
       first++;
     }
-    const startTick = first > 0 ? samples[first - 1].tick : samples[0].tick - interval;
+    // a row counts from the row before it, and the first from the start of the run (however much it covers)
+    const startTick = first > 0 ? samples[first - 1].tick : 0;
     out[i] = (sum / Math.max(1, windowTicks, samples[i].tick - startTick)) * dayLen;
   }
   return out;
@@ -745,6 +748,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   // --- population chart
   const popB = block('Population');
   const popChart = new LineChart(popB.body, { height: 120, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Population over time' });
+  // what happened (marks.ts), on the time axis of this and every other time chart, and its key
+  const markKey = h('p', 'an-mkey');
+  popB.body.append(markKey);
+  const markList = createMarkList(container, { when: (t) => (sim ? clockOfTick(sim, t) : ''), onShow: (x, y) => opts.onJump?.(x, y) });
   // data export (CSV of the history and the creatures, the open charts as a PNG): see export.ts
   popB.body.append(buildExportBar({ getSim: () => sim, charts: container, notify: (m) => opts.onNotify?.(m) }));
 
@@ -957,11 +964,13 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     [geneHeat, 'gene value (0 to 1)'],
     [roleChart, 'creatures'],
   ];
-  for (const [c, yLabel] of axes) c.setOptions({ yLabel, xTicks: dayTicks });
+  for (const [c, yLabel] of axes) c.setOptions({ yLabel, xTicks: dayTicks, lane: true, onMark: (m) => markList.show(c.el, m as EventMark[]) });
   geneHist.setOptions({ yLabel: 'creatures' });
 
   // ------------------------------------------------------------------ state
   let sim: Simulation | null = null;
+  /** Counts the simulations shown, so a chart never keeps the lines of the world before (part of every redraw key). */
+  let world = 0;
   let lastTick = -1;
   let lastAlive = -1;
   let lastKey = '';
@@ -1122,6 +1131,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   function update(s: Simulation, force = false): void {
     if (s !== sim) {
       sim = s;
+      world++;
+      markList.hide();
       force = true;
     }
     const tick = s.state.tick;
@@ -1141,18 +1152,26 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const all = st.samples;
     const n0 = all.length;
     const lastSample = all[n0 - 1];
-    const key = `${n0}|${lastSample ? lastSample.tick : -1}|${rangeIdx}|${s.config.maxAgents}`;
+    const key = `${world}|${n0}|${lastSample ? lastSample.tick : -1}|${rangeIdx}|${s.config.maxAgents}|${s.state.nextEventId}|${s.eventEdits}`;
     if (!force && key === lastKey) return;
     lastKey = key;
+
+    const { marks, logFrom } = collectMarks(s);
+    const onAxis: EventMark[] = marks.map((m) => {
+      const text = plainText(m.text);
+      return { pos: dayPosOfTick(s, m.tick), kind: m.kind, major: m.major, text: shortText(text), event: { ...m, text } };
+    });
+    for (const [c] of axes) c.setMarks(onAxis);
+    renderMarkKey(markKey, onAxis, logFrom === null ? '' : `Disasters, wars and illness are marked from day ${dayOfTick(s, logFrom)} on. Older entries are no longer kept.`);
 
     const dayLen = Math.max(1, s.config.dayLength || 600);
     const interval = Math.max(1, st.sampleInterval);
     seg.dataset.tip = n0 ? `${fmtInt(n0)} samples, one every ${interval} ticks` : 'No samples yet';
     // rates over the full history, then sliced to the selected range
     const halfDay = dayLen / 2;
-    const birthsAll = rollingRate(all, (x) => x.births, halfDay, dayLen, interval);
-    const deathsAll = rollingRate(all, (x) => x.deaths, halfDay, dayLen, interval);
-    const causeAll = DEATH_CAUSES.map((c) => rollingRate(all, (x) => x.deathsByCause[c] ?? 0, dayLen, dayLen, interval));
+    const birthsAll = rollingRate(all, (x) => x.births, halfDay, dayLen);
+    const deathsAll = rollingRate(all, (x) => x.deaths, halfDay, dayLen);
+    const causeAll = DEATH_CAUSES.map((c) => rollingRate(all, (x) => x.deathsByCause[c] ?? 0, dayLen, dayLen));
     const xAll = new Float64Array(n0);
     for (let i = 0; i < n0; i++) xAll[i] = dayPosOfTick(s, all[i].tick); // the clock's day numbering
 

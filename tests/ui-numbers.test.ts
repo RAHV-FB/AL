@@ -97,14 +97,14 @@ describe('chart rates and day axis', () => {
 
   it('does not extrapolate the first births of a run into a spike', () => {
     // 5 births on tick 0 and 32 in the next 30 ticks: 37 in a half-day window is 74 a day, not 370
-    const rate = rollingRate([sample(0, 5), sample(30, 32), sample(60, 0)], (s) => s.births, 300, 600, 30);
+    const rate = rollingRate([sample(0, 5), sample(30, 32), sample(60, 0)], (s) => s.births, 300, 600);
     expect(rate[1]).toBeCloseTo(74, 5);
     expect(rate[2]).toBeCloseTo(74, 5);
     // a steady flow reads the same once the window is full
     const steady = Array.from({ length: 40 }, (_, i) => sample(i * 30, 1));
-    const r = rollingRate(steady, (s) => s.births, 300, 600, 30);
+    const r = rollingRate(steady, (s) => s.births, 300, 600);
     expect(r[39]).toBeCloseTo(20, 5); // 1 birth per 30 ticks = 20 a day
-    expect(rollingRate([], (s) => s.births, 300, 600, 30).length).toBe(0);
+    expect(rollingRate([], (s) => s.births, 300, 600).length).toBe(0);
   });
 
   it('labels the x axis with clock days and hours, and hovers like the event log', () => {

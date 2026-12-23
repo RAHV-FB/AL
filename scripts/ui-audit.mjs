@@ -370,9 +370,9 @@ function watch(p, label) {
   p.on('requestfailed', (req) => pageErrors.push(`[${label}] request failed: ${req.url()} (${req.failure()?.errorText ?? '?'})`));
 }
 
-/** Open the app; `hash` such as '#run=eden&seed=12345' skips the start screen. */
-async function openPage(width, height, label, hash = '') {
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, acceptDownloads: true });
+/** Open the app; `hash` such as '#run=eden&seed=12345' skips the start screen, `device` adds context options (a touch screen). */
+async function openPage(width, height, label, hash = '', device = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, acceptDownloads: true, ...device });
   await ctx.addInitScript(instrumentPage);
   const p = await ctx.newPage();
   watch(p, label);
@@ -439,7 +439,8 @@ const tick = () => ev(() => window.app.sim.tick);
 const pop = () => ev(() => window.app.sim.state.agents.length);
 
 async function setRange(locator, value) {
-  if (await locator.isVisible()) await locator.scrollIntoViewIfNeeded();
+  // the options of a tool may fold away in between: the value is set either way
+  if (await locator.isVisible()) await locator.scrollIntoViewIfNeeded({ timeout: 1000 }).catch(() => {});
   await locator.evaluate((el, v) => {
     el.value = String(v);
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -459,6 +460,8 @@ const sliderVal = (scope, label) =>
     .locator('.ctl-val');
 const toggleCtl = (scope, label) => page.locator(`${scope} label.ctl-toggle`).filter({ has: page.locator('.ctl-label', { hasText: exact(label) }) });
 const chip = (scope, label) => page.locator(`${scope} .chip`).filter({ has: page.locator('.chip-label', { hasText: exact(label) }) });
+/** The options of a tool fold to one line while the mouse is on the map: open them to reach a setting. */
+const openTool = () => ev(() => window.app.toolPanel.fold(false));
 const toolBtn = (scope, label) => page.locator(`${scope} button`, { hasText: exact(label) });
 
 async function openDrawer() {
@@ -1032,11 +1035,75 @@ try {
       const b = await ev(() => window.app.tool.id);
       assert(a === 'addFood' && b === 'inspect', `${a} then ${b}`);
     });
-    await check('the close button of the options panel returns to Inspect', async () => {
+    const optionsNow = () =>
+      ev(() => {
+        const p = document.querySelector('.tool-panel');
+        const r = p.getBoundingClientRect();
+        const line = p.querySelector('.tp-head').innerText.replace(/\s+/g, ' ').trim();
+        return { tool: window.app.tool.id, shown: window.__ui.visible(p), body: window.__ui.visible(p.querySelector('.tp-body')), h: r.height, line, brush: !!window.app.view.brush };
+      });
+    await check('Done folds the options to one line and keeps the tool; the cross on that line goes back to Inspect', async () => {
       await page.keyboard.press('6');
+      await page.locator('.tool-panel .tp-fold', { hasText: 'Done' }).click();
+      const a = await optionsNow();
+      assert(a.tool === 'fertilize' && a.shown && !a.body && a.h < 60, `after Done ${JSON.stringify(a)}`);
       await page.locator('.tool-panel .tp-x').click();
-      const st = await ev(() => ({ tool: window.app.tool.id, shown: window.__ui.visible(document.querySelector('.tool-panel')) }));
-      assert(st.tool === 'inspect' && !st.shown, JSON.stringify(st));
+      const b = await optionsNow();
+      assert(b.tool === 'inspect' && !b.shown, `after the cross ${JSON.stringify(b)}`);
+      return a.line;
+    });
+    await check('the options fold while the mouse is on the map, so that they never hide the target, and open again under it', async () => {
+      await page.locator('.rail-btn').nth(7).click();
+      await chip('.tool-panel .rows.two', 'Drought').click();
+      const full = await optionsNow();
+      const c = await ev(() => window.__ui.canvasRect());
+      await page.mouse.move(c.x + c.w * 0.6, c.y + c.h * 0.6, { steps: 4 });
+      await sleep(500);
+      const map = await optionsNow();
+      const covered = await ev(({ w, h }) => {
+        const p = document.querySelector('.tool-panel').getBoundingClientRect();
+        return (p.width * p.height) / (w * h);
+      }, c);
+      const line = page.locator('.tool-panel .tp-title');
+      await line.hover();
+      await sleep(400);
+      const back = await optionsNow();
+      assert(full.body && !map.body && map.tool === 'disaster' && map.brush && back.body, `full ${JSON.stringify(full)}, on the map ${JSON.stringify(map)}, back ${JSON.stringify(back)}`);
+      assert(covered < 0.03, `the folded options cover ${(covered * 100).toFixed(1)}% of the map`);
+      assert(/^Disaster Drought, \d+ tiles? Options$/i.test(map.line), `the line says "${map.line}"`);
+      await page.keyboard.press('Escape');
+      return `${map.line}; ${(covered * 100).toFixed(1)}% of the map`;
+    });
+    await check('from the keyboard, Tab opens folded options and they stay open', async () => {
+      await page.locator('canvas.world').hover({ position: { x: 700, y: 500 } });
+      await page.keyboard.press('7');
+      const a = await optionsNow(); // picked by key with the mouse on the map: the aim comes first
+      await page.locator('.rail-btn').nth(8).focus();
+      await page.keyboard.press('Tab');
+      await page.mouse.move(900, 560); // a nudge of the mouse must not close what a keyboard user is in
+      await sleep(450);
+      const b = await optionsNow();
+      const focus = await ev(() => document.activeElement?.closest('.tool-panel') !== null);
+      await page.keyboard.press('Escape');
+      assert(!a.body && b.body && focus, `picked by key ${JSON.stringify(a)}, after Tab ${JSON.stringify(b)}, focus inside ${focus}`);
+    });
+    await check('changing the brush size shows its circle on the free part of the map', async () => {
+      await page.locator('.rail-btn').nth(3).click();
+      const s = slider('.tool-panel', 'Brush size');
+      const box = await s.boundingBox();
+      await page.mouse.click(box.x + box.width * 0.4, box.y + box.height / 2);
+      await frames(3);
+      const r = await ev(() => {
+        const b = window.app.view.brush;
+        const p = document.querySelector('.tool-panel').getBoundingClientRect();
+        const q = b && window.__ui.screenOf(b.x, b.y);
+        return { r: b?.radius, want: window.app.settings.radius, free: !!q && (q.x > p.right || q.y > p.bottom) };
+      });
+      await sleep(1700);
+      const later = await ev(() => !!window.app.view.brush);
+      await page.keyboard.press('Escape');
+      assert(r.r === r.want && r.free && !later, `${JSON.stringify(r)}, still shown later: ${later}`);
+      return `radius ${r.r}`;
     });
 
     await check('inspect: a click selects the agent under the cursor and opens the Creature tab', async () => {
@@ -1133,6 +1200,7 @@ try {
     await setRange(slider(designer, 'Group size'), 24);
     for (const [name, genes] of Object.entries(PRESETS)) {
       await check(`add agents: preset "${name}" sets the spawned genes`, async () => {
+        await openTool();
         await chip(`${designer} .presets`, name).click();
         assert((await chip(`${designer} .presets`, name).getAttribute('aria-checked')) === 'true', 'preset not marked');
         const r = await spawnAt(grass.x, grass.y + 30);
@@ -1145,6 +1213,7 @@ try {
     }
     await check('add agents: the Random preset rolls new gene means', async () => {
       const g0 = await ev(() => ({ ...window.app.designer.genes }));
+      await openTool();
       await chip(`${designer} .presets`, 'Random').click();
       const g1 = await ev(() => ({ ...window.app.designer.genes }));
       const changed = Object.keys(g0).filter((k) => Math.abs(g0[k] - g1[k]) > 1e-6).length;
@@ -1153,6 +1222,7 @@ try {
       approx(r.mean.speed, g1.speed, 0.08, 'mean speed');
     });
     await check('add agents: Customize genes opens the gene sliders', async () => {
+      await openTool();
       const before = await ev(() => window.__ui.sliderLabels('.tool-panel .designer'));
       const fold = page.locator(`${designer} details.fold`);
       if (!(await fold.evaluate((d) => d.open))) await page.locator(`${designer} details.fold > summary`).click();
@@ -1163,6 +1233,7 @@ try {
       return after.slice(1).join(', ');
     });
     await check('add agents: gene sliders change the spawned genes', async () => {
+      await openTool();
       await chip(`${designer} .presets`, 'Balanced').click();
       await setRange(slider(designer, 'Speed'), 0.12);
       await setRange(slider(designer, 'Immunity'), 0.9);
@@ -1203,6 +1274,7 @@ try {
       assert(a.c !== b.c && b.c.startsWith('rgb'), `swatch ${a.c} then ${b.c}`);
     });
     await check('add agents: "No tribe" spawns loners', async () => {
+      await openTool();
       await page.locator(`${designer} select`).selectOption('none');
       const r = await spawnAt(grass.x - 30, grass.y - 30);
       assert(r.n > 0 && r.tribeIds.length === 1 && r.tribeIds[0] === -1 && r.newTribes.length === 0, `tribes ${r.tribeIds} new ${JSON.stringify(r.newTribes)}`);
@@ -1210,11 +1282,13 @@ try {
       assert(!nameShown, 'tribe name box shown for loners');
     });
     await check('add agents: "Found a new tribe" with a custom name', async () => {
+      await openTool();
       await page.locator(`${designer} select`).selectOption('new');
       await page.locator(`${designer} input[type=text]`).fill('Audit Clan');
       const r = await spawnAt(grass.x + 40, grass.y - 30);
       assert(r.newTribes.length === 1 && r.newTribes[0].name === 'Audit Clan', `new tribes ${JSON.stringify(r.newTribes)}`);
       assert(r.tribeIds.length === 1 && r.tribeIds[0] === r.newTribes[0].id, 'members not in the new tribe');
+      await openTool();
       await page.locator(`${designer} input[type=text]`).fill('');
     });
     await check('add agents: "Join <tribe>" reinforces a living tribe', async () => {
@@ -1223,9 +1297,11 @@ try {
       const val = await o.getAttribute('value');
       const label = await o.textContent();
       assert(val && /^\d+$/.test(val) && /^Join .+ \(\d+\)$/.test(label), `no tribe option (${val}, "${label}")`);
+      await openTool();
       await page.locator(`${designer} select`).selectOption(val);
       const r = await spawnAt(grass.x - 40, grass.y + 30);
       assert(r.n > 0 && r.tribeIds.length === 1 && r.tribeIds[0] === Number(val) && r.newTribes.length === 0, `tribes ${r.tribeIds} (want ${val})`);
+      await openTool();
       await page.locator(`${designer} select`).selectOption('new');
       return label;
     });
@@ -1370,6 +1446,7 @@ try {
     await page.keyboard.press('7');
     for (const tname of TERRAINS) {
       await check(`paint terrain: ${tname}`, async () => {
+        await openTool();
         await chip('.tool-panel .rows.two', tname).click();
         assert((await ev(() => window.app.settings.terrain)) === TCODE[tname], 'settings.terrain not updated');
         const note = await page.locator('.tool-panel .tp-note').first().textContent();
@@ -1396,6 +1473,7 @@ try {
       });
     }
     await check('paint terrain: dragging a wall leaves a continuous line', async () => {
+      await openTool();
       await chip('.tool-panel .rows.two', 'Wall').click();
       await setRange(slider('.tool-panel', 'Brush size'), 10);
       const g = await ev(() => window.__ui.findTerrain(3, 6, window.app.sim.worldW * 0.5, window.app.sim.worldH * 0.5));
@@ -1431,6 +1509,7 @@ try {
     ];
     for (const [label, kind] of KINDS) {
       await check(`disaster tool: ${label}`, async () => {
+        await openTool();
         await chip('.tool-panel .rows.two', label).click();
         assert((await ev(() => window.app.settings.disaster)) === kind, 'settings.disaster not updated');
         const note = await page.locator('.tool-panel .tp-note').first().textContent();
@@ -1447,6 +1526,7 @@ try {
       });
     }
     await check('disaster tool: intensity and duration sliders', async () => {
+      await openTool();
       await chip('.tool-panel .rows.two', 'Drought').click();
       await setRange(slider('.tool-panel', 'Intensity'), 0.4);
       await setRange(slider('.tool-panel', 'Duration'), 1.5);
@@ -1462,6 +1542,7 @@ try {
       return shown.join(', ');
     });
     await check('disaster tool: a meteor previews its capped impact radius and hides Duration and the whole-map button', async () => {
+      await openTool();
       await chip('.tool-panel .rows.two', 'Meteor').click();
       await setRange(slider('.tool-panel', 'Brush size'), 250);
       const st0 = await ev(() => ({
@@ -1481,6 +1562,7 @@ try {
       await page.mouse.click(p.x, p.y);
       await waitTick(t0 + 1);
       const iv = await ev(() => window.app.sim.state.interventionLog.at(-1).intervention);
+      await openTool();
       await chip('.tool-panel .rows.two', 'Drought').click();
       await frames(2);
       await page.mouse.move(p.x, p.y);
@@ -1536,6 +1618,7 @@ try {
     // ---------------- brush size controls
     await check('brush size slider sets the intervention radius', async () => {
       await page.keyboard.press('5');
+      await openTool();
       const s = slider('.tool-panel', 'Brush size');
       await s.scrollIntoViewIfNeeded();
       const box = await s.boundingBox();
@@ -1575,6 +1658,68 @@ try {
       const r1 = await ev(() => ({ r: window.app.settings.radius, z: window.app.camera.targetZoom }));
       assert(r1.r > r0.r && r1.z === r0.z, `${JSON.stringify(r0)} to ${JSON.stringify(r1)}`);
     });
+    await check('an edit while paused shows at once, on the ground, the minimap and the Food layer', async () => {
+      const was = await ev(() => {
+        const app = window.app;
+        const was = { paused: !app.running, overlay: app.view.overlay };
+        app.setPaused(true);
+        app.setOverlay('none');
+        app.settings.radius = 40;
+        return was;
+      });
+      const g = await ev(() => window.__ui.findTerrain(window.__ui.TERRAIN.Grass, 5, undefined, undefined, 50));
+      assert(g, 'no empty grass');
+      const t0 = await tick();
+      const look = () =>
+        ev(({ x, y }) => {
+          const app = window.app;
+          const mean = (c, cx, cy, r) => {
+            const d = c.getContext('2d').getImageData(Math.round(cx - r), Math.round(cy - r), 2 * r, 2 * r).data;
+            const m = [0, 0, 0];
+            for (let i = 0; i < d.length; i++) if (i % 4 < 3) m[i % 4] += (d[i] * 4) / d.length;
+            return m;
+          };
+          const at = app.camera.worldToScreen(x, y);
+          const k = app.renderer.dpr;
+          const mm = app.renderer.minimap;
+          return { map: mean(app.renderer.canvas, at.x * k, at.y * k, 6), mini: mean(mm.c, (x / app.sim.worldW) * mm.pw, (y / app.sim.worldH) * mm.ph, 1) };
+        }, g);
+      const far = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+      /** Use tool `key` on the spot, then wait (at most 3 s) until the map there looks different. */
+      const edit = async (key, from) => {
+        await page.keyboard.press(key);
+        await clickWorld(g.x, g.y, { zoom: 2 });
+        await page.mouse.move(700, 20); // the brush circle is not what is measured
+        let now = await look();
+        for (let i = 0; i < 30 && (far(now.map, from.map) < 15 || (from.mini && far(now.mini, from.mini) < 6)); i++) {
+          await sleep(100);
+          now = await look();
+        }
+        return now;
+      };
+      await ev(({ x, y }) => window.__ui.centre(x, y, 2), g);
+      await page.mouse.move(700, 20);
+      await sleep(300);
+      const grass = await look();
+      const bare = await edit('5', grass);
+      await ev(() => window.app.setOverlay('food'));
+      await sleep(300);
+      const layerBare = await look();
+      const layerFed = await edit('4', { map: layerBare.map });
+      const t1 = await tick();
+      await ev((was) => {
+        const app = window.app;
+        app.setOverlay(was.overlay);
+        app.setTool('inspect');
+        app.setPaused(was.paused);
+      }, was);
+      const d = { ground: far(grass.map, bare.map), minimap: far(grass.mini, bare.mini), layer: far(layerBare.map, layerFed.map) };
+      assert(t1 === t0, `the clock moved from ${t0} to ${t1}`);
+      assert(d.ground >= 15 && d.minimap >= 6 && d.layer >= 15, `color change after the edit: ${JSON.stringify(d)}`);
+      return Object.entries(d)
+        .map(([k, v]) => `${k} ${v.toFixed(0)}`)
+        .join(', ');
+    });
   });
 
   // =================================================================== disasters on the whole map
@@ -1591,6 +1736,7 @@ try {
       ['Blight', 'blight'],
     ]) {
       await check(`${label} on the whole map`, async () => {
+        await openTool();
         await chip('.tool-panel .rows.two', label).click();
         const b = await ev(() => ({ t: window.app.sim.tick, next: window.app.sim.state.nextDisasterId, dl: window.app.sim.config.dayLength }));
         const btn = page.locator('.tool-panel .tp-whole .btn');
@@ -1920,6 +2066,39 @@ try {
       assert(n > 0, 'no creature on screen after zooming in');
       return `${n} creatures in view`;
     });
+    await check('creatures glide between two ticks, and stand where they are once paused', async () => {
+      const r = await ev(async () => {
+        const app = window.app;
+        const at = app.renderer.motion;
+        const was = { paused: !app.running, speed: app.speedIdx };
+        app.setSpeed(0);
+        app.setPaused(false);
+        const t0 = performance.now();
+        let last = null;
+        let glided = 0;
+        let ticks = 0;
+        while ((glided < 60 || ticks < 2) && performance.now() - t0 < 6000) {
+          await new Promise((done) => requestAnimationFrame(done));
+          const tick = app.sim.tick;
+          const now = new Map(app.sim.state.agents.map((a) => [a.id, [at.x(a), at.y(a)]]));
+          // moved on the map although no tick passed since the last frame
+          if (last && last.tick === tick) for (const [id, p] of now) glided += last.now.has(id) && Math.hypot(p[0] - last.now.get(id)[0], p[1] - last.now.get(id)[1]) > 0.001 ? 1 : 0;
+          else ticks++;
+          last = { tick, now };
+        }
+        app.setPaused(true);
+        const t1 = performance.now();
+        const off = () => app.sim.state.agents.filter((a) => at.x(a) !== a.x || at.y(a) !== a.y).length;
+        while (off() && performance.now() - t1 < 1500) await new Promise((done) => requestAnimationFrame(done));
+        const left = off();
+        app.setSpeed(was.speed);
+        app.setPaused(was.paused);
+        return { glided, left };
+      });
+      assert(r.glided >= 60, `only ${r.glided} moves seen between ticks`);
+      assert(r.left === 0, `${r.left} creatures are drawn away from their place while paused`);
+      return `${r.glided} moves between ticks`;
+    });
     await check('the Fit button shows the whole map', async () => {
       await ev(() => window.__ui.centre(50, 50, 5));
       await page.getByRole('button', { name: 'Show the whole map' }).click();
@@ -2247,6 +2426,7 @@ try {
     });
     await check('shortcuts are ignored while typing in a text box', async () => {
       await page.keyboard.press('2');
+      await openTool();
       const box = page.locator('.tool-panel .designer input[type=text]');
       await box.click();
       await page.keyboard.type('h 1 x');
@@ -2323,6 +2503,7 @@ try {
       await mapFocus();
       await page.keyboard.press('8');
       assert(await onMap(), 'choosing a tool took the focus off the map');
+      await openTool(); // folded when the mouse rests on the map
       await chip('.tool-panel .rows.two', 'Drought').focus();
       for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
       await mapFocus();
@@ -2342,12 +2523,15 @@ try {
       const r = await ev(() => {
         const a = window.app;
         const d = a.sim.state.disasters.at(-1);
-        return { iv: a.sim.state.interventionLog.at(-1)?.intervention, killed: d?.killed, injured: d?.injured, pop: a.sim.population, sel: a.view.selectedId, notice: document.querySelector('.toast .toast-msg')?.textContent ?? '' };
+        return { iv: a.sim.state.interventionLog.at(-1)?.intervention, killed: d?.killed, injured: d?.injured, pop: a.sim.population, sel: a.view.selectedId, notice: document.querySelector('.toast .toast-msg')?.textContent ?? '', folded: a.toolPanel.folded };
       });
       assert(r.iv?.disaster === 'meteor' && Math.hypot(r.iv.x - aim.x, r.iv.y - aim.y) < 1, `last intervention ${JSON.stringify(r.iv)}, aimed at ${aim.x}, ${aim.y}`);
       assert(r.killed > 0 && r.pop === pop - r.killed && r.sel === -1, `${pop} creatures, then ${JSON.stringify(r)}`);
-      assert(r.notice === `Meteor: ${r.killed} killed, ${r.injured} injured.`, `notice "${r.notice}"`);
-      return r.notice;
+      // the map itself says it at the crater, so no notice covers the place: it is said to screen readers, and Undo lights up
+      const said = `Meteor: ${r.killed} killed, ${r.injured} injured.`;
+      await waitFor((t) => [...document.querySelectorAll('.stage > .sr-only[aria-live]')].some((e) => e.textContent === t), said, 3000);
+      assert(!r.notice && r.folded && (await page.locator('.undo-btn.fresh').count()) === 1, `notice "${r.notice}" over the map, options folded ${r.folded}`);
+      return said;
     });
 
     await check('holding Enter with a brush paints on while the arrow keys move the map; one Undo takes it all back', async () => {
@@ -3012,6 +3196,38 @@ try {
       await page.mouse.move(700, 20);
       return text.slice(0, 60);
     });
+    await check('marks on the time axis: named in the readout, a click lists the events and shows the place', async () => {
+      const chart = page.locator('.pane-stats .an-chart').first();
+      const list = page.locator('.pane-stats .an-ml');
+      await chart.scrollIntoViewIfNeeded();
+      const box = await chart.boundingBox();
+      const y = box.y + box.height - 26; // the lane between the plot and the day labels
+      let x = 0;
+      for (let i = 34; i < box.width - 4 && !x; i += 8) {
+        await page.mouse.move(box.x + i, y);
+        await frames(1);
+        if (await chart.locator('canvas.an-on-mark').count()) x = box.x + i;
+      }
+      assert(x > 0, 'no mark on the axis after four days of Two Civilizations');
+      const tip = await page.locator('.pane-stats .an-tip').first().textContent();
+      assert(/[a-z]{3}.*Click to see where\.$/.test(tip), `readout "${tip}"`);
+      await ev(() => window.__ui.centre(10, 10, 1));
+      await page.mouse.click(x, y);
+      await sleep(600);
+      const st = await ev(() => ({ rows: [...document.querySelectorAll('.pane-stats .an-ml-r')].map((r) => r.textContent), on: document.querySelectorAll('.an-ml-r[aria-current]').length, cam: [window.app.camera.x, window.app.camera.y], live: [...document.querySelectorAll('.pane-stats .sr-only')].map((e) => e.textContent).join(' ') }));
+      assert(st.rows.length >= 1 && st.on === 1 && Math.hypot(st.cam[0] - 10, st.cam[1] - 10) > 20 && st.live.includes('Shown on the map.'), JSON.stringify(st));
+      // the same without a mouse, and back
+      await list.getByRole('button', { name: 'Close' }).click();
+      await chart.focus();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Tab');
+      assert((await list.count()) === 1 && (await ev(() => !!document.activeElement.closest('.an-ml'))), 'Enter on a mark does not lead to the list');
+      await page.keyboard.press('Escape');
+      assert((await list.count()) === 0 && (await ev(() => document.activeElement.classList.contains('an-chart'))), 'Escape does not lead back to the chart');
+      await page.keyboard.press('Escape');
+      return tip.slice(0, 90);
+    });
     await page.locator('.pane-stats summary.an-more-title').click(); // fold "More charts" again
     await check('in the first hours births and deaths show as counts so far', async () => {
       await fresh('eden', 12345, 40);
@@ -3046,6 +3262,7 @@ try {
     });
     await check('event rows are dated like the top-bar clock', async () => {
       await page.keyboard.press('8');
+      await openTool();
       await chip('.tool-panel .rows.two', 'Abundance').click();
       const t0 = await tick();
       await page.locator('.tool-panel .tp-whole .btn').click();
@@ -3302,6 +3519,7 @@ try {
       await waitTick(t + 1);
       for (let i = 0; i < 3; i++) await step.click();
       await page.keyboard.press('7');
+      await openTool();
       await chip('.tool-panel .rows.two', 'Wall').click();
       t = await tick();
       await clickWorld(g.x + 60, g.y);
@@ -3311,6 +3529,7 @@ try {
       await setRange(slider('.drawer', 'Plant regrowth'), 2);
       await waitTick(t + 1);
       await page.keyboard.press('8');
+      await openTool();
       await chip('.tool-panel .rows.two', 'Drought').click();
       t = await tick();
       await page.locator('.tool-panel .tp-whole .btn').click();
@@ -3377,7 +3596,7 @@ try {
       await frames(3);
     };
 
-    await check('Undo in the notice brings back everyone a meteor killed, in the exact same world', async () => {
+    await check('Undo brings back everyone a meteor killed, in the exact same world; no notice covers the crater', async () => {
       await fresh('eden', 12345, 40);
       const before = await look();
       assert(before.off, 'Undo is enabled although nothing was done');
@@ -3385,12 +3604,31 @@ try {
       const hit = await look();
       assert(hit.pop < before.pop, `the meteor killed nobody (${before.pop} -> ${hit.pop})`);
       assert(!hit.off && hit.label === 'Undo: meteor', `button "${hit.label}", disabled ${hit.off}`);
-      await page.locator('.toast-act', { hasText: 'Undo' }).click();
+      assert(!hit.notice && (await page.locator('.undo-btn.fresh').count()) === 1, `notice "${hit.notice}" over the map, or the Undo button is not lit`);
+      await page.locator('.undo-btn').click();
       await frames(3);
       const back = await look();
       assert(back.hash === before.hash && back.pop === before.pop && back.acts === 0, `after Undo: ${back.pop} creatures, tick ${back.tick}, ${back.acts} interventions; before: ${before.pop}, tick ${before.tick}`);
       assert(back.off && /^Undone: meteor/.test(back.notice), `button disabled ${back.off}, notice "${back.notice}"`);
       return `${before.pop} -> ${hit.pop} -> ${back.pop} creatures`;
+    });
+
+    await check('a change the map does not show at a glance is named in a notice with its own Undo', async () => {
+      await fresh('eden', 12345, 40);
+      const before = await look();
+      await ev(() => {
+        const a = window.app;
+        const t = a.sim.state.tribes[0];
+        a.enqueue({ kind: 'fertilize', x: t.homeX, y: t.homeY, radius: 60, amount: 0.2 });
+      });
+      await frames(3);
+      const done = await look();
+      assert(/^Enriched the soil of \d+ tiles\./.test(done.notice), `notice "${done.notice}"`);
+      await page.locator('.toast-act', { hasText: 'Undo' }).click();
+      await frames(3);
+      const back = await look();
+      assert(back.hash === before.hash, 'the world is not the one from before');
+      return done.notice;
     });
 
     await check('Ctrl+Z takes back a whole brush stroke at once; the view, tool and selection stay', async () => {
@@ -3485,6 +3723,34 @@ try {
       return r.says;
     });
 
+    await check('"Would it happen again?" repeats the experiment in other worlds, with and without the meteor, and leaves this world alone', async () => {
+      await fresh('two-civs', 12345, 60);
+      await setTab('Overview');
+      await meteor();
+      await ev(() => {
+        const a = window.app;
+        for (let i = 0; i < 260; i++) a.sim.step();
+        a.updatePanels(true);
+      });
+      const before = await look();
+      const lab = page.locator('details.lab');
+      if (!(await lab.evaluate((e) => e.open))) await lab.locator('summary').click();
+      await lab.getByLabel('Other worlds').selectOption('6');
+      await lab.getByRole('button', { name: 'Repeat it in other worlds' }).click();
+      await waitFor(() => /Sign test/.test(document.querySelector('.lab').textContent), null, 60_000);
+      const says = await lab.locator('.twin-verdict').first().textContent();
+      assert(/^(With your changes there were fewer|No clear difference|Your changes made no difference)/.test(says) && /6 other worlds/.test(says), says);
+      const [file] = await Promise.all([page.waitForEvent('download'), lab.getByRole('button', { name: 'Numbers (CSV)' }).click()]);
+      const rows = readFileSync(await file.path(), 'utf8').trim().split('\r\n');
+      // 6 worlds, each with and without the changes: the start and the last moment
+      assert(rows.length === 1 + 6 * 2 * 2 && rows[1].split(',').length === rows[0].split(',').length, `${rows.length} rows, first: ${rows[0]}`);
+      const after = await look();
+      assert(after.hash === before.hash && after.tick === before.tick, 'the world on screen changed');
+      await lab.getByRole('button', { name: 'New test' }).click();
+      await lab.getByRole('button', { name: 'Repeat it in other worlds' }).waitFor({ timeout: 3000 });
+      return says;
+    });
+
     await check('Restart keeps the run: "Back to my run" in the notice brings it back', async () => {
       await fresh('two-civs', 12345, 200);
       const mine = await look();
@@ -3539,6 +3805,7 @@ try {
       await waitTick(t + 1);
       await stepN(30);
       await page.keyboard.press('8');
+      await openTool();
       await chip('.tool-panel .rows.two', 'Blight').click();
       t = await tick();
       await page.locator('.tool-panel .tp-whole .btn').click();
@@ -3585,14 +3852,15 @@ try {
       await stepN(25);
       await openDrawer();
       await loadThroughChooser(() => toolBtn('.drawer', 'Load a saved world').click(), savedPath);
-      assert(asked, 'no "Load it?" question before the load replaced the run');
+      // the run that was on screen is kept on the device, so there is nothing to ask
+      assert(!asked, 'a question before the load, although the replaced run is kept');
       await waitFor((t) => window.app.sim.tick === t, saved.tick);
       const st = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash() }));
       assert(st.tick === saved.tick && st.hash === saved.hash, `loaded tick ${st.tick} hash ${st.hash}, saved ${saved.tick} ${saved.hash}`);
       const after = await stepN(40);
       assert(after === contHash, 'continuing after the load diverges from the original run');
       const t = await page.locator('.toasts .toast').textContent();
-      assert(t.startsWith(`Loaded ${saved.name}: day `), `confirmation "${t}"`);
+      assert(t.startsWith(`Loaded ${saved.name}: day `) && t.includes('Back to my run'), `confirmation "${t}"`);
       return `tick ${st.tick}, hash ${st.hash}`;
     });
     await check('Replay after loading reproduces the saved state', async () => {
@@ -3792,6 +4060,7 @@ try {
     await page.keyboard.press('Escape');
     for (const k of ['2', '7', '8']) {
       await page.keyboard.press(k);
+      await openTool();
       if (k === '2' && !(await page.locator('.tool-panel .designer details.fold').evaluate((d) => d.open))) await page.locator('.tool-panel .designer details.fold > summary').click();
       await take(`tool ${k}`);
     }
@@ -3899,6 +4168,7 @@ try {
           'Add agents tool, genes open, Agent tab',
           async () => {
             await page.keyboard.press('2');
+            await openTool();
             if (!(await page.locator('.tool-panel .designer details.fold').evaluate((d) => d.open))) await page.locator('.tool-panel .designer details.fold > summary').click();
             await ev(() => {
               const a = window.app.sim.state.agents[0];
@@ -3911,6 +4181,7 @@ try {
           'Paint terrain tool, Events tab, data layer',
           async () => {
             await page.keyboard.press('7');
+            await openTool();
             await setTab('Events');
             await ev(() => window.app.setOverlay('territory'));
           },
@@ -4073,6 +4344,49 @@ try {
     });
   }
 
+  // =================================================================== phones
+  await section('phone', async () => {
+    const { ctx, p } = await openPage(390, 664, 'phone', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
+    page = p;
+    await fresh('eden', 12345, 60);
+    const strip = () =>
+      ev(() => {
+        const r = document.querySelector('.tool-panel').getBoundingClientRect();
+        const c = window.__ui.canvasRect();
+        const b = window.app.view.brush;
+        const q = b && window.__ui.screenOf(b.x, b.y);
+        return { tool: window.app.tool.id, folded: window.app.toolPanel.folded, top: (r.top - c.y) / c.h, bottom: c.y + c.h - r.bottom, h: r.height, circle: !!q && q.y < r.top && q.x > document.querySelector('.rail').getBoundingClientRect().right };
+      });
+    await check('phone: the options of a tool are a strip at the bottom that folds on the first touch of the map', async () => {
+      await page.locator('.rail-btn').nth(7).tap();
+      await sleep(150);
+      const open = await strip();
+      await ev(() => (document.querySelector('.tp-more').scrollTop = 150));
+      const at = await ev(() => {
+        const t = window.app.sim.state.tribes[0];
+        return window.__ui.screenOf(t.homeX, t.homeY);
+      });
+      const c = await ev(() => window.__ui.canvasRect());
+      await page.touchscreen.tap(Math.max(at.x, c.x + 90), Math.min(at.y, c.y + c.h * 0.3));
+      await sleep(300);
+      const used = await strip();
+      const n = await ev(() => window.app.sim.state.interventionLog.length);
+      await page.locator('.tp-fold', { hasText: 'Options' }).tap();
+      await sleep(100);
+      const again = await strip();
+      const scrolled = await ev(() => document.querySelector('.tp-more').scrollTop);
+      await page.locator('.tp-fold', { hasText: 'Done' }).tap();
+      await page.locator('.tp-x').tap();
+      const put = await strip();
+      assert(!open.folded && open.top > 0.35 && open.bottom < 20 && open.circle, `opened ${JSON.stringify(open)}`);
+      assert(used.folded && used.tool === 'disaster' && used.h < 60 && n === 1, `after a tap on the map ${JSON.stringify(used)}, ${n} interventions`);
+      assert(!again.folded && scrolled === 0, `opened again ${JSON.stringify(again)}, scrolled to ${scrolled}`);
+      assert(put.tool === 'inspect' && put.h === 0, `put away ${JSON.stringify(put)}`);
+      return `free above the options: ${Math.round(open.top * 100)}% of the map, folded ${used.h} px`;
+    });
+    await ctx.close();
+  });
+
   // =================================================================== performance
   if (runPerf) {
     await section('performance', async () => {
@@ -4177,7 +4491,7 @@ function layoutAudit() {
   if (de.scrollWidth > window.innerWidth + 1 || document.body.scrollWidth > window.innerWidth + 1) out.push(`horizontal page overflow ${de.scrollWidth}px > ${window.innerWidth}px`);
   if (de.scrollHeight > window.innerHeight + 1) out.push(`vertical page overflow ${de.scrollHeight}px`);
   const vis = window.__ui.visible;
-  for (const sc of document.querySelectorAll('.pane.on, .modal, .drawer-body, .tool-panel, .st-scroll, .start, .menu')) {
+  for (const sc of document.querySelectorAll('.pane.on, .modal, .drawer-body, .tp-more, .st-scroll, .start, .menu')) {
     if (vis(sc) && sc.scrollWidth > sc.clientWidth + 1) out.push(`${sc.className} scrolls sideways (${sc.scrollWidth} > ${sc.clientWidth})`);
   }
   const name = (el) =>

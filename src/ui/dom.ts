@@ -528,6 +528,8 @@ export function isCoarsePointer(): boolean {
 export const COMPACT_QUERY = '(max-width: 43.75em), (max-height: 31.25em)';
 /** Narrow windows, where the side panel is a sheet under the map instead of a column beside it. */
 export const SHEET_QUERY = '(max-width: 43.75em)';
+/** A phone held upright (narrow and not short): the options of a tool are a strip along the bottom of the map. */
+export const UPRIGHT_QUERY = '(max-width: 43.75em) and (min-height: 31.3125em)';
 
 /** True when the media query matches (false where there is no window, as in tests). */
 export function mediaMatches(query: string): boolean {

@@ -269,6 +269,26 @@ export interface LineageRecord {
   hue: number;
   tribeId: TribeId;
   offspring: number;
+  /** What is kept of it after its death (lifelog.ts); absent while it lives, and once its story was let go. */
+  story?: KeptStory;
+}
+
+/**
+ * What a dead creature leaves for its life story, beside its lineage record. Never read by the simulation and not
+ * part of the hash. It does not change any more after the tick of the death, so copies of a world may share it.
+ */
+export interface KeptStory {
+  role: Role;
+  genes: number[]; // as Agent.genes, to 3 decimals
+  history: LifeEvent[];
+  stats: Agent['stats'];
+  skills: Agent['skills'];
+  /** Its closest friends and worst enemies at the end (at most 3 each), family left out. */
+  friends: AgentId[];
+  enemies: AgentId[];
+  /** Where it died (world units). */
+  x: number;
+  y: number;
 }
 
 // ---------------------------------------------------------------- tribes
@@ -295,6 +315,59 @@ export interface Tribe {
   /** Mean genes of members (recomputed periodically). */
   meanGenes: number[];
   parentTribeId: TribeId; // NONE unless formed by fission
+
+  // ---- extension block (optional fields added by modules) ----
+  /** Who came and went, who killed whom, what split off, which wars (tribeBooks.ts). Absent only for a tribe that
+   *  was already gone in a save made before tribes had books. */
+  books?: TribeBooks;
+}
+
+/** What a tribe had to do with one other tribe or, with id NONE, with creatures that belong to no tribe. */
+export interface TribeTies {
+  id: TribeId;
+  /** Kept here because a tribe long gone is dropped from the list of tribes. */
+  name: string;
+  /** Members of theirs killed by ours, and of ours killed by theirs. */
+  killed: number;
+  killedBy: number;
+  /** Members who left us for them, and them for us. */
+  went: number;
+  came: number;
+  /** Wars, oldest first, as [began, ended] ticks: ended is -1 while a war goes on, began is -1 when the war is
+   *  older than the books. */
+  wars: [number, number][];
+}
+
+/**
+ * The books of a tribe. They balance at every tick: start + births + joined - left - deaths = living members.
+ * Nothing in the simulation reads them, so they never change what happens.
+ */
+export interface TribeBooks {
+  /** Tick the books were opened: the founding, or the loading of a save made before tribes had books. */
+  since: number;
+  /** Members at that moment (0 at a founding: the founders count as joined). */
+  start: number;
+  /** Names of the founder and of the tribe it split from ('' = none or not known), kept as in TribeTies. */
+  founder: string;
+  parent: string;
+  /** Members who joined on the tick of the founding. */
+  founders: number;
+  births: number;
+  /** Came from elsewhere, the founders included. */
+  joined: number;
+  /** Left alive, those included who went with a new tribe. */
+  left: number;
+  /** Of those who left: gone with a tribe that split off. */
+  split: number;
+  deaths: Partial<Record<DeathCause, number>>;
+  /** Capped; at most one entry per tribe. */
+  others: TribeTies[];
+  /** Tribes that split off, oldest first, with the number of members who went (capped). */
+  splits: { id: TribeId; name: string; tick: number; n: number }[];
+  /** The latest losses, oldest first: a cause of death, or the tribe a member left for (NONE = went off alone). Capped. */
+  last: (DeathCause | TribeId)[];
+  /** Births and deaths over time: entry i of both lists counts the ticks from `from + i * span` to the next entry. */
+  flow: { from: number; span: number; born: number[]; died: number[] };
 }
 
 // ---------------------------------------------------------------- world
@@ -355,8 +428,17 @@ export interface Disaster {
   /** Plague: agents infected by the outbreak. */
   infected?: number;
   /** Deaths inside the area (the whole map when global) while it was active, from the cause it brings:
-   * starvation for drought, blight and cold snap, disease for plague, the impact for a meteor. */
+   * starvation for drought, blight and cold snap, disease for plague, the impact for a meteor. A death inside
+   * several such disasters counts once, for the strongest of them. */
   deaths?: number;
+  /** Deaths of that cause in its area which a stronger disaster was credited with, and that one's kind (null: several kinds). */
+  shared?: { n: number; kind: DisasterKind | null };
+  /** Started by the user (absent: by the world itself or by the experiment). */
+  origin?: 'user';
+  /** For the end entry of a disaster the user started: who was inside when it began (a circle)… */
+  there?: AgentId[];
+  /** …or how many were alive then (the whole map). */
+  before?: number;
 }
 
 // ---------------------------------------------------------------- config
@@ -447,6 +529,9 @@ export interface SimEvent {
   y?: number;
   agentId?: AgentId;
   tribeId?: TribeId;
+  /** Further creatures and tribes named in the message, in the order they are named: the log links names by id. */
+  agents?: AgentId[];
+  tribes?: TribeId[];
 }
 
 // ---------------------------------------------------------------- stats
@@ -455,7 +540,14 @@ export interface StatsSample {
   population: number;
   births: number; // since previous sample
   deaths: number; // since previous sample
+  /**
+   * Creatures that joined without being born here, since the previous sample: added by the user or by the
+   * experiment's script. The founders (there before the first sample) are not counted, so
+   * population = previous population + births + added - deaths. Absent in samples from older saves.
+   */
+  added?: number;
   deathsByCause: Record<DeathCause, number>; // since previous sample
+  // Averages over the living creatures. Nobody alive has no average: NaN (missing), never 0.
   avgHealth: number; // 0..1 (fraction of max)
   avgEnergy: number; // 0..1
   avgHunger: number; // 0..1
@@ -463,17 +555,28 @@ export interface StatsSample {
   totalFood: number;
   avgFertility: number;
   infected: number;
+  /** Epidemic books (absent in samples from older saves): new infections and recoveries since the previous sample ... */
+  infections?: number;
+  recoveries?: number;
+  /** ... and creatures now immune because they had the disease. */
+  immune?: number;
   tribeCount: number;
-  meanGeneration: number;
+  meanGeneration: number; // NaN when nobody is alive
   maxGeneration: number;
-  /** Mean of each gene (normalised 0..1), length GENE_COUNT. */
+  /** Mean of each gene (normalised 0..1), length GENE_COUNT; NaN when nobody is alive. */
   geneMeans: number[];
-  /** Std-dev of each gene, length GENE_COUNT. */
+  /** Std-dev of each gene, length GENE_COUNT; NaN when nobody is alive. */
   geneStd: number[];
   /** HIST_BINS-bin histogram per gene (counts), length GENE_COUNT * HIST_BINS. */
   geneHist: number[];
   /** [tribeId, members] pairs for living tribes. */
   tribePops: [TribeId, number][];
+  /**
+   * Members and gene means of every tribe, and of the creatures without one (NONE). Kept only where a "since then"
+   * can start, in the first sample and after creatures were added: it tells a change inside the tribes from a
+   * change in the mix of tribes.
+   */
+  byTribe?: [TribeId, number, number[]][];
   roles: Record<Role, number>;
   actions: Partial<Record<ActionKind, number>>;
   fights: number; // since previous sample
@@ -484,6 +587,9 @@ export const HIST_BINS = 10;
 export interface StatsCounters {
   births: number;
   deaths: number;
+  added?: number; // see StatsSample.added
+  infections?: number;
+  recoveries?: number;
   deathsByCause: Record<DeathCause, number>;
   fights: number;
   shares: number;
@@ -573,8 +679,36 @@ export interface SimState {
      */
     rivals?: number[];
   };
-  /** Epidemic log bookkeeping (disease.ts): saved so a loaded run reports the same deaths and peak. */
-  epidemic?: { fresh: boolean; active: boolean; pandemic: boolean; deaths: number; peak: number };
+  /**
+   * Creatures the user marked as favorites, in the order they were marked (absent = none), at most
+   * LIMITS.favorites. Kept with the world and in saves; the simulation keeps the stories of them and their families.
+   */
+  favorites?: AgentId[];
+  /**
+   * Records of dead favorites, their parents and their children that the full lineage registry has let go of, the
+   * oldest first (absent = none). For the user only: no part of the simulation reads them, so a world goes on, and
+   * hash() stays, the same with and without favorites.
+   */
+  remembered?: LineageRecord[];
+  /**
+   * Epidemic log bookkeeping (disease.ts): saved so a loaded run reports the same deaths and peak. `cases` and
+   * `recovered` count who caught it and who got over it since the last time nobody was ill; absent while an
+   * epidemic that began in an older version (which did not count them) is still going on. `told` is how many the
+   * last outbreak entry said were infected, `spread` whether "Epidemic spreading" was logged since, and `outbreak`
+   * the plagues that broke out (how many, whether all by the user, where the first one was; radius 0: everywhere).
+   */
+  epidemic?: {
+    fresh: boolean;
+    active: boolean;
+    pandemic: boolean;
+    deaths: number;
+    peak: number;
+    cases?: number;
+    recovered?: number;
+    told?: number;
+    spread?: boolean;
+    outbreak?: { n: number; user: boolean; x: number; y: number; radius: number };
+  };
 }
 
 // ---------------------------------------------------------------- scenarios
