@@ -14,6 +14,7 @@ import type { Simulation } from '../sim/simulation';
 import { TRAIT_RANGES } from '../sim/genetics';
 import { DAY_START } from '../sim/ecology';
 import { GENES, type GeneName, type StatsSample } from '../sim/types';
+import { GENE_WORDS, type GeneWords } from '../sim/words';
 
 /** Smallest change of a gene mean (gene units, 0..1) ever reported. */
 export const MIN_SHIFT = 0.02;
@@ -24,35 +25,17 @@ export const SE_FACTOR = 3;
 /** At most this many traits are named in the headline sentence (the strongest first). */
 export const HEADLINE_MAX = 3;
 
-/** Plain words for each gene: a name, the low and high end of its scale, and the sentence parts. */
-export interface GeneWords {
-  /** Plain name ("Speed", "Eyesight"). */
-  name: string;
-  /** Short word for the low and the high end of the scale (map legend). */
-  lo: string;
-  hi: string;
-  /** Predicate after "creatures" for a rise and a fall; `%` is replaced by "18% " (or nothing). */
-  up: string;
-  down: string;
-  /** "are ..." phrases are merged ("are 18% faster and 9% bigger"). */
-  copula: boolean;
-  /** Phenotype range (value at gene 0 and 1) when the change is reported as a percentage of the trait. */
-  range?: readonly [number, number];
-}
+/** The plain words for each gene are shared with the event log (src/sim/words.ts). */
+export { GENE_WORDS, type GeneWords };
 
-export const GENE_WORDS: Record<GeneName, GeneWords> = {
-  speed: { name: 'Speed', lo: 'slow', hi: 'fast', up: '%faster', down: '%slower', copula: true, range: TRAIT_RANGES.speed },
-  size: { name: 'Body size', lo: 'small', hi: 'big', up: '%bigger', down: '%smaller', copula: true, range: TRAIT_RANGES.size },
-  perception: { name: 'Eyesight', lo: 'sees near', hi: 'sees far', up: 'see %further', down: 'see %less far', copula: false, range: TRAIT_RANGES.perception },
-  metabolism: { name: 'Hunger rate', lo: 'slow', hi: 'fast', up: 'burn food %faster', down: 'burn food %more slowly', copula: false, range: TRAIT_RANGES.metabolism },
-  aggression: { name: 'Aggression', lo: 'peaceful', hi: 'aggressive', up: 'more aggressive', down: 'more peaceful', copula: true },
-  sociability: { name: 'Friendliness', lo: 'loner', hi: 'sociable', up: 'seek more company', down: 'keep more to themselves', copula: false },
-  altruism: { name: 'Generosity', lo: 'selfish', hi: 'generous', up: 'share more food', down: 'share less food', copula: false },
-  fertility: { name: 'Breeding drive', lo: 'few young', hi: 'many young', up: 'breed more often', down: 'breed less often', copula: false },
-  longevity: { name: 'Lifespan', lo: 'short', hi: 'long', up: 'live %longer', down: 'live %shorter lives', copula: false, range: TRAIT_RANGES.longevity },
-  immunity: { name: 'Immunity', lo: 'weak', hi: 'strong', up: 'resist disease better', down: 'resist disease less well', copula: false },
-  efficiency: { name: 'Food per bite', lo: 'little', hi: 'a lot', up: 'get %more food from each bite', down: 'get %less food from each bite', copula: false, range: TRAIT_RANGES.efficiency },
-  hue: { name: 'Color marker', lo: 'low', hi: 'high', up: 'changed color', down: 'changed color', copula: false },
+/** Phenotype range (value at gene 0 and 1) of the physical traits, whose change is given as a percentage. */
+const TRAIT_OF: Partial<Record<GeneName, readonly [number, number]>> = {
+  speed: TRAIT_RANGES.speed,
+  size: TRAIT_RANGES.size,
+  perception: TRAIT_RANGES.perception,
+  metabolism: TRAIT_RANGES.metabolism,
+  longevity: TRAIT_RANGES.longevity,
+  efficiency: TRAIT_RANGES.efficiency,
 };
 
 /** Genes that can be shown on the map and in the headline (hue is a neutral colour marker). */
@@ -119,9 +102,10 @@ export function geneChanges(first: StatsSample, last: StatsSample): GeneChange[]
     if (!(Math.abs(delta) >= need)) continue;
     const w = GENE_WORDS[gene];
     let pct: number | null = null;
-    if (w.range) {
-      const t0 = w.range[0] + (w.range[1] - w.range[0]) * from;
-      const t1 = w.range[0] + (w.range[1] - w.range[0]) * to;
+    const range = TRAIT_OF[gene];
+    if (range) {
+      const t0 = range[0] + (range[1] - range[0]) * from;
+      const t1 = range[0] + (range[1] - range[0]) * to;
       if (t0 > 0) pct = Math.round(((t1 - t0) / t0) * 100);
       if (pct === 0) pct = null;
     }
