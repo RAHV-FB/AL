@@ -120,6 +120,12 @@ export class OverlayLayer {
   private tribeTiles = new Map<number, number>();
   private rgb = [0, 0, 0];
 
+  /** The world changed although no tick passed (an edit while paused): rebuild at the next update. */
+  invalidate(): void {
+    this.lastTick = -1;
+    this.lastFrame = -1e9;
+  }
+
   /** Rebuild overlay pixels if due. `frame` is the renderer's frame counter. */
   update(sim: Simulation, kind: OverlayKind, frame: number): void {
     if (kind === 'none') {
