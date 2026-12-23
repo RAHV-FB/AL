@@ -39,6 +39,7 @@ import { againText, createTimePanel, momentWords, type TimePanel } from './timel
 import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept } from './keep';
 import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
 import { openedWords } from './loadnote';
+import { StepBudget } from './budget';
 import { carryFavorites, isFavorite, setFavorite } from './favorites';
 import { FavoriteDesk } from './favnews';
 import type { Query } from './find';
@@ -79,9 +80,7 @@ export function dayPace(secondsPerDay: number): string {
   const perSec = 1 / secondsPerDay;
   return `${perSec < 1.5 ? 'about a day' : `${Math.round(perSec)} days`} a second`;
 }
-/** Hard budget for simulation stepping per animation frame (ms). */
-const STEP_BUDGET_MS = 12;
-/** The same on the way to another moment: nothing moves on screen but the progress bar. */
+/** Time for the simulation in one frame (ms) on the way to another moment: nothing moves on screen but the progress bar. (Else: budget.ts) */
 const TRIP_BUDGET_MS = 40;
 const PAN_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 /** Keys that act once however long they are held: repeated, they would flip back and forth or run through every step. */
@@ -311,6 +310,10 @@ export class App {
   private panelErrLogged = false;
   /** Smoothed cost of one simulation tick in ms (see simulate()). */
   private tickCost = 1;
+  /** What the simulation may use of each frame, what it took of the last one, and what that took besides (ms). */
+  private readonly budget = new StepBudget();
+  private stepMs = 0;
+  private restMs = 0;
   private lastEventId = 0;
   /** Restore points: before each of the user's actions (Undo) and at each new day (go back in time). */
   readonly history = new History(isCoarsePointer() ? HISTORY_LIMITS_TOUCH : HISTORY_LIMITS);
@@ -3458,7 +3461,10 @@ export class App {
   // ============================================================== frame loop
   private frame = (now: number): void => {
     requestAnimationFrame(this.frame);
-    const dt = this.lastFrame ? Math.min(250, Math.max(0, now - this.lastFrame)) : 16;
+    const began = performance.now();
+    const passed = this.lastFrame ? Math.max(0, now - this.lastFrame) : 16;
+    const dt = Math.min(250, passed);
+    this.budget.frame(now, dt, this.restMs, this.stepMs);
     // no frames for a second: the page was hidden, not slow
     if (now - this.lastFrame > 1000) this.perfDirty = true;
     this.lastFrame = now;
@@ -3466,7 +3472,9 @@ export class App {
     this.applyGlide(dt);
     if (this.drag?.kind === 'paint') this.painter.hold(this.settings.radius, performance.now(), this.tool.airbrush);
     else if (this.keyStroke) this.paintByKey();
-    this.simulate(dt);
+    const t = performance.now();
+    this.simulate(Math.min(1000, passed)); // (all of a slow frame counts, or the chosen speed is not kept; a page that was hidden does not catch up)
+    this.stepMs = performance.now() - t;
     this.renderer.motion.pose(this.shownSim, this.tickAcc);
     this.updateCamera(now, dt);
     this.updateHover();
@@ -3505,6 +3513,7 @@ export class App {
       this.lastPerf = now;
       if (now - this.lastKept >= KEEP_EVERY_MS && !this.startOpen && !this.drag) this.keepNow();
     }
+    this.restMs = performance.now() - began - this.stepMs;
   };
 
   private simulate(dt: number): void {
@@ -3521,7 +3530,7 @@ export class App {
     // Another tick is run only if it is expected to finish inside the budget. Checking only
     // "budget not yet exceeded" overshoots by up to one tick (several ms at ~1000 agents), which
     // pushes busy frames past the display refresh.
-    const fits = () => this.running && performance.now() - t0 + this.tickCost <= STEP_BUDGET_MS; // (afterStep may stop time)
+    const fits = () => this.running && performance.now() - t0 + this.tickCost <= this.budget.ms; // (afterStep may stop time)
     try {
       if (this.running) {
         const sp = SPEEDS[this.speedIdx];
@@ -3533,7 +3542,7 @@ export class App {
           this.tickAcc = 1;
         } else {
           const perSec = BASE_TPS * sp;
-          this.tickAcc = Math.min(this.tickAcc + (dt / 1000) * perSec, perSec * 0.25 + 1);
+          this.tickAcc = Math.min(this.tickAcc + (dt / 1000) * perSec, perSec * Math.max(0.25, dt / 1000) + 1);
           let n = Math.floor(this.tickAcc);
           this.tickAcc -= n;
           while (n > 0) {
