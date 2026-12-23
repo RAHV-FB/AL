@@ -271,7 +271,7 @@ export class App {
   private keySettled = false;
   /** View used while the start screen is open (no selection, brush or minimap). */
   private startView: ViewOptions;
-  /** Camera and run state to restore with "Back to current run". */
+  /** Camera and run state to restore with "Back to my world". */
   private resumeState: { x: number; y: number; zoom: number; running: boolean; followId: number } | null = null;
 
   private drag: DragState | null = null;
@@ -492,7 +492,11 @@ export class App {
       onStory: () => this.openStory(),
       onHelp: (part) => this.showHelp(true, part),
       onContinue: (id) => void this.continueKept(id),
-      onForget: (id) => void forgetKept(id).then(() => this.refreshKept()),
+      onForget: async (id) => {
+        const back = await forgetKept(id);
+        await this.refreshKept();
+        return back && (() => back().then(() => this.refreshKept()));
+      },
       onResize: () => this.startOpen && this.fitStart(this.shownSim),
     });
     const top = this.buildTopbar();
@@ -968,7 +972,7 @@ export class App {
   }
 
   // ============================================================== start screen
-  /** Show the start screen: the current run pauses until Start or "Back to current run". */
+  /** Show the start screen: the current run pauses until Start or "Back to my world". */
   openStart(): void {
     if (this.startOpen) return;
     const cam = this.camera;
@@ -987,7 +991,7 @@ export class App {
     this.root.classList.add('start-open');
     const seed = this.sim.config.seed;
     // a loaded world from an experiment this version does not have: nothing in the list matches it
-    this.start.show(this.unknownScenario ? SCENARIOS[0] : this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun, this.hasRun ? this.sim.config.disasterRate : undefined);
+    this.start.show(this.unknownScenario ? SCENARIOS[0] : this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun ? `${this.scenario.name}, day ${fmtInt(Math.floor(this.sim.state.env.day) + 1)}, ${this.sim.population ? plural(this.sim.population, 'creature') : 'nobody left'}` : '', this.hasRun ? this.sim.config.disasterRate : undefined);
     this.keepNow();
     void this.refreshKept();
     this.canvas.tabIndex = -1; // the map behind the start screen is not part of the dialog
@@ -996,9 +1000,9 @@ export class App {
     this.startFocus.opened(this.startFocusTarget());
   }
 
-  /** The control that takes focus when the start screen opens: the selected experiment. */
+  /** The control that takes focus when the start screen opens: on with the user's own world, else the selected experiment. */
   private startFocusTarget(): HTMLElement | null {
-    return this.start.el.querySelector<HTMLElement>('.st-item.on') ?? this.start.el.querySelector<HTMLElement>('.st-item');
+    return this.start.own ?? this.start.el.querySelector<HTMLElement>('.st-item.on') ?? this.start.el.querySelector<HTMLElement>('.st-item');
   }
 
   /** Focus after the start screen closes: a new world puts it on the map, `back` to the current run where it was before. */
@@ -1018,7 +1022,7 @@ export class App {
     this.relayout();
   }
 
-  /** Close the start screen without changes ("Back to current run"); before the first run it starts the selection. */
+  /** Close the start screen without changes ("Back to my world"); before the first run it starts the selection. */
   closeStart(): void {
     if (!this.startOpen) return;
     if (!this.hasRun) {
@@ -1710,10 +1714,12 @@ export class App {
     return { action: { label: 'Read their story', run: () => this.openStory() }, also: this.history.points.length ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : undefined };
   }
 
-  /** Show the worlds kept on this device on the start screen (all but the run it can go back to anyway). */
+  /** Show the worlds kept on this device on the start screen, and whether the run it was opened from is one of them. */
   private async refreshKept(): Promise<void> {
+    const ok = await this.keepNow();
     const all = await keptWorlds();
-    this.start.setKept(all.filter((m) => !(this.hasRun && m.id === this.runId)));
+    const others = all.filter((m) => !(this.hasRun && m.id === this.runId));
+    this.start.setKept(others, ok ? others.length < all.length || undefined : false);
   }
 
   /** Continue a world kept on this device, in its own slot (or in a new one while another tab goes on with it). `world`: it was left just now and is still in memory. */
@@ -3292,7 +3298,10 @@ export class App {
       // only a few keys work on the start screen
       if (k === 'Escape') {
         if (this.hasRun) this.closeStart();
-      } else if (k === 'Enter' && !(tag === 'BUTTON') && !ownsActivationKeys(t)) this.begin();
+      } else if (k === 'Enter' && !(tag === 'BUTTON') && !ownsActivationKeys(t)) {
+        if (this.start.own) this.start.own.click();
+        else this.begin();
+      }
       else if (k === 'h' || k === 'H' || k === '?') this.showHelp(true);
       else if (k === '+' || k === '=') this.zoomBy(ZOOM_STEP);
       else if (k === '-' || k === '_') this.zoomBy(1 / ZOOM_STEP);
