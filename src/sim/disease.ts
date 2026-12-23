@@ -162,15 +162,14 @@ function casesText(cases: number, recovered: number, deaths: number, peak: numbe
   return `There were ${cases} cases: ${fate}.${peak > 1 && peak < cases ? ` At the worst moment ${peak} were ill.` : ''}`;
 }
 
-/** The single end entry of a plague or an epidemic: nobody is ill any more and no plague area is left. */
+/** The single end entry of a plague: nobody is ill any more and no plague area is left. */
 function logEpidemicEnd(sim: Simulation, st: EpidemicState): void {
   const o = st.outbreak;
-  const name = st.active ? 'epidemic' : 'plague';
-  let head = `The ${name} is over.`;
+  let head = 'The plague is over.';
   if (o && o.n > 1) head = o.n === 2 ? 'Both plagues are over.' : `All ${o.n} plagues are over.`;
   else if (o) {
     const where = o.radius > 0 ? ` in the ${placeName(sim, o.x, o.y)}` : '';
-    head = o.user ? `Your plague${where} is over.` : `The ${name}${where && ` that broke out${where}`} is over.`;
+    head = o.user ? `Your plague${where} is over.` : `The plague${where && ` that broke out${where}`} is over.`;
   }
   const toll = st.cases === undefined ? `${st.deaths || 'No one'} died; at its peak ${st.peak} were infected.` : casesText(st.cases, st.recovered ?? 0, st.deaths, st.peak);
   sim.log('disease', st.cases === 0 ? 'info' : 'good', `${head} ${toll}`, o && o.radius > 0 ? { x: o.x, y: o.y } : undefined);
@@ -194,13 +193,13 @@ function trackEpidemic(sim: Simulation, st: EpidemicState, infected: number): vo
     if (infected > Math.max(50, 0.25 * pop)) {
       st.pandemic = st.spread = true;
       const pct = pop > 0 ? Math.round((100 * infected) / pop) : 100;
-      sim.log('disease', 'major', `Pandemic: ${infected} infected, ${pct}% of the population.`, amongTheSick(sim));
+      sim.log('disease', 'major', `The plague spreads: ${infected} infected, ${pct}% of the population.`, amongTheSick(sim));
     }
   }
   // said once, and only when it is news: not right after an outbreak whose entry gave about the same number
   if (st.active && !st.spread && infected >= 2 * (st.told ?? 0)) {
     st.spread = true;
-    sim.log('disease', 'bad', `Epidemic spreading: ${infected} infected.`, amongTheSick(sim));
+    sim.log('disease', 'bad', `The plague spreads: ${infected} infected.`, amongTheSick(sim));
   }
   if (infected === 0 && (st.active || st.outbreak || st.peak > 0 || st.cases !== 0)) {
     // while a plague area is left the ground can still make somebody ill: its end is the end of the story

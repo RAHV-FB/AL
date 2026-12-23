@@ -1170,7 +1170,7 @@ try {
       const sick = await under('disease');
       const gene = await under('gene');
       const plain = await under('none');
-      assert(sick.rows.includes('Disease: healthy to outbreak') && !sick.rows.includes('Plenty of food') && !sick.cut, `disease layer: ${JSON.stringify(sick)}`);
+      assert(sick.rows.includes('Disease: healthy to many sick') && !sick.rows.includes('Plenty of food') && !sick.cut, `disease layer: ${JSON.stringify(sick)}`);
       assert(gene.rows.some((r) => /^Creature, colored by (?!tribe)/.test(r)) && !gene.rows.includes('Creature, colored by tribe') && !gene.cut, `gene layer: ${JSON.stringify(gene)}`);
       assert(plain.rows.join() === far.rows.join(), `after the layers: ${plain.rows.join(', ')}`);
       return `${far.rows.length} signs, ${near.rows.length} close up`;
@@ -4925,7 +4925,7 @@ try {
       assert(first.scope === 'mine' && (await pick('For my tribe and favorites').getAttribute('aria-checked')) === 'true', JSON.stringify(first));
       await pick('For everybody').click();
       const all = await seen();
-      assert(all.scope === 'all' && /epidemic/.test(all.note) && (await ev(() => Object.values(localStorage).includes('all'))), JSON.stringify(all));
+      assert(all.scope === 'all' && /when a plague spreads/.test(all.note) && (await ev(() => Object.values(localStorage).includes('all'))), JSON.stringify(all));
       await pick('For everybody').press('ArrowUp');
       assert((await seen()).scope === 'mine', 'the arrow keys do not move the choice');
     });

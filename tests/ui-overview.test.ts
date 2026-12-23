@@ -87,7 +87,7 @@ describe('describeNow', () => {
     expect(total).toBeLessThanOrEqual(living(sim));
   });
 
-  it('reports an epidemic and a map-wide drought with the days left', () => {
+  it('reports a plague and a map-wide drought with the days left', () => {
     const sim = Simulation.create({ scenario: scenario('eden'), seed: 9 });
     sim.run(60);
     sim.enqueue({ kind: 'disaster', disaster: 'plague', x: 520, y: 420, radius: 200, intensity: 1, duration: 1200 });
@@ -159,10 +159,10 @@ describe('describeNow', () => {
     sim.run(40);
     for (const [x, duration] of [[500, 620], [1000, 640]]) sim.enqueue({ kind: 'disaster', disaster: 'bloom', x, y: 500, radius: 150, intensity: 1, duration });
     sim.run(2);
-    expect(describeNow(sim)).toContain('2 periods of abundance (about a day left) are under way.');
+    expect(describeNow(sim)).toContain('2 times of abundance (about a day left) are under way.');
     sim.enqueue({ kind: 'disaster', disaster: 'bloom', x: 800, y: 500, radius: 150, intensity: 1, duration: 3000 });
     sim.run(2);
-    expect(describeNow(sim)).toContain('3 periods of abundance (the longest: 5 days left) are under way.');
+    expect(describeNow(sim)).toContain('3 times of abundance (the longest: 5 days left) are under way.');
   });
 
   it('food above what the land can hold is said to rot away, not to stand at 104%', () => {
@@ -176,17 +176,17 @@ describe('describeNow', () => {
     expect(lines.join(' ')).not.toMatch(/\d{3}%/);
   });
 
-  it('an epidemic past its peak is fading, and its cases are counted', () => {
+  it('a plague past its peak is fading, and its cases are counted', () => {
     const sim = Simulation.create({ scenario: scenario('eden'), seed: 9 });
     sim.run(40);
     sim.state.agents.slice(0, 12).forEach((a) => (a.infection = 0.5));
-    const epidemic = (over: object) => {
+    const plague = (over: object) => {
       sim.state.epidemic = { active: true, fresh: false, pandemic: false, peak: 88, deaths: 20, ...over };
-      return describeNow(sim).find((l) => /epidemic/.test(l));
+      return describeNow(sim).find((l) => /plague/.test(l));
     };
-    expect(epidemic({})).toBe('An epidemic is fading: 12 infected now, down from 88 at its peak, 20 dead so far.'); // a save from before cases were counted
-    expect(epidemic({ cases: 140, recovered: 108 })).toBe('An epidemic is fading: 12 infected now, down from 88 at its peak; 140 have caught it so far and 20 of them died.');
-    expect(epidemic({ peak: 12, deaths: 0, cases: 12 })).toBe('An epidemic is spreading: 12 infected now.');
+    expect(plague({})).toBe('A plague is fading: 12 infected now, down from 88 at its peak, 20 dead so far.'); // a save from before cases were counted
+    expect(plague({ cases: 140, recovered: 108 })).toBe('A plague is fading: 12 infected now, down from 88 at its peak; 140 have caught it so far and 20 of them died.');
+    expect(plague({ peak: 12, deaths: 0, cases: 12 })).toBe('A plague is spreading: 12 infected now.');
   });
 
   it('works on a fresh world before any samples exist', () => {

@@ -426,17 +426,17 @@ export function tribeSummaries(sim: Simulation): TribeSummary[] {
 const DISASTER_NOUN: Record<DisasterKind, string> = {
   drought: 'a drought',
   blight: 'a blight',
-  bloom: 'a period of abundance',
-  plague: 'a plague outbreak',
-  meteor: 'a meteor strike',
+  bloom: 'abundance',
+  plague: 'a plague',
+  meteor: 'a meteor',
   coldsnap: 'a cold snap',
 };
 const DISASTER_NOUNS: Record<DisasterKind, string> = {
   drought: 'droughts',
   blight: 'blights',
-  bloom: 'periods of abundance',
-  plague: 'plague outbreaks',
-  meteor: 'meteor strikes',
+  bloom: 'times of abundance',
+  plague: 'plagues',
+  meteor: 'meteors',
   coldsnap: 'cold snaps',
 };
 
@@ -625,14 +625,14 @@ export function nowSentences(sim: Simulation): NowSentence[] {
       // half a day ago, to tell a wave that still grows from one that is over its peak
       const before = s.stats.samples[s.stats.samples.length - 1 - Math.round(dl / 2 / s.stats.sampleInterval)]?.infected ?? 0;
       const fading = infected < ep.peak / 2 || (infected < ep.peak && infected < before * 0.9);
-      let text = `${ep.pandemic ? 'A pandemic' : 'An epidemic'} is ${fading ? 'fading' : 'spreading'}: ${fmtInt(infected)} infected now${fading ? `, down from ${fmtInt(ep.peak)} at its peak` : ''}`;
+      let text = `A plague is ${fading ? 'fading' : 'spreading'}: ${fmtInt(infected)} infected now${fading ? `, down from ${fmtInt(ep.peak)} at its peak` : ''}`;
       if (ep.cases !== undefined && ep.cases > infected) text += `; ${fmtInt(ep.cases)} have caught it so far and ${ep.deaths > 0 ? `${fmtInt(ep.deaths)} of them died` : 'nobody has died of it'}`;
       else if (ep.deaths > 0) text += `, ${fmtInt(ep.deaths)} dead so far`;
       add(4, 3, `${text}.`);
     } else add(4, 3, `${plural(infected, 'creature')} ${infected === 1 ? 'is' : 'are'} sick.`);
   }
 
-  // 6. disasters (and abundance) under way; meteor strikes are instant, the event log reports them
+  // 6. disasters (and abundance) under way; meteors are instant, the event log reports them
   // A plague is an outbreak only while someone is sick: a map-wide plague infects once at its start, so with
   // nobody infected it is over; a local plague area stays contagious for its duration, which is said as such.
   const running = s.disasters.filter((d) => d.active && d.kind !== 'meteor' && d.startTick <= tick && d.startTick + d.duration > tick);
@@ -1526,7 +1526,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const n = samples.length;
     const x = start > 0 ? xAll.slice(start) : xAll;
     const gone = logFrom !== null && logFrom > samples[0].tick;
-    renderMarkKey(markKey, onAxis.filter((m) => m.pos >= x[0]), gone ? `Disasters, wars and illness are marked from day ${dayOfTick(s, logFrom)} on. Older entries are no longer kept.` : '');
+    renderMarkKey(markKey, onAxis.filter((m) => m.pos >= x[0]), gone ? `Disasters, wars and plagues are marked from day ${dayOfTick(s, logFrom)} on. Older entries are no longer kept.` : '');
     view = { samples, x, key };
     const series = (get: (x: StatsSample) => number) => {
       const out = new Float64Array(n);

@@ -4,7 +4,7 @@
  *
  *  - Civilization Collapse really collapses: the tribe outgrows its land below the population cap, the drought of
  *    day 9 brings mass starvation, and the survivors recover after the rain returns on day 15.
- *  - Garden of Eden levels off at its cap, old age kills from about day 5, and the dry season of day 9 stops the births,
+ *  - Garden of Eden levels off at its cap, old age kills from about day 5, and the drought of day 9 stops the births,
  *    thins the crowd and is followed by a baby boom.
  *
  * Each run is one experiment at full length, so this file takes a while.
@@ -57,7 +57,7 @@ describe('preset dynamics', () => {
       expect(pop[20], 'the survivors recover once the rain returns').toBeGreaterThan(trough * 1.3);
     }, 600_000);
 
-  it('eden: grows to the population cap in peace; the dry season stops the births, and the rain brings them back', () => {
+  it('eden: grows to the population cap in peace; the drought stops the births, and the rain brings them back', () => {
     const { sim, pop, births, deathsBy } = runDays('eden', 15, 12345);
     const cap = sim.config.maxAgents;
     expect(Math.max(...pop.slice(0, 7))).toBe(cap);
