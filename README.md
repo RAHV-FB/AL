@@ -69,7 +69,7 @@ Keyboard focus is never lost. Closing a menu or panel gives it back to the contr
 
 | Input | Action |
 | --- | --- |
-| Wheel | Zoom in or out at the cursor (`Alt`+wheel changes the brush size) |
+| Wheel, or a pinch on a trackpad | Zoom in or out at the cursor (`Alt`+wheel changes the brush size) |
 | Left-drag | Move the map with Inspect, Add creatures, Disaster and Heal or kill; paint with Remove creatures, Add food, Remove food, Fertilize and Paint terrain |
 | Right-drag or middle-drag | Move the map, with any tool |
 | Click (Inspect) | Select the creature under the pointer (within 12 pixels of its dot, at any zoom) and show it in the Creature tab; click the same spot again for the next creature there |
@@ -81,7 +81,9 @@ Keyboard focus is never lost. Closing a menu or panel gives it back to the contr
 
 ### Touch
 
-On a phone or tablet, tap does what a click does and one finger drags the map. Pinch with two fingers to zoom; a second finger cancels the first finger's tap or brush stroke. To kill a creature without a `Shift` key, select it and press Kill in the Creature tab. Hints and tool descriptions say "tap" and "pinch" on touch screens, and buttons, tools and option controls are at least 44 px tall.
+On a phone or tablet, tap does what a click does and one finger drags the map, which glides on for a moment after a quick swipe (not with the system's reduce-motion setting). A tap picks a creature within 24 pixels of its dot, and a double-tap follows it up close. Right after a tap, presses on whatever has just come up under the finger do nothing.
+
+Pinch with two fingers to zoom. They may land on the buttons around the map too, and when one of them lifts the other drags the map on. A second finger cancels the first one's tap, and a painting tool waits a fifth of a second for it before it starts under a finger that holds still. In the side panel, Settings and Help a pinch zooms the page for reading, and a finger that only scrolls past a slider leaves its value alone. To kill a creature without a `Shift` key, select it and press Kill in the Creature tab. Hints and tool descriptions say "tap" and "pinch" on touch screens, and buttons, tools and option controls are at least 44 px tall.
 
 ### Tools
 
@@ -94,7 +96,7 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 - `5` Remove food: strip all standing food from the tiles under the circle. Plants grow back over time.
 - `6` Fertilize: make the soil richer, so tiles hold more food and regrow faster. This also repairs overgrazed land.
 - `7` Paint terrain: change the land under the circle to the chosen terrain, including impassable walls and deep water.
-- `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. A button in the options starts it on the whole map instead; a meteor always strikes one spot.
+- `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. A button in the options starts it on the whole map instead; a meteor always strikes one spot. Quick clicks strike again and again; three seconds after the last strike the tool goes back to Inspect, so that a click on a creature that was hit shows it and does not hit it again.
 - `9` Heal or kill: click a creature to fully heal, feed and rest it (bless), or `Shift`+click it to kill it (smite). Its death is recorded as "Smitten by you", apart from creatures taken away with Remove creatures ("Removed by you").
 
 Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.

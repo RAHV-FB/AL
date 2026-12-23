@@ -405,11 +405,67 @@ export function slider(o: SliderOpts): SliderCtl {
     const p = o.max > o.min ? ((v - o.min) / (o.max - o.min)) * 100 : 0;
     input.style.setProperty('--p', `${p.toFixed(1)}%`);
   };
-  input.addEventListener('input', () => {
+  // A finger that lands on a slider may only be scrolling past it, or be one half of a pinch. The value follows the
+  // finger once it moves along the track or lifts where it landed; otherwise the old value stays.
+  let finger: { x: number; y: number; from: string; want: string; on: boolean } | null = null;
+  /** The value to keep while a finger that left the slider still moves it. */
+  let locked: string | null = null;
+  let unsaid = false; // onInput was called, onChange not yet
+  const use = () => {
     paint();
+    unsaid = true;
     o.onInput?.(Number(input.value));
+  };
+  const settle = () => {
+    if (!unsaid) return;
+    unsaid = false;
+    o.onChange?.(Number(input.value));
+  };
+  input.addEventListener('input', () => {
+    if (locked !== null) input.value = locked;
+    else if (finger && !finger.on) {
+      finger.want = input.value;
+      input.value = finger.from;
+    } else use();
   });
-  input.addEventListener('change', () => o.onChange?.(Number(input.value)));
+  input.addEventListener('change', () => {
+    if (locked !== null || (finger && !finger.on)) return;
+    unsaid = true;
+    settle();
+  });
+  input.addEventListener('pointerdown', (e) => {
+    locked = null;
+    if (e.pointerType === 'touch') finger = { x: e.clientX, y: e.clientY, from: input.value, want: input.value, on: false };
+  });
+  const follow = (f: NonNullable<typeof finger>) => {
+    f.on = true;
+    if (f.want === f.from) return;
+    input.value = f.want;
+    use();
+  };
+  input.addEventListener('pointermove', (e) => {
+    if (!finger || finger.on) return;
+    const dx = Math.abs(e.clientX - finger.x);
+    if (dx > 8 && dx > Math.abs(e.clientY - finger.y)) follow(finger);
+  });
+  const letGo = () => {
+    if (!finger) return;
+    if (!finger.on) input.value = finger.from;
+    finger = null;
+    locked = input.value;
+    paint();
+    settle();
+  };
+  input.addEventListener('pointerup', (e) => {
+    if (!finger) return;
+    if (!finger.on && Math.hypot(e.clientX - finger.x, e.clientY - finger.y) > 10) return letGo();
+    if (!finger.on) follow(finger);
+    finger = null;
+    window.setTimeout(settle, 0); // the browser's own change event comes first where there is one
+  });
+  input.addEventListener('pointercancel', letGo); // the browser scrolls with this finger
+  input.addEventListener('lostpointercapture', letGo); // it became one half of a pinch on the map
+  for (const t of ['touchend', 'touchcancel', 'keydown'] as const) input.addEventListener(t, () => (t === 'keydown' ? (locked = null) : window.setTimeout(() => (locked = null), 0)));
   const el = h('div', { class: `ctl ctl-slider ${o.cls ?? ''}`, tip: o.help }, h('div', { class: 'ctl-row' }, h('span', { class: 'ctl-label' }, o.label), val), input);
   paint();
   return {

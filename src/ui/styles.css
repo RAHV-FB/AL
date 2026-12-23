@@ -408,6 +408,13 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
 /* ================================================================ map */
 .stage { grid-area: stage; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
 canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+/* two fingers on the map, its buttons or the top bar zoom the map, never the page (see onFinger in app.ts); lists
+   in the panels still scroll. A page zoomed for reading in a panel can be zoomed back out from here. */
+.stage, .topbar { touch-action: pan-x pan-y; }
+.page-zoomed .stage, .page-zoomed .topbar { touch-action: manipulation; }
+.page-zoomed canvas.world { touch-action: pinch-zoom; }
+/* pulling down on the top bar must not reload the page */
+html, body { overscroll-behavior: none; }
 
 .rail {
   position: absolute;

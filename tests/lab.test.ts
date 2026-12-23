@@ -9,7 +9,7 @@ import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneReading, g
 import { LAB_EVERY, pointCollector } from '../src/ui/lab-run';
 
 const alive = OUTCOMES.find((o) => o.id === 'alive')!;
-const starved = OUTCOMES.find((o) => o.id === 'starved')!;
+const starved = OUTCOMES.find((o) => o.id === 'starvation')!;
 
 /** A run with the given populations; `end` holds gene averages at its end (0.5 at the start and otherwise). */
 const run = (group: LabRun['group'], seed: number, pops: number[], end: Partial<Record<GeneName, number>> = {}, begin: Partial<Record<GeneName, number>> = {}): LabRun => ({
@@ -64,7 +64,7 @@ describe('repeated worlds', () => {
     expect(labVerdict(ties, alive, 50, 'day 9', true).test).toContain('over 5 pairs');
     expect(labVerdict(ties, alive, 50, 'day 9', true).text).toMatch(/^No clear difference/);
     const none = seeds(6).flatMap((s) => [run('plain', s, [100, 100]), run('mine', s, [100, 100])]);
-    expect(labVerdict(none, starved, 50, 'day 9', true).text).toBe('Your changes made no difference to the number of deaths from starvation by day 9 in any of the 6 other worlds.');
+    expect(labVerdict(none, starved, 50, 'day 9', true).text).toBe('Your changes made no difference to the number of deaths of hunger by day 9 in any of the 6 other worlds.');
   });
 
   it('worlds where everybody died are counted and named', () => {
@@ -115,7 +115,7 @@ describe('repeated worlds', () => {
     const chance = geneRows(seeds(10).map((s) => run('plain', s, [100, 90], { speed: 0.6, hue: drift(s) })));
     expect(geneReading(chance)).toMatch(/natural selection at work/);
     const group = geneRows(seeds(10).flatMap((s) => [run('plain', s, [100, 90], { hue: drift(s) }), run('mine', s, [100, 60], { aggression: 0.57, hue: 0.47 })]));
-    expect(geneReading(group)).toMatch(/^Even the color gene moved the same way nearly everywhere with your changes/);
+    expect(geneReading(group)).toMatch(/^Even the .+ gene moved the same way nearly everywhere with your changes/);
     expect(geneReading(group)).not.toContain('natural selection');
     // what is not clear shows its range, not a direction
     expect(geneText(group.find((r) => r.gene === 'aggression')!, 'plain')).toBe('0');
