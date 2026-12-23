@@ -174,7 +174,7 @@ describe('the story of a world', () => {
     if (/plant regrowth/.test(you)) expect(you).toMatch(/changed plant regrowth from 1 to 0\.5\./);
     // six lines at most, and a word on what is left out
     expect(s.you.length).toBeLessThanOrEqual(7);
-    if (s.you.length === 7) expect(s.you[6]).toMatch(/^(?:One more thing you did is|[A-Z][a-z]+ more things you did are) not listed\.$/);
+    if (s.you.length === 7) expect(s.you[6]).toBe('You did more than this. Only what mattered most is listed.');
     expect(s.startedWith).toMatch(/random disasters off/);
     expect(linkNote(s, null)).toMatch(/without its settings from the start .*and what you did\.$/);
     expect(linkNote(s, { url: 'x', changes: 3, short: null })).toMatch(/brings its settings from the start and your 3 changes, each at the same moment\.$/);

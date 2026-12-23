@@ -254,13 +254,13 @@ function yourActs(r: Reading): string[] {
   }
 
   if (!acts.length) return ['What you did left no lasting mark on this world.'];
-  const rest = acts.length - ACTS_MAX;
+  const all = acts.length <= ACTS_MAX;
   const told = acts
     .sort((a, b) => b.weight - a.weight || a.tick - b.tick)
     .slice(0, ACTS_MAX)
     .sort((a, b) => a.tick - b.tick || b.weight - a.weight)
     .map((a) => a.text);
-  return rest > 0 ? [...told, `${cap(count(rest))} more ${rest === 1 ? 'thing' : 'things'} you did ${rest === 1 ? 'is' : 'are'} not listed.`] : told;
+  return all ? told : [...told, 'You did more than this. Only what mattered most is listed.'];
 }
 
 // ------------------------------------------------------------------ who is worth remembering
