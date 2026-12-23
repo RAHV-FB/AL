@@ -6422,6 +6422,56 @@ try {
       }
     });
 
+    await check('a finger that only rests on the map lifts without doing anything, with every tool, and hears what a tap does; a slow tap counts', async () => {
+      const wrong = [];
+      for (const id of TOOL_IDS) {
+        const holds = id === 'addFood' || id === 'fertilize'; // they say: hold your finger still to keep adding
+        // a thumb at the edge of the screen for 0.7 s, a finger in the middle for 2.5 s, and a slow tap there
+        for (const [x, held, acts] of [[12, 0.7, false], [195, 2.5, holds], [195, 0.9, true]]) {
+          const who = await bring(x, 300);
+          assert(who !== -1, `${x},300 is not on the map`);
+          await ev((id) => {
+            window.app.setTool(id);
+            window.app.toolPanel.fold(true);
+          }, id);
+          const at = Date.now() / 1000;
+          await touch('touchStart', [[x, 300]], at);
+          await sleep(260); // (a brush that starts under a still finger has started by now)
+          await touch('touchEnd', [], at + held);
+          await sleep(220);
+          const st = await seen();
+          const note = await ev(() => document.querySelector('.toast')?.textContent ?? '');
+          const did = id === 'inspect' ? st.selected === who : st.edits.length > 0;
+          if (did !== acts || st.pressed.length || /^That was a long press\. Tap /.test(note) === acts) wrong.push(`${id} at ${x} for ${held} s: ${did ? 'acted' : 'nothing'}, "${note}" ${st.pressed}`);
+          if (st.edits.length) await ev(() => window.app.undo());
+        }
+      }
+      await ev(() => window.app.setTool('inspect'));
+      assert(!wrong.length, wrong.join(' | '));
+      return `${TOOL_IDS.length} tools`;
+    });
+
+    await check('a button works once under a second finger while a thumb rests on the map, and that thumb lifts without a tap', async () => {
+      const who = await bring(12, 300);
+      const b = await page.locator('.zoom [aria-label="Zoom in"]').boundingBox();
+      const plus = [b.x + b.width / 2, b.y + b.height / 2];
+      const zoom = async () => (await seen()).zoom;
+      const z = [await zoom()];
+      await touch('touchStart', [[12, 300, 9]]);
+      await sleep(600);
+      for (let i = 0; i < 2; i++) {
+        await touch('touchStart', [[12, 300, 9], [...plus, 1]]);
+        await touch('touchEnd', [[...plus, 1]]); // (the point named here lifts)
+        await sleep(200);
+        z.push(await zoom());
+      }
+      await touch('touchEnd', []);
+      await sleep(300);
+      const st = await seen();
+      assert(Math.abs(z[1] / z[0] - 1.5) < 0.01 && Math.abs(z[2] / z[1] - 1.5) < 0.01 && st.zoom === z[2], `zoom ${z.map((v) => v.toFixed(2)).join(', ')}, then ${st.zoom.toFixed(2)}`);
+      assert(st.selected !== who && !st.edits.length, `the thumb lifted: ${JSON.stringify(st)}`);
+    });
+
     await check('two fingers zoom the map and never paint, with every brush', async () => {
       await ev(() => {
         window.__down = [];

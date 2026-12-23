@@ -19,6 +19,8 @@ export interface ToolDef {
   brush: boolean;
   /** Repeats while the mouse is held still (accumulating effects). */
   airbrush: boolean;
+  /** Does so under a finger too, as `how` says. With every other tool a finger that does not move only rests there. */
+  fingerHold?: boolean;
   color: string;
   /** How to use the tool. */
   how: string;
@@ -30,9 +32,9 @@ export const TOOLS: ToolDef[] = [
   { id: 'inspect', key: '1', name: 'Inspect', icon: 'inspect', mode: 'select', brush: false, airbrush: false, color: '', how: 'Click a creature to see what it is doing and why. Drag to move the map; double-click a creature to follow it.', what: 'The Creature tab shows its needs, the options it weighed, its genes, family, friends and life story.' },
   { id: 'spawn', key: '2', name: 'Add creatures', icon: 'spawn', mode: 'click', brush: true, airbrush: false, color: 'rgba(143,181,115,0.95)', how: 'Click the map to place a group inside the circle.', what: 'Adds adult creatures with the genes and tribe you choose here.' },
   { id: 'remove', key: '3', name: 'Remove creatures', icon: 'remove', mode: 'paint', brush: true, airbrush: true, color: 'rgba(207,91,69,0.95)', how: 'Click or drag over creatures to remove them.', what: 'Removes every creature inside the circle. They count as removed in the death statistics.' },
-  { id: 'addFood', key: '4', name: 'Add food', icon: 'food', mode: 'paint', brush: true, airbrush: true, color: 'rgba(170,200,120,0.95)', how: 'Click or drag. Hold the button still to keep adding.', what: 'Adds food to every tile under the circle.' },
+  { id: 'addFood', key: '4', name: 'Add food', icon: 'food', mode: 'paint', brush: true, airbrush: true, fingerHold: true, color: 'rgba(170,200,120,0.95)', how: 'Click or drag. Hold the button still to keep adding.', what: 'Adds food to every tile under the circle.' },
   { id: 'removeFood', key: '5', name: 'Remove food', icon: 'nofood', mode: 'paint', brush: true, airbrush: true, color: 'rgba(214,166,72,0.95)', how: 'Click or drag to strip the land bare. Plants grow back over time.', what: 'Removes all standing food from the tiles under the circle.' },
-  { id: 'fertilize', key: '6', name: 'Fertilize', icon: 'sprout', mode: 'paint', brush: true, airbrush: true, color: 'rgba(190,196,110,0.95)', how: 'Click or drag. Hold the button still to keep enriching the soil.', what: 'Makes the soil richer, so tiles hold more food and regrow faster. Repairs overgrazed land.' },
+  { id: 'fertilize', key: '6', name: 'Fertilize', icon: 'sprout', mode: 'paint', brush: true, airbrush: true, fingerHold: true, color: 'rgba(190,196,110,0.95)', how: 'Click or drag. Hold the button still to keep enriching the soil.', what: 'Makes the soil richer, so tiles hold more food and regrow faster. Repairs overgrazed land.' },
   { id: 'terrain', key: '7', name: 'Paint terrain', icon: 'terrain', mode: 'paint', brush: true, airbrush: false, color: 'rgba(232,227,216,0.95)', how: 'Click or drag to paint. A wall or deep water splits a population in two.', what: 'Changes the land under the circle to the chosen terrain.' },
   { id: 'disaster', key: '8', name: 'Disaster', icon: 'bolt', mode: 'click', brush: true, airbrush: false, color: 'rgba(207,91,69,0.95)', how: 'Click the map to start it inside the circle, or start it on the whole map. When you stop clicking, the tool goes back to Inspect.', what: 'Starts a disaster with the chosen strength and length.' },
   { id: 'bless', key: '9', name: 'Feed and heal', icon: 'hand', mode: 'click', brush: false, airbrush: false, color: '', how: 'Click a creature to feed and heal it. Shift-click a creature to kill it.', what: 'It is then full, healthy and rested. A killed creature is dead at once.' },
@@ -110,6 +112,22 @@ export function brushColor(tool: ToolDef, s: ToolSettings): string {
     return `rgba(${l(c[0])},${l(c[1])},${l(c[2])},0.95)`;
   }
   return tool.color || 'rgba(255,255,255,0.8)';
+}
+
+/** What a tap does with the tool, said when a finger pressed for longer and nothing happened (in mouse words, like `how`). */
+export function tapText(tool: ToolDef, s: ToolSettings): string {
+  switch (tool.id) {
+    case 'inspect':
+      return 'Click a creature or the name of a tribe to see more about it.';
+    case 'addFood':
+      return 'Click or drag to add food.';
+    case 'fertilize':
+      return 'Click or drag to enrich the soil.';
+    case 'disaster':
+      return s.disaster === 'meteor' ? 'Click to drop it.' : 'Click to start it.';
+    default:
+      return tool.how.slice(0, tool.how.indexOf('.') + 1);
+  }
 }
 
 /** What the keys do with the tool while the map has keyboard focus: in the tool panel, and spoken when the tool is chosen. */
