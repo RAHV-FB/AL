@@ -55,8 +55,6 @@ export function createFinder(host: FinderHost): Finder {
   const tribeSel = h('select', { class: 'select', 'aria-label': 'Tribe' });
   const whoSel = h('select', { class: 'select', 'aria-label': 'Which creatures' }, ...WHO.map((w) => h('option', { value: w }, WHO_LABELS[w])));
   const sortSel = h('select', { class: 'select', 'aria-label': 'Order' }, ...SORTS.map((s) => h('option', { value: s }, SORT_LABELS[s])));
-  const ofName = h('span');
-  const ofRow = h('p', { class: 'find-of', hidden: true }, ofName, h('button', { type: 'button', class: 'find-x', 'aria-label': 'Look among all creatures again', onclick: () => ask({ of: null }) }, icon('x', 14)));
 
   // ---------------------------------------------------------------- the answer
   const favList = h('ul', { class: 'find-list', 'aria-label': 'Your favorites' });
@@ -77,7 +75,6 @@ export function createFinder(host: FinderHost): Finder {
     h('p', { class: 'find-note' }, forPointer(isCoarsePointer() ? 'Click a creature on the map, or look for one here.' : 'Click one on the map, press N, or look for one here.')),
     search,
     h('div', { class: 'find-by' }, tribeSel, whoSel, sortSel),
-    ofRow,
     start,
     h('p', { class: 'find-count' }, count, clear),
     list,
@@ -100,7 +97,10 @@ export function createFinder(host: FinderHost): Finder {
   }
   search.addEventListener('input', () => ask({ text: search.value }));
   tribeSel.addEventListener('change', () => ask({ tribe: tribeSel.value === '' ? null : Number(tribeSel.value) }));
-  whoSel.addEventListener('change', () => ask({ who: whoSel.value as Who }));
+  whoSel.addEventListener('change', () => {
+    const who = whoSel.value as Who;
+    ask(who === 'dead' || who === 'all' ? { who, of: null } : { who }); // a family is listed with its living only
+  });
   sortSel.addEventListener('change', () => ask({ sort: sortSel.value as Sort }));
   search.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && search.value) {
@@ -211,8 +211,6 @@ export function createFinder(host: FinderHost): Finder {
     const s = sim!;
     const began = performance.now();
     fillTribes(s);
-    ofRow.hidden = q.of === null;
-    if (q.of !== null) ofName.textContent = `Living descendants of ${recordOf(s, q.of)?.name ?? `creature ${q.of}`}`;
     const asked = q.text.trim() !== '' || q.tribe !== null || q.who !== 'alive' || q.sort !== 'age' || q.of !== null;
     start.hidden = asked;
     clear.hidden = !asked;

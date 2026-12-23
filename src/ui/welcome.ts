@@ -5,11 +5,11 @@
 // Undo, as always, and a step also counts when it is done without the box.
 import './welcome.css';
 import { agentRadius } from '../render/agents';
-import { NONE, TERRAIN, type AgentId, type Intervention } from '../sim/types';
+import { NONE, TERRAIN, type Agent, type AgentId, type Intervention } from '../sim/types';
 import { usingPointer } from './a11y';
 import type { App } from './app';
 import type { MapKey } from './help';
-import { COMPACT_QUERY, forPointer, h, icon, mediaMatches, store } from './dom';
+import { COMPACT_QUERY, forPointer, h, icon, isCoarsePointer, mediaMatches, store } from './dom';
 import {
   actionText,
   aftermathText,
@@ -76,18 +76,21 @@ export interface WelcomeHost {
   canvas: HTMLCanvasElement;
   /** The restore point that Undo goes back to now (-1: none). */
   undoId(): number;
-  /** The map key waits while the box is open, so that not everything talks at once. */
   mapKey: MapKey;
 }
 
 export interface Welcome {
   el: HTMLElement;
+  /** While it is, nothing else explains itself on the map (the Map key waits). */
+  readonly isOpen: boolean;
   /** Show the box, unless it was closed for good. `again`: the user asked for it, so it starts afresh. */
   open(again?: boolean): void;
   /** The user is about to change the world with `iv`. */
   acting(iv: Intervention): void;
   /** That is done. True when the box says what came of it (then no notice is needed). */
   acted(): boolean;
+  /** The creature a step asks for, when a click at this point of the map is meant for it: anywhere in its ring, whoever else stands there. */
+  asked(sx: number, sy: number): Agent | null;
   /** A click on the map hit no creature. True when the box answers it. */
   missed(): boolean;
   /** True while a creature chosen on the map is told about in the box, so that no panel has to open over a small map. */
@@ -333,7 +336,11 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
 
   // ------------------------------------------------------------------ the four steps
   const choose = (id: StepId): void => {
-    if (step === id) return cancel(); // the same button again lets go of it
+    if (step === id) {
+      // the same button again lets go of it, but not the second click of a double-click
+      if (performance.now() - since > 700) cancel();
+      return;
+    }
     const keys = !usingPointer();
     letGo();
     // on a small screen the map needs the room
@@ -428,7 +435,6 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       done = new Set();
     } else if (isOpen || store.get('hint') === 'done' || done.size === STEPS.length) return;
     isOpen = true;
-    host.mapKey.wait(true);
     lastSelected = app.view.selectedId;
     el.classList.add('show');
     stage.classList.add('hint-on');
@@ -447,7 +453,6 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     el.classList.remove('show');
     stage.classList.remove('hint-on');
     store.set('hint', 'done');
-    host.mapKey.wait(false);
     if (focused) canvas.focus({ preventScroll: true });
     app.toolPanelMoved();
   };
@@ -459,6 +464,8 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   const set = (shapes: SVGElement[], attrs: Record<string, number>): void => {
     for (const s of shapes) for (const k of Object.keys(attrs)) s.setAttribute(k, attrs[k].toFixed(1));
   };
+  /** Size of the ring round a creature on screen. */
+  const ringR = (a: Agent): number => Math.max(16, agentRadius(a) * app.camera.zoom + 11);
   /** Keep the mark on its creature or place while the map moves. */
   const paintMark = (): void => {
     const a = mark && 'id' in mark ? app.sim.getAgent(mark.id) : undefined;
@@ -478,7 +485,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     } else if (a) {
       const { motion } = app.renderer;
       const p = cam.worldToScreen(motion.x(a), motion.y(a));
-      set(circles, { cx: p.x, cy: p.y, r: Math.max(16, agentRadius(a) * cam.zoom + 11) });
+      set(circles, { cx: p.x, cy: p.y, r: ringR(a) });
     } else if ('r' in mark) {
       const p = cam.worldToScreen(mark.x, mark.y);
       set(circles, { cx: p.x, cy: p.y, r: mark.r * cam.zoom });
@@ -499,6 +506,9 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
 
   return {
     el,
+    get isOpen() {
+      return isOpen;
+    },
     open,
 
     acting(iv) {
@@ -561,6 +571,14 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         deed = { actions, undone: () => 'Undone: your wall is gone.' };
       }
       return true;
+    },
+
+    asked(sx, sy) {
+      const a = step && mark && 'id' in mark ? app.sim.getAgent(mark.id) : undefined;
+      if (!a) return null;
+      const { motion } = app.renderer;
+      const p = app.camera.worldToScreen(motion.x(a), motion.y(a));
+      return Math.hypot(sx - p.x, sy - p.y) <= Math.max(ringR(a), isCoarsePointer() ? 26 : 0) ? a : null;
     },
 
     missed() {

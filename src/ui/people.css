@@ -84,26 +84,6 @@
 .find-by .select:last-child {
   grid-column: 1 / -1;
 }
-.find-of {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 10px 0 0;
-}
-.find-x {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-}
-.find-x:hover {
-  color: var(--text);
-}
 .find-h {
   margin: 18px 0 3px;
   font-size: 0.8125rem;
@@ -186,7 +166,6 @@
 }
 .find-item:focus-visible,
 .find-back:focus-visible,
-.find-x:focus-visible,
 .insp-find:focus-visible {
   outline: 2px solid var(--ochre);
   outline-offset: -1px;
@@ -225,10 +204,6 @@
   .insp-find {
     margin-block: -12px;
     padding-left: 12px;
-  }
-  .find-x {
-    width: 44px;
-    height: 44px;
   }
   /* iOS zooms the page into a text box or list with smaller text */
   .find-text,

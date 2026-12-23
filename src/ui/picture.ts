@@ -20,6 +20,8 @@ export interface LegendItem {
 export interface PictureChart {
   chart: { drawInto(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, th: ChartTheme): boolean; markKinds(): MarkKind[] };
   title: string;
+  /** How to read it: what is counted, and what the numbers in the legend are. */
+  note?: string;
   legend?: readonly LegendItem[];
 }
 
@@ -137,9 +139,11 @@ export function chartsPicture(title: string, about: string, charts: readonly Pic
       if (items.length) y += 34;
     };
     text(title, 32, 600, PAPER.text, 2);
-    text(about, 20, 400, PAPER.muted, 22);
+    text(about, 20, 400, PAPER.muted, single ? 4 : 22);
     for (const c of charts) {
-      if (!single) text(c.title, 25, 600, PAPER.text, 6);
+      if (!single) text(c.title, 25, 600, PAPER.text, 2);
+      if (c.note) text(c.note, 20, 400, PAPER.muted, 0);
+      y += single ? 18 : 6;
       ctx.font = font(20);
       row(
         (c.legend ?? []).map((l) => {

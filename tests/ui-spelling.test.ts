@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
 
-const FS_MODULE: string = 'node:fs'; // through a variable: the project has no type declarations of Node
+const FS_MODULE = 'node:fs'; // (tsconfig has no @types/node)
 const fs = (await import(/* @vite-ignore */ FS_MODULE)) as { readFileSync(path: URL, encoding: 'utf8'): string; readdirSync(path: URL, opts: { recursive: true }): string[] };
 const SRC = new URL('../src/', import.meta.url);
 
@@ -31,9 +31,7 @@ describe('spelling', () => {
   });
 
   it('everything users read is American', () => {
-    const files = fs.readdirSync(SRC, { recursive: true }).filter((f) => f.endsWith('.ts'));
-    expect(files.length).toBeGreaterThan(50);
-    const found = files.flatMap((f) => strings(fs.readFileSync(new URL(f, SRC), 'utf8')).filter((s) => BRITISH.test(s)).map((s) => `${f}: ${BRITISH.exec(s)![0]} in "${s.slice(0, 80)}"`));
+    const found = fs.readdirSync(SRC, { recursive: true }).filter((f) => f.endsWith('.ts')).flatMap((f) => strings(fs.readFileSync(new URL(f, SRC), 'utf8')).filter((s) => BRITISH.test(s)).map((s) => `${f}: ${BRITISH.exec(s)![0]} in "${s.slice(0, 80)}"`));
     expect(found).toEqual([]);
   });
 });

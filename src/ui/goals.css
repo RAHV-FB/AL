@@ -1,0 +1,15 @@
+/* OWNER: goals. The switch on the start screen and the line above the Overview's "Now" (its parts are those of the
+   "My tribe" line, mytribe.css). */
+
+.st-goal { margin-top: 8px; }
+.st-goal .st-note { margin: 0 0 0 26px; }
+.st-goal .st-note b { font-weight: 600; color: var(--text); }
+.st-goal[hidden], .st-goal .st-note[hidden], .gl-again[hidden] { display: none; }
+
+.gl-line { padding: 3px 0; margin-bottom: 8px; }
+.gl-line .mt-text { flex: 1 1 auto; }
+.gl-again { flex: none; height: 26px; padding: 0 10px; }
+@media (pointer: coarse) {
+  .gl-line { align-items: center; }
+  .gl-again { height: 44px; }
+}

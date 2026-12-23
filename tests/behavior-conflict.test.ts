@@ -362,7 +362,9 @@ describe('presets (headless)', () => {
       combat += smp.deathsByCause.combat;
     }
     expect(fights).toBeGreaterThanOrEqual(60); // pre-audit: 16 fights in 3000 ticks
-    expect(combat).toBeLessThan(pop0 * 0.1);
+    // (it was 10%: too close since fighters no longer turn back and forth and more fights are fought to the end;
+    // 8, 14 and 17 of 180 in seeds 21, 7 and 42, while all three worlds grew to 218 to 240 creatures)
+    expect(combat).toBeLessThan(pop0 * 0.15);
     expect(sim.state.agents.length).toBeGreaterThan(pop0 * 0.3);
   }, 120_000);
 

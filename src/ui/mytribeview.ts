@@ -76,7 +76,7 @@ export class MyTribe {
       this.line.closest<HTMLElement>('.pane')?.focus(); // the line goes away with its button
       this.choose(undefined);
     } }, icon('x', 14));
-    this.line = h('div', { class: 'mt-line', hidden: true }, h('button', { type: 'button', class: 'mt-go', tip: 'Show it on the map', onclick: show }, this.mark, this.text), this.forget);
+    this.line = h('div', { class: 'mt-line', hidden: true }, h('button', { type: 'button', class: 'mt-go', tip: 'Read about it and show its camp on the map', onclick: show }, this.mark, this.text), this.forget);
     this.chip = h('button', { type: 'button', class: 'mt-chip', hidden: true, onclick: show }, this.chipMark, this.chipName, this.chipNum);
   }
 

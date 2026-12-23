@@ -18,8 +18,9 @@ type ChartLike = PictureChart['chart'] & {
 export interface FigureInfo {
   /** Its title in full ("Genes: Speed. Average and spread"); read when the view opens. */
   title(): string;
-  /** One sentence on how to read it. */
+  /** One sentence on how to read it; `paper`: the same for the picture, where it differs on white. */
   note?: string;
+  paper?: string;
   /** Shown with the chart when it is large. */
   legend?: HTMLElement;
   /** What the legend shows, for the picture. */
@@ -62,7 +63,7 @@ const TIME_KEYS = new Set([' ', '.', '<', '>']);
  */
 export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onClose?(): void; save(c: PictureChart): Promise<boolean> }): Figures {
   const all: { chart: ChartLike; info: FigureInfo }[] = [];
-  const pictureOf = (chart: ChartLike, info: FigureInfo): PictureChart => ({ chart, title: info.title(), legend: info.items?.() });
+  const pictureOf = (chart: ChartLike, info: FigureInfo): PictureChart => ({ chart, title: info.title(), note: info.paper ?? info.note, legend: info.items?.() });
   /** The button says when it is done: over an enlarged chart the notice on the map cannot be seen. */
   const saveButton = (cls: string, text: string, chart: ChartLike, info: FigureInfo): HTMLButtonElement => {
     const b = button(cls, text, () => {
@@ -78,7 +79,10 @@ export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onCl
   let back: HTMLElement | null = null;
   let restore: (() => void) | null = null;
 
-  /** Every key on its way into the page while the view is open, wherever the focus is. */
+  /**
+   * Every key on its way into the page while the view is open, wherever the focus is. It listens on the document,
+   * after the one that notes that the keyboard is in use, so that Escape gives the focus back after a click, too.
+   */
   const onKey = (e: KeyboardEvent): void => {
     if (!back) return;
     back.classList.remove('an-quiet');
@@ -93,7 +97,7 @@ export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onCl
 
   const close = (): void => {
     if (!back) return;
-    window.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('keydown', onKey, true);
     restore?.();
     restore = null;
     o.onClose?.();
@@ -141,7 +145,7 @@ export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onCl
     back.addEventListener('keydown', (e) => {
       if (!TIME_KEYS.has(e.key)) e.stopPropagation(); // the chart has had it: the app's shortcuts do not get it
     });
-    window.addEventListener('keydown', onKey, true);
+    document.addEventListener('keydown', onKey, true);
     document.body.append(back);
     from.focus({ preventScroll: true }); // where the focus goes back to, after a click as well
     focus.opened(chart.el);
