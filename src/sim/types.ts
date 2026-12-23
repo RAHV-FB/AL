@@ -729,6 +729,9 @@ export interface ToldState {
   kids: number;
   kills: number;
   blood: boolean;
+  /** False until the first creature has starved, and until the first one has died of a disease (absent: unknown). */
+  hunger?: boolean;
+  ill?: boolean;
   /** Greatest age told, in whole days. */
   age: number;
   /** Most living descendants of a creature whose death was told. */
