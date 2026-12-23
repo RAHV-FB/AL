@@ -10,7 +10,7 @@ const PARTS: readonly (readonly [RegExp, string])[] = [
   [/^world\b/, 'the land'],
   [/^(env|tick)\b/, 'the clock and the weather'],
   [/^stats\b/, 'the charts'],
-  [/^(events|nextEventId)\b/, 'the event list'],
+  [/^(events|nextEventId|told)\b/, 'the event list'],
   [/^(disasters|scheduled|epidemic|nextDisasterId)\b/, 'disasters'],
   [/^(intervention|interventionLog|pendingReplay|pendingQueue|openStroke|startConfig|startVersion)\b/, 'the record of what you did'],
   [/^config\b/, 'the settings'],

@@ -303,6 +303,7 @@ const KNOWN = {
   record: new Set(['tick', 'intervention', 'note', 'repeat']),
   diplomacy: new Set(['wars', 'alliances', 'feuds', 'rivals']),
   epidemic: new Set(['fresh', 'active', 'pandemic', 'deaths', 'peak', 'cases', 'recovered', 'told', 'spread', 'outbreak']),
+  told: new Set(['kids', 'kills', 'blood', 'age', 'line', 'met', 'high', 'starved', 'famine']),
   stroke: new Set(['stroke', 'kind', 'event', 'sums', 'tiles']),
 };
 
@@ -1441,14 +1442,15 @@ const STATE_KEYS = new Set([
   'openStroke', 'startVersion',
   'version', 'scenarioId', 'config', 'tick', 'rngState', 'disasterRngState', 'nextAgentId', 'nextTribeId', 'nextEventId', 'nextDisasterId',
   'world', 'env', 'agents', 'tribes', 'lineage', 'events', 'disasters', 'scheduled', 'interventionLog', 'stats',
-  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'startConfig', 'favorites', 'remembered', 'myTribe',
+  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'told', 'startConfig', 'favorites', 'remembered', 'myTribe',
 ]);
 
-/** Optional fields that have no check yet, on the state and on the two records it rebuilds. */
+/** Optional fields that have no check yet, on the state and on the records it rebuilds. */
 function keepUnchecked(raw: Obj, state: SimState, r: Repairs): void {
   copyExtras(r, 'state', raw, state as unknown as Obj, STATE_KEYS);
   if (state.diplomacy && isObj(raw.diplomacy)) copyExtras(r, 'diplomacy', raw.diplomacy, state.diplomacy as unknown as Obj, KNOWN.diplomacy);
   if (state.epidemic && isObj(raw.epidemic)) copyExtras(r, 'epidemic', raw.epidemic, state.epidemic as unknown as Obj, KNOWN.epidemic);
+  if (state.told && isObj(raw.told)) copyExtras(r, 'told', raw.told, state.told as unknown as Obj, KNOWN.told);
 }
 
 /** Next free id: the saved counter when it is sane, but always above every id in use. */
@@ -1473,13 +1475,14 @@ function sanitizeRecords(raw: unknown, field: string, cap: number, refs: Refs, r
 
 /** The brush stroke logged last (interventions.logBrush): whole or not at all, since a stroke without it only opens a new entry. */
 function sanitizeOpenStroke(o: unknown, tileCount: number, r: Repairs): SimState['openStroke'] {
+  const ids = isObj(o) && o.kind === 'paintTerrain' ? MAX_ID + 1 : tileCount; // creatures that were moved, not tiles
   if (
     isObj(o) &&
     isInt(o.stroke) && o.stroke >= 1 && o.stroke < 2 ** 31 &&
     typeof o.kind === 'string' && o.kind.length <= 40 &&
     isInt(o.event) && o.event >= 0 &&
     Array.isArray(o.sums) && o.sums.length <= 16 && o.sums.every((v) => isFiniteNum(v) && Math.abs(v) <= BIG) &&
-    Array.isArray(o.tiles) && o.tiles.every((i) => isInt(i) && i >= 0 && i < tileCount) && new Set(o.tiles).size === o.tiles.length
+    Array.isArray(o.tiles) && o.tiles.every((i) => isInt(i) && i >= 0 && i < ids) && new Set(o.tiles).size === o.tiles.length
   ) {
     checkExtras(r, 'openStroke', o, KNOWN.stroke);
     return o as unknown as SimState['openStroke'];
@@ -1733,6 +1736,31 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
         state.epidemic.outbreak = { n: o.n, user: o.user, x: o.x, y: o.y, radius: o.radius };
       } else if (o !== undefined) r.fix('epidemic.outbreak');
     } else r.fix('epidemic');
+  }
+  // optional: what the event log has told so far; absent → beats.ts takes everything that is there already as told
+  if (raw.told !== undefined) {
+    const t = raw.told;
+    if (isObj(t)) {
+      const whole = (o: Obj, k: string, fallback = 0): number => int(r, `told.${k}`, o[k], fallback, 0, Number.MAX_SAFE_INTEGER);
+      const high: NonNullable<SimState['told']>['high'] = {};
+      for (const [k, v] of Object.entries(isObj(t.high) ? t.high : (r.fix('told.high'), {}))) {
+        if (refs.tribeIds.has(Number(k)) && Array.isArray(v) && v.length === 3 && v.every((n) => isInt(n) && n >= 0) && v[2] <= tick) high[Number(k)] = [v[0], v[1], v[2]];
+        else r.fix('told.high');
+      }
+      state.told = {
+        kids: whole(t, 'kids'),
+        kills: whole(t, 'kills'),
+        blood: bool(r, 'told.blood', t.blood, true),
+        age: whole(t, 'age'),
+        line: whole(t, 'line'),
+        met: list(r, 'told.met', t.met, MAX_TRIBES_HARD, true, (id) => (isInt(id) && id >= 1 && id < refs.nextTribeId ? id : null)) as unknown as number[],
+        high,
+        starved: num(r, 'told.starved', t.starved, 0, 0, BIG),
+      };
+      const f = t.famine;
+      if (isObj(f)) state.told.famine = { from: int(r, 'told.famine', f.from, tick, 0, tick), starved: whole(f, 'starved'), tribes: whole(f, 'tribes') };
+      else if (f !== undefined) r.fix('told.famine');
+    } else r.fix('told');
   }
   // optional: the tribe the user called their own, living or gone, as long as the world has its record (the oldest
   // of the gone ones are dropped, so an id without a tribe is no damage)

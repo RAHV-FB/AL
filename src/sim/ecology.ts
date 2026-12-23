@@ -211,16 +211,17 @@ export function initEnvironment(config: SimConfig): EnvState {
  */
 export function updateEnvironment(sim: Simulation): void {
   const env = sim.state.env;
-  const prevSeason = env.season;
-  const prevYear = env.year;
-  computeClock(env, sim.state.config, sim.state.tick);
-  if (env.year > prevYear) {
-    sim.log('environment', 'info', `Year ${env.year + 1} begins.`);
-  }
-  if (env.season !== prevSeason) {
-    const ev = SEASON_EVENTS[env.season];
-    sim.log('environment', ev.severity, ev.text);
-  }
+  const config = sim.state.config;
+  const prevDay = env.day;
+  computeClock(env, config, sim.state.tick);
+  if (env.day !== prevDay + 1) return; // midnight
+  // told when time passes into a new season, not when seasons are switched on or off or get another length
+  const daysPerSeason = Math.round(num(config.daysPerSeason, 1, 1e5, 3));
+  if (env.day % daysPerSeason !== 0) return;
+  const year = env.day % (4 * daysPerSeason) === 0 ? `Year ${env.year + 1} begins. ` : '';
+  const ev = SEASON_EVENTS[env.season];
+  if (config.seasons) sim.log('environment', ev.severity, year + ev.text);
+  else if (year) sim.log('environment', 'info', year.trim());
 }
 
 /** Display name of the current season ("Spring" … "Winter"). */
