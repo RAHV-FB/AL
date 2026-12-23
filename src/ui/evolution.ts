@@ -2,64 +2,42 @@
  * "How they're changing": a plain-language headline about evolution for the Overview (OWNER: UI panels).
  *
  * It compares the average genes of the living creatures now (the latest stats sample) with the founding
- * population (the first sample) and names only the changes that are clearly larger than chance:
- *   |change| >= max(MIN_SHIFT, SPREAD_SHARE × pooled spread, SE_FACTOR × standard error of the difference)
- * so a small population's sampling noise and a tiny drift both read as "No clear change yet". Physical traits
- * are reported as a percentage of the trait itself ("18% faster"); behavioural genes in words only ("more
- * peaceful"). The colour-marker gene (hue) is neutral and never mentioned.
+ * population (the first sample), or with the time right after the last large addition of creatures, and names
+ * only the changes that are clearly larger than chance. The rules and the words are shared with the event log
+ * (src/sim/change.ts), so both say the same. It also says where a change came from, inside the tribes or from the
+ * mix of tribes ("mostly because the Crimson Raiders shrank"), and how far the one gene moved that nothing favors:
+ * color.
  *
  * Pure and deterministic: it reads only sim.state, has no DOM access and no clock, so it runs in node tests.
  */
 import type { Simulation } from '../sim/simulation';
-import { TRAIT_RANGES } from '../sim/genetics';
-import { DAY_START } from '../sim/ecology';
-import { GENES, type GeneName, type StatsSample } from '../sim/types';
+import { baselineIndex, calendarDay, changeContext, changeParts, geneChanges, geneShift, luckSince, mixReason, sinceText, type ChangePart, type GeneChange, type GeneShift } from '../sim/change';
+import { listText } from '../sim/logtext';
+import { G, type GeneName, type SimState, type StatsSample } from '../sim/types';
 import { GENE_WORDS, type GeneWords } from '../sim/words';
 
-/** Smallest change of a gene mean (gene units, 0..1) ever reported. */
-export const MIN_SHIFT = 0.02;
-/** A change must be at least this share of the spread of the gene (pooled standard deviation). */
-export const SPREAD_SHARE = 0.25;
-/** ... and at least this many standard errors of the difference of the two means (sampling noise). */
-export const SE_FACTOR = 3;
-/** At most this many traits are named in the headline sentence (the strongest first). */
-export const HEADLINE_MAX = 3;
-
+export { EVOLVING_GENES, MIN_SHIFT, SE_FACTOR, SPREAD_SHARE, geneChanges, type GeneChange } from '../sim/change';
 /** The plain words for each gene are shared with the event log (src/sim/words.ts). */
 export { GENE_WORDS, type GeneWords };
 
-/** Phenotype range (value at gene 0 and 1) of the physical traits, whose change is given as a percentage. */
-const TRAIT_OF: Partial<Record<GeneName, readonly [number, number]>> = {
-  speed: TRAIT_RANGES.speed,
-  size: TRAIT_RANGES.size,
-  perception: TRAIT_RANGES.perception,
-  metabolism: TRAIT_RANGES.metabolism,
-  longevity: TRAIT_RANGES.longevity,
-  efficiency: TRAIT_RANGES.efficiency,
-};
+/** At most this many traits are named in the headline sentence (the strongest first). */
+export const HEADLINE_MAX = 3;
 
-/** Genes that can be shown on the map and in the headline (hue is a neutral colour marker). */
-export const EVOLVING_GENES: readonly GeneName[] = GENES.filter((g) => g !== 'hue');
-
-/** One clear change of a gene between the founders and now. */
-export interface GeneChange {
+/** The numbers behind the headline for one trait: averages from 0 to 100. */
+export interface EvolutionRow {
   gene: GeneName;
-  /** Index into GENES. */
-  index: number;
   from: number;
   to: number;
-  /** Signed change of the gene mean (gene units). */
-  delta: number;
-  /** Change in pooled standard deviations (effect size, signed). */
-  effect: number;
-  /** Signed percentage change of the trait (physical traits only), rounded; null otherwise. */
-  pct: number | null;
-  /** Predicate after "creatures", e.g. "are 18% faster" or "see further". */
-  phrase: string;
+  /** The change in standard deviations of the trait. */
+  sd: number;
+  /** How far chance alone could have moved the average inside the tribes, on the same scale. */
+  chance: number;
+  /** Where most of the change came from, when there were several tribes to compare. */
+  source: 'tribes' | 'mix' | null;
 }
 
 export interface EvolutionSummary {
-  /** Calendar day of the founding sample ("Since day 1"). */
+  /** Calendar day the comparison starts from ("Since day 1"). */
   sinceDay: number;
   /** All clear changes, strongest first. */
   changes: GeneChange[];
@@ -67,54 +45,15 @@ export interface EvolutionSummary {
    * The headline sentence as parts; a part with `gene` names a changed trait (the panel makes it a link to
    * the Genes chart). Joined, the parts give `text`.
    */
-  parts: { text: string; gene?: GeneName }[];
+  parts: ChangePart[];
   /** The headline sentence. */
   text: string;
+  /** How far the neutral color gene moved, for comparison ('' when no change is named). */
+  yardstick: string;
+  /** The numbers behind the headline: the named traits, then color. Empty when no change is named. */
+  rows: EvolutionRow[];
   /** What "generation" means, with the newest generation alive ("... great-grandchildren of the first ones."). */
   generation: string;
-}
-
-const dayOf = (sim: Simulation, tick: number): number => {
-  const dl = Math.max(1, Math.round(sim.config.dayLength || 600));
-  return Math.floor((Math.max(0, tick) + Math.round(DAY_START * dl)) / dl) + 1;
-};
-
-/**
- * Clear changes of every evolving gene between two samples, strongest first (by effect size; ties by gene
- * order, so the result is deterministic).
- */
-export function geneChanges(first: StatsSample, last: StatsSample): GeneChange[] {
-  const n0 = first.population;
-  const n1 = last.population;
-  const out: GeneChange[] = [];
-  if (!(n0 >= 2) || !(n1 >= 2)) return out;
-  for (const gene of EVOLVING_GENES) {
-    const i = GENES.indexOf(gene);
-    const from = first.geneMeans[i];
-    const to = last.geneMeans[i];
-    if (!Number.isFinite(from) || !Number.isFinite(to)) continue;
-    const s0 = Math.max(0, first.geneStd[i] ?? 0);
-    const s1 = Math.max(0, last.geneStd[i] ?? 0);
-    const delta = to - from;
-    const pooled = Math.sqrt((s0 * s0 + s1 * s1) / 2);
-    const se = Math.sqrt((s0 * s0) / n0 + (s1 * s1) / n1);
-    const need = Math.max(MIN_SHIFT, SPREAD_SHARE * pooled, SE_FACTOR * se);
-    if (!(Math.abs(delta) >= need)) continue;
-    const w = GENE_WORDS[gene];
-    let pct: number | null = null;
-    const range = TRAIT_OF[gene];
-    if (range) {
-      const t0 = range[0] + (range[1] - range[0]) * from;
-      const t1 = range[0] + (range[1] - range[0]) * to;
-      if (t0 > 0) pct = Math.round(((t1 - t0) / t0) * 100);
-      if (pct === 0) pct = null;
-    }
-    const tmpl = delta > 0 ? w.up : w.down;
-    const words = tmpl.replace('%', pct !== null ? `${Math.abs(pct)}% ` : '');
-    out.push({ gene, index: i, from, to, delta, effect: pooled > 0 ? delta / pooled : delta / MIN_SHIFT, pct, phrase: w.copula ? `are ${words}` : words });
-  }
-  out.sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect) || a.index - b.index);
-  return out;
 }
 
 /** What the highest generation alive means, in plain words. */
@@ -129,18 +68,20 @@ export function generationText(maxGeneration: number, population: number): strin
     : `The newest creatures are generation ${g}: ${g} steps down the family tree from the first ones.`;
 }
 
-/** Join sentence parts: "A", "A and B", "A, B and C" (", and" after a part that already has "and"). */
-function joinParts(items: { text: string; gene?: GeneName }[][]): { text: string; gene?: GeneName }[] {
-  const out: { text: string; gene?: GeneName }[] = [];
-  items.forEach((it, k) => {
-    if (k > 0) {
-      const last = k === items.length - 1;
-      const prevHasAnd = items[k - 1].filter((x) => x.gene).length > 1;
-      out.push({ text: last ? (prevHasAnd || items.length > 2 ? ', and ' : ' and ') : ', ' });
-    }
-    out.push(...it);
-  });
-  return out;
+const luckSaid = new WeakMap<SimState, { since: number; tick: number; luck: number }>();
+
+/**
+ * How far luck alone goes since sample `from` (change.ts), measured again only four times a day: it changes slowly,
+ * the family tree of a long run is large, and the panel asks several times a second.
+ */
+function recentLuck(sim: Simulation, samples: readonly StatsSample[], from: number): number {
+  const { state } = sim;
+  const since = samples[from].tick;
+  const said = luckSaid.get(state);
+  if (said && said.since === since && state.tick >= said.tick && state.tick - said.tick < sim.config.dayLength / 4) return said.luck;
+  const luck = luckSince(sim, samples, from);
+  luckSaid.set(state, { since, tick: state.tick, luck });
+  return luck;
 }
 
 /**
@@ -149,7 +90,6 @@ function joinParts(items: { text: string; gene?: GeneName }[][]): { text: string
  */
 export function describeEvolution(sim: Simulation): EvolutionSummary {
   const samples = sim.state.stats.samples;
-  const first = samples[0];
   const last = samples[samples.length - 1];
   let alive = 0;
   let maxGen = 0;
@@ -158,39 +98,50 @@ export function describeEvolution(sim: Simulation): EvolutionSummary {
     alive++;
     if (a.generation > maxGen) maxGen = a.generation;
   }
-  const generation = generationText(maxGen, alive);
-  const sinceDay = first ? dayOf(sim, first.tick) : dayOf(sim, sim.state.tick);
-  if (!first || !last || first === last) {
-    const text = 'No clear change yet. Give it a few days of births and deaths.';
-    return { sinceDay, changes: [], parts: [{ text }], text, generation };
+  const from = baselineIndex(samples);
+  const first = samples[from];
+  const sinceDay = calendarDay(sim, first ? first.tick : sim.state.tick);
+  const plain = (text: string, generation = generationText(maxGen, alive)): EvolutionSummary => ({ sinceDay, changes: [], parts: [{ text }], text, yardstick: '', rows: [], generation });
+  if (alive === 0 && last) {
+    const top = samples.reduce((g, s) => Math.max(g, s.maxGeneration), 0);
+    return plain('Everyone has died, so nothing is changing any more.', top > 0 ? `Life here reached generation ${top}: ${top} step${top === 1 ? '' : 's'} down the family tree from the first creatures.` : '');
   }
-  if (alive === 0 || last.population < 2) {
-    const text = 'Too few creatures are alive to tell how they are changing.';
-    return { sinceDay, changes: [], parts: [{ text }], text, generation };
+  if (alive === 1) return plain('Only one creature is alive: too few to tell how they are changing.');
+  if (!first || first === last || last.population < 2) {
+    return plain(from > 0 ? `No clear change yet since ${sinceText(sim, samples, from)}. Give it a few days of births and deaths.` : 'No clear change yet. Give it a few days of births and deaths.');
   }
-  const changes = geneChanges(first, last);
-  if (!changes.length) {
-    const text = `No clear change since day ${sinceDay} yet: the creatures alive now are much like the first ones.`;
-    return { sinceDay, changes, parts: [{ text }], text, generation };
-  }
+  const context = changeContext(sim, samples, from, last, recentLuck(sim, samples, from));
+  const since = sinceText(sim, samples, from);
+  const changes = geneChanges(first, last, context);
+  if (!changes.length) return plain(`No clear change yet since ${since}: what has changed so far could be chance.`);
+
   const shown = changes.slice(0, HEADLINE_MAX);
-  // "are" phrases first and merged: "are 18% faster and 9% bigger"
-  const cop = shown.filter((c) => GENE_WORDS[c.gene].copula);
-  const verbs = shown.filter((c) => !GENE_WORDS[c.gene].copula);
-  const groups: { text: string; gene?: GeneName }[][] = [];
-  if (cop.length) {
-    const words = cop.map((c) => ({ text: c.phrase.replace(/^are /, ''), gene: c.gene }));
-    const g: { text: string; gene?: GeneName }[] = [{ text: 'are ' }];
-    words.forEach((w, k) => {
-      if (k > 0) g.push({ text: k === words.length - 1 ? ' and ' : ', ' });
-      g.push(w);
-    });
-    groups.push(g);
-  }
-  for (const c of verbs) groups.push([{ text: c.phrase, gene: c.gene }]);
-  const parts = [{ text: `Since day ${sinceDay}, creatures ` }, ...joinParts(groups), { text: '.' }];
+  const mixed = shown.filter((c) => c.source === 'mix');
+  const inside = shown.filter((c) => c.source !== 'mix');
+  const words = (list: GeneChange[]) => changeParts(list).map((p) => p.text).join('');
+  const why = mixed.length ? `mostly because ${mixReason(sim, ...mixed.map((c) => context.mix(c.index)))}.` : '';
+  const parts: ChangePart[] = [{ text: `Since ${since}, creatures ` }, ...changeParts(shown), { text: why && !inside.length ? `, ${why}` : '.' }];
   const more = changes.length - shown.length;
   if (more > 0) parts.push({ text: ` ${more === 1 ? 'One other trait has' : `${more} other traits have`} changed less.` });
-  const text = parts.map((p) => p.text).join('');
-  return { sinceDay, changes, parts, text, generation };
+  // inside the tribes, or because some of them grew and others shrank: the sentence says which
+  if (why && inside.length) {
+    const names = listText(inside.map((c) => GENE_WORDS[c.gene].name.toLowerCase()));
+    parts.push({ text: ` They ${words(mixed)} ${why} The change${inside.length === 1 ? '' : 's'} in ${names} happened mostly inside the tribes.` });
+  } else if (inside[0]?.source === 'tribes') parts.push({ text: ' This happened mostly inside the tribes, not because some grew and others shrank.' });
+
+  // the yardstick: color, which nothing favors. What moved inside the tribes is compared inside the tribes, where
+  // selection and chance can be told apart; when only the mix of tribes changed, color shows that it moves everything
+  const hue = geneShift(first, last, G.hue, context);
+  const moved = (e: GeneShift) => Math.abs(inside.length && e.delta !== 0 ? (e.effect * e.inside) / e.delta : e.effect);
+  let yardstick = '';
+  if (hue) {
+    const least = Math.min(...(inside.length ? inside : mixed).map(moved));
+    const same = inside.length ? 'changed about as much, so part of this may be chance' : 'changed about as much, for the same reason';
+    const where = inside.length && hue.source === 'mix' ? 'inside the tribes, ' : '';
+    yardstick = `For comparison: ${where}color, which makes no difference to survival, ${moved(hue) <= least / 2 ? 'changed far less' : moved(hue) < least * 0.9 ? 'changed less' : same}.`;
+  }
+  const row = (gene: GeneName, e: GeneShift): EvolutionRow => ({ gene, from: e.from * 100, to: e.to * 100, sd: e.effect, chance: e.chance * 100, source: e.source });
+  const rows = shown.map((c) => row(c.gene, c));
+  if (hue) rows.push(row('hue', hue));
+  return { sinceDay, changes, parts, text: parts.map((p) => p.text).join(''), yardstick, rows, generation: generationText(maxGen, alive) };
 }

@@ -275,7 +275,9 @@ describe('spawn', () => {
   });
 });
 
-describe('hash() covers the whole state', () => {
+// Not the whole state: disaster tolls, the chronicle, the epidemic's counts, most of diplomacy, traits and life histories
+// are left out. Where every field matters (saving and loading), tests/save-state.test.ts compares the states themselves.
+describe('hash() sees a change in each of these parts of the state', () => {
   it('changes when config, disasters, events, tribe relations, schedules or relationships change', () => {
     const base = Simulation.create({ scenario: getScenario('two-civs'), seed: 2 });
     base.run(3);
