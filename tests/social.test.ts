@@ -5,7 +5,6 @@ import { randomGenes } from '../src/sim/genetics';
 import { LIMITS } from '../src/sim/constants';
 import { slotDistance, tribeSlot } from '../src/sim/tribePalette';
 import {
-  CAMP_RADIUS,
   SOCIAL_TUNING,
   adjustRelationship,
   attack,
@@ -369,12 +368,12 @@ describe('tribe stockpile', () => {
     t.homeY = 200;
 
     a.carried = 20;
-    a.x = 200 + CAMP_RADIUS + 10;
+    a.x = 200 + SOCIAL_TUNING.campRadius + 10;
     expect(depositFood(sim, a)).toBe(0);
     expect(a.carried).toBe(20);
     expect(t.stockpile).toBe(0);
 
-    a.x = 200 + CAMP_RADIUS - 2;
+    a.x = 200 + SOCIAL_TUNING.campRadius - 2;
     expect(depositFood(sim, a)).toBeCloseTo(20, 9);
     expect(a.carried).toBe(0);
     expect(t.stockpile).toBeCloseTo(20, 9);

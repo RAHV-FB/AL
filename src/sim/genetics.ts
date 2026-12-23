@@ -267,8 +267,10 @@ export function reproCooldownFor(t: Traits, reproductionRate: number): number {
 
 /** Parent/child or (half-)siblings, from the parents arrays. */
 export function areCloseKin(a: Agent, b: Agent): boolean {
-  const [a0, a1] = a.parents;
-  const [b0, b1] = b.parents;
+  const a0 = a.parents[0];
+  const a1 = a.parents[1];
+  const b0 = b.parents[0];
+  const b1 = b.parents[1];
   if (a0 === b.id || a1 === b.id || b0 === a.id || b1 === a.id) return true;
   if (a0 !== NONE && (a0 === b0 || a0 === b1)) return true;
   if (a1 !== NONE && (a1 === b0 || a1 === b1)) return true;
