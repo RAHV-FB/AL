@@ -8,6 +8,7 @@
 import './analytics.css';
 import { forPointer, icon } from './dom';
 import { isFavorite } from './favorites';
+import type { MineButton } from './mytribeview';
 import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type Relationship, type Traits } from '../sim/types';
 import { ACTION_LABELS, OPTION_LABELS, GENE_DESCRIPTIONS, GENE_LABELS, ROLE_LABELS, clockOfTick, plainText } from './analytics';
@@ -41,6 +42,8 @@ export interface InspectorHandlers {
   onFavorite(id: number, on: boolean): void;
   /** `from` is dead: go on with `to`, its child or a later descendant. */
   onGoOn(from: number, to: number): void;
+  /** The button that makes the creature's tribe the user's own (mytribeview.ts). */
+  mineButton?(): MineButton;
 }
 
 export interface Inspector {
@@ -345,7 +348,8 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     const meta1 = h('div', 'insp-meta');
     const sw = h('i', 'insp-swatch');
     const tribeName = h('span', 'insp-tribe');
-    meta1.append(sw, tribeName);
+    const mine = handlers.mineButton?.();
+    meta1.append(sw, tribeName, ...(mine ? [mine.el] : []));
     const meta2 = h('div', 'insp-meta insp-meta-2');
     head.append(nameLine, meta1, meta2);
     root.append(head);
@@ -505,6 +509,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       const tribe = story.tribe;
       if (tribe) paintTribeSwatch(sw, tribe.hue);
       else paintLonerSwatch(sw, story.hue);
+      mine?.update(tribe ? s2.getTribe(tribe.id) : undefined);
       setText(tribeName, tribe ? tribe.name + (tribe.diedOut ? ' (died out)' : '') : 'No tribe');
       const members = tribe ? (s2.getTribe(tribe.id)?.members ?? 0) : 0;
       tribeName.dataset.tip = tribe ? `${tribe.name}: ${members} ${members === 1 ? 'member' : 'members'}` : 'Not a member of any tribe';

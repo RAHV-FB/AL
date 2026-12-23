@@ -1,0 +1,131 @@
+/* OWNER: my tribe. The line on top of "Now", the short form in the top bar and the button that makes a tribe the
+   user's own. Its mark is the tribe's shape and color, and it always stands beside words. */
+
+.mt-mark { flex: none; display: inline-block; width: 11px; height: 11px; }
+
+/* on top of the Overview's "Now" */
+.mt-line { display: flex; align-items: flex-start; gap: 4px; margin: 0 0 6px; }
+.mt-line[hidden], .mt-chip[hidden], .mt-flag[hidden], .mt-x[hidden] { display: none; }
+.mt-go {
+  appearance: none;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 -6px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mt-go .mt-mark { position: relative; top: 1px; }
+.mt-go:hover { background: var(--panel-2); }
+.mt-text { min-width: 0; overflow-wrap: anywhere; }
+.mt-label { color: var(--muted); }
+.mt-x { appearance: none; flex: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r); background: transparent; color: var(--muted); cursor: pointer; }
+.mt-x:hover { color: var(--text); background: var(--panel-2); }
+
+.mt-hint { margin: 6px 0 0; color: var(--muted); font-size: 0.75rem; }
+
+/* top bar, beside the population */
+.mt-chip {
+  appearance: none;
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: max(30px, 1.875rem);
+  margin-left: 6px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mt-chip:hover { background: var(--raised); }
+.mt-chip-name { min-width: 0; max-width: 12em; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.mt-chip-n { flex: none; min-width: 6.6em; } /* the play button beside it stays where it is while the numbers change */
+.mt-chip.gone .mt-chip-n, .mt-line.gone .mt-text { color: var(--muted); }
+
+/* the button: a flag beside each tribe of the list, with words on a page */
+.mt-flag {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mt-flag:hover { color: var(--text); background: var(--raised); }
+.mt-flag[aria-pressed='true'] { color: var(--ochre); }
+.mt-flag[aria-pressed='true'] .ic { fill: currentColor; }
+.mt-flag.mt-words { width: auto; min-height: 26px; padding: 0 8px; border-color: var(--border-2); }
+.mt-flag.mt-words[aria-pressed='true'] { color: var(--text); border-color: var(--ochre); }
+.mt-flag.mt-words[aria-pressed='true'] .ic { color: var(--ochre); }
+.mt-go:focus-visible, .mt-x:focus-visible, .mt-chip:focus-visible, .mt-flag:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
+
+/* the tribe's mark in a notice about it */
+.toast-title .mt-mark { position: relative; top: 1px; margin-right: 7px; }
+
+/* room for it in the top bar: first the words of the other buttons step aside, then the tribe's name, then the
+   number of all creatures; the shape and the numbers of the tribe stay */
+@media (max-width: 95em) {
+  .with-mine .exp-kicker { display: none; }
+  .topbar.with-mine .clock, .with-mine .pop-text { margin-left: 4px; }
+}
+@media (max-width: 84em) {
+  .topbar.with-mine .btn.ghost > span { display: none; }
+  .topbar.with-mine .btn.ghost:not(.icon) { padding: 0 6px; }
+}
+@media (max-width: 68em) {
+  .mt-chip { flex-shrink: 0; }
+  .mt-chip-name { display: none; }
+}
+@media (max-width: 62em) {
+  .with-mine .pop-text { display: none; }
+}
+@media (max-width: 54em) {
+  .with-mine .speed > .btn.icon { display: none; } /* the speed between them opens every speed */
+}
+@media (pointer: coarse) {
+  .mt-go { min-height: 44px; align-items: center; }
+  .mt-x, .mt-flag { width: 44px; min-height: 44px; }
+  .mt-x { height: 44px; }
+  .mt-flag.mt-words { min-height: 44px; padding: 0 12px; }
+  .mt-chip { height: max(44px, 2.75rem); }
+}
+/* two rows (a phone held upright): it stands at the end of the second one, after the clock */
+@media (max-width: 43.75em) {
+  .mt-chip { order: 6; margin-left: 0; }
+}
+/* no room beside the clock: it stands under it, and the button covers both lines, so that it is tall enough to tap */
+@media (max-width: 30em) {
+  .mt-chip { position: absolute; right: 8px; bottom: 6px; align-items: flex-end; max-width: calc(100% - 222px); height: calc(var(--top-h) / 2 - 9px); padding: 0 0 1px; border: 0; background: none; font-size: 0.75rem; line-height: 1.25; }
+  .mt-chip:hover { background: none; }
+  .mt-chip .mt-mark { margin-bottom: 2px; }
+  .mt-chip-name { display: inline; }
+  .mt-chip-n { min-width: 0; }
+  .topbar.with-mine .clock { align-self: flex-start; font-size: 0.75rem; line-height: 1.25; }
+  .topbar.with-mine .clock-text { font-size: inherit; }
+}
