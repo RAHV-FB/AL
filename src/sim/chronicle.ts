@@ -273,10 +273,12 @@ export function logEvolution(sim: Simulation, cur: StatsSample): void {
   const news: GeneChange[] = [];
   const context = changeContext(sim, samples, from, cur);
   for (const g of geneChanges(first, cur, context)) {
-    const step = Math.sign(g.delta) * Math.floor(Math.abs(g.delta) / CHRONICLE.geneStep + 1e-9);
+    // in points out of 100: the change now, and the one that was told last
+    const now = Math.sign(g.delta) * Math.floor(100 * Math.abs(g.delta) + 1e-6);
     const said = c.geneSteps[g.index];
-    if (step === 0 || (step * said > 0 && Math.abs(step) <= Math.abs(said)) || news.length >= CHRONICLE.genesPerEntry) continue;
-    c.geneSteps[g.index] = step;
+    const due = 100 * CHRONICLE.geneStep + (now * said > 0 ? Math.abs(said) : 0);
+    if (Math.abs(now) < due || news.length >= CHRONICLE.genesPerEntry) continue;
+    c.geneSteps[g.index] = now;
     news.push(g);
   }
   // one entry for what happened inside the tribes, and one per reason for what only a changed mix of tribes explains
