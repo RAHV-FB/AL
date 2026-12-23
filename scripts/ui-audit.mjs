@@ -2554,14 +2554,13 @@ try {
     });
 
     await check('the focus ring belongs to the keyboard: none at load, none for a mouse user who presses Space, and Enter then presses no hidden control', async () => {
-      await page.goto('about:blank');
-      await page.goto(url);
-      await page.waitForFunction(() => window.app);
-      await sleep(300);
-      const load = await focusNow();
-      await press('ArrowDown');
-      const key = await focusNow();
-      assert(!load.ring && key.ring, `ring at load ${load.ring}, after an arrow key ${key.ring}`);
+      const { ctx, p } = await openPage(1280, 800, 'ring');
+      const ring = () => p.evaluate(() => document.activeElement.matches('.st-item') && getComputedStyle(document.activeElement).outlineStyle !== 'none');
+      const load = await ring();
+      await p.keyboard.press('ArrowDown');
+      const key = await ring();
+      await ctx.close();
+      assert(!load && key, `ring at load ${load}, after an arrow key ${key}`);
       await fresh('eden', 12345, 0);
       const c = await ev(() => window.__ui.canvasRect());
       await page.mouse.click(c.x + c.w * 0.5, c.y + c.h * 0.5);
@@ -2574,6 +2573,161 @@ try {
       await press('Enter');
       assert((await ev(() => window.app.speedIdx)) === idx, 'Enter pressed a button that had lost its ring');
       await press('Escape');
+    });
+
+    /** Everything the hidden live regions say while `run` goes on (and shortly after). */
+    const heard = async (run, wait = 600) => {
+      await ev(() => {
+        window.__heard = [];
+        window.__ear?.disconnect();
+        window.__ear = new MutationObserver((list) => {
+          for (const el of new Set(list.map((m) => (m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('[aria-live], [role=status], [role=alert]')))) {
+            const t = el?.textContent.trim();
+            if (t) window.__heard.push(t);
+          }
+        });
+        window.__ear.observe(document.body, { subtree: true, childList: true, characterData: true });
+      });
+      await run();
+      await sleep(wait);
+      return ev(() => (window.__ear.disconnect(), window.__heard));
+    };
+
+    await check('pause, play, speed, a kill, Undo and going back are each said once, briefly; the speed button says its value and the map says what it is', async () => {
+      await fresh('eden', 12345, 40);
+      await go('canvas.world');
+      const said = [];
+      const once = async (keys, want) => {
+        const h = await heard(() => press(...keys));
+        assert(h.length === 1 && want.test(h[0]), `${keys.join(', ')}: heard ${JSON.stringify(h)}, expected ${want} once`);
+        said.push(h[0]);
+      };
+      await once([' '], /^Playing\.$/);
+      await once([' '], /^Paused\.$/);
+      await once(['.'], /^Paused, day 1, \d\d:\d\d\.$/);
+      await once(['>', '>', '>'], /^Speed 8x\.$/);
+      const name = await page.locator('.speed-label').getAttribute('aria-label');
+      assert(name === 'Speed: 8x', `the speed button is called "${name}"`);
+      await press('9', 'n');
+      await sleep(200);
+      await once(['Shift+Enter'], /^Killed \S+\.$/);
+      await once(['Control+z'], /^Undone: killing \S+\. It is day 1, \d\d:\d\d again\.$/);
+      await press('Escape', 'Escape');
+      await once(['f'], /^Following \S+\.$|selected/);
+      await ev(() => window.app.toggleBackMenu(true));
+      await frames(2);
+      await go('.back-menu .menu-item');
+      await once(['Enter'], /^It is day 1, \d\d:\d\d again\./);
+      const map = await ev(() => {
+        const c = document.querySelector('canvas.world');
+        return [c.getAttribute('role'), c.getAttribute('aria-roledescription'), c.getAttribute('aria-label'), document.getElementById(c.getAttribute('aria-describedby')).textContent.length > 40].join();
+      });
+      assert(map === 'application,map,The world,true', `the map: ${map}`);
+      return said.join(' ');
+    });
+
+    await check('a held key toggles once; Alt combinations are left to the browser; a digit between press and release of the mouse waits', async () => {
+      await fresh('eden', 12345, 40);
+      await go('canvas.world');
+      const now = () => ev(() => JSON.stringify([window.app.running, window.app.followId !== -1, window.app.view.overlay, window.app.helpOpen, window.app.tool.id, window.app.tab, window.app.view.selectedId]));
+      const hold = async (key) => {
+        for (let i = 0; i < 12; i++) await page.keyboard.down(key);
+        await page.keyboard.up(key);
+        await frames(2);
+      };
+      await hold(' ');
+      assert(await ev(() => window.app.running), 'Space held down did not end in playing');
+      await hold(' ');
+      await press('n');
+      await hold('f');
+      assert(await ev(() => window.app.followId !== -1), 'F held down did not end in following');
+      const layer = await ev(() => window.app.view.overlay);
+      await press('o');
+      const one = await ev(() => window.app.view.overlay);
+      await press('Shift+O');
+      await hold('o');
+      const held = await ev(() => window.app.view.overlay);
+      assert(one !== layer && held === one, `O held down went from "${layer}" to "${held}", one press to "${one}"`);
+      const before = await now();
+      for (const k of ['f', 'h', 'n', 'o', 'v', 'c', 'e', 'm', '8']) await press(`Alt+${k}`);
+      assert((await now()) === before, `Alt combinations changed ${before} to ${await now()}`);
+      await press('1');
+      const c = await ev(() => window.__ui.canvasRect());
+      await page.mouse.move(c.x + c.w * 0.5, c.y + c.h * 0.5);
+      await page.mouse.down();
+      await press('8');
+      await page.mouse.up();
+      const r = await ev(() => ({ tool: window.app.tool.id, log: window.app.sim.state.interventionLog.length }));
+      assert(r.tool === 'inspect' && r.log === 0, `a click with a digit in the middle: ${JSON.stringify(r)}`);
+    });
+
+    await check('Settings stays open beside the map: a click on the map uses the tool, and closing a notice closes only the notice; an open menu takes the click', async () => {
+      await fresh('eden', 12345, 40);
+      await page.keyboard.press('2');
+      await page.locator('button[aria-label="Settings"]').click();
+      const c = await ev(() => window.__ui.canvasRect());
+      const at = [c.x + c.w * 0.55, c.y + c.h * 0.5];
+      const state = () => ev(() => ({ open: window.app.drawer.isOpen, pop: window.app.sim.population, notice: Boolean(document.querySelector('.toast')) }));
+      const a = await state();
+      await page.mouse.click(...at);
+      await frames(3);
+      const b = await state();
+      assert(b.open && b.pop > a.pop && b.notice, `after a click on the map: ${JSON.stringify(b)}, before ${JSON.stringify(a)}`);
+      await page.locator('.toast-x').click();
+      await frames(2);
+      const d = await state();
+      assert(d.open && !d.notice, `after closing the notice: ${JSON.stringify(d)}`);
+      await page.locator('.drawer-head button').click();
+      await page.locator('.layers-btn').click();
+      await page.mouse.click(...at);
+      await frames(3);
+      const e = await state();
+      assert(e.pop === d.pop && !(await ev(() => window.app.layers.isOpen)), `a click beside the open Layers menu: ${JSON.stringify(e)}`);
+      await page.keyboard.press('Escape');
+    });
+
+    await check('the Follow button says Stop following; Kill stands apart from Heal; small targets are at least 24 px; control outlines reach 3:1', async () => {
+      await fresh('eden', 12345, 1800);
+      const id = await ev(() => window.app.sim.state.agents.filter((a) => a.alive && a.offspring > 0)[0]?.id);
+      await ev((id) => window.app.showAgent(id, false), id);
+      await frames(3);
+      const row = () => ev(() => [...document.querySelectorAll('.insp-btns .insp-btn')].map((b) => ({ t: b.textContent, on: b.getAttribute('aria-pressed'), x: b.getBoundingClientRect().left, r: b.getBoundingClientRect().right, y: b.getBoundingClientRect().top, h: b.getBoundingClientRect().height })));
+      const off = await row();
+      await go('.insp-btns .insp-btn');
+      await press('Enter');
+      const on = await row();
+      assert(off[0].t === 'Follow' && off[0].on === 'false' && on[0].t === 'Stop following' && on[0].on === 'true', `${off[0].t} (${off[0].on}), then ${on[0].t} (${on[0].on})`);
+      assert(on.every((b, i) => b.x === off[i].x && b.y === off[0].y), `the buttons moved: ${JSON.stringify(on)}`);
+      await press('Enter');
+      assert(await ev(() => window.app.followId === -1), 'Stop following went on following');
+      const [heal, kill] = off.slice(-2);
+      assert(kill.t === 'Kill' && kill.x - heal.r >= 10 && kill.h >= 24, `Kill is ${(kill.x - heal.r).toFixed(0)} px from Heal and ${kill.h.toFixed(0)} px high`);
+      const small = await ev(() => [...document.querySelectorAll('.pane-inspector button')].filter((b) => window.__ui.visible(b) && b.getBoundingClientRect().height < 24).map((b) => b.textContent));
+      assert(!small.length, `lower than 24 px: ${small.join(', ')}`);
+      await page.locator('button[aria-label="Settings"]').click();
+      await frames(2);
+      const faint = await ev(() => {
+        const lum = (c) => {
+          const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const ground = (e) => {
+          for (let p = e.parentElement; p; p = p.parentElement) {
+            const c = getComputedStyle(p).backgroundColor;
+            if (!/, 0\)$|transparent/.test(c)) return c;
+          }
+          return 'rgb(0, 0, 0)';
+        };
+        const out = [];
+        for (const e of document.querySelectorAll('.drawer .box, .drawer .text, .drawer .select, .tool-panel .select, .st-list + * .box')) {
+          const [a, b] = [lum(getComputedStyle(e).borderTopColor), lum(ground(e))];
+          const k = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          if (k < 3) out.push(`${e.className} ${k.toFixed(2)}`);
+        }
+        return out;
+      });
+      assert(!faint.length, `outlines under 3:1: ${[...new Set(faint)].join(', ')}`);
+      await page.keyboard.press('Escape');
     });
 
     await check('the mouse takes the circle back as soon as it moves over the map', async () => {

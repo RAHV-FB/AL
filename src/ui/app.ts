@@ -21,11 +21,11 @@ import { pinchStep, type Pt } from './pinch';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, readyText, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
 import { Outcome } from './outcome';
 import { PopulationDesigner } from './designer';
-import { OVERLAYS, VIEW_TOGGLES, applyConnections, buildLayersMenu, buildToolPanel, viewPrefs, type LayersMenu, type ToolPanel } from './controls';
+import { OVERLAYS, VIEW_TOGGLES, applyConnections, brushText, buildLayersMenu, buildToolPanel, viewPrefs, type LayersMenu, type ToolPanel } from './controls';
 import { buildSettings, type SettingsDrawer } from './settings';
 import { buildStartScreen, defaultDisasterRateOf, defaultSeedOf, parseSeed, SEED_RULE, type StartScreen } from './start';
 import { askConfirm, confirmOpen } from './confirm';
-import { DialogFocus, FocusKeeper, Speaker, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, reducedMotion, rovingIndex, setRoving, trapTab, usingPointer } from './a11y';
+import { DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
 import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, type RestorePoint } from './history';
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
@@ -47,13 +47,15 @@ export function dayPace(secondsPerDay: number): string {
 /** Hard budget for simulation stepping per animation frame (ms). */
 const STEP_BUDGET_MS = 12;
 const PAN_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+/** Keys that act once however long they are held: repeated, they would flip back and forth or run through every step. */
+const ONCE_KEYS = /^( |Escape|\?|[0-9cefhmov])$/i;
 /** Moving the map with the keys: a tap moves it this far (CSS px), a held key speeds up from slow to full speed (px/s) over PAN_RAMP_MS. */
 const PAN_TAP = 8;
 const PAN_SLOW = 200;
 const PAN_FULL = 720;
 const PAN_RAMP_MS = 350;
 /** What the keys do on the map with the Inspect tool (its description for screen readers; the other tools have readyText). */
-const MAP_KEYS = 'Arrow keys move the map, plus and minus zoom. N chooses the creature nearest the middle, Enter opens it. The number keys 2 to 9 choose a tool.';
+const MAP_KEYS = 'Seen from above. Arrow keys move the map, plus and minus zoom. N chooses the creature nearest the middle, Enter opens it. V goes to the Overview, which tells in words what is happening. The number keys 2 to 9 choose a tool.';
 /** Zoom step of the +, - buttons and keys. */
 const ZOOM_STEP = 1.5;
 /** Close view used when double-clicking an agent (CSS px per world unit). */
@@ -246,12 +248,13 @@ export class App {
     mount.replaceChildren(this.root);
 
     // ---------------------------------------------------------- stage (canvas + map controls)
-    this.canvas = h('canvas', { class: 'world', tabindex: '0', 'aria-label': 'World map', 'aria-describedby': 'map-keys' });
+    // "application": a screen reader hands the keys to the map, which has its own uses for them
+    this.canvas = h('canvas', { class: 'world', tabindex: '0', role: 'application', 'aria-roledescription': 'map', 'aria-label': 'The world', 'aria-describedby': 'map-keys' });
     this.stage = h('main', { class: 'stage' }, this.canvas, this.mapKeys);
-    this.speaker = new Speaker(this.stage);
+    this.speaker = pageSpeaker(this.stage);
     this.renderer = new Renderer(this.canvas);
     this.renderer.camera.smoothZoom = !this.reduceMotion;
-    this.toaster = new Toaster(this.stage);
+    this.toaster = new Toaster(this.stage, (text, error) => (error ? this.speaker.alert(text) : this.speaker.say(text)));
 
     const storedView = (() => {
       try {
@@ -317,13 +320,14 @@ export class App {
     this.buildMapControls();
     this.root.append(top, this.stage, side, this.drawer.el, this.start.el, this.buildHelp(), this.buildDrop());
     if (store.get('hideSide') === '1') this.root.classList.add('no-side');
-    this.el.sideBtn.classList.toggle('on', !this.root.classList.contains('no-side'));
+    this.markSide();
     this.watchCompact();
 
     // ---------------------------------------------------------- panels
     const handlers: InspectorHandlers = {
       onSelect: (id: number) => this.showAgent(id, false),
       onFollow: (id: number) => {
+        if (this.followId === id) return this.stopFollow();
         this.select(id);
         this.follow(id);
       },
@@ -465,7 +469,7 @@ export class App {
   private buildTopbar(): HTMLElement {
     const el = this.el;
     el.expName = h('span', { class: 'exp-name' });
-    el.play = h('button', { type: 'button', class: 'btn icon play-btn', tip: 'Play or pause (Space)', 'aria-label': 'Play or pause', onclick: () => this.togglePause() });
+    el.play = h('button', { type: 'button', class: 'btn icon play-btn', tip: 'Play or pause (Space)', 'aria-label': 'Play or pause', onclick: () => this.playPause() });
     el.speedLabel = h('button', { type: 'button', class: 'btn speed-label', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'Speed', tip: 'Speed. Click to pick one.', onclick: () => this.toggleSpeedMenu() });
     el.speedMenu = h('div', { class: 'menu speed-menu', role: 'menu', 'aria-label': 'Speed' });
     menuKeys(el.speedMenu, () => this.toggleSpeedMenu(false));
@@ -473,7 +477,7 @@ export class App {
       el.speedMenu.append(
         h(
           'button',
-          { type: 'button', class: 'menu-item', role: 'menuitemradio', 'data-i': String(i), onclick: () => { this.setSpeed(i); this.toggleSpeedMenu(false); } },
+          { type: 'button', class: 'menu-item', role: 'menuitemradio', 'data-i': String(i), onclick: () => { this.pickSpeed(i); this.toggleSpeedMenu(false); } },
           h('span', null, SPEED_LABELS[i]),
           h('span', { class: 'menu-sub', tip: s === 0 ? '' : `${fmtInt(BASE_TPS * s)} ticks per second (a day is ${fmtInt(DAY_TICKS)} ticks)` }, s === 0 ? 'as fast as possible' : dayPace(DAY_TICKS / (BASE_TPS * s))),
         ),
@@ -485,9 +489,9 @@ export class App {
     const speed = h(
       'div',
       { class: 'speed' },
-      h('button', { type: 'button', class: 'btn icon ghost', tip: 'Slower (<)', 'aria-label': 'Slower', onclick: () => this.setSpeed(this.speedIdx - 1) }, icon('slower', 16)),
+      h('button', { type: 'button', class: 'btn icon ghost', tip: 'Slower (<)', 'aria-label': 'Slower', onclick: () => this.pickSpeed(this.speedIdx - 1) }, icon('slower', 16)),
       el.speedLabel,
-      h('button', { type: 'button', class: 'btn icon ghost', tip: 'Faster (>)', 'aria-label': 'Faster', onclick: () => this.setSpeed(this.speedIdx + 1) }, icon('faster', 16)),
+      h('button', { type: 'button', class: 'btn icon ghost', tip: 'Faster (>)', 'aria-label': 'Faster', onclick: () => this.pickSpeed(this.speedIdx + 1) }, icon('faster', 16)),
       el.speedMenu,
     );
     el.undo = h('button', { type: 'button', class: 'btn icon ghost undo-btn', 'aria-label': 'Undo', tip: 'Undo what you did last (Ctrl+Z)', disabled: true, onclick: () => this.undo() }, icon('undo', 17));
@@ -555,7 +559,7 @@ export class App {
   private buildMapControls(): void {
     const el = this.el;
     // tool rail on the left edge, the options of the active tool next to it
-    const rail = h('div', { class: 'rail', role: 'toolbar', 'aria-label': 'Tools', 'aria-orientation': 'vertical', 'data-tip-side': 'right' });
+    const rail = (el.rail = h('div', { class: 'rail', role: 'toolbar', 'aria-label': 'Tools', 'aria-orientation': 'vertical', 'data-tip-side': 'right' }));
     // one stop for Tab; the arrow keys, Home and End move between the tools
     rail.addEventListener('keydown', (e) => {
       const btns = [...this.railBtns.values()];
@@ -571,7 +575,7 @@ export class App {
       rail.append(b);
     }
     // status pills at the top centre
-    el.paused = h('button', { type: 'button', class: 'pill', onclick: () => { this.togglePause(); this.toMap(); }, tip: 'Click or press Space to continue' }, icon('pause', 13), 'Paused');
+    el.paused = h('button', { type: 'button', class: 'pill', onclick: () => { this.playPause(); this.toMap(); }, tip: 'Click or press Space to continue' }, icon('pause', 13), 'Paused');
     el.follow = h('button', { type: 'button', class: 'pill', onclick: () => { this.stopFollow(); this.toMap(); }, tip: 'Stop following (F, or move the map)' });
     el.pills = h('div', { class: 'pills' }, el.paused, el.follow);
     // layers (top right)
@@ -911,6 +915,7 @@ export class App {
         if (this.keptTick !== -1) this.leftRun = this.runId;
       }
       this.history.clear();
+      this.speaker.clear();
       this.runId = newRunId();
       this.keptTick = -1;
     }
@@ -932,7 +937,8 @@ export class App {
     document.title = `Artificial Life: ${sc.name}`;
     this.fitWorld();
     this.drawer.onSimChanged();
-    this.designer.refreshTribes();
+    if (sameRun) this.designer.refreshTribes();
+    else this.designer.newWorld();
     this.updateFollowChip();
     this.updatePanels(true);
     this.updateUndo();
@@ -971,6 +977,7 @@ export class App {
       if (f) void this.loadFile(f);
       input.remove();
     });
+    input.addEventListener('cancel', () => input.remove());
     document.body.append(input);
     input.click();
   }
@@ -1273,7 +1280,7 @@ export class App {
         if (ev.agentId !== undefined && this.sim.getAgent(ev.agentId)) this.showAgent(ev.agentId, true);
         else if (ev.x !== undefined && ev.y !== undefined) this.flyTo(ev.x, ev.y, true);
         else {
-          this.showSide(true);
+          this.revealSide();
           this.setTab('events');
         }
       },
@@ -1457,6 +1464,18 @@ export class App {
     this.togglePause();
   }
 
+  /** The user pauses or resumes: also said to screen readers. */
+  private playPause(): void {
+    this.togglePause();
+    if (!this.startOpen) this.speaker.say(this.running ? 'Playing.' : 'Paused.', 'play');
+  }
+
+  /** The user changes the speed. A held key says only where it ends. */
+  private pickSpeed(i: number): void {
+    this.setSpeed(i);
+    this.speaker.say(`Speed ${SPEED_LABELS[this.speedIdx]}.`, 'speed', 350);
+  }
+
   stepOnce(): void {
     if (this.startOpen) return;
     if (this.running) this.running = false;
@@ -1470,6 +1489,7 @@ export class App {
     this.speedIdx = Math.max(0, Math.min(SPEEDS.length - 1, i));
     const label = SPEED_LABELS[this.speedIdx];
     this.el.speedLabel.textContent = label;
+    this.el.speedLabel.setAttribute('aria-label', `Speed: ${label}`);
     for (const b of this.el.speedMenu.children) {
       const on = Number((b as HTMLElement).dataset.i) === this.speedIdx;
       b.classList.toggle('on', on);
@@ -1521,7 +1541,7 @@ export class App {
   select(id: number, fromMap = false): void {
     this.view.selectedId = id;
     if (this.followId !== -1 && this.followId !== id) this.stopFollow();
-    if (id !== -1 && fromMap && this.root.classList.contains('no-side')) this.showSide(true);
+    if (id !== -1 && fromMap) this.revealSide();
     if (id !== -1 && this.tab !== 'inspector') this.setTab('inspector');
     else this.updatePanel('inspector', true);
   }
@@ -1548,14 +1568,21 @@ export class App {
     this.updateFollowChip();
   }
 
+  /** The F key. */
   toggleFollow(): void {
-    if (this.followId !== -1) return this.stopFollow();
-    if (this.view.selectedId !== -1 && this.sim.getAgent(this.view.selectedId)) this.follow(this.view.selectedId);
-    else this.confirm('Select a creature first (Inspect tool), then press F.', { timeout: 2600 });
+    const a = this.sim.getAgent(this.followId !== -1 ? this.followId : this.view.selectedId);
+    if (this.followId !== -1) {
+      this.stopFollow();
+      this.speaker.say('No longer following.', 'follow');
+    } else if (a) {
+      this.follow(a.id);
+      this.speaker.say(`Following ${a.name}.`, 'follow');
+    } else this.confirm('Select a creature first (Inspect tool), then press F.', { timeout: 2600 });
   }
 
   private updateFollowChip(): void {
     const a = this.followId !== -1 ? this.sim.getAgent(this.followId) : undefined;
+    this.inspector?.setFollowed(a ? a.id : -1);
     this.el.follow.style.display = a ? '' : 'none';
     const label = a ? `Following ${a.name}` : '';
     if (a && this.text.follow !== label) {
@@ -1678,21 +1705,29 @@ export class App {
     this.root.classList.toggle('no-side', !show);
     // a phone or small window always starts with the panel closed: keep the desktop choice
     if (!mediaMatches(COMPACT_QUERY)) store.set('hideSide', show ? '0' : '1');
-    this.el.sideBtn.classList.toggle('on', show);
+    this.markSide();
     this.relayout();
+  }
+
+  /** The button of the side panel says whether the panel is open. */
+  private markSide(): void {
+    const show = !this.root.classList.contains('no-side');
+    this.el.sideBtn.classList.toggle('on', show);
+    this.el.sideBtn.setAttribute('aria-expanded', String(show));
   }
 
   showSettings(show: boolean): void {
     if (show) this.closeMenus();
     this.drawer.open(show);
     this.el.settingsBtn.classList.toggle('on', show);
+    this.el.settingsBtn.setAttribute('aria-expanded', String(show));
     this.shutBehindSettings();
   }
 
   /** What the open Settings panel covers cannot be reached with Tab or a screen reader until it closes. */
   private shutBehindSettings(): void {
     const d = this.drawer.isOpen ? this.drawer.el.getBoundingClientRect() : null;
-    for (const el of [this.el.side, this.el.mapTr, this.el.zoom, this.el.pills, this.el.hint, this.toolPanel.el]) {
+    for (const el of [this.el.side, this.el.rail, this.el.mapTr, this.el.zoom, this.el.pills, this.el.hint, this.toolPanel.el]) {
       const r = d ? el.getBoundingClientRect() : null;
       el.inert = d !== null && r !== null && r.left < d.right && r.right > d.left && r.top < d.bottom && r.bottom > d.top;
     }
@@ -1721,11 +1756,16 @@ export class App {
     return this.startOpen ? this.startFocusTarget() : this.canvas;
   }
 
+  /** Bring the side panel into view: open, and not behind Settings. */
+  private revealSide(): void {
+    if (this.drawer.isOpen) this.showSettings(false);
+    if (this.root.classList.contains('no-side')) this.showSide(true);
+  }
+
   /** V, C and E: open a tab of the side panel and go there. Escape comes back to the map. */
   private goToTab(t: Tab): void {
     this.closeMenus();
-    if (this.drawer.isOpen) this.showSettings(false);
-    if (this.root.classList.contains('no-side')) this.showSide(true);
+    this.revealSide();
     this.setTab(t);
     this.panes.get(t)!.focus({ preventScroll: true });
   }
@@ -1771,14 +1811,32 @@ export class App {
     this.toggleBackMenu(false);
   }
 
-  /** A press outside an open menu closes it. */
+  /**
+   * A press outside an open menu closes it, and on the map it does only that: nothing is dropped on the world by
+   * someone who wants a menu gone. Settings stays open beside the map; only where it lies over the map does a
+   * press next to it close it.
+   */
   private closeMenusOutside(e: Event): void {
     const t = e.target as Element | null;
     if (!t || !t.closest) return;
-    if (this.layers.isOpen && !t.closest('.map-tr')) this.layers.open(false);
-    if (this.el.speedMenu.classList.contains('show') && !t.closest('.speed')) this.toggleSpeedMenu(false);
-    if (this.el.backMenu.classList.contains('show') && !t.closest('.time-travel')) this.toggleBackMenu(false);
-    if (this.drawer.isOpen && !t.closest('.drawer') && !t.closest('[aria-label="Settings"]') && t.closest('.stage')) this.showSettings(false);
+    let spent = false;
+    if (this.layers.isOpen && !t.closest('.map-tr')) {
+      this.layers.open(false);
+      spent = this.tool.id !== 'inspect';
+    }
+    if (this.el.speedMenu.classList.contains('show') && !t.closest('.speed')) {
+      this.toggleSpeedMenu(false);
+      spent = this.tool.id !== 'inspect';
+    }
+    if (this.el.backMenu.classList.contains('show') && !t.closest('.time-travel')) {
+      this.toggleBackMenu(false);
+      spent = this.tool.id !== 'inspect';
+    }
+    if (this.drawer.isOpen && t === this.canvas && mediaMatches(COMPACT_QUERY)) {
+      this.showSettings(false);
+      spent = true;
+    }
+    if (spent && t === this.canvas) e.stopPropagation();
   }
 
   /** Sizes changed (start screen, side panel): resize the canvas now and keep the view centre. */
@@ -1793,6 +1851,7 @@ export class App {
    * leaving it at its old size in an empty field.
    */
   private resizeView(): void {
+    if (this.drawer.isOpen) this.shutBehindSettings();
     const cam = this.camera;
     const cx = cam.x;
     const cy = cam.y;
@@ -1828,7 +1887,7 @@ export class App {
     const apply = (): void => {
       const show = mq.matches ? false : store.get('hideSide') !== '1';
       this.root.classList.toggle('no-side', !show);
-      this.el.sideBtn.classList.toggle('on', show);
+      this.markSide();
       this.relayout();
     };
     if (mq.matches) apply();
@@ -2057,19 +2116,26 @@ export class App {
     const modal = this.helpOpen ? (this.el.help.firstElementChild as HTMLElement) : this.startOpen ? this.start.el : null;
     if (modal && trapTab(e, modal)) return;
     // Space and Enter on a control with keyboard focus activate that control, not a global shortcut
-    if ((e.key === ' ' || e.key === 'Enter') && !e.ctrlKey && !e.metaKey && ownsActivationKeys(t)) return;
+    if ((e.key === ' ' || e.key === 'Enter') && !e.ctrlKey && !e.metaKey && ownsActivationKeys(t)) {
+      if (e.repeat) e.preventDefault(); // one press, one click, however long the key is held
+      return;
+    }
     // arrow keys in a widget that uses them (radio chips, lists, tabs, sliders) must not move the map
     if ((e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') && ownsArrowKeys(t)) return;
     const tag = t?.tagName ?? '';
     const type = tag === 'INPUT' ? (t as HTMLInputElement).type : '';
     const typing = tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && type !== 'range' && type !== 'checkbox') || Boolean(t?.isContentEditable);
-    if (e.ctrlKey || e.metaKey) {
+    // some keyboards type [ and ] with AltGr, which counts as Ctrl and Alt together, or with Alt
+    const typed = e.getModifierState('AltGraph') || (e.altKey && !e.ctrlKey && (e.key === '[' || e.key === ']'));
+    if ((e.ctrlKey || e.metaKey) && !typed) {
       if (e.key === 's' || e.key === 'S') {
         e.preventDefault();
+        if (e.repeat) return;
         if (!this.startOpen) this.save();
+        else this.confirm(this.hasRun ? 'Go back to your world first. Then Ctrl+S saves it.' : 'There is no world to save yet. Start an experiment first.');
       } else if (e.key === 'o' || e.key === 'O') {
         e.preventDefault();
-        this.openLoadDialog();
+        if (!e.repeat) this.openLoadDialog();
       } else if ((e.key === 'z' || e.key === 'Z') && !e.shiftKey && !typing && !this.helpOpen && !this.startOpen) {
         e.preventDefault();
         this.undo();
@@ -2083,6 +2149,12 @@ export class App {
       return;
     }
     if (type === 'range' && e.key.startsWith('Arrow')) return;
+    // other combinations with Alt are the browser's: its menus, back and forward
+    if (e.altKey && !typed) return;
+    if (e.repeat && ONCE_KEYS.test(e.key)) {
+      e.preventDefault();
+      return;
+    }
     if (this.helpOpen) {
       if (e.key === 'Escape' || e.key === 'h' || e.key === 'H' || e.key === '?') {
         this.showHelp(false);
@@ -2107,16 +2179,17 @@ export class App {
     let handled = true;
     switch (k) {
       case ' ':
-        this.togglePause();
+        this.playPause();
         break;
       case '.':
         this.stepOnce();
+        this.speaker.say(`Paused, ${this.clockWords(this.sim.tick)}.`, 'play', 350);
         break;
       case '>':
-        this.setSpeed(this.speedIdx + 1);
+        this.pickSpeed(this.speedIdx + 1);
         break;
       case '<':
-        this.setSpeed(this.speedIdx - 1);
+        this.pickSpeed(this.speedIdx - 1);
         break;
       case 'f':
       case 'F':
@@ -2161,14 +2234,15 @@ export class App {
       case 'O': {
         const i = OVERLAYS.findIndex((o) => o.value === this.view.overlay);
         const n = OVERLAYS.length;
-        this.setOverlay(OVERLAYS[(i + (e.shiftKey ? n - 1 : 1)) % n].value);
+        const next = OVERLAYS[(i + (e.shiftKey ? n - 1 : 1)) % n];
+        this.setOverlay(next.value);
+        this.speaker.say(`Layer: ${next.label}.`, 'layer', 350);
         break;
       }
       case '[':
-        this.setRadius(this.settings.radius / 1.2);
-        break;
       case ']':
-        this.setRadius(this.settings.radius * 1.2);
+        this.setRadius(k === '[' ? this.settings.radius / 1.2 : this.settings.radius * 1.2);
+        this.speaker.say(`Brush size: ${brushText(this.settings.radius, this.sim.state.world.tileSize)}.`, 'size', 350);
         break;
       case '+':
       case '=':
@@ -2182,7 +2256,10 @@ export class App {
         this.fitWorld();
         break;
       default:
-        if (k.length === 1 && k >= '1' && k <= '9' && !e.altKey) this.pickTool(TOOLS[Number(k) - 1].id);
+        // (not between press and release of the mouse: the click belongs to the tool it began with)
+        if (k.length === 1 && k >= '1' && k <= '9' && !e.altKey) {
+          if (this.drag?.kind !== 'click' && this.drag?.kind !== 'paint') this.pickTool(TOOLS[Number(k) - 1].id);
+        }
         else if (PAN_CODES.has(e.code) && !e.altKey) this.panKey(e.code);
         else handled = false;
     }
@@ -2248,7 +2325,7 @@ export class App {
     const aims = this.keyAim && this.tool.brush;
     if (aims || s.x < ins.left + m || s.y < ins.top + m || s.x > cam.viewW - ins.right - m || s.y > cam.viewH - ins.bottom - m) this.flyTo(a.x, a.y, false);
     const next = aims ? 'The circle is on it.' : this.tool.id === 'bless' ? 'Enter heals it, Shift and Enter kills it.' : 'Press Enter to open it, F to follow, N for the next creature.';
-    this.speaker.say(`${a.name} selected. ${describeAction(sim, a)} ${next}`);
+    this.speaker.say(`${a.name} selected. ${describeAction(sim, a)} ${next}`, 'selected');
   }
 
   /** Enter on the map: show the selected agent in the side panel and move focus there (selects one first if none). */
@@ -2257,7 +2334,7 @@ export class App {
       this.cycleAgent(1);
       return;
     }
-    if (this.root.classList.contains('no-side')) this.showSide(true);
+    this.revealSide();
     this.setTab('inspector');
     this.updatePanel('inspector', true);
     const pane = this.panes.get('inspector')!;
@@ -2308,7 +2385,7 @@ export class App {
     if (usingPointer()) return;
     if (id !== 'inspect' && !this.pointer.inside) this.setKeyAim(true);
     if (a && a !== document.body && a !== this.canvas && (id !== 'inspect' || inPanel)) this.canvas.focus({ preventScroll: true });
-    else this.speaker.say(readyText(this.tool, this.settings));
+    else this.speaker.say(readyText(this.tool, this.settings), 'tool');
   }
 
   /** Tell screen readers what the keys do on the map. Not while it has the focus: then a change is spoken, once. */
@@ -2349,7 +2426,7 @@ export class App {
     if (!p) {
       // nobody is aiming (the mouse rests elsewhere): show the circle first, never act in a place nobody saw
       this.setKeyAim(true);
-      this.speaker.say(readyText(this.tool, this.settings));
+      this.speaker.say(readyText(this.tool, this.settings), 'tool');
     } else if (this.tool.id === 'bless') {
       const a = this.aimedCreature();
       if (!a) {
@@ -2780,6 +2857,7 @@ export class App {
     if (this.panelErrLogged) return;
     this.panelErrLogged = true;
     console.error(err);
+    this.toaster.show('Part of the side panel cannot be shown. The world itself goes on, and you can save it under Settings.', { kind: 'error', title: 'Something went wrong.', timeout: 12000 });
   }
 
   private updatePanel(t: Tab, force: boolean): void {

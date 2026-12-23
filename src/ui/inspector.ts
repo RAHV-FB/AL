@@ -44,6 +44,8 @@ export interface InspectorHandlers {
 export interface Inspector {
   /** `force`: refresh now even though the tick did not change (an edit applied while paused). */
   update(sim: Simulation, selectedId: number, force?: boolean): void;
+  /** The creature the camera follows (-1: none), for the Follow button. */
+  setFollowed(id: number): void;
 }
 
 /** What the agent is doing, as one short sentence ("Fighting Ada Brook."). Pure; also used by the map's hover card. */
@@ -292,6 +294,8 @@ interface View {
   id: AgentId;
   root: HTMLElement;
   refresh(sim: Simulation, a: Agent | null, rec: LineageRecord | null, force: boolean): void;
+  /** Make the Follow button say whether the camera follows this creature. */
+  showFollow(): void;
 }
 
 export function createInspector(container: HTMLElement, handlers: InspectorHandlers): Inspector {
@@ -306,6 +310,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
   let lastAgent: Agent | null = null; // snapshot kept after death
   let lastTick = -1;
   let lastTime = 0;
+  let followed: AgentId = NONE;
   let childIdx: Map<AgentId, AgentId[]> | null = null;
   let childIdxTick = -1;
   let desc = { living: 0, total: 0, tick: -1, id: NONE as AgentId };
@@ -385,7 +390,13 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     const bBoost = h('button', 'insp-btn insp-btn-small', 'Heal');
     const bKill = h('button', 'insp-btn insp-btn-small insp-btn-bad', 'Kill');
     for (const b of [bFollow, bShow, bBoost, bKill]) b.type = 'button';
-    bFollow.dataset.tip = 'Keep the camera on this creature';
+    const showFollow = () => {
+      const on = followed === id;
+      setText(bFollow, on ? 'Stop following' : 'Follow');
+      bFollow.setAttribute('aria-pressed', String(on));
+      bFollow.dataset.tip = on ? 'Let the camera go its own way again (F)' : 'Keep the camera on this creature (F)';
+    };
+    showFollow();
     bShow.dataset.tip = 'Move the camera to this creature';
     bBoost.dataset.tip = 'Fully heal, feed and rest this creature (bless it)';
     bKill.dataset.tip = 'Kill this creature (smite it)';
@@ -764,7 +775,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       }
     }
 
-    return { id, root, refresh };
+    return { id, root, refresh, showFollow };
   }
 
   function update(s: Simulation, selectedId: number, forceNow = false): void {
@@ -820,5 +831,11 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     }
   }
 
-  return { update };
+  return {
+    update,
+    setFollowed(id) {
+      followed = id;
+      view?.showFollow();
+    },
+  };
 }

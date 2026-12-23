@@ -120,6 +120,7 @@ export function buildToolPanel(app: App): ToolPanel {
     },
     'rows two',
   );
+  terrainPick.el.setAttribute('aria-label', 'Terrain');
   blocks.terrain = h('div', null, h('div', { class: 'sub-title' }, 'Terrain'), terrainPick.el, notes.terrain);
 
   const disasterPick = chips(
@@ -132,6 +133,7 @@ export function buildToolPanel(app: App): ToolPanel {
     },
     'rows two',
   );
+  disasterPick.el.setAttribute('aria-label', 'Type of disaster');
   const intensity = slider({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, value: app.settings.intensity, help: 'How strong the disaster is: below 50% is mild, 50 to 75% is serious and 80% or more is severe. The note above says what it does at full strength.', fmt: (v) => `${Math.round(v * 100)}%`, onInput: (v) => (app.settings.intensity = v) });
   const duration = slider({ label: 'Duration', min: 0.25, max: 12, step: 0.25, value: app.settings.durationDays, help: 'How long it lasts, in days.', fmt: fmtDays, onInput: (v) => (app.settings.durationDays = v) });
   const wholeLabel = h('span');
@@ -222,6 +224,7 @@ export function buildLayersMenu(app: App): LayersMenu {
     (k) => app.setOverlay(k),
     'rows radio',
   );
+  overlayPick.el.setAttribute('aria-label', 'Data on the map');
   // the trait of the "Color by gene" layer: shown only while that layer is on
   const genePick = chips(
     EVOLVING_GENES.map((g) => ({ value: GENES.indexOf(g), label: GENE_WORDS[g].name, tip: `Color by ${GENE_WORDS[g].name.toLowerCase()}: ${GENE_WORDS[g].lo} (dark blue) to ${GENE_WORDS[g].hi} (yellow).` })),
@@ -229,6 +232,7 @@ export function buildLayersMenu(app: App): LayersMenu {
     (g) => app.setGeneLayer(g),
     'rows two',
   );
+  genePick.el.setAttribute('aria-label', 'Trait');
   const geneBlock = h('div', { class: 'layers-gene' }, h('div', { class: 'sub-title' }, 'Trait'), genePick.el);
   const showGene = (k: OverlayKind) => (geneBlock.style.display = k === 'gene' ? '' : 'none');
   showGene(app.view.overlay);

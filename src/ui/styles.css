@@ -10,6 +10,8 @@
   --raised: #282722;
   --border: #302e29;
   --border-2: #3e3b34;
+  /* the outline of a control that has nothing else to be seen by: 3:1 or more on every surface above */
+  --outline: #7a7467;
   /* text (each >= 4.5:1 on every surface above) */
   --text: #e8e3d8;
   --muted: #aba596;
@@ -155,7 +157,7 @@ kbd {
   height: 30px;
   min-width: 0;
   padding: 0 8px;
-  border: 1px solid var(--border-2);
+  border: 1px solid var(--outline);
   border-radius: var(--r);
   background: var(--bg-2);
   color: var(--text);
@@ -181,7 +183,7 @@ input[type='range'] {
   cursor: pointer;
 }
 input[type='range']:focus { outline: none; }
-input[type='range']::-webkit-slider-runnable-track { height: 3px; background: var(--border-2); }
+input[type='range']::-webkit-slider-runnable-track { height: 3px; background: var(--outline); }
 input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 12px;
@@ -192,7 +194,7 @@ input[type='range']::-webkit-slider-thumb {
   border: 0;
 }
 input[type='range']:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--ochre); outline-offset: 2px; }
-input[type='range']::-moz-range-track { height: 3px; background: var(--border-2); }
+input[type='range']::-moz-range-track { height: 3px; background: var(--outline); }
 input[type='range']::-moz-range-progress { height: 3px; background: var(--accent); }
 input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--accent); }
 
@@ -200,8 +202,8 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
 .toggles { display: flex; flex-direction: column; margin-top: 4px; }
 .ctl-toggle { position: relative; display: flex; align-items: center; gap: 10px; margin: 0; padding: 6px 0; cursor: pointer; }
 .ctl-toggle input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
-.ctl-toggle .box { position: relative; flex: none; width: 16px; height: 16px; border: 1px solid var(--border-2); border-radius: var(--r); background: var(--bg-2); }
-.ctl-toggle:hover .box { border-color: #5a554b; }
+.ctl-toggle .box { position: relative; flex: none; width: 16px; height: 16px; border: 1px solid var(--outline); border-radius: var(--r); background: var(--bg-2); }
+.ctl-toggle:hover .box { border-color: var(--muted); }
 .ctl-toggle input:checked + .box { border-color: var(--accent); background: var(--accent); }
 .ctl-toggle input:checked + .box::after { content: ''; position: absolute; left: 4.5px; top: 1px; width: 5px; height: 9px; border: solid #131210; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .ctl-toggle input:focus-visible + .box { outline: 2px solid var(--ochre); outline-offset: 2px; }
@@ -237,7 +239,7 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
 .rows .chip:hover { background: var(--raised); }
 .rows .chip.on { border-color: transparent; background: var(--raised); color: var(--text); }
 .rows .chip.on .chip-label { color: var(--text); }
-.rows.radio .chip::before { content: ''; flex: none; width: 14px; height: 14px; border: 1px solid var(--border-2); border-radius: 50%; background: var(--bg-2); }
+.rows.radio .chip::before { content: ''; flex: none; width: 14px; height: 14px; border: 1px solid var(--outline); border-radius: 50%; background: var(--bg-2); }
 .rows.radio .chip.on::before { padding: 3px; border-color: var(--accent); background: var(--accent); background-clip: content-box; }
 .rows.two .chip.on { border-color: var(--accent); }
 .swatch { flex: none; width: 12px; height: 12px; border-radius: 1px; outline: 1px solid rgba(255, 255, 255, 0.12); outline-offset: -1px; }
@@ -864,6 +866,7 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
   .link { min-height: 44px; }
   .st-item { min-height: 44px; }
   .toast-x { width: 44px; height: 44px; }
+  .toast-body { align-self: center; padding-top: 0; }
   input[type='range'] { height: 44px; }
   input[type='range']::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -9.5px; }
   input[type='range']::-moz-range-thumb { width: 22px; height: 22px; }

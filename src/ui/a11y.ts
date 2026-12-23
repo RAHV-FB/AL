@@ -280,37 +280,71 @@ export function reducedMotion(): boolean {
   }
 }
 
-/** A visually hidden polite live region. */
-export function liveRegion(parent: HTMLElement): HTMLElement {
+/** A visually hidden live region: polite (it waits until the screen reader is silent) or, for errors, assertive. */
+export function liveRegion(parent: HTMLElement, live: 'polite' | 'assertive' = 'polite'): HTMLElement {
   const el = document.createElement('div');
   el.className = 'sr-only';
-  el.setAttribute('aria-live', 'polite');
+  el.setAttribute('aria-live', live);
   el.setAttribute('aria-atomic', 'true');
   parent.append(el);
   return el;
 }
 
+/** Puts words into the page for `say` (and takes them away with ''). `urgent`: they may interrupt. */
+export type SayFn = (text: string, urgent: boolean) => void;
+
 /**
- * Short messages for screen readers, each said once. The words are put in place a moment later: of several
- * quick messages only the last is said (a held ">" names the speed it ends at), and the same words are said
- * again when they are true again. They are taken away later, so that nobody finds an old message in the page.
+ * Short messages for screen readers, each said once. The words are put in place a moment later, all that came
+ * in meanwhile together. Messages about the same thing (`topic`) replace each other: a held ">" says only the
+ * speed it ends at. The same words are said again when they are true again, and all are taken away later, so
+ * that nobody finds an old message in the page.
  */
 export class Speaker {
-  private readonly el: HTMLElement;
+  private readonly waiting = new Map<string, string>();
+  private urgent = false;
   private timer = 0;
 
-  constructor(parent: HTMLElement) {
-    this.el = liveRegion(parent);
+  constructor(private readonly put: SayFn) {}
+
+  say(text: string, topic = text, waitMs = 80): void {
+    this.waiting.delete(topic);
+    this.waiting.set(topic, text);
+    this.start(waitMs);
   }
 
-  say(text: string, waitMs = 80): void {
+  /** An error: said at once, even in the middle of something else. */
+  alert(text: string): void {
+    this.urgent = true;
+    this.say(text, text, 0);
+  }
+
+  /** Another world is on screen: what was said about the old one is no longer true. */
+  clear(): void {
     window.clearTimeout(this.timer);
-    this.el.textContent = '';
+    this.waiting.clear();
+    this.put('', false);
+  }
+
+  private start(waitMs: number): void {
+    window.clearTimeout(this.timer);
+    this.put('', this.urgent); // empty first: the same words twice would not count as a change
     this.timer = window.setTimeout(() => {
-      this.el.textContent = text;
-      this.timer = window.setTimeout(() => (this.el.textContent = ''), 12_000);
+      this.put([...this.waiting.values()].join(' '), this.urgent);
+      this.waiting.clear();
+      this.urgent = false;
+      this.timer = window.setTimeout(() => this.put('', false), 12_000);
     }, waitMs);
   }
+}
+
+/** A Speaker that speaks through two hidden regions of the page. */
+export function pageSpeaker(parent: HTMLElement): Speaker {
+  const polite = liveRegion(parent);
+  const assertive = liveRegion(parent, 'assertive');
+  return new Speaker((text, urgent) => {
+    polite.textContent = urgent ? '' : text;
+    assertive.textContent = urgent ? text : '';
+  });
 }
 
 /**
