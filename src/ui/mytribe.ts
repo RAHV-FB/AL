@@ -530,6 +530,21 @@ function warCause(sim: Simulation, t: Tribe, o: Tribe): string {
   return '';
 }
 
+/**
+ * What the user did, said with what it cost their own tribe: "Meteor: 50 killed (41 Sherkin and 9 of your Broumbumari), 117
+ * injured.", or where the sentence does not name them "Removed 12 creatures. 9 of your Broumbumari were among them."
+ */
+export function withOwnLoss(text: string, t: Tribe | undefined, lost: number): string {
+  if (!t || lost <= 0) return text;
+  const name = t.name.replace(/^the\s/i, '');
+  const here = [`${lost} of the ${name}`, `${lost} ${name}`, `all from the ${name}`, `from the ${name}`].find((s) => text.includes(s));
+  if (here) return text.replace(here, here.endsWith(`from the ${name}`) ? here.replace('from the', 'from your') : `${lost} of your ${name}`);
+  return `${text} ${lost} of your ${name} ${/ killed\b| died\b/.test(text) ? 'died' : lost === 1 ? 'was among them' : 'were among them'}.`;
+}
+
+/** Living members of the user's own tribe (0 without one). */
+export const ownCount = (sim: Simulation): number => headcount(sim).get(sim.state.myTribe ?? NONE) ?? 0;
+
 // ------------------------------------------------------------------ telling it, one piece at a time
 
 /** How long a piece of news may wait to be told (ms). The end of the tribe waits as long as it takes. */

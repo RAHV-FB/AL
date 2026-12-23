@@ -46,7 +46,7 @@ import { creatureStory } from './story';
 import { createNeedsCard, type NeedsCard } from './needs';
 import { carryGoal } from './goals';
 import { Goals } from './goalview';
-import { carryMyTribe } from './mytribe';
+import { carryMyTribe, myTribe, ownCount, withOwnLoss } from './mytribe';
 import { MyTribe, tribeMarkEl } from './mytribeview';
 import { createTwinCard, type TwinCard } from './twin';
 import { buildWelcome, type Welcome } from './welcome';
@@ -214,6 +214,8 @@ export class App {
   private mouseAt = { x: -1, y: -1 };
   /** What the user's latest action did (for the notice about it). */
   private outcome: Outcome | null = null;
+  /** How many of the user's own tribe it cost. */
+  private ownLost = 0;
   /** Keyboard agent selection (N, Shift+N): agents visited outward from an anchor point, and where we are. */
   private cycle: { ax: number; ay: number; seen: number[]; pos: number } | null = null;
   /** prefers-reduced-motion: camera moves jump instead of gliding (kept current by a media query listener). */
@@ -1514,7 +1516,7 @@ export class App {
   private sayDone(): void {
     const o = this.outcome;
     if (!o || !this.history.undoPoint) return;
-    const text = o.text(this.sim);
+    const text = withOwnLoss(o.text(this.sim), myTribe(this.sim), this.ownLost);
     if (!o.changed) {
       // nothing happened, so there is nothing to undo either, and an earlier moment is still only watched again
       const back = this.history.dropAction();
@@ -1525,7 +1527,7 @@ export class App {
       if (this.doneToast?.isConnected) this.toaster.clear();
       return;
     }
-    if (o.plain) {
+    if (o.plain && !this.ownLost) {
       // the map shows it: no notice over the place the user is busy with, only the Undo button lights up
       if (this.doneToast?.isConnected) this.toaster.clear(); // its Undo would take back this action, not the one it names
       this.speaker.say(text);
@@ -1848,9 +1850,13 @@ export class App {
     const left = this.history.end;
     const fresh = this.history.before(this.sim, iv, performance.now());
     if (left && !this.history.end) this.branched();
-    if (fresh || !this.outcome) this.outcome = new Outcome(iv, label);
+    if (fresh || !this.outcome) {
+      this.outcome = new Outcome(iv, label);
+      this.ownLost = 0;
+    }
     if (fresh) this.welcome.acting(iv);
     this.keptTick = -1; // the world changes even if the clock stands still
+    const own = ownCount(this.sim);
     // it takes effect now, just as it would at the start of the next tick, so what it did can be said at once
     try {
       this.outcome.measure(this.sim, iv, () => {
@@ -1860,6 +1866,7 @@ export class App {
     } catch (err) {
       this.onSimError(err);
     }
+    if (iv.kind !== 'killAgent') this.ownLost += Math.max(0, own - ownCount(this.sim)); // (of one creature its name says it)
     // a kindness shows on the map, wherever it was asked for (outcome.ts says it in words)
     if (iv.kind === 'boostAgent') this.renderer.care.heal(iv.id, performance.now());
     else if (iv.kind === 'addFood' && this.outcome.changed) this.renderer.care.food(iv.x, iv.y, iv.radius, performance.now());
