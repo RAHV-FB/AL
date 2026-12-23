@@ -32,6 +32,9 @@ describe('a world where everyone has died', () => {
     sim.step();
     expect(sim.state.agents.filter((a) => a.alive).length).toBe(0);
     expect(lastDay(sim)).toBe(1);
+    // by the calendar in the top bar: a world begins in the morning, so its first day is a short one
+    [...sim.lineageById.values()][3].deathTick = Math.round(0.9 * sim.config.dayLength);
+    expect(lastDay(sim)).toBe(2);
     [...sim.lineageById.values()][3].deathTick = 2 * sim.config.dayLength;
     expect(lastDay(sim)).toBe(3);
   });

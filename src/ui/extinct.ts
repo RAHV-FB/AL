@@ -1,6 +1,7 @@
 // OWNER: phone layout. When the last creature has died, the empty map says so and offers the three ways on, until
 // somebody lives again. It steps aside while a tool is in hand, and for good when it is closed.
 import type { Simulation } from '../sim/simulation';
+import { dayOfTick } from './analytics';
 import { fmtInt, h, icon } from './dom';
 import './extinct.css';
 
@@ -14,7 +15,7 @@ export interface ExtinctActions {
 export function lastDay(sim: Simulation): number {
   let tick = -1;
   for (const r of sim.lineageById.values()) if (r.deathTick !== undefined && r.deathTick > tick) tick = r.deathTick;
-  return tick < 0 ? -1 : Math.floor(tick / sim.config.dayLength) + 1;
+  return tick < 0 ? -1 : dayOfTick(sim, tick); // by the calendar: the first day is a short one
 }
 
 export class ExtinctCard {
@@ -28,10 +29,15 @@ export class ExtinctCard {
     this.el = h(
       'section',
       { class: 'extinct', 'aria-label': 'Everyone has died' },
-      h('div', { class: 'ex-head' }, h('h2', null, 'Everyone has died.'), h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Close this message', onclick: () => ((this.closed = true), this.show(false)) }, icon('x', 16))),
+      h('div', { class: 'ex-head' }, h('h2', null, 'Everyone has died.'), h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Close this message', onclick: () => this.close() }, icon('x', 16))),
       this.when,
       h('div', { class: 'ex-ways' }, btn('history', 'Go back in time', act.back), btn('spawn', 'Add creatures', act.add), btn('restart', 'Start again from day 1', act.again)),
     );
+  }
+
+  close(): void {
+    this.closed = true;
+    this.show(false);
   }
 
   private show(v: boolean): void {
