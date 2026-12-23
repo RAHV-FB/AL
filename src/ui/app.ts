@@ -289,7 +289,7 @@ export class App {
   /** Map size (CSS px) at the last layout, to keep a whole-map view whole when it changes. */
   private viewSize = { w: 0, h: 0 };
   private keys = new Set<string>();
-  private flight: { fx: number; fy: number; tx: number; ty: number; t0: number } | null = null;
+  private flight: { fx: number; fy: number; tx: number; ty: number; t0: number; exact: boolean } | null = null;
   /** On the way from the whole island to the view a world opens with: `zoom` is what it was set to last. */
   private arrival: { from: View; to: View; t0: number; zoom: number } | null = null;
 
@@ -2303,10 +2303,10 @@ export class App {
     cam.zoomAt(cam.viewW / 2, cam.viewH / 2, factor);
   }
 
-  /** Smoothly move the camera centre to a world point. */
-  flyTo(x: number, y: number, zoomIn = true): void {
+  /** Smoothly bring a world point into the middle of the map; near the edge of the world only as far as the map goes, unless `exact`. */
+  flyTo(x: number, y: number, zoomIn = true, exact = false): void {
     this.stopFollow();
-    this.flight = { fx: this.camera.x, fy: this.camera.y, tx: x, ty: y, t0: this.reduceMotion ? -Infinity : performance.now() };
+    this.flight = { fx: this.camera.x, fy: this.camera.y, tx: x, ty: y, t0: this.reduceMotion ? -Infinity : performance.now(), exact };
     if (zoomIn && this.camera.zoom < 1.2) this.camera.setZoom(1.6);
   }
 
@@ -2607,7 +2607,7 @@ export class App {
     if (whole && !this.startOpen && (nw !== ow || nh !== oh)) {
       const newFit = Math.min(nw / sim.worldW, nh / sim.worldH);
       cam.setZoom((cam.targetZoom * newFit) / oldFit, false);
-    }
+    } else if (!this.startOpen && cam.targetZoom < cam.minZoom) cam.setZoom(cam.minZoom, false); // the window has grown past the view
     this.placeToolPanel();
   }
 
@@ -3268,7 +3268,7 @@ export class App {
     // with a brush in hand, N aims it: the creature comes to the middle of the map, under the circle
     const aims = this.keyAim && this.tool.brush;
     if (aims) this.toolPanel.fold(true); // as with the arrow keys: nothing may cover the circle
-    if (aims || s.x < ins.left + m || s.y < ins.top + m || s.x > cam.viewW - ins.right - m || s.y > cam.viewH - ins.bottom - m) this.flyTo(a.x, a.y, false);
+    if (aims || s.x < ins.left + m || s.y < ins.top + m || s.x > cam.viewW - ins.right - m || s.y > cam.viewH - ins.bottom - m) this.flyTo(a.x, a.y, false, true);
     const next = aims ? 'The circle is on it.' : this.tool.id === 'bless' ? 'Enter heals it, Shift and Enter kills it.' : 'Press Enter to open it, F to follow, N for the next creature.';
     this.speaker.say(`${a.name} selected. ${describeAction(sim, a)} ${next}`, 'selected');
   }
@@ -3594,8 +3594,9 @@ export class App {
       // (a frame's own time can lie before the click that started the flight: it must not set off backwards)
       const t = Math.max(0, Math.min(1, (now - f.t0) / 420));
       const e = 1 - Math.pow(1 - t, 3);
-      cam.x = f.fx + (f.tx - f.fx) * e;
-      cam.y = f.fy + (f.ty - f.fy) * e;
+      const to = f.exact ? { x: f.tx, y: f.ty } : cam.near(f.tx, f.ty);
+      cam.x = f.fx + (to.x - f.fx) * e;
+      cam.y = f.fy + (to.y - f.fy) * e;
       if (t >= 1) this.flight = null;
     }
     if (this.followId !== -1 && !this.startOpen) {

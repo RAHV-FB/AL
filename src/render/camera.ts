@@ -57,7 +57,7 @@ export class Camera {
     this.worldH = worldH;
     if (worldW > 0 && worldH > 0) {
       const fitZoom = Math.min(this.viewW / worldW, this.viewH / worldH);
-      this.minZoom = Math.max(0.05, Math.min(1, fitZoom * 0.45));
+      this.minZoom = Math.max(0.05, Math.min(1, fitZoom * 0.9)); // the whole world with a small margin, and no smaller
     }
   }
 
@@ -147,6 +147,20 @@ export class Camera {
     if (this.worldH > 0) this.y = this.y < 0 ? 0 : this.y > this.worldH ? this.worldH : this.y;
     if (!Number.isFinite(this.x)) this.x = this.worldW / 2;
     if (!Number.isFinite(this.y)) this.y = this.worldH / 2;
+  }
+
+  /**
+   * Where the centre belongs to show (x,y): right there, or as near as the view gets without showing more than
+   * `margin` px of the nothing beside the world. A world that fits along an axis stands in its middle.
+   */
+  near(x: number, y: number, margin = 56): Vec2 {
+    const along = (v: number, view: number, world: number): number => {
+      if (!(world > 0)) return v;
+      if (world * this.targetZoom <= view) return world / 2;
+      const reach = Math.max(0, view / 2 - margin) / this.targetZoom;
+      return Math.max(reach, Math.min(world - reach, v));
+    };
+    return { x: along(x, this.viewW, this.worldW), y: along(y, this.viewH, this.worldH) };
   }
 
   /** Visible world rectangle (with optional margin in world units). */
