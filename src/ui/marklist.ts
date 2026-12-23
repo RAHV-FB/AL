@@ -100,15 +100,17 @@ export function createMarkList(root: HTMLElement, o: MarkListOptions): MarkList 
       el.replaceChildren(head, list);
       chart = at;
       at.after(el);
+      const here = !at.closest('[role=dialog]'); // over an enlarged chart the map cannot be seen: a row leads there
       if (lead) {
         const row = rows[marks.indexOf(lead)];
         list.scrollTop = row.offsetTop - list.offsetTop - (list.clientHeight - row.offsetHeight) / 2;
-        row.click();
+        if (here) row.click();
       }
       el.scrollIntoView?.({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
       live ??= liveRegion(root);
+      el.parentElement!.append(live); // a dialog hides the rest of the page from screen readers
       const said = lead ?? marks[0];
-      live.textContent = `${o.when(said.event.tick)}: ${said.event.text}${lead ? ' Shown on the map.' : ''}${marks.length > 1 ? ` ${marks.length} events are listed below the chart.` : ''}`;
+      live.textContent = `${o.when(said.event.tick)}: ${said.event.text}${lead && here ? ' Shown on the map.' : ''}${marks.length > 1 ? ` ${marks.length} events are listed below the chart.` : ''}`;
     },
   };
 }

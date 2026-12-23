@@ -27,6 +27,8 @@ export interface ChartTheme {
   mark: string;
   mine: string;
   font: string;
+  /** Size of text, marks and lines: 1 in the side panel, more where a chart is shown large. */
+  scale: number;
 }
 
 /**
@@ -51,11 +53,12 @@ export const HEAT_RAMP = ['#131210', '#253021', '#3b5530', '#5e8c4a', '#97a874',
 /** Colour of the line drawn over a heatmap (the gene mean). */
 const HEAT_LINE = '#e8e3d8';
 
-const FONT = '10.5px system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif';
+const fontOf = (scale: number): string => `${10.5 * scale}px system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif`;
 
 export function readTheme(el: Element): ChartTheme {
   const cs = getComputedStyle(el);
   const v = (name: string, fb: string) => cs.getPropertyValue(name).trim() || fb;
+  const scale = Math.max(1, Number(v('--an-scale', '1')) || 1);
   return {
     panel: v('--panel', '#1c1b18'),
     text: v('--text', '#e8e3d8'),
@@ -65,7 +68,8 @@ export function readTheme(el: Element): ChartTheme {
     accent: v('--accent', '#8fb573'),
     mark: v('--faint', '#938d7f'),
     mine: v('--ochre', '#d6a648'),
-    font: FONT,
+    font: fontOf(scale),
+    scale,
   };
 }
 
@@ -84,6 +88,13 @@ export function formatNum(v: number): string {
   if (a >= 100) return v.toFixed(0);
   if (a >= 10) return v.toFixed(1);
   return v.toFixed(2).replace(/\.?0+$/, '') || '0';
+}
+
+/** A value in full, for readouts, legends and screen readers: 12,345, 200.5, 0.12. */
+export function formatValue(v: number): string {
+  if (!Number.isFinite(v)) return 'n/a';
+  if (Number.isInteger(v) || Math.abs(v) >= 1000) return Math.round(v).toLocaleString('en-US');
+  return String(Number(v.toFixed(Math.abs(v) >= 10 ? 1 : 2)));
 }
 
 export function formatPct(v: number): string {
@@ -229,6 +240,8 @@ abstract class CanvasChart<D, O extends BaseOptions> {
   protected cw = 0;
   protected ch = 0;
   protected dpr = 1;
+  /** ChartTheme.scale of the last drawing: every fixed size below is multiplied by it. */
+  protected u = 1;
   protected hoverPt: Point | null = null;
   /** What moves the readout. A finger needs larger targets, and its readout stays until a tap elsewhere. */
   protected by: 'mouse' | 'touch' | 'key' = 'mouse';
@@ -279,7 +292,10 @@ abstract class CanvasChart<D, O extends BaseOptions> {
     el.addEventListener('focus', () => {
       if (!usingPointer()) this.pointByKey('focus');
     });
-    el.addEventListener('blur', () => this.hideReadout());
+    el.addEventListener('blur', () => {
+      this.hideReadout();
+      this.describe();
+    });
     el.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       let used: boolean;
@@ -345,14 +361,19 @@ abstract class CanvasChart<D, O extends BaseOptions> {
     this.describe();
   }
 
-  /** Text alternative: the chart's name, then its time span and latest values with their trend. */
+  /** Text alternative: the chart's name, then its time span, how each line ran and its highest and lowest value. */
   private describe(): void {
     const base = this.opts.ariaLabel;
-    if (!base || this.data === null) return;
+    if (!base || this.data === null || document.activeElement === this.el) return; // never renamed while it is being read
     const o = this.opts as BaseOptions & { yFormat?: (v: number) => string; valueFormat?: (v: number) => string; xFormat?: (v: number) => string; xHoverFormat?: (v: number) => string };
-    const text = chartSummary(this.data, o.yFormat ?? o.valueFormat ?? formatNum, o.xHoverFormat ?? o.xFormat);
-    const label = text ? `${base}. ${text}` : base;
+    const text = this.isEmpty(this.data) ? this.opts.emptyText ?? 'No data yet' : chartSummary(this.data, o.yFormat ?? o.valueFormat ?? formatValue, o.xHoverFormat ?? o.xFormat);
+    const label = `${base}. ${text}${this.describeMore()}`;
     if (this.el.getAttribute('aria-label') !== label) this.el.setAttribute('aria-label', label);
+  }
+
+  /** Added to the text alternative. */
+  protected describeMore(): string {
+    return '';
   }
 
   /** Merge option changes (applied on the next data change or invalidate()). */
@@ -395,6 +416,7 @@ abstract class CanvasChart<D, O extends BaseOptions> {
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       ctx.clearRect(0, 0, this.cw, this.ch);
       const th = (this.theme = readTheme(this.el));
+      this.u = th.scale;
       ctx.font = th.font;
       if (this.data !== null && !this.isEmpty(this.data)) this.drawBase(ctx, this.cw, this.ch, th, this.data);
       else {
@@ -521,7 +543,7 @@ function drawAxisLabel(ctx: CanvasRenderingContext2D, th: ChartTheme, label: str
     while (text.length > 1 && ctx.measureText(`${text}…`).width > w - 4) text = text.slice(0, -1);
     text += '…';
   }
-  ctx.fillText(text, 2, 2);
+  ctx.fillText(text, 2, 2 * th.scale);
   ctx.restore();
 }
 
@@ -533,7 +555,8 @@ export interface XYOptions extends BaseOptions {
   yZero?: boolean;
   yFormat?: (v: number) => string;
   /** x tick labels. */
-  xFormat?: (v: number) => string;
+  /** `end`: the tick stands for the first or last moment shown, not for a round position. */
+  xFormat?: (v: number, end?: boolean) => string;
   /** Tooltip header for an x value (default xFormat). */
   xHoverFormat?: (v: number) => string;
   /** Horizontal reference lines (e.g. a population cap). */
@@ -578,13 +601,14 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
   /** Center of the shapes in the lane. */
   private laneY(): number {
     const f = this.frame!;
-    return f.y + f.h + 10.5;
+    return f.y + f.h + 10.5 * this.u;
   }
 
   /** Where a mark is drawn: at its time, kept inside the plot's width. */
   private markX(i: number): number {
     const f = this.frame!;
-    return Math.max(f.x + 4.5, Math.min(f.x + f.w - 4.5, this.sx(Math.min(this.shown[i].pos, f.x1))));
+    const half = 4.5 * this.u;
+    return Math.max(f.x + half, Math.min(f.x + f.w - half, this.sx(Math.min(this.shown[i].pos, f.x1))));
   }
 
   /** The lane: a short line at the time of every event, and a shape for the weightiest where they are crowded. */
@@ -592,15 +616,15 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
     const f = this.frame!;
     this.shown = this.marks.filter((m) => m.pos >= f.x0 - 1e-6);
     const xs = this.shown.map((_, i) => this.markX(i));
-    this.groups = groupMarks(xs, (i) => markWeight(this.shown[i]), MARK_GAP, Math.max(4, Math.floor(f.w / 26)));
+    this.groups = groupMarks(xs, (i) => markWeight(this.shown[i]), MARK_GAP * this.u, Math.max(4, Math.floor(f.w / (26 * this.u))));
     const mine = this.groups.filter((g) => this.shown[g.lead].kind === 'you');
     if (mine.length <= 6) {
       // what the user did: a faint line up to the data, to compare before and after
       ctx.save();
       ctx.strokeStyle = th.mine;
       ctx.globalAlpha = 0.45;
-      ctx.lineWidth = 1;
-      ctx.setLineDash([2, 3]);
+      ctx.lineWidth = this.u;
+      ctx.setLineDash([2 * this.u, 3 * this.u]);
       for (const g of mine) {
         const x = Math.round(xs[g.lead]) + 0.5;
         ctx.beginPath();
@@ -619,11 +643,11 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
     ctx.save();
     for (const i of g.all) {
       ctx.fillStyle = colorOf(this.shown[i].kind);
-      ctx.fillRect(Math.round(this.markX(i) - 0.5), Math.round(f.y + f.h) + 2, 1, 3);
+      ctx.fillRect(Math.round(this.markX(i) - 0.5), Math.round(f.y + f.h) + 2, Math.max(1, Math.round(this.u)), 3 * this.u);
     }
     const lead = this.shown[g.lead].kind;
-    ctx.translate(this.markX(g.lead) - 4.5, this.laneY() - 4.5);
-    ctx.scale(0.9, 0.9);
+    ctx.translate(this.markX(g.lead) - 4.5 * this.u, this.laneY() - 4.5 * this.u);
+    ctx.scale(0.9 * this.u, 0.9 * this.u);
     ctx.fillStyle = colorOf(lead);
     ctx.fill(markPath(lead), 'evenodd');
     ctx.restore();
@@ -638,7 +662,7 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
   private groupAt(p: Point): MarkGroup | null {
     if (!this.frame) return null;
     let best: MarkGroup | null = null;
-    let d = this.inLane(p) ? (this.by === 'touch' ? 22 : 12) : NEAR;
+    let d = this.inLane(p) ? (this.by === 'touch' ? 22 : 12 * this.u) : NEAR * this.u;
     for (const g of this.groups) {
       for (const i of g.all) {
         const e = Math.abs(this.markX(i) - p.x);
@@ -659,7 +683,7 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
     if (!g) return '';
     this.drawMark(ctx, th, g, true);
     // on a mark: everything it stands for. Inside the plot: what happened right there. The weightiest, in order of time.
-    const near = lane ? g.all : this.shown.map((_, i) => i).filter((i) => Math.abs(this.markX(i) - p.x) < NEAR);
+    const near = lane ? g.all : this.shown.map((_, i) => i).filter((i) => Math.abs(this.markX(i) - p.x) < NEAR * this.u);
     const main = [...near].sort((a, b) => markWeight(this.shown[a]) - markWeight(this.shown[b]) || a - b).slice(0, lane ? 3 : 2);
     let html = lane && near.length > 1 ? `<div class="an-tip-n">${near.length} events</div>` : '';
     for (const i of near) if (main.includes(i)) html += `<div class="an-tip-e">${markSvg(this.shown[i].kind)}<span>${esc(this.shown[i].text)}</span></div>`;
@@ -700,6 +724,11 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
     return data.x.length === 0;
   }
 
+  protected override describeMore(): string {
+    const n = this.marks.length ? this.marks.filter((m) => m.pos >= this.data!.x[0] - 1e-6).length : 0;
+    return n ? ` ${n} ${n === 1 ? 'event is' : 'events are'} marked. The up and down arrow keys go from one to the next.` : '';
+  }
+
   protected sx(v: number): number {
     const f = this.frame!;
     return f.x + ((v - f.x0) / (f.x1 - f.x0)) * f.w;
@@ -721,7 +750,8 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
     if (o.yMin !== undefined) lo = o.yMin;
     if (o.yMax !== undefined) hi = Math.max(o.yMax, o.yMin !== undefined ? o.yMin + 1e-9 : hi);
     const fixed = o.yMin !== undefined && o.yMax !== undefined;
-    const target = o.yTicks ?? Math.max(2, Math.min(5, Math.floor(h / 32)));
+    const u = this.u;
+    const target = o.yTicks ?? Math.max(2, Math.min(5, Math.floor(h / (32 * u))));
     const yt = niceTicks(lo, hi, target, !fixed);
     const yFmt = o.yFormat ?? formatNum;
     let labelW = 0;
@@ -729,10 +759,10 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
     const x0 = xs[0];
     let x1 = xs[xs.length - 1];
     if (!(x1 > x0)) x1 = x0 + 1;
-    const f: Frame = { x: Math.ceil(labelW) + 8, y: o.yLabel ? AXIS_LABEL_H : 6, w: 0, h: 0, x0, x1, y0: yt.min, y1: yt.max };
-    const lane = o.lane ? LANE_H : 0;
-    f.w = Math.max(10, w - f.x - 8);
-    f.h = Math.max(10, h - f.y - 18 - lane);
+    const f: Frame = { x: Math.ceil(labelW) + 8 * u, y: (o.yLabel ? AXIS_LABEL_H : 6) * u, w: 0, h: 0, x0, x1, y0: yt.min, y1: yt.max };
+    const lane = o.lane ? LANE_H * u : 0;
+    f.w = Math.max(10, w - f.x - 8 * u);
+    f.h = Math.max(10, h - f.y - 18 * u - lane);
     this.frame = f;
     if (o.yLabel) drawAxisLabel(ctx, th, o.yLabel, w);
 
@@ -749,30 +779,29 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
       ctx.lineTo(f.x + f.w, y);
       ctx.stroke();
       ctx.fillStyle = th.muted;
-      ctx.fillText(yFmt(t), f.x - 5, y);
+      ctx.fillText(yFmt(t), f.x - 5 * u, y);
     }
-    // x labels
-    const xTarget = Math.max(2, Math.floor(f.w / 70));
-    const xTicks = o.xTicks ? o.xTicks(f.x0, f.x1, xTarget) : niceTicks(f.x0, f.x1, xTarget, false).ticks;
+    // x labels: both ends first (the first and the last day), then those between them that fit
+    const xTarget = Math.max(3, Math.floor(f.w / (70 * u)));
+    const inside = (o.xTicks ? o.xTicks(f.x0, f.x1, xTarget) : niceTicks(f.x0, f.x1, xTarget, false).ticks).filter((t) => t >= f.x0 - 1e-9 && t <= f.x1 + 1e-9);
     const xFmt = o.xFormat ?? formatNum;
     ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
     ctx.fillStyle = th.muted;
-    let lastRight = -Infinity;
-    for (const t of xTicks) {
-      if (t < f.x0 - 1e-9 || t > f.x1 + 1e-9) continue;
+    ctx.strokeStyle = th.axis;
+    const taken: [number, number][] = [];
+    for (const t of [inside[0], inside[inside.length - 1], ...inside.slice(1, -1)]) {
+      if (t === undefined) break;
       const x = this.sx(t);
-      const label = xFmt(t);
+      const label = xFmt(t, Math.abs(t - f.x0) < 1e-9 || Math.abs(t - f.x1) < 1e-9);
       const lw = ctx.measureText(label).width;
-      let lx = x - lw / 2;
-      lx = Math.max(f.x - 2, Math.min(lx, f.x + f.w - lw + 2));
-      if (lx < lastRight + 6) continue;
-      ctx.textAlign = 'left';
-      ctx.fillText(label, lx, f.y + f.h + lane + 5);
-      lastRight = lx + lw;
-      ctx.strokeStyle = th.axis;
+      const lx = Math.max(f.x - 2, Math.min(x - lw / 2, f.x + f.w - lw + 2));
+      if (taken.some(([a, b]) => lx < b + 6 * u && lx + lw > a - 6 * u)) continue;
+      taken.push([lx, lx + lw]);
+      ctx.fillText(label, lx, f.y + f.h + lane + 5 * u);
       ctx.beginPath();
       ctx.moveTo(Math.round(x) + 0.5, f.y + f.h);
-      ctx.lineTo(Math.round(x) + 0.5, f.y + f.h + 3);
+      ctx.lineTo(Math.round(x) + 0.5, f.y + f.h + 3 * u);
       ctx.stroke();
     }
     // baseline
@@ -794,15 +823,64 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
         ctx.lineTo(f.x + f.w, y);
         ctx.stroke();
         ctx.restore();
-        ctx.fillStyle = th.muted;
-        ctx.textAlign = 'right';
-        const below = y - f.y < 12; // too close to the top edge: label under the line
-        ctx.textBaseline = below ? 'top' : 'bottom';
-        ctx.fillText(r.label, f.x + f.w - 2, below ? y + 2 : y - 2);
       }
     }
     if (lane) this.drawMarks(ctx, th);
     return f;
+  }
+
+  /** Name the reference lines, after the data: above the line, at a place that no data line runs through. */
+  protected labelRefLines(ctx: CanvasRenderingContext2D, th: ChartTheme, xs: ArrayLike<number>, lines: readonly ArrayLike<number>[]): void {
+    const f = this.frame!;
+    const u = this.u;
+    for (const r of this.opts.refLines ?? []) {
+      if (r.y < f.y0 || r.y > f.y1) continue;
+      const y = this.sy(r.y);
+      const w = ctx.measureText(r.label).width;
+      const h = 12 * u;
+      const crossed = (x: number, top: number): number => {
+        let n = 0;
+        for (const ys of lines) {
+          for (let i = 0; i < ys.length; i++) {
+            const X = this.sx(xs[i]);
+            const Y = this.sy(ys[i]);
+            if (X > x - 4 * u && X < x + w + 4 * u && Y > top - 2 * u && Y < top + h + 2 * u) n++;
+          }
+        }
+        return n;
+      };
+      let best = { x: 0, top: 0, n: Infinity };
+      for (const top of [y - h - 2 * u, y + 3 * u]) {
+        if (top < 0) continue;
+        for (const x of [f.x + (f.w - w) / 2, f.x + 4 * u, f.x + f.w - w - 2 * u]) {
+          const n = crossed(x, top);
+          if (n < best.n) best = { x, top, n };
+        }
+      }
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = th.panel;
+      ctx.lineWidth = 3 * u;
+      ctx.strokeText(r.label, best.x, best.top + u);
+      ctx.fillStyle = th.muted;
+      ctx.fillText(r.label, best.x, best.top + u);
+    }
+  }
+
+  /** Stretches of a line without a gap: [first, last] index of each. */
+  protected runs(ys: ArrayLike<number>, n: number, also?: ArrayLike<number>): [number, number][] {
+    const out: [number, number][] = [];
+    let from = -1;
+    for (let i = 0; i <= n; i++) {
+      const ok = i < n && Number.isFinite(ys[i]) && (!also || Number.isFinite(also[i]));
+      if (ok && from < 0) from = i;
+      if (!ok && from >= 0) {
+        out.push([from, i - 1]);
+        from = -1;
+      }
+    }
+    return out;
   }
 
   /** Trace a polyline through (xs, ys), min/max-decimated per pixel column when dense. NaN breaks the line. */
@@ -844,7 +922,12 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
     };
     for (let i = 0; i < n; i++) {
       const v = ys[i];
-      if (!Number.isFinite(v)) continue;
+      if (!Number.isFinite(v)) {
+        flush();
+        col = NaN;
+        started = false;
+        continue;
+      }
       const px = Math.floor(this.sx(xs[i]));
       if (px !== col) {
         flush();
@@ -871,7 +954,7 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
 
   protected marker(ctx: CanvasRenderingContext2D, th: ChartTheme, X: number, Y: number, color: string): void {
     ctx.beginPath();
-    ctx.arc(X, Y, 3, 0, Math.PI * 2);
+    ctx.arc(X, Y, 3 * this.u, 0, Math.PI * 2);
     ctx.fillStyle = color;
     ctx.fill();
     ctx.lineWidth = 1.5;
@@ -882,7 +965,7 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
   /** Index under the pointer, or -1 when outside the frame. */
   protected hoverIndex(xs: ArrayLike<number>, x: number, y: number): number {
     const f = this.frame;
-    if (!f || x < f.x - 6 || x > f.x + f.w + 6 || y < 0 || y > f.y + f.h + 16 + (this.opts.lane ? LANE_H : 0)) return -1;
+    if (!f || x < f.x - 6 || x > f.x + f.w + 6 || y < 0 || y > f.y + f.h + (16 + (this.opts.lane ? LANE_H : 0)) * this.u) return -1;
     const v = f.x0 + ((x - f.x) / f.w) * (f.x1 - f.x0);
     return nearestIndex(xs, v);
   }
@@ -948,25 +1031,30 @@ export class LineChart extends XYChart<LineData> {
     for (const s of d.series) {
       if (s.band && n > 0) {
         ctx.beginPath();
-        for (let i = 0; i < n; i++) {
-          const X = this.sx(d.x[i]);
-          const Y = this.sy(s.band.hi[i]);
-          if (i === 0) ctx.moveTo(X, Y);
-          else ctx.lineTo(X, Y);
+        for (const [a, b] of this.runs(s.band.hi, n, s.band.lo)) {
+          for (let i = a; i <= b; i++) {
+            const X = this.sx(d.x[i]);
+            const Y = this.sy(s.band.hi[i]);
+            if (i === a) ctx.moveTo(X, Y);
+            else ctx.lineTo(X, Y);
+          }
+          for (let i = b; i >= a; i--) ctx.lineTo(this.sx(d.x[i]), this.sy(s.band.lo[i]));
+          ctx.closePath();
         }
-        for (let i = n - 1; i >= 0; i--) ctx.lineTo(this.sx(d.x[i]), this.sy(s.band.lo[i]));
-        ctx.closePath();
         ctx.globalAlpha = 0.16;
         ctx.fillStyle = s.color;
         ctx.fill();
         ctx.globalAlpha = 1;
       }
       if (s.fill && n > 1) {
+        const floor = this.sy(Math.max(f.y0, 0));
         ctx.beginPath();
-        this.trace(ctx, d.x, s.values);
-        ctx.lineTo(this.sx(d.x[n - 1]), this.sy(Math.max(f.y0, 0)));
-        ctx.lineTo(this.sx(d.x[0]), this.sy(Math.max(f.y0, 0)));
-        ctx.closePath();
+        for (const [a, b] of this.runs(s.values, n)) {
+          ctx.moveTo(this.sx(d.x[a]), floor);
+          for (let i = a; i <= b; i++) ctx.lineTo(this.sx(d.x[i]), this.sy(s.values[i]));
+          ctx.lineTo(this.sx(d.x[b]), floor);
+          ctx.closePath();
+        }
         ctx.globalAlpha = 0.1;
         ctx.fillStyle = s.color;
         ctx.fill();
@@ -978,19 +1066,20 @@ export class LineChart extends XYChart<LineData> {
     for (const s of d.series) {
       ctx.beginPath();
       if (n === 1) {
-        ctx.arc(this.sx(d.x[0]), this.sy(s.values[0]), 2.5, 0, Math.PI * 2);
+        ctx.arc(this.sx(d.x[0]), this.sy(s.values[0]), 2.5 * this.u, 0, Math.PI * 2);
         ctx.fillStyle = s.color;
         ctx.fill();
         continue;
       }
       this.trace(ctx, d.x, s.values);
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = s.width ?? 1.5;
-      ctx.setLineDash(s.dash ?? []);
+      ctx.lineWidth = (s.width ?? 1.5) * this.u;
+      ctx.setLineDash((s.dash ?? []).map((v) => v * this.u));
       ctx.stroke();
     }
     ctx.setLineDash([]);
     ctx.restore();
+    this.labelRefLines(ctx, th, d.x, d.series.map((s) => s.values));
   }
 
   protected drawHover(ctx: CanvasRenderingContext2D, x: number, y: number, th: ChartTheme, d: LineData): string | null {
@@ -999,7 +1088,7 @@ export class LineChart extends XYChart<LineData> {
     const X = this.sx(d.x[i]);
     this.crosshair(ctx, th, X);
     let html = this.header(d.x[i]);
-    const yFmt = this.opts.yFormat ?? formatNum;
+    const yFmt = this.opts.yFormat ?? formatValue;
     for (const s of d.series) {
       const v = s.values[i];
       if (!Number.isFinite(v)) continue;
@@ -1093,7 +1182,7 @@ export class StackedAreaChart extends XYChart<StackData> {
     if (i < 0 || !this.cum.length) return null;
     const X = this.sx(d.x[i]);
     this.crosshair(ctx, th, X);
-    const yFmt = this.opts.yFormat ?? formatNum;
+    const yFmt = this.opts.yFormat ?? formatValue;
     let html = this.header(d.x[i]);
     let total = 0;
     for (let k = d.series.length - 1; k >= 0; k--) {
@@ -1175,8 +1264,8 @@ export class BarChart extends CanvasChart<BarData, BarOptions> {
       }
       const x0 = Math.ceil(labelW) + 8;
       const maxW = Math.max(10, w - x0 - valW - 10);
-      const rowH = Math.min(18, h / Math.max(1, n));
-      const barH = Math.max(3, rowH - 5);
+      const rowH = Math.min(18 * this.u, h / Math.max(1, n));
+      const barH = Math.max(3, rowH - 5 * this.u);
       ctx.textBaseline = 'middle';
       for (let i = 0; i < n; i++) {
         const b = bars[i];
@@ -1195,14 +1284,15 @@ export class BarChart extends CanvasChart<BarData, BarOptions> {
       return;
     }
     // vertical
-    const yt = niceTicks(0, max > 0 ? max : 1, Math.max(2, Math.min(4, Math.floor(h / 34))));
+    const u = this.u;
+    const yt = niceTicks(0, max > 0 ? max : 1, Math.max(2, Math.min(4, Math.floor(h / (34 * u)))));
     let labelW = 0;
     for (const t of yt.ticks) labelW = Math.max(labelW, ctx.measureText(fmt(t)).width);
-    const fx = Math.ceil(labelW) + 8;
-    const fy = o.yLabel ? AXIS_LABEL_H : 6;
+    const fx = Math.ceil(labelW) + 8 * u;
+    const fy = (o.yLabel ? AXIS_LABEL_H : 6) * u;
     if (o.yLabel) drawAxisLabel(ctx, th, o.yLabel, w);
-    const fw = Math.max(10, w - fx - 6);
-    const fh = Math.max(10, h - fy - 18);
+    const fw = Math.max(10, w - fx - 6 * u);
+    const fh = Math.max(10, h - fy - 18 * u);
     const sy = (v: number) => fy + fh - (v / yt.max) * fh;
     ctx.lineWidth = 1;
     ctx.textAlign = 'right';
@@ -1215,11 +1305,11 @@ export class BarChart extends CanvasChart<BarData, BarOptions> {
       ctx.lineTo(fx + fw, y);
       ctx.stroke();
       ctx.fillStyle = th.muted;
-      ctx.fillText(fmt(t), fx - 5, y);
+      ctx.fillText(fmt(t), fx - 5 * u, y);
     }
     const slot = fw / Math.max(1, n);
-    const gap = Math.min(2, slot * 0.2);
-    const every = o.labelEvery ?? Math.max(1, Math.ceil(n / Math.max(1, Math.floor(fw / 30))));
+    const gap = Math.min(2 * u, slot * 0.2);
+    const every = o.labelEvery ?? Math.max(1, Math.ceil(n / Math.max(1, Math.floor(fw / (30 * u)))));
     ctx.textBaseline = 'top';
     ctx.textAlign = 'center';
     for (let i = 0; i < n; i++) {
@@ -1231,9 +1321,9 @@ export class BarChart extends CanvasChart<BarData, BarOptions> {
       if (bh > 0.5) ctx.fillRect(x, top, Math.max(1, slot - gap), bh);
       if (i % every === 0) {
         ctx.fillStyle = th.muted;
-        ctx.fillText(b.label, x + (slot - gap) / 2, fy + fh + 5);
+        ctx.fillText(b.label, x + (slot - gap) / 2, fy + fh + 5 * u);
       }
-      this.rects.push({ x: fx + i * slot, y: fy, w: slot, h: fh + 16 });
+      this.rects.push({ x: fx + i * slot, y: fy, w: slot, h: fh + 16 * u });
     }
   }
 
@@ -1252,7 +1342,7 @@ export class BarChart extends CanvasChart<BarData, BarOptions> {
     ctx.fillRect(r.x, r.y, r.w, r.h);
     void th;
     const b = d.bars[idx];
-    const fmt = this.opts.valueFormat ?? formatNum;
+    const fmt = this.opts.valueFormat ?? formatValue;
     let total = 0;
     for (const bb of d.bars) total += bb.value > 0 ? bb.value : 0;
     const head = this.opts.tipHeader ? this.opts.tipHeader(b, idx) : b.label;
@@ -1365,10 +1455,10 @@ export class Heatmap extends XYChart<HeatmapData> {
       this.trace(ctx, d.x, d.overlay);
       // a crisp dark casing keeps the light line readable over the light end of the ramp
       ctx.strokeStyle = 'rgba(19,18,16,0.8)';
-      ctx.lineWidth = 2.75;
+      ctx.lineWidth = 2.75 * this.u;
       ctx.stroke();
       ctx.strokeStyle = HEAT_LINE;
-      ctx.lineWidth = 1.25;
+      ctx.lineWidth = 1.25 * this.u;
       ctx.stroke();
       ctx.restore();
     }
@@ -1376,7 +1466,7 @@ export class Heatmap extends XYChart<HeatmapData> {
 
   protected drawHover(ctx: CanvasRenderingContext2D, x: number, y: number, th: ChartTheme, d: HeatmapData): string | null {
     const f = this.frame;
-    if (!f || x < f.x - 0.5 || x > f.x + f.w + 0.5 || y < f.y || y > f.y + f.h + (this.opts.lane ? LANE_H + 16 : 0)) return null;
+    if (!f || x < f.x - 0.5 || x > f.x + f.w + 0.5 || y < f.y || y > f.y + f.h + (this.opts.lane ? (LANE_H + 16) * this.u : 0)) return null;
     const n = d.x.length;
     const t = f.x0 + ((x - f.x) / f.w) * (f.x1 - f.x0);
     let c = n === 1 ? 0 : lowerBound(d.x, t);
@@ -1390,8 +1480,8 @@ export class Heatmap extends XYChart<HeatmapData> {
     this.crosshair(ctx, th, x);
     const v = d.values[c * rows + r];
     let html = this.header(d.x[c]);
-    html += tipRow(null, d.rowLabel ? d.rowLabel(r) : `Row ${r}`, d.valueLabel ? d.valueLabel(v) : formatNum(v));
-    if (d.overlay) html += tipRow(HEAT_LINE, d.overlayLabel ?? 'Mean', formatNum(d.overlay[c]));
+    html += tipRow(null, d.rowLabel ? d.rowLabel(r) : `Row ${r}`, d.valueLabel ? d.valueLabel(v) : formatValue(v));
+    if (d.overlay && Number.isFinite(d.overlay[c])) html += tipRow(HEAT_LINE, d.overlayLabel ?? 'Mean', formatValue(d.overlay[c]));
     return html;
   }
 }
@@ -1450,7 +1540,7 @@ export class Sparkline {
     this.values = values;
     if (color) this.color = color;
     this.draw();
-    const label = `Trend: ${describeTrend(values, formatNum)}`;
+    const label = `Trend: ${describeTrend(values, formatValue)}`;
     if (this.el.getAttribute('aria-label') !== label) this.el.setAttribute('aria-label', label);
   }
 
