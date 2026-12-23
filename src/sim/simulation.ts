@@ -43,7 +43,7 @@ import {
 } from './types';
 import { generateWorld } from './world';
 import { initEnvironment, updateEnvironment, updateResources } from './ecology';
-import { noteDisasterDeath, updateDisasters } from './disasters';
+import { noteDisasterDeath, settleClimate, updateDisasters } from './disasters';
 import { updateDisease } from './disease';
 import { think, act } from './brain';
 import { updateVitals } from './lifecycle';
@@ -88,7 +88,7 @@ export class Simulation {
   private pendingBirths: Agent[] = [];
   private stepping = false;
   /** True while step() applies interventions (phase 1, before any agent is processed). */
-  private intervening = false;
+  intervening = false;
   private deadThisTick = 0;
   /** How many dead creatures still have their story (LineageRecord.story). */
   private stories = 0;
@@ -311,6 +311,7 @@ export class Simulation {
       }
     } finally {
       this.intervening = false;
+      settleClimate(this);
     }
   }
 
