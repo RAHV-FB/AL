@@ -23,6 +23,7 @@ export class Sheet {
   readonly button = h('button', { type: 'button', class: 'btn icon ghost side-grow', onclick: () => this.setFull(!this.full) });
   private drag: { id: number; y: number; h: number; on: boolean; lastY: number; lastT: number; v: number } | null = null;
   private dragged = false;
+  private settling = 0;
 
   constructor(private readonly root: HTMLElement, private readonly side: HTMLElement, head: HTMLElement, private readonly close: () => void) {
     head.addEventListener('pointerdown', (e) => {
@@ -66,6 +67,8 @@ export class Sheet {
     if (!d.on) {
       if (Math.abs(e.clientY - d.y) < SLOP) return;
       d.on = true;
+      window.clearTimeout(this.settling); // (taken up again before it had come to rest)
+      this.root.classList.remove('sheet-settle');
       head.setPointerCapture(e.pointerId);
       this.root.classList.add('sheet-drag');
     }
@@ -86,7 +89,8 @@ export class Sheet {
     const to = restingHeight(this.side.offsetHeight, t - d.lastT > 80 ? 0 : d.v, half, full);
     this.root.classList.add('sheet-settle');
     this.side.style.height = `${to}px`;
-    window.setTimeout(() => {
+    this.settling = window.setTimeout(() => {
+      this.dragged = false; // (a finger's drag ends without a click: the next press, by a key, is for the tab)
       this.root.classList.remove('sheet-drag', 'sheet-settle');
       this.side.style.height = '';
       this.setFull(to === full);
