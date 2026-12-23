@@ -97,8 +97,8 @@ function noteWrite(tx: IDBTransaction): void {
 
 /**
  * Before Chromium finishes a write it looks how much room there is, and when the page is gone before it knows, it throws
- * the write away: on a very busy computer that was the last copy of one world in 60. What it has seen counts for half a
- * minute, however much is written meanwhile. So a tiny write makes it look in advance. To be called when the storage is
+ * the write away: on a very busy computer that was the last copy of 9 worlds in 398. What it has seen counts for half a
+ * minute, however much is written meanwhile. So a tiny write makes it look in advance (then: none in 398). To be called when the storage is
  * open, all the while a world runs, and when somebody comes back to one that stands still; mostly it does nothing.
  */
 export function keepReady(): void {
