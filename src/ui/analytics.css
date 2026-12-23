@@ -365,6 +365,9 @@ details[open] > .insp-sec-title::before {
   padding: 3px 0;
   border-top: 1px solid color-mix(in srgb, var(--_border) 60%, transparent);
 }
+.an-key[hidden] {
+  display: none;
+}
 .an-key:first-child {
   border-top: 0;
 }

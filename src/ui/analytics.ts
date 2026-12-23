@@ -1122,6 +1122,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     setText(kGen.value, fmtInt(topGen));
     kGen.root.dataset.tip = sum.population ? `${GENERATION_TIP} The average creature alive is generation ${sum.meanGeneration.toFixed(1)}.` : `${GENERATION_TIP} Nobody is alive now: this is as far as it got.`;
     setText(kInf.value, sum.population && sum.infected ? `${fmtInt(sum.infected)} (${formatPct(sum.infected / sum.population)})` : fmtInt(sum.infected));
+    // nothing to count before the first illness
+    kInf.root.hidden = !sum.infected && !s.state.stats.samples.some((x) => x.infected > 0);
     kInf.root.classList.toggle('an-alert', sum.infected > 0 && sum.infected >= sum.population * 0.1);
     setText(kFood.value, landShare);
     kFood.root.dataset.tip = landTitle;
@@ -1136,13 +1138,29 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     updateNow(s);
   }
 
+  /** The names under "Population by tribe". Its numbers are counted now, not at the last sample, so they agree with the list above. */
+  let tribeRows: { id: number; name: string; color: string }[] = [];
+  const OTHER_TRIBES = -2;
+  function updateTribeLegend({ members, loners }: ReturnType<typeof census>): void {
+    const named = new Set(tribeRows.map((r) => r.id));
+    let others = 0;
+    for (const [id, m] of members) if (!named.has(id)) others += m;
+    const count = (id: number): number => (id === NONE ? loners : id === OTHER_TRIBES ? others : members.get(id) ?? 0);
+    renderLegend(
+      tribeLegend,
+      tribeRows.map(({ id, name, color }) => ({ name: name + (id >= 0 && !count(id) ? ' (died out)' : ''), color, value: fmtInt(count(id)) })),
+      'No tribes have formed yet.',
+    );
+  }
+
   function updateTribes(s: Simulation): void {
     const list = tribeSummaries(s);
     setText(triCount, list.length ? String(list.length) : '');
     triEmpty.hidden = list.length > 0;
     triEmpty.textContent = !s.config.tribesEnabled ? 'Tribes are turned off in this run.' : s.state.tribes.length ? 'No tribes are left.' : 'No tribes yet.';
-    let loners = 0;
-    for (const a of s.state.agents) if (a.alive && a.tribeId === NONE) loners++;
+    const now = census(s);
+    const { loners } = now;
+    updateTribeLegend(now);
     triLoners.hidden = !list.length || loners === 0;
     setText(triLoners, loners ? `Plus ${plural(loners, 'creature')} on ${loners === 1 ? 'its' : 'their'} own, in no tribe.` : '');
     const shown = showAllTribes ? list : list.slice(0, TRIBES_SHOWN);
@@ -1354,24 +1372,24 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     }
     const lastTP = new Map<number, number>(samples.length ? samples[n - 1].tribePops : []);
     const tSeries = [{ name: 'No tribe', color: NEUTRAL, values: none }];
-    const tLegend: { name: string; color: string; value?: string }[] = [];
+    tribeRows = [];
     top.forEach((id, k) => {
       const t = s.getTribe(id);
       const alive = lastTP.has(id);
       const name = (t ? t.name : `Tribe ${id}`) + (alive ? '' : ' (died out)');
       const color = tribeColor(t ? t.hue : (id * 137.508) % 360);
       tSeries.push({ name, color, values: tVals[k] });
-      tLegend.push({ name, color, value: String(lastTP.get(id) ?? 0) });
+      tribeRows.push({ id, name: t ? t.name : `Tribe ${id}`, color });
     });
     let anyOther = false;
     for (let i = 0; i < n; i++) if (other[i] > 0) anyOther = true;
     if (anyOther) {
       tSeries.push({ name: 'Other tribes', color: OTHER, values: other });
-      tLegend.push({ name: 'Other tribes', color: OTHER, value: formatNum(other[n - 1] ?? 0) });
+      tribeRows.push({ id: OTHER_TRIBES, name: 'Other tribes', color: OTHER });
     }
-    tLegend.push({ name: 'No tribe', color: NEUTRAL, value: formatNum(none[n - 1] ?? 0) });
+    if (tribeRows.length) tribeRows.push({ id: NONE, name: 'No tribe', color: NEUTRAL });
     tribeChart.setData({ x, series: tSeries, totalLabel: 'Population' }, key);
-    renderLegend(tribeLegend, top.length || anyOther ? tLegend : [], 'No tribes have formed yet.');
+    updateTribeLegend(census(s));
 
     // deaths by cause (per day, 1-day window)
     const totals: Record<DeathCause, number> = { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0, smitten: 0 };

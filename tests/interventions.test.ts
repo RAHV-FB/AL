@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import { applyIntervention, INTERVENTION_HELP } from '../src/sim/interventions';
+import { loadSim, serializeSim } from '../src/sim/persistence';
 import { findPassableNear } from '../src/sim/world';
 import { TERRAIN_INFO } from '../src/sim/constants';
 import { DEFAULT_CONFIG, PARAM_SPECS } from '../src/sim/config';
@@ -328,6 +329,33 @@ describe('setConfig', () => {
     expect('bogus' in c).toBe(false);
     expect(Object.keys(c).sort()).toEqual(Object.keys(DEFAULT_CONFIG).sort());
     expect(lastEvent(sim).message).toContain('Mutation rate');
+  });
+
+  it('one entry for one drag of a slider, with the value before and after', () => {
+    const sim = makeSim();
+    const set = (patch: Record<string, number | boolean>) => applyIntervention(sim, { kind: 'setConfig', patch } as never);
+    const lines = () => sim.state.events.filter((e) => e.message.startsWith('Settings changed: ')).map((e) => e.message);
+    const { foodRegen: from, mutationRate } = sim.config;
+    for (const v of [0.9, 0.6, 0.45, 0.3, 0.3]) set({ foodRegen: v });
+    expect(lines()).toEqual([`Settings changed: Plant regrowth from ${from} to 0.3.`]);
+    // back where it was: it says so, and never "from 1 to 1"
+    set({ foodRegen: from });
+    expect(lines()).toEqual([`Settings changed: Plant regrowth, then back to ${from}.`]);
+    // the same drag goes on after a save; another setting, a switch and a later change have entries of their own
+    const again = loadSim(serializeSim(sim));
+    applyIntervention(again, { kind: 'setConfig', patch: { foodRegen: 0.5 } });
+    expect(again.state.events.filter((e) => e.message.startsWith('Settings changed: ')).map((e) => e.message)).toEqual([`Settings changed: Plant regrowth from ${from} to 0.5.`]);
+    set({ mutationRate: 0.2 });
+    set({ seasons: false });
+    set({ foodRegen: 2 });
+    sim.state.tick += sim.config.dayLength / 2;
+    set({ foodRegen: 1.5 });
+    expect(lines().slice(1)).toEqual([
+      `Settings changed: Mutation rate from ${mutationRate} to 0.2.`,
+      'Settings changed: Seasons off.',
+      `Settings changed: Plant regrowth from ${from} to 2.`,
+      'Settings changed: Plant regrowth from 2 to 1.5.',
+    ]);
   });
 });
 
