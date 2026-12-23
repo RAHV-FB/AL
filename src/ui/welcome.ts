@@ -281,20 +281,21 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   };
 
   // ------------------------------------------------------------------ good places
-  /** The part of the map that nothing covers: right of the tools, left of the zoom buttons and the map key, above the box. */
+  /** The part of the map that nothing covers: right of the tools, under the buttons at the top, left of the zoom buttons and the map key, above the box. */
   const free = (): { x0: number; y0: number; x1: number; y1: number } => {
     const at = stage.getBoundingClientRect();
     const box = (sel: string): DOMRect | null => {
       const r = stage.querySelector(sel)?.getBoundingClientRect();
       return r && r.width ? r : null;
     };
-    const rail = box('.rail');
+    const rail = box('.rail:not(.open)');
+    const top = box('.map-tr');
     const zoom = box('.zoom');
     const key = box('.map-key.show');
     const mine = el.getBoundingClientRect();
     return {
       x0: rail ? rail.right - at.left + 8 : 8,
-      y0: 52,
+      y0: top ? top.bottom - at.top + 8 : 52,
       x1: Math.min(zoom ? zoom.left - at.left - 8 : app.camera.viewW, key ? key.left - at.left - 8 : Infinity),
       // (the sentence about what came of it is longer than the one on screen now)
       y1: mine.height ? mine.top - at.top - 52 : app.camera.viewH - 12,

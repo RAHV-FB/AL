@@ -74,6 +74,12 @@ export class LifeMarks {
     this.spot.t0 = NaN;
   }
 
+  /** True while something here changes with time alone, so that the map has to be drawn (see Renderer.due). */
+  moving(time: number): boolean {
+    const t = time - this.spot.t0;
+    return this.marks.length > 0 || Number.isNaN(t) || (t >= 0 && t < PING_MS);
+  }
+
   /** Look for births, deaths and fights since the last frame. */
   sync(sim: Simulation, time: number): void {
     const agents = sim.state.agents;

@@ -11,7 +11,7 @@
  *   - a blank or near-uniform map canvas
  *   - a world that runs before Start, or a run that does not start
  * It opens on the start screen, picks Two Civilizations, presses Start, lets a few in-game hours
- * pass, zooms in on a camp, clicks an agent so the Agent tab opens, and saves a 1440x900
+ * pass, zooms in on a camp, clicks a creature so that the Creature tab opens, and saves a 1440x900
  * screenshot to docs/screenshot.png. Then it tries the transport controls and a few shortcuts.
  *
  * Options: --url <url>, --file <html>, --wait <ms> (extra settle time after load, default 800),

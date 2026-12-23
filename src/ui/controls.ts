@@ -4,6 +4,7 @@ import { TERRAIN_INFO } from '../sim/constants';
 import { DISASTER_INFO } from '../sim/disasters';
 import { DISASTER_KINDS, type DisasterKind } from '../sim/types';
 import type { OverlayKind, ViewOptions } from '../render/renderer';
+import { minimapFits } from '../render/minimap';
 import { closeOnLeave, tabbables, usingPointer } from './a11y';
 import type { App } from './app';
 import { chips, forPointer, h, icon, isCoarsePointer, plural, slider, toggle, type ToggleCtl } from './dom';
@@ -318,7 +319,10 @@ export function buildLayersMenu(app: App): LayersMenu {
   overlayPick.el.setAttribute('aria-label', 'Data on the map');
   // the trait of the "Color by gene" layer: shown only while that layer is on
   const genePick = chips(
-    EVOLVING_GENES.map((g) => ({ value: GENES.indexOf(g), label: GENE_WORDS[g].name, tip: `Color by ${GENE_WORDS[g].name.toLowerCase()}: ${GENE_WORDS[g].lo} (dark blue) to ${GENE_WORDS[g].hi} (yellow).` })),
+    [
+      ...EVOLVING_GENES.map((g) => ({ value: GENES.indexOf(g), label: GENE_WORDS[g].name, tip: `Color by ${GENE_WORDS[g].name.toLowerCase()}: ${GENE_WORDS[g].lo} (dark blue) to ${GENE_WORDS[g].hi} (yellow).` })),
+      { value: GENES.indexOf('hue'), label: GENE_WORDS.hue.name, tip: 'Every creature in the color it was born with, whatever its tribe. Children look like their parents, so you can follow a family line and see which groups no longer mix. The color has no other effect.' },
+    ],
     app.view.geneLayer ?? 0,
     (g) => app.setGeneLayer(g),
     'rows two',
@@ -329,6 +333,7 @@ export function buildLayersMenu(app: App): LayersMenu {
   showGene(app.view.overlay);
   const rec = app.view as unknown as Record<string, unknown>;
   const toggles: ToggleCtl[] = [];
+  let minimapRow: HTMLElement | null = null;
   const list = h('div', { class: 'toggles' });
   for (const t of VIEW_TOGGLES) {
     if (t.key === 'showMinimap' && !app.supportsMinimap) continue;
@@ -344,6 +349,7 @@ export function buildLayersMenu(app: App): LayersMenu {
     });
     toggles.push(ctl);
     list.append(ctl.el);
+    if (t.key === 'showMinimap') minimapRow = ctl.el;
   }
   const menu = h(
     'div',
@@ -363,6 +369,8 @@ export function buildLayersMenu(app: App): LayersMenu {
   );
   const set = (v: boolean) => {
     open = v;
+    // no switch for a minimap that this map has no room for (a phone)
+    if (minimapRow) minimapRow.style.display = minimapFits(app.camera.viewW, app.camera.viewH) ? '' : 'none';
     menu.classList.toggle('show', v);
     button.classList.toggle('on', v);
     button.setAttribute('aria-expanded', String(v));
