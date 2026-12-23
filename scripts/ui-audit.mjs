@@ -5410,7 +5410,11 @@ try {
         });
         await page.getByRole('button', { name, exact: true }).click();
         await sleep(600);
-        return ev(() => (window.__stepEar.disconnect(), window.__steps.filter(Boolean).at(-1) ?? ''));
+        return ev(() => {
+          window.__stepEar.disconnect();
+          const all = window.__steps.filter(Boolean);
+          return all.filter((t) => /^Day /.test(t)).at(-1) ?? all.at(-1) ?? ''; // (news of the run itself may be said right after it)
+        });
       };
       const hour = await said('Hour before');
       assert(/^Day 2, \d\d:\d\d\. \d+ creatures/.test(hour), `an hour before says "${hour}"`);
@@ -5863,7 +5867,7 @@ try {
       return says;
     });
 
-    await check('Restart keeps the run: "Back to my world" in the notice brings it back', async () => {
+    await check('Restart keeps the run: "Back to my world" in the notice brings it back, and from there "Back to the other world" leads to the new one', async () => {
       await fresh('two-civs', 12345, 200);
       const mine = await look();
       await holdNotice('Back to my world');
@@ -5872,9 +5876,13 @@ try {
       assert((await tick()) === 0, 'the world did not restart');
       const { notice } = await look();
       assert(notice.includes(`You left Two Civilizations on day 1 with ${mine.pop} creatures.`), `the notice does not say which world: "${notice}"`);
+      await ev(() => window.app.sim.run(170)); // (long enough to be kept as well)
+      const other = await look();
       await clickNotice('Back to my world');
       await waitFor((t) => window.app.sim.tick === t, mine.tick, 10_000);
       assert((await look()).hash === mine.hash, 'another world came back');
+      await clickNotice('Back to the other world');
+      await waitFor((t) => window.app.sim.tick >= t && window.app.sim.tick < 200, other.tick, 10_000);
     });
 
     await check('after Restart the panel behind the clock names the world that was left, and one press leads back to it', async () => {
