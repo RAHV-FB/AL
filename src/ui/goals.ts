@@ -124,11 +124,15 @@ const own: Goal = {
     if (!t) return { text: `use Add creatures to place at most ${OWN.size} as a new tribe. It must last ${OWN.days} days.` };
     const until = dayOfTick(sim, t.foundedTick) + OWN.days;
     const name = theTribe(t);
-    if (t.extinctTick !== -1) {
-      const why = endCause(t);
-      return { text: '', end: { won: false, why: `${cap(name)} are gone after ${((t.extinctTick - t.foundedTick) / (sim.config.dayLength || 600)).toFixed(1)} days${why ? `: ${why}` : ''}.` } };
-    }
     const left = natives(sim, g, t.id);
+    // the last one has just died: the tribes are counted in a moment, and time stops once, for this and for the end of the tribe
+    const waits = t.extinctTick === -1 && !left && !sim.state.agents.some((a) => a.alive && a.tribeId === t.id);
+    if (t.extinctTick !== -1 || (waits && !sim.population)) {
+      const why = endCause(t);
+      const gone = waits ? sim.tick - 1 : t.extinctTick;
+      return { text: '', end: { won: false, why: `${cap(name)} are gone after ${((gone - t.foundedTick) / (sim.config.dayLength || 600)).toFixed(1)} days${why ? `: ${why}` : ''}.` } };
+    }
+    if (waits) return { text: `${name} have no members left.` };
     if (!left) return { text: '', end: { won: false, why: `Of the creatures you placed first and their descendants, none is left among ${name}.` } };
     if (today(sim) >= until) return { text: '', end: { won: true, why: `${cap(name)} have lasted ${OWN.days} days. They have ${plural(left, 'member')} now.` } };
     return { text: `${name} must last until day ${until}. ${plural(left, 'member')}, ${toGo(sim, until)}.` };
