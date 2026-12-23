@@ -288,6 +288,6 @@ export function updateVitals(sim: Simulation, a: Agent): void {
 }
 
 /** Append to an agent's personal life log (capped, see lifelog.ts). */
-export function addHistory(sim: Simulation, a: Agent, text: string): void {
-  logLife(sim, a, text);
+export function addHistory(sim: Simulation, a: Agent, text: string, who?: AgentId): void {
+  logLife(sim, a, text, who);
 }

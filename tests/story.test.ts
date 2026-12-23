@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { addHistory, createAgent } from '../src/sim/lifecycle';
+import { loadSim, serializeSim } from '../src/sim/persistence';
 import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import type { Agent } from '../src/sim/types';
@@ -34,6 +35,29 @@ const lines = (s: CreatureStory): string[] => s.entries.map((e) => `${e.day}: ${
 describe('an age', () => {
   it('has one decimal below ten days and is always rounded down', () => {
     expect([10, 599, 600, 1199, 1200, 2940, 5999, 6000, 7199].map((t) => ageDays(t, DAY))).toEqual(['less than a day', 'less than a day', '1 day', '1.9 days', '2 days', '4.9 days', '9.9 days', '10 days', '11 days']);
+  });
+});
+
+describe('names that repeat', () => {
+  const sim = make('eden', 0);
+  const [hurt, kin, foe] = sim.state.agents;
+  for (const a of [kin, foe]) a.name = sim.lineageById.get(a.id)!.name = 'Dry';
+  addHistory(sim, hurt, 'Attacked by Dry', foe.id);
+  const opens = (s: Simulation) => {
+    const e = creatureStory(s, hurt.id)!.entries.find((x) => x.text === 'Attacked by Dry.')!;
+    return e.parts.flatMap((p) => p.who?.id ?? []);
+  };
+
+  it('open the creature the log means, also after the world was saved and opened', () => {
+    expect(opens(sim)).toEqual([foe.id]);
+    expect(opens(loadSim(serializeSim(sim)))).toEqual([foe.id]);
+  });
+
+  it('open nobody when an older save does not say which of them it was', () => {
+    delete hurt.history.at(-1)!.who;
+    expect(opens(sim)).toEqual([]);
+    kin.name = sim.lineageById.get(kin.id)!.name = 'Wet'; // now there is only one it can be
+    expect(opens(Simulation.fromState(sim.state))).toEqual([foe.id]);
   });
 });
 

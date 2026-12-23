@@ -42,7 +42,7 @@ import { openedWords } from './loadnote';
 import { carryFavorites, isFavorite, setFavorite } from './favorites';
 import { FavoriteDesk } from './favnews';
 import type { Query } from './find';
-import { creatureStory, deathPhrase } from './story';
+import { creatureStory } from './story';
 import { createNeedsCard, type NeedsCard } from './needs';
 import { carryGoal, goalOf } from './goals';
 import { Goals } from './goalview';
@@ -3597,7 +3597,7 @@ export class App {
         const heir = story?.heir;
         // (of a favorite its own notice says it, or the label when time stopped for it)
         if (story && !(this.notices && isFavorite(this.sim, id)) && !this.stopped?.text.includes(story.name)) {
-          this.confirm(`${story.name} ${deathPhrase(story.cause)}, ${story.age}. The camera stopped following.`, { timeout: 9000, action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) } : undefined });
+          this.confirm(`${story.name} ${story.how}, ${story.age}. The camera stopped following.`, { timeout: 9000, action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) } : undefined });
         }
         this.followId = -1;
         this.updateFollowChip();

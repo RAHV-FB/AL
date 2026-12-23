@@ -143,6 +143,8 @@ export interface AgentMemory {
 export interface LifeEvent {
   tick: number;
   text: string;
+  /** The other creature named in the text: names repeat (absent in older saves). */
+  who?: AgentId;
 }
 
 export interface Agent {

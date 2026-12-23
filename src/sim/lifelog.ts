@@ -10,12 +10,13 @@ const REGISTERED = /^(Born to|Had a child) ?/;
 const EVERYDAY = /^(Attacked by|Raided) /;
 
 /**
- * Append to a creature's life log. A full log lets go of what is known elsewhere first, then of everyday blows,
- * and only then of its oldest entry, so the milestones of a life outlast its brawls.
+ * Append to a creature's life log. `who`: the other creature named in the text, because names repeat. A full log lets
+ * go of what is known elsewhere first, then of everyday blows, and only then of its oldest entry, so the milestones of
+ * a life outlast its brawls.
  */
-export function logLife(sim: Simulation, a: Agent, text: string): void {
+export function logLife(sim: Simulation, a: Agent, text: string, who?: AgentId): void {
   const log = a.history;
-  log.push({ tick: sim.state.tick, text });
+  log.push(who === undefined ? { tick: sim.state.tick, text } : { tick: sim.state.tick, text, who });
   while (log.length > LIMITS.history) {
     const older = log.slice(0, -1);
     let i = older.findIndex((e) => REGISTERED.test(e.text));
