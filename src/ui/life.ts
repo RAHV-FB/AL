@@ -84,7 +84,7 @@ export function openLife(app: Host, id: AgentId): void {
       family.length ? h('section', null, h('h3', null, TITLES.family), h('dl', { class: 'paper-people' }, ...family.map(([who, names, ids]) => h('div', null, h('dt', null, who), sentence(h('dd', null), linkNames(sim, names, ids, []), open))))) : null,
       h('footer', null, h('p', { class: 'paper-link' }, told, h('a', { href: link, target: '_blank', rel: 'noopener' }, bareAddress(link)))),
     ),
-    text: async () => [title, '', lead, '', TITLES.days, ...st.entries.map((e, i) => `Day ${fmtInt(e.day)}: ${days[i].text}`), ...(st.complete ? [] : [GAP]), ...(family.length ? ['', TITLES.family, ...family.map(([who, names]) => `${who}: ${names}`)] : []), '', told, link].join('\n'),
+    text: async () => [title, '', lead, '', TITLES.days, ...st.entries.map((e, i) => `Day ${fmtInt(e.day)}: ${days[i].text}`), ...(st.complete ? [] : [GAP]), ...(family.length ? ['', TITLES.family, ...family.map(([who, names]) => `${who}: ${names}`)] : []), '', told.trimEnd(), link].join('\n'),
     picture: () => {
       const W = 1240;
       const M = 72;
