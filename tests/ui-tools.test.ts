@@ -4,7 +4,8 @@
  * control is covered in the browser by scripts/ui-audit.mjs.
  */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, METEOR_MAX_RADIUS, Painter, TOOLS, brushIntervention, effectiveRadius, reachesWorld, readyText, toolById, type ToolSettings } from '../src/ui/tools';
+import { DEFAULT_SETTINGS, METEOR_MAX_RADIUS, Painter, TOOLS, brushIntervention, effectiveRadius, reachesWorld, readyText, toolById, type ToolId, type ToolSettings } from '../src/ui/tools';
+import { toolSummary } from '../src/ui/controls';
 import { Outcome } from '../src/ui/outcome';
 import { actionLabel } from '../src/ui/history';
 import { SCENARIOS } from '../src/sim/presets';
@@ -44,6 +45,20 @@ describe('brush tools: preview radius equals the applied radius', () => {
   it('the disaster tool passes intensity and duration (days × day length) through', () => {
     const iv = brushIntervention('disaster', { ...DEFAULT_SETTINGS, disaster: 'plague', intensity: 0.4, durationDays: 1.5 }, 0, 0, 600);
     expect(iv).toMatchObject({ kind: 'disaster', intensity: 0.4, duration: 900 });
+  });
+});
+
+describe('the folded line of the tool options', () => {
+  const line = (id: ToolId, settings: Partial<ToolSettings> = {}) =>
+    toolSummary({ tool: toolById(id), settings: { ...DEFAULT_SETTINGS, ...settings }, designer: { count: 20 }, sim: { state: { world: { tileSize: 8 } } } } as unknown as Parameters<typeof toolSummary>[0]);
+
+  it('says in a few words what the next click on the map will do', () => {
+    expect(line('disaster', { disaster: 'drought', radius: 120 })).toBe('Drought, 30 tiles');
+    expect(line('disaster', { disaster: 'meteor', radius: 300 })).toBe('Meteor, 30 tiles'); // the size it really has
+    expect(line('terrain', { terrain: 7, radius: 4 })).toBe('Wall, 1 tile');
+    expect(line('spawn')).toBe('20 creatures');
+    expect(line('addFood', { radius: 40 })).toBe('10 tiles wide');
+    expect(line('bless')).toBe('Click a creature');
   });
 });
 
@@ -207,6 +222,23 @@ describe('what an action did, in one sentence', () => {
     expect(o.short).toBe(true);
     expect(o.text(sim)).toBe(`Added 5 of 20 creatures: the population cap of ${sim.config.maxAgents} is reached. Raise it under Settings, More settings.`);
     expect(act(sim, { kind: 'paintTerrain', x: t.homeX, y: t.homeY, radius: 20, terrain: TERRAIN.Wall }).text(sim)).toMatch(/^Painted \d+ tiles of wall\.$/);
+  });
+
+  it('knows what the map shows by itself, so that a notice need not cover the place', () => {
+    const sim = world();
+    const t = sim.state.tribes[0];
+    const at = { x: t.homeX, y: t.homeY };
+    const dl = sim.config.dayLength;
+    const spawn = (count: number): Intervention => ({ kind: 'spawn', ...at, radius: 40, count, tribe: 'none' });
+    expect(act(sim, { kind: 'disaster', disaster: 'meteor', ...at, radius: 60, intensity: 1, duration: 1 }).plain).toBe(true);
+    expect(act(sim, { kind: 'disaster', disaster: 'drought', ...at, radius: 60, intensity: 1, duration: dl }).plain).toBe(true);
+    expect(act(sim, { kind: 'disaster', disaster: 'drought', x: 0, y: 0, radius: 0, intensity: 1, duration: dl }).plain).toBe(false); // the whole map: no one place
+    expect(act(sim, { kind: 'disaster', disaster: 'plague', x: 4, y: 4, radius: 8, intensity: 1, duration: dl }).plain).toBe(false); // nobody caught it
+    expect(act(sim, spawn(5)).plain).toBe(true);
+    act(sim, { kind: 'setConfig', patch: { maxAgents: sim.population + 2 } });
+    expect(act(sim, spawn(5)).plain).toBe(false); // only some were added
+    expect(act(sim, { kind: 'fertilize', ...at, radius: 40, amount: 0.2 }).plain).toBe(false);
+    expect(act(sim, { kind: 'remove', x: 4, y: 4, radius: 8 }).plain).toBe(false); // nothing happened
   });
 
   it('an action taken between ticks gives the same world as one applied by the next tick', () => {
