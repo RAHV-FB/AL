@@ -76,7 +76,7 @@ export function helpGuide(): HTMLElement {
         li(b('Speed up time '), 'with the arrows at the top, then watch the Population chart in the Overview tab.'),
         li(b('Watch evolution: '), 'in Overview, open More charts, then Genes, to see traits change from one generation to the next.'),
         li(b('Make something happen: '), 'drop a meteor or a drought with the Disaster tool (lightning bolt, key 8), or add food (key 4), and see who survives.'),
-        li(b('Change your mind: '), 'Undo (the curved arrow at the top, or Ctrl+Z) takes back what you did, and the clock next to it goes back to an earlier day. Your worlds stay on this device: continue them from the Experiments screen.'),
+        li(b('Change your mind: '), 'Undo (the curved arrow at the top, or Ctrl+Z) takes back what you did. The clock next to it opens a timeline: go to any moment of the run and watch it again, or do something else from there. Your worlds stay on this device: continue them from the Experiments screen.'),
         li(b('Was it luck? '), 'In the Overview, "Compare with a world without it" shows what your last action changed, and "Would it happen again?" repeats the experiment in other worlds and tells you what happens nearly every time.'),
         li(b('Split a population: '), 'paint a wall or deep water across the island (key 7) and compare the two halves later.'),
         li(b('Try another experiment: '), 'the Experiments button at the top left goes back to the list. Survival of the Fittest shows strong selection.'),
