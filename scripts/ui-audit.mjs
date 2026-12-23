@@ -1000,10 +1000,32 @@ try {
       await page.locator('.topbar').getByRole('button', { name: 'Help' }).click();
       await page.locator('.modal-back.show').waitFor({ state: 'visible', timeout: 2000 });
       const st = await ev(() => ({ rows: document.querySelectorAll('.modal .key-row').length, heads: [...document.querySelectorAll('.modal .key-grid h3')].map((x) => x.textContent), guide: [...document.querySelectorAll('.modal .help-h')].map((x) => x.textContent), title: document.querySelector('.modal h2').textContent }));
-      assert(st.rows >= 25 && st.title === 'Help' && st.heads.join(',') === 'Mouse,Tools,Keyboard' && st.guide.join(',') === 'What am I looking at?,Map key,Things to try,A few words,Controls', JSON.stringify(st));
+      assert(st.rows >= 25 && st.title === 'Help' && st.heads.join(',') === 'Mouse,Tools,Keyboard' && st.guide.join(',') === 'What am I looking at?,Map key,Things to try,A few words,Mouse and keyboard', JSON.stringify(st));
       await page.locator('.modal').getByRole('button', { name: 'Close' }).click();
       assert(!(await page.locator('.modal-back').isVisible()), 'overlay still visible after close');
       return `${st.rows} rows: ${st.heads.join(', ')}`;
+    });
+    await check('the map key says what every sign means, without hovering, and names the close-up signs when you zoom in', async () => {
+      const key = () =>
+        ev(() => {
+          const seen = (e) => window.__ui.visible(e);
+          const p = document.querySelector('.map-key');
+          return { rows: [...p.querySelectorAll('.mk-label')].filter(seen).map((e) => e.textContent), text: p.textContent, tips: p.querySelectorAll('li[data-tip], li [data-tip]').length, open: seen(p), far: seen(p.querySelector('.mk-far')), cut: p.scrollWidth > p.clientWidth };
+        });
+      const z = await ev(() => window.app.camera.zoom);
+      await ev(() => window.app.mapKey.set(true));
+      await sleep(300);
+      const far = await key();
+      assert(far.open && far.far && far.tips === 0 && !far.cut, JSON.stringify(far));
+      for (const w of ['Selected creature', 'How far it can see', 'Born', 'Died', 'Fighting', 'Sick creature', 'Tribe camp', 'Plenty of food', 'Eaten bare', 'Night']) assert(far.rows.includes(w), `"${w}" is missing: ${far.rows.join(', ')}`);
+      assert(!/ring|dashed|dotted|stepped|hover/i.test(far.text), `it names the picture instead of the meaning: ${far.text}`);
+      await ev(() => (window.app.camera.zoom = 4));
+      await sleep(400);
+      const near = await key();
+      await ev((zoom) => (window.app.camera.zoom = zoom), z);
+      for (const w of ["Edge of a tribe's land", 'Friend', 'Enemy', 'Eating', 'Resting', 'Fleeing', 'Courting', 'Hurt', 'Carrying food']) assert(near.rows.includes(w), `"${w}" is missing close up: ${near.rows.join(', ')}`);
+      assert(!near.far && !near.cut, JSON.stringify(near));
+      return `${far.rows.length} signs, ${near.rows.length} close up`;
     });
     await check('help overlay closes on a backdrop click', async () => {
       await page.locator('.topbar').getByRole('button', { name: 'Help' }).click();
@@ -3026,6 +3048,8 @@ try {
       await press('Escape');
       const back = await ev(() => document.activeElement === document.querySelector('.speed-label') && !document.querySelector('.speed-menu').classList.contains('show'));
       assert(back, 'closing the speed menu did not give the focus back to its button');
+      await go('.mk-btn');
+      if (!(await ev(() => window.app.mapKey.isOpen))) await press('Enter');
       await go('.mk-x');
       await press('Escape');
       await expect('map key hidden', 'Map key');
@@ -5846,6 +5870,21 @@ try {
         seen.push(`${w}x${h} ${r.rows}`);
       }
       return `rows: ${seen.join(', ')}`;
+    });
+    await check('phone: Help fits the width, keeps its close button in view and tells gestures, not keys', async () => {
+      await page.locator('.topbar').getByRole('button', { name: 'Help' }).tap();
+      await sleep(200);
+      const st = await ev(() => {
+        const m = document.querySelector('.modal-back.show .modal');
+        m.scrollTop = 900;
+        const x = m.querySelector('.modal-head button').getBoundingClientRect();
+        const top = m.getBoundingClientRect().top;
+        return { wide: m.scrollWidth - m.clientWidth, text: m.innerText, close: x.top - top, size: Math.min(x.width, x.height) };
+      });
+      await page.locator('.modal').getByRole('button', { name: 'Close' }).tap();
+      assert(st.wide <= 0, `${st.wide} px wider than the screen`);
+      assert(st.close >= 0 && st.close < 30 && st.size >= 44, `close button ${st.close} px from the top, ${st.size} px`);
+      assert(/two fingers/.test(st.text) && !/Ctrl|, key \d|Hover|right-click/i.test(st.text), `keys or a mouse on a touch screen: ${st.text.match(/.{0,30}(Ctrl|, key \d|Hover|right-click).{0,20}/i)?.[0] ?? 'no gestures'}`);
     });
     await ctx.close();
   });

@@ -8,6 +8,7 @@ import { deserializeState, loadFailure, MAX_SAVE_CHARS, saveFileName, serializeS
 import type { Agent, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType, Tribe } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
+import { DETAIL_ZOOM } from '../render/agents';
 import { geneLayerIndex, isColorMarker } from '../render/geneLayer';
 import { GENE_WORDS } from './evolution';
 import { GENES, type GeneName } from '../sim/types';
@@ -27,7 +28,7 @@ import { buildSettings, type SettingsDrawer } from './settings';
 import { buildStartScreen, defaultDisasterRateOf, defaultSeedOf, parseSeed, SEED_RULE, type StartScreen } from './start';
 import { askConfirm, confirmOpen } from './confirm';
 import { closeOnLeave, DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
-import { buildMapKey, helpGuide } from './help';
+import { buildMapKey, helpGestures, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSentence, type RestorePoint } from './history';
 import type { ChartMark } from './marks';
 import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope } from './moments';
@@ -179,7 +180,7 @@ export class App {
   /** Focus bookkeeping for the Help dialog and the start screen (focus in on open, back on close). */
   private readonly helpFocus = new DialogFocus();
   private readonly startFocus = new DialogFocus();
-  private readonly mapKey = buildMapKey();
+  private readonly mapKey = buildMapKey(() => this.showHelp(true));
   /** Short messages for screen readers. */
   private readonly speaker: Speaker;
   /** Description of the map for screen readers: what the keys do there now. */
@@ -230,6 +231,8 @@ export class App {
   private preview: { sim: Simulation; sc: ScenarioDef } | null = null;
   /** Settings chosen on the start screen for this run (the random-disasters switch); Restart and Replay keep them. */
   private runConfig: Partial<SimConfig> = {};
+  /** The Map key is open or closed as the screen and the user want it (decided once, when the first world is shown). */
+  private keySettled = false;
   /** View used while the start screen is open (no selection, brush or minimap). */
   private startView: ViewOptions;
   /** Camera and run state to restore with "Back to current run". */
@@ -749,7 +752,7 @@ export class App {
     el.stop = h('div', { class: 'stop-box' }, el.paused, el.pausedGo);
     el.pills = h('div', { class: 'pills' }, el.stop, el.follow);
     // layers (top right)
-    el.mapTr = h('div', { class: 'map-tr' }, this.mapKey.button, this.layers.button, this.layers.menu, this.mapKey.panel);
+    el.mapTr = h('div', { class: 'map-tr' }, this.mapKey.button, this.layers.button, this.layers.menu);
     // zoom (bottom right)
     el.zoom = h(
       'div',
@@ -768,7 +771,7 @@ export class App {
     // hover card near the cursor
     el.hover = h('div', { class: 'hover-card', 'aria-hidden': 'true' });
     el.rail = this.rail.el;
-    this.stage.append(this.rail.fold, this.rail.el, this.toolPanel.el, el.pills, el.mapTr, el.zoom, el.hint, el.hover);
+    this.stage.append(this.rail.fold, this.rail.el, this.toolPanel.el, el.pills, el.mapTr, this.mapKey.panel, el.zoom, el.hint, el.hover);
   }
 
   private buildHelp(): HTMLElement {
@@ -778,8 +781,8 @@ export class App {
       { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Help' },
       h('div', { class: 'modal-head' }, h('h2', null, 'Help'), h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Close', onclick: () => this.showHelp(false) }, icon('x', 18))),
       helpGuide(),
-      h('h3', { class: 'help-h help-controls' }, 'Controls'),
-      h(
+      h('h3', { class: 'help-h help-controls' }, isCoarsePointer() ? 'Fingers on the map' : 'Mouse and keyboard'),
+      isCoarsePointer() ? helpGestures() : h(
         'div',
         { class: 'key-grid' },
         h(
@@ -801,7 +804,7 @@ export class App {
           null,
           h('h3', null, 'Keyboard'),
           row(['Space'], 'Play or pause'),
-          row(['.'], 'Step one tick'),
+          row(['.'], 'One small step of time'),
           row(['<', 'and', '>'], 'Slower and faster'),
           row(['1', 'to', '9'], 'Choose a tool'),
           row(['[', 'and', ']'], 'Smaller and larger brush'),
@@ -825,7 +828,7 @@ export class App {
           row(['Ctrl', 'and', 'O'], 'Load a saved world'),
         ),
       ),
-      h('p', { class: 'modal-note' }, 'Everything you do to the world is recorded with the moment (tick) you did it, so the same seed and the same interventions always replay the same history.'),
+      h('p', { class: 'modal-note' }, 'The app remembers what you do to the world and when, so the same seed and the same actions always give the same history.'),
     );
     const back = h('div', { class: 'modal-back', onclick: (e: Event) => { if (e.target === back) this.showHelp(false); } }, modal);
     this.el.help = back;
@@ -2303,7 +2306,7 @@ export class App {
   /** What the open Settings panel covers cannot be reached with Tab or a screen reader until it closes. */
   private shutBehindSettings(): void {
     const d = this.drawer.isOpen ? this.drawer.el.getBoundingClientRect() : null;
-    for (const el of [this.el.side, this.el.rail, this.rail.fold, this.el.mapTr, this.el.zoom, this.el.pills, this.el.hint, this.toolPanel.el]) {
+    for (const el of [this.el.side, this.el.rail, this.rail.fold, this.el.mapTr, this.mapKey.panel, this.el.zoom, this.el.pills, this.el.hint, this.toolPanel.el]) {
       const r = d ? el.getBoundingClientRect() : null;
       el.inert = d !== null && r !== null && r.left < d.right && r.right > d.left && r.top < d.bottom && r.bottom > d.top;
     }
@@ -3330,6 +3333,7 @@ export class App {
       this.lastPanel = now;
       this.updatePanels(false);
       this.layoutHud();
+      this.paintMapKey();
     }
     this.frames++;
     if (this.perfDirty) {
@@ -3642,6 +3646,22 @@ export class App {
     card.style.transform = `translate(${Math.round(Math.max(4, x))}px, ${Math.round(Math.max(4, y))}px)`;
   }
 
+  /** The Map key explains what is on the map now. When the first world is shown it opens by itself, unless it would hide something. */
+  private paintMapKey(): void {
+    this.mapKey.closeUp(this.camera.zoom >= DETAIL_ZOOM);
+    if (this.keySettled || this.startOpen) return;
+    this.keySettled = true;
+    this.mapKey.settle((r) => {
+      const { worldW: w, worldH: hh, state } = this.sim;
+      const c = this.canvas.getBoundingClientRect();
+      const a = this.camera.screenToWorld(r.left - c.left, r.top - c.top);
+      const b = this.camera.screenToWorld(r.right - c.left, r.bottom - c.top);
+      // the middle half of the island and every creature stay in view
+      const middle = a.x < w * 0.75 && b.x > w * 0.25 && a.y < hh * 0.75 && b.y > hh * 0.25;
+      return middle || state.agents.some((g) => g.x > a.x && g.x < b.x && g.y > a.y && g.y < b.y);
+    });
+  }
+
   /** Room kept at the right of the map: the zoom buttons, or an open list or key that would hide the legend of the layer on the map. */
   private rightInset(): number {
     const leg = this.renderer.legendRect;
@@ -3763,8 +3783,8 @@ export class App {
     // a label that says why time stopped is taller than the buttons: it stays clear of the map key too, and
     // wraps rather than moving down a row
     const why = this.el.stop.classList.contains('why') && this.el.stop.offsetWidth > 0;
-    const mapKey = why ? tr.querySelector<HTMLElement>('.map-key.show') : null;
-    const x1 = tr.offsetLeft + Math.min(0, mapKey?.offsetLeft ?? 0) - 8;
+    const mapKey = why ? this.stage.querySelector<HTMLElement>('.map-key.show') : null;
+    const x1 = Math.min(tr.offsetLeft, mapKey?.offsetLeft ?? tr.offsetLeft) - 8;
     const right = tr.offsetLeft + tr.offsetWidth;
     const fits = x1 - x0 >= (why ? Math.min(w, 250) : w);
     const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}`;
