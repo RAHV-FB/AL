@@ -1,6 +1,7 @@
 // OWNER: people. The user's favorites: creatures marked to be found again. They live in the world's own state
 // (SimState.favorites), so they are saved, kept and copied with it. No DOM in here, so it is tested in Node.
 import { LIMITS } from '../sim/constants';
+import { recordOf } from '../sim/lifelog';
 import type { Simulation } from '../sim/simulation';
 import type { AgentId } from '../sim/types';
 
@@ -17,7 +18,7 @@ export function isFavorite(sim: Simulation, id: AgentId): boolean {
 export function setFavorite(sim: Simulation, id: AgentId, on: boolean): boolean {
   const list = favoritesOf(sim);
   if (list.includes(id) === on) return false;
-  if (on && (list.length >= LIMITS.favorites || !sim.lineageById.has(id))) return false;
+  if (on && (list.length >= LIMITS.favorites || !recordOf(sim, id))) return false;
   const next = on ? [...list, id] : list.filter((f) => f !== id);
   sim.state.favorites = next.length ? next : undefined;
   return true;
@@ -25,8 +26,8 @@ export function setFavorite(sim: Simulation, id: AgentId, on: boolean): boolean 
 
 /** The same creature in both worlds? After going back in time, an id is given again to somebody else. */
 function sameInBoth(p: Simulation, q: Simulation, id: AgentId): boolean {
-  const a = p.lineageById.get(id);
-  const b = q.lineageById.get(id);
+  const a = recordOf(p, id);
+  const b = recordOf(q, id);
   return !!a && !!b && a.birthTick === b.birthTick && a.name === b.name;
 }
 
