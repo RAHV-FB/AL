@@ -6284,8 +6284,30 @@ try {
       const title = await ev(() => document.querySelector('.paper h2').textContent);
       await ctx.close();
       assert(pages.every((n) => n >= 1 && n <= 2), `pages: ${pages}`);
-      assert(png.readUInt32BE(16) >= 1200 && png.readUInt32BE(20) > 1200, `${png.readUInt32BE(16)} x ${png.readUInt32BE(20)}`);
+      const [wide, high] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+      assert(wide >= 1200 && high > 1200 && high <= 2.55 * wide, `${wide} x ${high}: a chat shows a picture that is much taller as a stripe`);
       assert(text.startsWith(title) && text.includes('What happened') && text.includes('#run=two-civs&seed=77'), text.slice(0, 600));
+    });
+    await check('a name on it opens that creature or tribe, and the browser\'s own print prints it from the main screen', async () => {
+      const ctx = await opened();
+      await ev(() => window.app.openStory());
+      const person = page.locator('.paper-people .name-link[data-who^=a]').first();
+      const who = Number((await person.getAttribute('data-who')).slice(1));
+      await person.click();
+      await waitFor(() => !document.querySelector('.story'));
+      const agent = await ev(() => ({ id: window.app.view.selectedId, tab: window.app.tab }));
+      await ev(() => window.app.openStory());
+      const tribe = page.locator('.paper-tribes .name-link[data-who^=t]').first();
+      const name = await tribe.textContent();
+      await tribe.click();
+      const seen = await ev(() => ({ open: !!document.querySelector('.story'), tab: window.app.tab, text: document.querySelector('.tri-root, .tribe-page, [data-pane=tribe], .pane.on')?.innerText ?? '' }));
+      await ev(() => window.addEventListener('beforeprint', () => (window.__printed = { story: !!document.querySelector('.story .paper-map.on-paper'), title: document.querySelector('.paper h2')?.textContent })));
+      await page.pdf({ format: 'A4' });
+      const print = await ev(() => ({ ...window.__printed, after: !!document.querySelector('.story'), running: window.app.running }));
+      await ctx.close();
+      assert(agent.id === who && agent.tab === 'inspector', JSON.stringify({ who, agent }));
+      assert(!seen.open && seen.tab === 'tribe' && seen.text.includes(name), JSON.stringify({ name, ...seen, text: seen.text.slice(0, 200) }));
+      assert(print.story && !print.after && print.running, JSON.stringify(print));
     });
     await check('a picture of this moment: the map on screen with the latest news, saved as a large PNG, with the map left as it was', async () => {
       const ctx = await opened();
