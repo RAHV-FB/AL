@@ -7007,6 +7007,121 @@ try {
       assert(!seen.open && seen.tab === 'tribe' && seen.text.includes(name), JSON.stringify({ name, ...seen, text: seen.text.slice(0, 200) }));
       assert(print.story && !print.after && print.running, JSON.stringify(print));
     });
+    const wayNow = () => ev(() => {
+      const { app } = window;
+      const row = document.querySelector('.way-back');
+      const r = row.getBoundingClientRect();
+      const [side, pane] = ['.side', '.pane.on'].map((s) => document.querySelector(s).getBoundingClientRect());
+      const seen = !row.hidden && r.height > 30 && r.top >= side.top && r.bottom <= Math.min(window.innerHeight, pane.top + 1);
+      return { page: document.querySelector('.story-name')?.textContent ?? '', way: seen ? row.querySelector('.way-to').textContent : '', running: app.running, tab: app.tab, id: app.view.selectedId };
+    });
+    /** Follow the name that `sel` finds as number `n`, far down on the page. Returns whom it named and how high it stood. */
+    const followName = async (sel, n, tap = false) => {
+      const link = page.locator(sel).nth(n);
+      await link.scrollIntoViewIfNeeded();
+      await sleep(100);
+      const at = { who: Number((await link.getAttribute('data-who')).slice(1)), y: (await link.boundingBox()).y, down: await ev(() => document.querySelector('.story-scroll').scrollTop) };
+      await (tap ? link.tap() : link.click());
+      await waitFor(() => !document.querySelector('.story'));
+      return { ...at, link };
+    };
+    /** Far down, and at the same height as when it was followed. */
+    const samePlace = async ({ link, y, down }) => down > 300 && Math.abs((await link.boundingBox()).y - y) <= 2;
+    const PEOPLE = '.paper-people .name-link[data-who^=a]';
+    await check('from where a name led, "Back to the story" returns to the same place in it, from a relative to the life page, and goes away with the next thing done in the world', async () => {
+      const ctx = await opened();
+      await ev(() => window.app.openStory());
+      const first = await followName(PEOPLE, 1);
+      const a = await wayNow();
+      await page.getByRole('button', { name: 'Its life on one page' }).click();
+      await waitFor(() => document.querySelector('.story .paper-map'));
+      const life = await wayNow();
+      const second = await followName(PEOPLE, 0);
+      const b = await wayNow();
+      await page.locator('.way-back').click();
+      await waitFor(() => document.querySelector('.story'));
+      const c = { ...(await wayNow()), y: Math.abs((await second.link.boundingBox()).y - second.y) };
+      await page.keyboard.press('Escape');
+      const d = await wayNow();
+      await page.locator('.way-back').click();
+      await waitFor(() => document.querySelector('.story'));
+      const e = { ...(await wayNow()), same: await samePlace(first) };
+      await page.keyboard.press('Escape');
+      const f = await wayNow();
+      // the next thing done in the world
+      const ends = {};
+      for (const [what, act] of Object.entries({
+        'a click on the map': () => page.mouse.click(500, 400),
+        'feeding': () => page.locator('.insp-btn-care').click(),
+        'the space bar': () => page.keyboard.press('Space'),
+        'following it': () => page.keyboard.press('f'),
+      })) {
+        await ev(() => { window.app.setPaused(false); window.app.openStory(); });
+        const alive = await ev((sel) => [...document.querySelectorAll(sel)].findIndex((x) => window.app.sim.getAgent(Number(x.dataset.who.slice(1)))), PEOPLE);
+        await followName(PEOPLE, alive);
+        const was = await wayNow();
+        await act();
+        await sleep(500);
+        const is = await wayNow();
+        ends[what] = was.way === 'Back to the story' && !was.running && !is.way && is.running;
+      }
+      await ctx.close();
+      assert(a.way === 'Back to the story' && a.id === first.who && a.tab === 'inspector' && !a.running, JSON.stringify(a));
+      assert(b.way === `Back to ${life.page.replace('The', 'the')}` && b.id === second.who && !b.running, JSON.stringify({ life, b }));
+      assert(c.page === life.page && c.y <= 2 && c.id === first.who, JSON.stringify(c));
+      assert(!d.page && d.way === 'Back to the story' && !d.running, JSON.stringify(d));
+      assert(e.page && !e.way && e.same && !e.running, JSON.stringify(e));
+      assert(!f.page && !f.way && f.running && f.tab === 'stats', JSON.stringify(f));
+      assert(Object.values(ends).every(Boolean), JSON.stringify(ends));
+    });
+    await check('on a phone its Back button goes back to the story, to the same place in it', async () => {
+      const { ctx, p } = await openPage(390, 664, 'story-phone', '#run=two-civs&seed=77', { hasTouch: true, isMobile: true });
+      page = p;
+      await ev(() => { const { app } = window; app.setPaused(true); while (app.sim.tick < 700) app.sim.step(); app.setPaused(false); app.showSide(false); app.openStory(); });
+      await sleep(400); // the back button learns of the page
+      const name = await followName(PEOPLE, 1, true);
+      await sleep(400);
+      const a = await wayNow();
+      await page.goBack().catch(() => {}); // (nothing is loaded)
+      await waitFor(() => document.querySelector('.story'));
+      const b = { ...(await wayNow()), same: await samePlace(name) };
+      await sleep(400);
+      await page.goBack().catch(() => {});
+      await waitFor(() => !document.querySelector('.story'));
+      const c = { ...(await wayNow()), shut: await ev(() => document.querySelector('.al').classList.contains('no-side')) };
+      await ctx.close();
+      assert(a.way === 'Back to the story' && a.id === name.who && !a.running, JSON.stringify(a));
+      assert(b.page && b.same && !b.running, JSON.stringify(b));
+      assert(!c.way && c.running && c.shut, JSON.stringify(c));
+    });
+    await check('the dead keep their portrait: beside their name, on their page, which prints on one sheet, and in the saved picture; without their genes in the color of their tribe', async () => {
+      const ctx = await opened();
+      /** How much of a picture's middle has the color of the creature's tribe. */
+      const looks = async (id) => {
+        await ev((i) => { window.app.setPaused(true); window.app.openAgent(i); }, id);
+        await waitFor(() => document.querySelector('.insp-face:not([hidden]) canvas'));
+        await page.getByRole('button', { name: 'Its life on one page' }).click();
+        await waitFor(() => document.querySelector('.story .paper-map'));
+        const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as picture' }).click()]);
+        const png = readFileSync(await file.path());
+        const sheets = [];
+        for (const format of ['A4', 'Letter']) sheets.push(((await page.pdf({ format })).toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length);
+        const seen = await ev(() => {
+          const middle = (c) => [...c.getContext('2d').getImageData(Math.round(c.width / 2), Math.round(c.height / 2), 1, 1).data].slice(0, 3).join();
+          return { face: middle(document.querySelector('.insp-face canvas')), page: middle(document.querySelector('.paper-map')), says: document.querySelector('.paper figcaption').textContent };
+        });
+        await page.keyboard.press('Escape');
+        return { ...seen, png: png.readUInt32BE(16) >= 1200 && sheets.join() === '1,1', sheets };
+      };
+      const { id, name } = await ev(() => { const { app } = window; const a = app.sim.state.agents.find((x) => x.tribeId !== -1 && x.age > x.traits.maturityAge); app.enqueue({ kind: 'killAgent', id: a.id }); app.sim.step(); return { id: a.id, name: a.name }; });
+      const kept = await looks(id);
+      await ev((i) => { delete window.app.sim.state.lineage.find((l) => l.id === i).story; window.app.select(-1); }, id); // as in an old save
+      const gone = await looks(id);
+      await ctx.close();
+      assert(kept.says === `${name} as it was in life, at the place where it died.` && kept.png, JSON.stringify(kept));
+      assert(gone.says.startsWith(`${name} in the color of the `) && gone.png, JSON.stringify(gone));
+      assert(kept.face === kept.page && gone.face === kept.face && gone.page === kept.page, JSON.stringify({ kept, gone }));
+    });
     await check('a picture of this moment: the map on screen with the latest news, saved as a large PNG, with the map left as it was', async () => {
       const ctx = await opened();
       const before = await ev(() => { const { app } = window; const c = document.querySelector('canvas.world'); return { hash: app.sim.hash(), w: c.width, h: c.height, z: app.camera.zoom }; });
