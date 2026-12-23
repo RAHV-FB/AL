@@ -22,7 +22,8 @@ export class ExtinctCard {
   readonly el: HTMLElement;
   private readonly when = h('p', { class: 'ex-when' });
   private closed = false;
-  private over = false;
+  /** The world the card speaks of (null: somebody lives in the one on screen). */
+  private about: Simulation | null = null;
 
   constructor(act: ExtinctActions) {
     const btn = (name: string, label: string, onclick: () => void): HTMLElement => h('button', { type: 'button', class: 'btn', onclick }, icon(name, 16), h('span', null, label));
@@ -48,11 +49,11 @@ export class ExtinctCard {
   /** `free`: no tool is in hand and nothing else needs the map. */
   update(sim: Simulation, free: boolean): void {
     const over = sim.tick > 0 && !sim.state.agents.some((a) => a.alive);
-    if (over !== this.over) {
-      this.over = over;
+    if (this.about !== (over ? sim : null)) {
+      this.about = over ? sim : null;
       this.closed = false;
       const day = over ? lastDay(sim) : -1;
-      if (day > 0) this.when.textContent = `The last creature died on day ${fmtInt(day)}. You can bring life back.`;
+      this.when.textContent = `${day > 0 ? `The last creature died on day ${fmtInt(day)}. ` : ''}You can bring life back.`;
     }
     this.show(over && free && !this.closed);
   }
