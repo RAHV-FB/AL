@@ -52,6 +52,9 @@ function byHand(t: Tribe | undefined): boolean {
   return last === 'removed' || last === 'smitten';
 }
 
+/** Is it still as badly off as the label says? While time stands still it may have been healed, or killed. */
+export const nearDeath = (a: Agent | undefined): boolean => a !== undefined && a.health / Math.max(1e-6, a.traits.maxHealth) < LOW;
+
 /** "is starving", "is ill", "is old", "is badly hurt": what brings a creature down. */
 function plight(a: Agent): string {
   if (hungerOf(a) > 0.95) return 'is starving';

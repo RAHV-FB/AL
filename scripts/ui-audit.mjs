@@ -4924,7 +4924,7 @@ try {
       await waitFor(() => !window.app.running, null, 90_000);
       const st = await ev(() => ({ tick: window.app.sim.tick, day: window.app.sim.state.env.day, label: document.querySelector('.stop-box').textContent }));
       await ev(() => window.app.setSpeed(2));
-      assert(st.day >= 1 && st.day < 1 + 1 / 600 && st.label === 'Paused. Day 2 begins.', `tick ${st.tick}, ${st.day.toFixed(4)} days, label "${st.label}"`);
+      assert(st.day >= 1 && st.day < 1 + 1 / 600 && st.label === 'Paused. Day 2 begins.Go on', `tick ${st.tick}, ${st.day.toFixed(4)} days, label "${st.label}"`);
       return `stopped at tick ${st.tick}`;
     });
 
@@ -4968,6 +4968,29 @@ try {
       assert(await ev(() => window.app.view.selectedId === window.app.sim.state.favorites[0] && !window.app.running), '"Take me there" did not lead to the favorite, or time went on');
       assert((await run(90)) === plain, 'the world is another one after time stopped');
       return st.why;
+    });
+
+    await check('"Go on" beside "Take me there" lets time run, by keyboard too; a favorite healed meanwhile is no longer called close to death', async () => {
+      await fresh('eden', 12345, 60);
+      const st = await ev(() => {
+        const a = window.app;
+        const text = () => document.querySelector('.stop-box').textContent;
+        a.setStopScope('mine');
+        const c = a.sim.state.agents.find((x) => x.alive && x.health > x.traits.maxHealth * 0.9);
+        a.sim.state.favorites = [c.id];
+        a.safeStep(1);
+        c.health = c.traits.maxHealth * 0.2;
+        a.safeStep(1);
+        const was = text();
+        a.enqueue({ kind: 'boostAgent', id: c.id });
+        return { was, now: text(), thought: c.thought };
+      });
+      assert(/ and close to death\.Take me thereGo on$/.test(st.was) && st.now === 'PausedGo on' && !/% health/.test(st.thought), JSON.stringify(st));
+      await page.locator('.pill-on').press('Enter');
+      await waitFor(() => window.app.running && window.app.sim.tick > 62, null, 10_000);
+      assert(await ev(() => document.querySelector('.stop-box').textContent === 'Paused' && !window.__ui.visible(document.querySelector('.pill-on'))), 'the label stays although time runs');
+      await ev(() => window.app.setPaused(true));
+      return st.was;
     });
 
     await check('the timeline on a phone, upright and on its side: the line and every button are at least 44 px high, and nothing is cut off', async () => {

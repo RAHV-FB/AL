@@ -34,7 +34,7 @@ import { closeOnLeave, DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActiv
 import { buildMapKey, helpGestures, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSentence, type RestorePoint } from './history';
 import type { ChartMark } from './marks';
-import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope } from './moments';
+import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope, nearDeath } from './moments';
 import { againText, createTimePanel, momentWords, type TimePanel } from './timeline';
 import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept } from './keep';
 import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
@@ -327,7 +327,7 @@ export class App {
   /** The day of the last tick, as the clock counts it. */
   private today = 1;
   /** What the "Paused" label on the map says when it was not the user who paused (null), and its button. `at`: the events of this tick are told by it. */
-  private stopped: { text: string; go?: { label: string; run: () => void }; at?: number; untouched?: boolean } | null = null;
+  private stopped: { text: string; go?: { label: string; run: () => void }; at?: number; why?: readonly Moment[]; untouched?: boolean } | null = null;
   /** Whose big moments stop time (Settings, Notices). */
   stopScope: StopScope = STOP_SCOPES.find((s) => s === store.get('stops')) ?? 'mine';
   private readonly moments = new MomentWatch();
@@ -815,7 +815,9 @@ export class App {
     el.paused = h('button', { type: 'button', class: 'pill', onclick: () => { this.playPause(); this.toMap(); }, tip: 'Click or press Space to continue' }, icon('pause', 13), el.pausedWhy);
     el.follow = h('button', { type: 'button', class: 'pill', onclick: () => { this.stopFollow(); this.toMap(); }, tip: 'Stop following (F, or move the map)' });
     el.pausedGo = h('button', { type: 'button', class: 'pill-go', onclick: () => this.stopped?.go?.run() });
-    el.stop = h('div', { class: 'stop-box' }, el.paused, el.pausedGo);
+    el.pausedOn = h('button', { type: 'button', class: 'pill-on', onclick: () => { this.setPaused(false); this.toMap(); } });
+    el.stopWays = h('div', { class: 'stop-ways' }, el.pausedGo, el.pausedOn);
+    el.stop = h('div', { class: 'stop-box' }, el.paused, el.stopWays);
     el.pills = h('div', { class: 'pills' }, el.stop, el.follow);
     // layers (top right)
     el.mapTr = h('div', { class: 'map-tr' }, this.mapKey.button, this.layers.button, this.layers.menu);
@@ -1855,6 +1857,7 @@ export class App {
       // say what was done, with Undo at hand: a brush stroke says it when it ends, a setting shows its own value
       if (iv.kind !== 'setConfig' && !this.painter.painting) this.sayDone();
     }
+    this.recheckStop();
     if (iv.kind === 'disaster' && this.tool.id === 'disaster') this.putAwayLater();
     // while paused no tick comes to refresh the panels: the frame loop does it for the edit
     if (!this.running) this.needsApply = true;
@@ -2063,12 +2066,24 @@ export class App {
   private halt(why: Moment[]): void {
     this.running = false;
     this.perfDirty = true;
-    const text = why.slice(0, 2).map((m) => m.text).join(' ');
-    const at = why.find((m) => m.agentId !== undefined || m.x !== undefined);
-    const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : at && this.wayOn(at);
-    this.stopped = { text: `Paused. ${text}`, go, at: this.sim.tick - 1 };
+    this.stopFor(why);
+    this.speaker.say(`${this.stopped!.text}${isCoarsePointer() ? '' : ' Space goes on.'}`);
+  }
+
+  /** What the label says and offers while time stands still for these moments. */
+  private stopFor(why: readonly Moment[], at = this.sim.tick - 1): void {
+    const where = why.find((m) => m.agentId !== undefined || m.x !== undefined);
+    const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : where && this.wayOn(where);
+    this.stopped = { text: why.length ? `Paused. ${why.slice(0, 2).map((m) => m.text).join(' ')}` : 'Paused', go, at, why };
     this.updateTransport();
-    this.speaker.say(`Paused. ${text}${isCoarsePointer() ? '' : ' Space goes on.'}`);
+  }
+
+  /** After something was done while time stood still: somebody the label calls close to death may be well now, or gone. */
+  private recheckStop(): void {
+    const { why, at } = this.stopped ?? {};
+    const near = (m: Moment): boolean => m.agentId !== undefined && / close to death\.$/.test(m.text);
+    const still = why?.filter((m) => !near(m) || nearDeath(this.sim.getAgent(m.agentId!)));
+    if (still && still.length < why!.length) this.stopFor(still, at);
   }
 
   /** The button on that label: to the place or the creature; after the death of a favorite on to a living child, as its notice offers. */
@@ -2076,7 +2091,7 @@ export class App {
     const id = m.agentId;
     if (id === undefined || this.sim.getAgent(id)) return { label: 'Take me there', run: () => this.showMoment(m) };
     const heir = creatureStory(this.sim, id)?.heir;
-    if (heir) return { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) };
+    if (heir) return { label: `Go on with ${heir.name}`, run: () => { this.goOnWith(id, heir.id); this.setPaused(false); } };
     return { label: 'Read its story', run: () => { this.revealSide(); this.showMoment(m); } };
   }
 
@@ -2126,6 +2141,10 @@ export class App {
     this.el.pausedWhy.textContent = s?.text ?? 'Paused';
     this.el.pausedGo.textContent = s?.go?.label ?? '';
     this.el.pausedGo.style.display = s?.go ? '' : 'none';
+    const itself = s?.at !== undefined; // time stopped by itself: the way on is right there
+    this.el.pausedOn.textContent = itself ? 'Go on' : '';
+    this.el.pausedOn.style.display = itself ? '' : 'none';
+    this.el.stopWays.style.display = s?.go || itself ? '' : 'none';
   }
 
   private safeStep(n: number): number {
