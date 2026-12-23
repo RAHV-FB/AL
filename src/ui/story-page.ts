@@ -305,10 +305,10 @@ function worldPicture(sim: Simulation, s: WorldStory, fromLink: string | null, b
 }
 
 /** Size of the running text in a picture. */
-const TYPE = 34;
+export const TYPE = 34;
 
 /** A paragraph with something drawn at its first line, left of the text. */
-function entry(p: Sheet, runs: Run[], paint: (ctx: CanvasRenderingContext2D, x: number, y: number) => void): void {
+export function entry(p: Sheet, runs: Run[], paint: (ctx: CanvasRenderingContext2D, x: number, y: number) => void): void {
   const top = p.y;
   p.text(runs, TYPE, { x: p.margin + 64, after: 16 });
   const under = p.y;
@@ -317,14 +317,14 @@ function entry(p: Sheet, runs: Run[], paint: (ctx: CanvasRenderingContext2D, x: 
   p.y = under;
 }
 
-function heading(p: Sheet, t: string): void {
+export function heading(p: Sheet, t: string): void {
   p.y += 34;
   p.text([{ text: t, bold: true }], 44, { lead: 1.25, after: 18 });
 }
-function small(p: Sheet, t: string | null): void {
+export function small(p: Sheet, t: string | null): void {
   if (t) p.text(t, 28, { color: PAPER.soft, after: 8 });
 }
-function closing(p: Sheet, told: string, link: string): void {
+export function closing(p: Sheet, told: string, link: string): void {
   p.y += 34;
   p.rule(30);
   p.text(told, 28, { color: PAPER.soft, after: 10 });

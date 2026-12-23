@@ -48,6 +48,8 @@ export interface InspectorHandlers {
   onFavorite(id: number, on: boolean): void;
   /** `from` is dead: go on with `to`, its child or a later descendant. */
   onGoOn(from: number, to: number): void;
+  /** Its life as a page to read, print, save or send (life.ts). */
+  onLife?(id: number): void;
   /** A button did something to the creature: keyboard focus may go to the map, where that can be seen. */
   onActed?(): void;
   /** The button that makes the creature's tribe the user's own (mytribeview.ts). */
@@ -480,7 +482,11 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       if (byKey) focusFrom(storyList, at);
     });
     const storyGap = h('p', 'insp-explain', 'Only births, deaths and family are on record for this creature. Its own days were not kept.');
-    storyB.append(storyGap);
+    const lifePage = h('button', 'insp-more', 'Its life on one page');
+    lifePage.type = 'button';
+    lifePage.dataset.tip = 'The story of its life with its family, to read, print, save as a picture or send';
+    lifePage.addEventListener('click', () => handlers.onLife?.(id));
+    storyB.append(storyGap, lifePage);
 
     const famB = block(root, 'Family');
     const famParents = h('div', 'insp-row');

@@ -61,6 +61,7 @@ import { Sheet } from './sheet';
 import { sideEdge } from './sideedge';
 import './phone.css';
 import { ExtinctCard } from './extinct';
+import { openLife } from './life';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
@@ -486,6 +487,7 @@ export class App {
       onTribe: (id: number) => this.openTribe(id),
       onFavorite: (id: number, on: boolean) => this.markFavorite(id, on),
       onGoOn: (from: number, to: number) => this.goOnWith(from, to),
+      onLife: (id: number) => openLife(this, id),
       onActed: () => this.toMap(),
       mineButton: () => this.mine.button(true),
     };
