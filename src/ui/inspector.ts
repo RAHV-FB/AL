@@ -16,6 +16,7 @@ import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type Relationship, type Traits } from '../sim/types';
 import { ACTION_LABELS, OPTION_LABELS, ROLE_LABELS, clockOfTick, plainText, speedText, tilesText, type Measures } from './analytics';
 import { FORGOTTEN, creatureStory, storyPerson, type CreatureStory, type StoryEntry, type StoryPerson } from './story';
+import { ageDays } from '../sim/logtext';
 import { GENE_WORDS } from '../sim/words';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 import { REPRO, mateFoodThreshold, rangeFoodThreshold } from '../sim/genetics';
@@ -215,7 +216,7 @@ function phenotype(g: GeneName, t: Traits, config: Measures): string {
     case 'metabolism':
       return `${t.metabolism.toFixed(2)}x`;
     case 'longevity':
-      return `${(t.longevity / Math.max(1, config.dayLength)).toFixed(1)} days`;
+      return ageDays(t.longevity, Math.max(1, config.dayLength));
     case 'efficiency':
       return `${t.efficiency.toFixed(2)}x`;
     case 'hue':
