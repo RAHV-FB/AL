@@ -1212,6 +1212,7 @@ export class App {
     this.lastEventId = evs.length ? evs[evs.length - 1].id : 0;
     this.pendingEvent = null;
     this.mine.otherWorld();
+    this.favNews.clear(); // what waited to be told happened in the world that is left
     this.el.expName.textContent = sc.name;
     document.title = `Artificial Life: ${sc.name}`;
     this.openView();
