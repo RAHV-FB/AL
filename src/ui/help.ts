@@ -38,7 +38,7 @@ const KEY_ALWAYS: KeyEntry[][] = [
     [ground('#6f9a4c'), 'Plenty of food'],
     [ground('#8a6f4e'), 'Eaten bare', 'Plants grow back.'],
   ],
-  [[svg('<rect x="2" y="3" width="24" height="10" fill="#6f9a4c"/><rect x="14" y="3" width="12" height="10" fill="#131210" fill-opacity="0.5"/>'), 'Night', 'The map gets darker, and most creatures sleep until morning. Above 8x speed the map stays light.']],
+  [[svg('<rect x="2" y="3" width="24" height="10" fill="#6f9a4c"/><rect x="14" y="3" width="12" height="10" fill="#131210" fill-opacity="0.5"/>'), 'Night', 'The map gets darker, and most creatures sleep until morning. Above 8x speed it stays light.']],
 ];
 
 /** What shows up when you zoom in (from DETAIL_ZOOM on). */
@@ -114,7 +114,7 @@ export function helpGuide(): HTMLElement {
         li('Speed up time: ', 'press the speed at the top (1x) to choose a faster one, then watch the Population chart in the Overview tab.'),
         li('Watch evolution: ', 'in Overview, open More charts, then Genes, to see traits change from one generation to the next.'),
         li('Make something happen: ', `bring a meteor or a drought with the Disaster tool (the lightning bolt${key('8')}), or add food (the apple${key('4')}), and see who survives.`),
-        li('Change your mind: ', `Undo (the curved arrow at the top${isCoarsePointer() ? '' : ', or Ctrl+Z'}) takes back what you did, and the clock next to it goes back to an earlier day. Your worlds stay on this device: continue them from the Experiments screen.`),
+        li('Change your mind: ', `Undo (the curved arrow at the top${isCoarsePointer() ? '' : ', or Ctrl+Z'}) takes back what you did. The clock next to it opens a timeline: go to any moment of the run and watch it again, or do something else from there. Your worlds stay on this device: continue them from the Experiments screen.`),
         li('Was it luck? ', 'In the Overview, "Compare with a world without it" shows what your last action changed, and "Would it happen again?" repeats the experiment in other worlds and tells you what happens nearly every time.'),
         li('Split a population: ', `paint a wall or deep water across the island with Paint terrain${key('7')} and compare the two halves later.`),
         li('Try another experiment: ', 'the Experiments button at the top left goes back to the list. Survival of the Fittest shows strong selection.'),

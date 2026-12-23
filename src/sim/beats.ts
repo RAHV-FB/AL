@@ -12,7 +12,7 @@ import { cap, count, daysText, listText, numberWord, placeName } from './logtext
 import { theTribe } from './social';
 import { tribeEnd } from './tribeBooks';
 import { CAUSE_WORDS } from './words';
-import { NONE, type Agent, type AgentId, type DeathCause, type ToldState, type Tribe, type TribeId } from './types';
+import { NONE, type Agent, type AgentId, type DeathCause, type EventCategory, type ToldState, type Tribe, type TribeId } from './types';
 
 export const BEATS = {
   /** Records are told from these numbers up (children, kills, age in whole days). */
@@ -69,7 +69,7 @@ export function toldOf(sim: Simulation): ToldState {
     }
     st.line = s.agents.length;
     st.met = [...new Set(s.tribes.map((t) => rootOf(sim, t)))];
-  }
+  } else st.hunger = st.ill = false;
   return st;
 }
 
@@ -170,6 +170,26 @@ function isOldest(sim: Simulation, a: Agent): boolean {
   return true;
 }
 
+/** The first deaths of a world that are told: how, and where told keeps that they were. */
+const FIRST_DEATHS: Partial<Record<DeathCause, { flag: 'hunger' | 'ill' | 'blood'; category: EventCategory; head: string; how: string }>> = {
+  starvation: { flag: 'hunger', category: 'population', head: 'First death from hunger', how: 'starved' },
+  disease: { flag: 'ill', category: 'population', head: 'First death from disease', how: 'died of an infection' },
+  combat: { flag: 'blood', category: 'conflict', head: 'First blood', how: 'died of wounds from a fight' }, // (a killing is told in social.ts)
+};
+
+/**
+ * The first creature of this world that starved, that died of a disease or of its wounds: told at the very moment, with
+ * its place. Not of the last creature alive, whose end has an entry of its own. True when it was told.
+ */
+function tellFirst(sim: Simulation, st: ToldState, a: Agent): boolean {
+  const f = a.deathCause ? FIRST_DEATHS[a.deathCause] : undefined;
+  if (!f || st[f.flag] !== false) return false;
+  st[f.flag] = true;
+  if (!sim.state.agents.some((o) => o.alive)) return false;
+  sim.log(f.category, f.flag === 'blood' ? 'bad' : 'info', `${f.head}: ${named(sim, a)} ${f.how} in the ${placeName(sim, a.x, a.y)}.`, placeOf(a));
+  return true;
+}
+
 /**
  * Called once for every creature that died in this tick (not for those the user removed: that has its own entry).
  * One entry at most tells what was special about it: the founder of a living tribe, the oldest of all, or one with a
@@ -181,7 +201,7 @@ export function tellDeath(sim: Simulation, a: Agent): void {
     st.starved++;
     if (st.famine) st.famine.starved++;
   }
-  if (!a.deathCause) return;
+  if (!a.deathCause || tellFirst(sim, st, a)) return;
   const dl = dayLength(sim);
   const days = Math.floor(a.age / dl);
   const oldest = days > st.age && isOldest(sim, a);

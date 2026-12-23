@@ -693,18 +693,43 @@ const LABELS: Partial<Record<keyof SimConfig, string>> = {
   tribesEnabled: 'Tribes',
 };
 
+/** "Plant regrowth from 1 to 1.2", "Seasons off": one changed setting. */
+function changeText(label: string, before: number | boolean, now: number | boolean): string {
+  if (typeof now === 'boolean') return `${label} ${now ? 'on' : 'off'}`;
+  const from = fmt(Number(before));
+  return from === fmt(now) ? `${label} ${fmt(now)}` : `${label} from ${from} to ${fmt(now)}`;
+}
+
+/**
+ * A slider that is dragged slowly sends several values: when the newest entry of the log is about the same setting and
+ * less than about two hours old, it tells the whole way ("from 1 to 1.4") instead of one entry per stop.
+ */
+function sameSlider(sim: Simulation, label: string, now: number | boolean): boolean {
+  const last = sim.state.events[sim.state.events.length - 1];
+  if (typeof now !== 'number' || !last || last.category !== 'intervention' || sim.tick - last.tick > 50) return false;
+  const way = /^Settings changed: (.+) from ([\d.]+) to [\d.]+\.$/.exec(last.message);
+  if (!way || way[1] !== label) return false;
+  last.message = way[2] === fmt(now) ? `Settings changed: ${label} is ${way[2]} again.` : `Settings changed: ${label} from ${way[2]} to ${fmt(now)}.`;
+  sim.eventEdits++;
+  return true;
+}
+
 function setConfig(sim: Simulation, raw: Partial<SimConfig>): void {
   if (!isObj(raw)) return;
   const patch = normalizeConfigPatch(raw) as Record<string, number | boolean>;
   const cfg = sim.state.config as unknown as Record<string, number | boolean>;
   const changes: string[] = [];
+  let only: [label: string, now: number | boolean] | null = null;
   for (const key of Object.keys(patch) as (keyof SimConfig)[]) {
     const v = patch[key];
     const label = PARAM_SPECS.find((s) => s.key === key)?.label ?? LABELS[key] ?? key;
-    if (cfg[key] !== v) changes.push(typeof v === 'boolean' ? `${label} ${v ? 'on' : 'off'}` : `${label} ${fmt(v)}`);
+    if (cfg[key] !== v) {
+      changes.push(changeText(label, cfg[key], v));
+      only = changes.length === 1 ? [label, v] : null;
+    }
     cfg[key] = v;
   }
-  if (changes.length === 0) return;
+  if (changes.length === 0 || (only && sameSlider(sim, ...only))) return;
   const shown = changes.slice(0, 3).join(', ') + (changes.length > 3 ? ` and ${changes.length - 3} more` : '');
   sim.log('intervention', 'info', `Settings changed: ${shown}.`);
 }

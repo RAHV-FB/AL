@@ -136,6 +136,9 @@ const ICONS: Record<string, string> = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   chevron: '<path d="M9.5 6l6 6-6 6"/>',
   chevronLeft: '<path d="M14.5 6l-6 6 6 6"/>',
+  // to the event before and after: an arrow and the mark of an event
+  eventBack: '<path d="M19 6l-6 6 6 6"/><path d="M6.5 8.2l3.8 3.8-3.8 3.8L2.7 12z"/>',
+  eventOn: '<path d="M5 6l6 6-6 6"/><path d="M17.5 8.2l3.8 3.8-3.8 3.8-3.8-3.8z"/>',
   chevronDown: '<path d="M6 9.5l6 6 6-6"/>',
   chevronUp: '<path d="M6 14.5l6-6 6 6"/>',
 };
@@ -294,6 +297,8 @@ export interface ToastOpts {
   onClick?: () => void;
   /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. */
   action?: { label: string; run: () => void };
+  /** A second button beside it. */
+  also?: { label: string; run: () => void };
 }
 
 /** At most one notice at a time: a new one replaces the one on screen. */
@@ -323,23 +328,25 @@ export class Toaster {
     const close = h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss' }, icon('x', 14));
     const el = h(
       'div',
-      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}`, role: 'group', 'aria-label': 'Notice' },
+      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}${opts.action && message.length > 90 ? ' toast-long' : ''}`, role: 'group', 'aria-label': 'Notice' },
       h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
-      opts.action
-        ? h(
-            'button',
-            {
-              type: 'button',
-              class: 'btn toast-act',
-              onclick: (e: Event) => {
-                e.stopPropagation();
-                dismiss();
-                opts.action!.run();
+      ...[opts.action, opts.also].map((act) =>
+        act
+          ? h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn toast-act',
+                onclick: (e: Event) => {
+                  e.stopPropagation();
+                  dismiss();
+                  act.run();
+                },
               },
-            },
-            opts.action.label,
-          )
-        : null,
+              act.label,
+            )
+          : null,
+      ),
       close,
     );
     const dismiss = () => {

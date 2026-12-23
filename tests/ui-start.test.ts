@@ -74,9 +74,9 @@ describe('what happens by itself', () => {
   });
 
   it('names every event of the schedule with the day on the clock', () => {
-    expect(text('eden')).toBe('abundance on day 5');
+    expect(text('eden')).toBe('abundance on day 5 and a drought every 12 days from day 9 on');
     expect(text('fittest')).toBe('a drought on day 4, a cold snap on day 8 and a plague on day 11');
-    expect(text('plague-island')).toBe('a plague on days 4 and 11');
+    expect(text('plague-island')).toBe('a plague every 3 days from day 4 on');
     expect(text('predators')).toBe('10 new creatures on day 7');
     expect(text('evolab')).toBe('a drought, a cold snap or abundance every 2 days from day 3 on');
     for (const sc of SCENARIOS) {

@@ -321,16 +321,10 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
   box-shadow: var(--pop-shadow);
 }
 .menu.show { display: block; }
-/* as tall as fits under the top bar (--menu-h is measured by the app), else they scroll inside */
-.speed-menu, .back-menu { top: calc(100% + 6px); left: 0; max-height: var(--menu-h, 460px); overflow-y: auto; overscroll-behavior: contain; }
-.speed-menu { min-width: 210px; }
-/* undo and the "go back in time" list */
+/* as tall as fits under the top bar (--menu-h is measured by the app), else it scrolls inside */
+.speed-menu { top: calc(100% + 6px); left: 0; min-width: 210px; max-height: var(--menu-h, 460px); overflow-y: auto; overscroll-behavior: contain; }
+/* undo and "go back in time" (its panel: timeline.css) */
 .time-travel { position: relative; display: flex; align-items: center; margin-left: 2px; }
-.back-menu { width: 290px; max-height: min(460px, var(--menu-h, 460px)); }
-.back-menu .menu-item > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.back-menu .menu-sub { flex: none; }
-.back-left > span:first-child { color: var(--accent); }
-.back-note { margin: 4px 8px 4px; color: var(--faint); font-size: 0.75rem; line-height: 1.45; }
 .menu-item {
   appearance: none;
   display: flex;
@@ -517,13 +511,19 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 .pill svg:first-child { color: var(--ochre); }
 .pill-x { color: var(--muted); }
 .pill-name { overflow: hidden; text-overflow: ellipsis; }
+/* time stopped by itself: the label says why, and a button leads there */
+.stop-box { display: flex; min-width: 0; max-width: 500px; }
+.stop-box.why .pill { align-items: flex-start; height: auto; min-height: 30px; padding-top: 6px; padding-bottom: 6px; line-height: 1.4; text-align: left; white-space: normal; }
+.stop-box.why .pill svg { flex: none; margin-top: 0.2em; }
+.stop-box.why .pill-name { text-wrap: pretty; }
+.pill-go { appearance: none; flex: none; margin-left: -1px; padding: 0 12px; border: 1px solid var(--border-2); border-radius: 0 var(--r) var(--r) 0; background: var(--panel); color: var(--accent); font-size: 0.8125rem; white-space: nowrap; cursor: pointer; }
+.pill-go:hover { background: var(--raised); }
 
 .map-tr { position: absolute; top: 10px; right: 10px; z-index: 5; }
 .map-btn { background: var(--panel); }
 .map-btn:hover { background: var(--raised); }
 .layers-btn.on { border-color: var(--accent); }
-.layers-menu { top: calc(100% + 6px); max-height: var(--map-menu-h, 460px); overflow-y: auto; overscroll-behavior: contain; }
-.layers-menu { right: 0; width: 248px; padding: 6px 8px 8px; }
+.layers-menu { top: calc(100% + 6px); right: 0; width: 248px; max-height: var(--map-menu-h, 460px); padding: 6px 8px 8px; overflow-y: auto; overscroll-behavior: contain; }
 .layers-menu .rows .chip { height: 28px; }
 .map-tr { display: flex; gap: 6px; align-items: flex-start; }
 
@@ -648,6 +648,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 .twin-verdict { margin: 4px 0 8px; font-size: 0.875rem; line-height: 1.45; }
 .twin-note { margin: 0 0 8px; color: var(--muted); font-size: 0.78125rem; line-height: 1.45; }
 .twin-go, .lab-go { width: 100%; justify-content: center; }
+.twin-go + .twin-note { margin-top: 12px; }
 .twin-chart { margin: 0 0 8px; }
 .twin-table { width: 100%; border-collapse: collapse; margin: 0 0 10px; font-size: 0.8125rem; }
 .twin-table th { padding: 4px 0; border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 400; text-align: left; }
@@ -715,7 +716,6 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
   .day-ic svg { width: 14px; height: 14px; }
   .clock-text > span:first-child { padding-left: 19px; }
   .pop-text { margin: 0; }
-  .back-menu { left: auto; right: 0; }
 }
 /* one row in a short narrow window: what only decorates makes way */
 @media (max-width: 43.75em) {
@@ -765,7 +765,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
   .status { order: 5; flex: 1 1 0; }
   /* the menus open under the bar, at its left end */
   .speed, .time-travel { position: static; }
-  .speed-menu, .back-menu { top: 100%; left: 8px; right: auto; max-width: calc(100% - 16px); }
+  .speed-menu { top: 100%; left: 8px; right: auto; max-width: calc(100% - 16px); }
 }
 /* the speed label opens every speed; the slower and faster arrows and the single step make way for the date,
    Undo and "go back in time" */
@@ -794,6 +794,9 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
   .tool-panel .rows.two { grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); }
   .pills { left: var(--rail-r, 62px); right: 60px; top: auto; bottom: 14px; justify-content: flex-start; gap: 6px; width: auto; max-width: none; transform: none; }
   .pill { min-width: 0; max-width: 100%; padding: 0 8px; }
+  .stop-box.why { flex-direction: column; max-width: 100%; }
+  .stop-box.why .pill { padding: 8px; }
+  .pill-go { min-height: 44px; margin: -1px 0 0; border-radius: 0 0 var(--r) var(--r); }
   .tool-panel.show ~ .hint-box, .tool-panel.show:not(.folded) ~ .pills, .tool-panel.show:not(.folded) ~ .zoom { display: none; }
   .tool-panel.show.folded ~ .pills, .tool-panel.show.folded ~ .zoom { bottom: calc(16px + var(--strip-h)); }
   .stage.hint-on:not(.tool-open) .pills { bottom: 72px; }
@@ -844,6 +847,11 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 @media (pointer: coarse) and (max-width: 43.75em) and (min-height: 31.3125em), (pointer: coarse) and (max-width: 35em) {
   :root { --top-h: max(98px, 6.125rem); }
 }
+@media (max-width: 43.75em) {
+  /* a long notice takes the full width, with its button under it */
+  .toast-long { position: relative; flex-wrap: wrap; gap: 4px 10px; padding-right: 46px; }
+  .toast-long .toast-x { position: absolute; top: 0; right: 0; }
+}
 /* the narrowest phones */
 @media (max-width: 22.5em) {
   .topbar .brand { display: none; }
@@ -861,7 +869,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
 canvas.world:focus-visible { outline: 2px solid var(--ochre); outline-offset: -2px; }
 .text:focus-visible, .select:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
-.pill:focus-visible, .toast-x:focus-visible, .toast-body[role='button']:focus-visible, .map-btn:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
+.pill:focus-visible, .pill-go:focus-visible, .toast-x:focus-visible, .toast-body[role='button']:focus-visible, .map-btn:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
 .pane:focus { outline: none; }
 .pane:focus-visible { outline: 2px solid var(--ochre); outline-offset: -2px; }
 /* it shows while the keyboard moves the focus (html.keys, set in a11y.ts), not after a click; a text box always shows it */
