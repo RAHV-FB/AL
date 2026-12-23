@@ -206,6 +206,15 @@ export function needText(sim: Simulation, n: Needy): string {
   return v.hunger < 12 ? '' : `${a.name} ${most ? 'is the hungriest of all' : v.hunger < HUNGRY ? 'could eat' : 'is hungry'}.`;
 }
 
+/** What a click does about it, as things are now: a wound may have healed since the creature was chosen. */
+export function helpVerb(sim: Simulation, n: Needy): 'heal' | 'help' | 'feed' {
+  const a = sim.getAgent(n.id);
+  if (!a) return 'help';
+  const v = needsOf(a);
+  if (v.ill || (n.need === 'wounded' && v.health < 90)) return 'heal';
+  return (n.need === 'tired' && v.energy < 60) || v.hunger < 12 ? 'help' : 'feed';
+}
+
 /** What helping changed, measured on the creature itself: "Tithfum's hunger went from 49% to 0%." */
 export function helpedText(name: string, was: Needs, is: Needs): string {
   const went: string[] = [];
