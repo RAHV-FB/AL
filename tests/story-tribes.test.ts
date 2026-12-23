@@ -98,6 +98,19 @@ describe('tribes in the log', () => {
     expect([t.peakMembers, log(sim, /grown to/)]).toEqual([30, []]);
   });
 
+  it('a size is news of the first tribe that reaches it, not of the others after it', () => {
+    const sim = makeSim();
+    const a = tribe(sim, 40, 100, 100, 'Reeds');
+    const b = tribe(sim, 40, 600, 600, 'Fens');
+    sim.state.tick += DAY;
+    recount(sim);
+    for (const { t, x, n } of [{ t: a.t, x: 100, n: 12 }, { t: b.t, x: 600, n: 0 }, { t: b.t, x: 600, n: 15 }]) {
+      for (const o of group(sim, n, x, x + 40)) joinTribe(sim, o, t.id);
+      recount(sim);
+    }
+    expect([b.t.peakMembers, log(sim, /grown to/)]).toEqual([55, ['The Reeds have grown to 50 members.']]);
+  });
+
   it('one entry tells of the first killing in the world, and one of the first between two tribes', () => {
     const sim = makeSim();
     const a = tribe(sim, 30, 100, 100, 'Reeds');
@@ -282,10 +295,10 @@ describe('records', () => {
     };
     sim.state.tick += 20 * DAY;
     age(a, 9.9);
-    age(b, 10.2);
+    age(b, 12.1);
     age(c, 12.5);
     age(d, 11.9);
-    die(sim, [a], 'old_age'); // under ten days: no record
+    die(sim, [a], 'old_age'); // no great age
     die(sim, [b], 'old_age'); // two living ones are older
     die(sim, [c], 'old_age');
     die(sim, [d], 'old_age'); // c was older
@@ -333,6 +346,34 @@ describe('founders', () => {
     ]);
     // the first to starve was no news of the famine, but it is the first
     expect(log(sim, /^First death/)).toEqual([expect.stringMatching(`^First death from hunger: ${d.list[0].name} of the Dunes starved in the `)]);
+  });
+
+  it('are named with the one who killed them, also when that was a helper of the attacked', () => {
+    const sim = makeSim();
+    const a = tribe(sim, 25, 100, 100, 'Reeds');
+    const b = tribe(sim, 25, 130, 100, 'Moor');
+    b.list[0].age = 8 * DAY + 5;
+    const fight = (x: Agent, y: Agent): void => {
+      y.x = x.x + 3;
+      y.y = x.y;
+      sim.state.tick += SOCIAL_TUNING.incidentGap + 1;
+      sim.spatial.rebuild(sim.state.agents);
+      const s = sim as unknown as { stepping: boolean };
+      s.stepping = true; // in the course of a tick, as in a run
+      attack(sim, x, y);
+      s.stepping = false;
+      stepSocial(sim, 1);
+    };
+    b.list[1].health = 0.01;
+    fight(a.list[0], b.list[1]); // the first killing between the two, told as such
+    a.list[0].traits.maxHealth = a.list[0].health = 1e4;
+    b.list[0].health = 0.01;
+    fight(b.list[0], a.list[0]); // the founder attacks and is struck down
+    expect(b.list[0].alive).toBe(false);
+    const [e] = found(sim, /was killed by/);
+    expect(e.message).toBe(`${b.list[0].name}, founder of the Moor, was killed by ${a.list[0].name} of the Reeds at the age of 8 days. The tribe has 23 members.`);
+    expect([e.agentId, e.agents, e.tribeId]).toEqual([b.list[0].id, [a.list[0].id], b.t.id]);
+    expect(log(sim, new RegExp(b.list[0].name))).toHaveLength(1);
   });
 });
 

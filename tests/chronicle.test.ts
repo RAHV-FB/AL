@@ -74,14 +74,14 @@ describe('daily entries', () => {
     w.founders(150);
     w.sampleAt(300, { births: 100, added: 200, deaths: { old_age: 1 } });
     w.sampleAt(600, { births: 103, deaths: { starvation: 2 } });
-    expect(w.said(/^The past day/)).toEqual(['The past day: 203 born, 200 added, 3 died (2 of hunger, 1 of old age). Population from 150 to 550 (+400).']);
+    expect(w.said(/^The first day/)).toEqual(['The first day: 203 born, 200 added, 3 died (2 of hunger, 1 of old age). Population from 150 to 550 (+400).']);
   });
 
   it('cover several days after two weeks, unless much changes, and still add up', () => {
     const w = fake();
     w.founders(100);
     for (let d = 1; d <= 14; d++) w.sampleAt(600 * d, { births: 2, deaths: { old_age: 2 } });
-    expect(w.said(/^The past day/)).toHaveLength(14);
+    expect(w.said(/^The (?:first|past) day/)).toHaveLength(14);
     w.log.length = 0;
     for (let d = 15; d <= 19; d++) for (const half of [300, 0]) w.sampleAt(600 * d - half, { births: 2, deaths: { old_age: 1 } });
     expect(w.said(/^The past/)).toEqual(['The past 5 days: 20 born, 10 died of old age. Population from 100 to 110 (+10).']);
@@ -103,6 +103,11 @@ describe('milestones and falls', () => {
     expect(x.said(/^Population/)).toEqual(['Population reached 100 for the first time: it has doubled since the start, from 60 to 141 creatures (80 of them added, not born here).']);
     x.sampleAt(600, { births: 4 });
     expect(x.said(/^Population/)).toHaveLength(1); // each once
+    // a size next to that of the start is none
+    const y = fake();
+    y.founders(220);
+    y.sampleAt(300, { births: 60 });
+    expect(y.said(/^Population/)).toEqual([]);
   });
 
   it('a halving is called a halving, a larger fall by its percentage', () => {

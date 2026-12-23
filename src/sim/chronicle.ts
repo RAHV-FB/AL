@@ -189,9 +189,10 @@ export function updateChronicle(sim: Simulation, cur: StatsSample): void {
     sim.log('evolution', 'good', "Generation 2: the founders' first grandchildren are born. Their genes have now been mixed twice.");
   }
 
-  // a size reached for the first time, doubling since the start: each once, and one entry when both come together
+  // a size reached for the first time (250 is none for a world that began with 220), doubling since the start: each
+  // once, and one entry when both come together
   const sizeOf = (n: number) => CHRONICLE.sizes.reduce((best, m) => (n >= m ? m : best), 0);
-  if (!isNum(c.sizeSaid)) c.sizeSaid = sizeOf(sim.state.stats.samples.length === 0 ? c.startPop : totals.peakPopulation);
+  if (!isNum(c.sizeSaid)) c.sizeSaid = sizeOf(sim.state.stats.samples.length === 0 ? 1.5 * c.startPop : totals.peakPopulation);
   const size = sizeOf(totals.peakPopulation);
   const doubled = c.startPop >= 2 && pop >= c.startPop * 2 ** (c.doubled + 1);
   if (budget > 0 && (size > c.sizeSaid || doubled)) {
@@ -235,7 +236,8 @@ export function updateChronicle(sim: Simulation, cur: StatsSample): void {
     const days = day - c.day;
     const much = Math.abs(pop - c.dayStartPop) > CHRONICLE.bigChange * c.dayStartPop;
     if (day <= CHRONICLE.dailyDays || days >= CHRONICLE.summaryDays || much) {
-      summary(days === 1 ? 'The past day' : `The past ${days} days`);
+      // (the first day includes "The first hours")
+      summary(days > 1 ? `The past ${days} days` : day === 1 ? 'The first day' : 'The past day');
       c.day = day;
       c.dayStartPop = pop;
       c.dayBirths = 0;

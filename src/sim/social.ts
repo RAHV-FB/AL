@@ -662,6 +662,7 @@ function handleKill(sim: Simulation, killer: Agent, victim: Agent): void {
   if (!victim.alive) return;
   victim.health = 0;
   sim.killAgent(victim, 'combat');
+  victim.lastAttackerId = killer.id; // (a bystander may have struck the last blow; the entry about the death names it)
   noteKill(sim, killer, victim);
   killer.stats.kills++;
   addHistory(sim, killer, `Killed ${victim.name}`);
@@ -1239,6 +1240,7 @@ function tribePass(sim: Simulation, c: SocialCache): void {
 
   const spoil = Math.pow(1 - K.stockSpoil, K.tribePeriod);
   const grown = new Map<number, Tribe[]>();
+  const most = tribes.reduce((n, t) => Math.max(n, t.peakMembers), 0); // the largest tribe there has been so far
   const gone: Ended[] = [];
   for (const t of tribes) {
     if (t.extinctTick !== -1) continue;
@@ -1246,9 +1248,9 @@ function tribePass(sim: Simulation, c: SocialCache): void {
     const n = g.list.length;
     t.members = n;
     if (n > t.peakMembers) {
-      const m = [200, 100, 50, 25].find((size) => t.peakMembers < size && n >= size);
-      // a tribe placed on the map with 45 members has achieved nothing when it has 50 an hour later, and fifty
-      // are no news among a thousand
+      const m = [200, 100, 50, 25].find((size) => most < size && n >= size);
+      // news is the first tribe of so many; a tribe placed on the map with 45 members has achieved nothing when it
+      // has 50 an hour later, and fifty are no news among a thousand
       if (m && s.tick - t.foundedTick >= 0.5 * s.config.dayLength && ofWeight(sim, m)) grown.set(m, [...(grown.get(m) ?? []), t]);
       t.peakMembers = n;
     }
