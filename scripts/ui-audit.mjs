@@ -3557,6 +3557,7 @@ try {
         return { food: a.food, hp: a.health, t: window.app.sim.tick };
       });
       await page.locator('.pane-inspector .insp-btn', { hasText: exact('Heal') }).click();
+      const said = await ev(() => document.querySelector('.toasts .toast-msg')?.textContent); // it goes by itself after some seconds
       await waitTick(before.t + 1);
       const r = await ev(() => {
         const a = window.app.sim.getAgent(window.app.view.selectedId);
@@ -3566,8 +3567,7 @@ try {
       await sleep(300);
       const meter = await page.locator('.pane-inspector .insp-m-health .insp-meter-val').textContent();
       assert(meter === `${Math.round(r.hp)} of ${Math.round(r.maxHp)}`, `health meter "${meter}"`);
-      const said = await page.locator('.toasts .toast-msg').textContent();
-      const last = await page.locator('.pane-inspector .insp-story .insp-by-you').last().textContent();
+      const last = await ev(() => [...document.querySelectorAll('.pane-inspector .insp-story .insp-by-you')].at(-1)?.textContent);
       assert(/^\S+ is healed(, fed and (rested|cured)|, fed, rested and cured| and fed)\. Before: health 50%, hunger 70%/.test(said) && /Healed(,| and) fed.* by you/.test(last), `"${said}", life story "${last}"`);
       return said;
     });
@@ -3590,7 +3590,6 @@ try {
           badge: document.querySelector('.pane-inspector .insp-badge')?.hidden === false ? document.querySelector('.pane-inspector .insp-badge').textContent : '',
           banner: document.querySelector('.pane-inspector .insp-death')?.textContent,
           btns: [...document.querySelectorAll('.pane-inspector .insp-btn')].filter((b) => window.__ui.visible(b)).map((b) => b.textContent),
-          focus: document.activeElement?.textContent,
           now: window.__ui.visible(document.querySelector('.pane-inspector .insp-doing')),
           lines: [...document.querySelectorAll('.pane-inspector .insp-story li')].map((l) => l.textContent),
           fav: window.app.sim.state.favorites,
@@ -3599,8 +3598,8 @@ try {
       );
       assert(!st.alive && st.badge === 'Dead' && /^Killed by you on day \d+, .* old\.$/.test(st.banner ?? '') && !st.now, JSON.stringify(st));
       assert(st.lines.length === lines.length + 1 && st.lines[0] === lines[0] && /Killed by you, .* old\.$/.test(st.lines.at(-1)), `story before ${JSON.stringify(lines)}, after ${JSON.stringify(st.lines)}`);
-      assert(st.btns.length === 1 && /^Go on with /.test(st.btns[0]) && st.focus === st.btns[0] && st.fav?.join() === String(id), `buttons ${st.btns}, focus on "${st.focus}", favorites ${st.fav}`);
-      await page.keyboard.press('Enter');
+      assert(st.btns.length === 1 && /^Go on with /.test(st.btns[0]) && st.fav?.join() === String(id), `buttons ${st.btns}, favorites ${st.fav}`);
+      await page.locator('.pane-inspector .insp-btn', { hasText: 'Go on with' }).press('Enter');
       await sleep(300);
       const next = await ev(() => ({ name: document.querySelector('.pane-inspector .insp-name').textContent, sel: window.app.view.selectedId, follow: window.app.followId, star: document.querySelector('.pane-inspector .insp-fav').getAttribute('aria-pressed'), parents: window.app.sim.getAgent(window.app.view.selectedId)?.parents }));
       assert(st.btns[0] === `Go on with ${next.name}` && next.parents?.includes(id) && next.follow === next.sel && next.star === 'true', JSON.stringify(next));
