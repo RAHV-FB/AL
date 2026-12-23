@@ -4008,35 +4008,55 @@ try {
       document.querySelector('.map-key.show .mk-x')?.click();
       document.querySelector('.hint-box.show button')?.click();
     });
-    // what appears over the map when a tap opens the side panel: Kill first
-    await bring(195, 400);
-    const spots = await ev(async () => {
-      const a = window.app;
-      a.select(a.sim.state.agents.find((q) => q.alive).id, true);
-      await window.__ui.frames(3);
-      const list = [...document.querySelectorAll('.side button, .side [role=tab], .side summary')].map((b) => ({ r: b.getBoundingClientRect(), name: (b.getAttribute('aria-label') || b.textContent).trim() }));
-      return list.filter((q) => q.r.width && q.r.top + q.r.height / 2 < innerHeight - 4).map((q) => ({ name: q.name.slice(0, 24), x: Math.round(q.r.left + q.r.width / 2), y: Math.round(q.r.top + q.r.height / 2) })).sort((u, v) => (v.name === 'Kill') - (u.name === 'Kill'));
+    /** The buttons that appear when a tap on a creature opens the side panel, and where. */
+    const comingUp = async () => {
+      await bring(195, 300);
+      return ev(async () => {
+        const a = window.app;
+        a.select(a.sim.state.agents.find((q) => q.alive).id, true);
+        await window.__ui.frames(3);
+        const list = [...document.querySelectorAll('.side button, .side [role=tab], .side summary')].map((b) => ({ r: b.getBoundingClientRect(), name: (b.getAttribute('aria-label') || b.textContent).trim() }));
+        return list.filter((q) => q.r.width && q.r.top + q.r.height / 2 < innerHeight - 4).map((q) => ({ name: q.name.slice(0, 24), x: Math.round(q.r.left + q.r.width / 2), y: Math.round(q.r.top + q.r.height / 2) }));
+      });
+    };
+    /** Tap a creature drawn exactly where the button `q` is about to appear; false when that place is not on the map. */
+    const tapUnder = async (q) => {
+      const id = await bring(q.x, q.y);
+      if (id === -1) return false;
+      await tap(q.x, q.y);
+      await waitFor((id) => window.app.view.selectedId === id, id, 3000);
+      await sleep(420); // the browser's late click, and no double-tap with the next one
+      const st = await seen();
+      assert(st.panel && !st.edits.length && !st.pressed.length && !st.running, `a tap where ${q.name} appears: ${JSON.stringify(st)}`);
+      return true;
+    };
+    const spots = await comingUp();
+
+    await check('a tap on a creature never presses the button of the panel that comes up under the finger', async () => {
+      let n = 0;
+      for (const q of spots.slice(0, 10)) if (await tapUnder(q)) n++;
+      assert(n >= 4, `only ${n} of ${spots.length} buttons come up over the map`);
+      return `${n} taps`;
     });
 
-    await check('a tap on a creature never presses what comes up under the finger (Kill and the other buttons of the panel)', async () => {
-      let n = 0;
-      for (const q of spots.slice(0, 10)) {
-        const id = await bring(q.x, q.y);
-        if (id === -1) continue;
-        n++;
-        await tap(q.x, q.y);
-        await waitFor((id) => window.app.view.selectedId === id, id, 3000);
-        await sleep(420); // the browser's late click, and no double-tap with the next one
-        const st = await seen();
-        assert(st.panel && !st.edits.length && !st.pressed.length && !st.running, `a tap where ${q.name} appears: ${JSON.stringify(st)}`);
+    await check('a tap on a creature where Kill is about to appear only selects it', async () => {
+      // upright the zoom buttons may stand there: a phone held sideways, then a tablet
+      try {
+        for (const [width, height] of [[390, 664], [844, 390], [1024, 768]]) {
+          await page.setViewportSize({ width, height });
+          await sleep(250);
+          const kill = (await comingUp()).find((q) => q.name === 'Kill');
+          if (kill && (await tapUnder(kill)) && (await tapUnder({ ...kill, x: kill.x - 6, y: kill.y + 5 }))) return `${width}x${height}`;
+        }
+      } finally {
+        await page.setViewportSize({ width: 390, height: 664 });
+        await sleep(250);
       }
-      assert(n >= 4, `only ${n} of ${spots.length} buttons come up over the map`);
-      return `${n} taps${spots[0].name === 'Kill' ? ', the first where Kill appears' : ''}`;
+      throw new Skip('Kill does not come up over the map on any of these screens');
     });
 
     await check('a double-tap follows the creature up close, although the first tap opened the panel', async () => {
-      const kill = spots.find((q) => q.name === 'Kill') ?? spots[0];
-      for (const [x, y] of [[195, 300], [kill.x, kill.y]]) {
+      for (const { x, y } of [{ x: 195, y: 300 }, ...spots.slice(-4)]) {
         const id = await bring(x, y);
         if (id === -1) continue;
         const at = Date.now() / 1000;

@@ -2625,9 +2625,11 @@ export class App {
     });
     document.addEventListener(
       'pointerdown',
-      () => {
+      (e) => {
         this.endKeyStroke();
-        this.setKeyAim(false);
+        // not for a press in the tool's options: the line above them would change its length, and the button
+        // would slip away from under the mouse before the click
+        if (!this.toolPanel.el.contains(e.target as Node)) this.setKeyAim(false);
       },
       true,
     );
