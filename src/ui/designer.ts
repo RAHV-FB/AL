@@ -3,8 +3,9 @@
 import type { Simulation } from '../sim/simulation';
 import { expressTraits } from '../sim/genetics';
 import { GENES, type GeneName, type GenomeTemplate, type SpawnSpec } from '../sim/types';
-import { chips, fmtInt, fold, h, slider, type SliderCtl } from './dom';
-import { tribeColor } from '../render/colors';
+import { TRIBE_SLOT_COUNT, pickTribeHue, tribeSlot } from '../sim/tribePalette';
+import { chips, fold, h, slider, type SliderCtl } from './dom';
+import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 
 export const GENE_LABEL: Record<GeneName, string> = {
   speed: 'Speed',
@@ -53,8 +54,20 @@ const PRESETS: Preset[] = [
   { id: 'random', name: 'Random', tip: 'Random gene values and color.', genes: {}, spread: 0.08 },
 ];
 
-/** Body color used for the designer swatch (same formula as tribe colours on the map). */
-const hueCss = (g: number): string => tribeColor(g * 360);
+/**
+ * The color a group will have on the map: the stored hue of the tribe it founds or joins, or that of creatures
+ * without a tribe, which show their own Color gene. Null while nobody can say: with every tribe color in use the
+ * new tribe's depends on where its camp stands, and with too many tribes the group joins whichever is nearest.
+ */
+export function groupColor(sim: Simulation, tribe: 'new' | 'none' | number, colorGene: number): { tribe: boolean; hue: number } | null {
+  const own = (Math.max(0, Math.min(1, colorGene)) * 360) % 360;
+  if (tribe === 'none' || sim.config.tribesEnabled === false) return { tribe: false, hue: own };
+  const joined = typeof tribe === 'number' ? sim.getTribe(tribe) : undefined;
+  if (joined) return { tribe: true, hue: joined.hue };
+  const used = new Set(sim.state.tribes.filter((t) => t.extinctTick === -1).map((t) => tribeSlot(t.hue)));
+  if (used.size >= TRIBE_SLOT_COUNT || !sim.canFoundTribe()) return null;
+  return { tribe: true, hue: pickTribeHue(sim.state.tribes, own) };
+}
 
 export class PopulationDesigner {
   readonly el: HTMLElement;
@@ -69,6 +82,7 @@ export class PopulationDesigner {
   private nameInput: HTMLInputElement;
   private preview: HTMLElement;
   private swatch: HTMLElement;
+  private color: HTMLElement;
   private presetChips: { el: HTMLElement; set(v: string): void };
 
   constructor(private getSim: () => Simulation) {
@@ -105,15 +119,16 @@ export class PopulationDesigner {
     this.tribeSelect = h('select', { class: 'select', 'aria-label': 'Tribe', onchange: () => this.readTribe() });
     this.nameInput = h('input', { type: 'text', class: 'text', placeholder: 'Tribe name (optional)', maxlength: 24, 'aria-label': 'New tribe name', oninput: () => (this.tribeName = this.nameInput.value.trim()) });
     this.swatch = h('span', { class: 'designer-swatch', 'aria-hidden': 'true' });
-    this.preview = h('div', { class: 'designer-preview', tip: 'Traits of an average creature from this group: speed in world units per tick, vision radius in world units, maximum health and maximum lifespan in ticks.' });
+    this.color = h('span', { class: 'ctl-val' }, 'color on the map ', this.swatch);
+    this.preview = h('div', { class: 'designer-preview', tip: 'Traits of an average creature from this group: speed in world units per tick, vision radius in world units, maximum health, and the greatest age it can reach.' });
     const genes = fold('Customize genes', 'genes');
     genes.body.append(grid, this.spreadSlider.el);
     this.el = h(
       'div',
       { class: 'designer' },
       countSlider.el,
-      h('div', { class: 'ctl', tip: 'New creatures can found a tribe with a camp where you click, join a living tribe, or stay on their own and maybe join one later.' }, h('div', { class: 'ctl-row' }, h('span', { class: 'ctl-label' }, 'Tribe')), h('div', { class: 'stack' }, this.tribeSelect, this.nameInput)),
-      h('div', { class: 'sub-title' }, h('span', null, 'Genes'), this.swatch),
+      h('div', { class: 'ctl', tip: 'New creatures can found a tribe with a camp where you click, join a living tribe, or stay on their own and maybe join one later.' }, h('div', { class: 'ctl-row' }, h('span', { class: 'ctl-label' }, 'Tribe'), this.color), h('div', { class: 'stack' }, this.tribeSelect, this.nameInput)),
+      h('div', { class: 'sub-title' }, h('span', null, 'Genes')),
       this.presetChips.el,
       this.preview,
       genes.el,
@@ -126,6 +141,15 @@ export class PopulationDesigner {
     const v = this.tribeSelect.value;
     this.tribe = v === 'new' || v === 'none' ? v : Number(v);
     this.nameInput.style.display = this.tribe === 'new' ? '' : 'none';
+    this.refreshColor();
+  }
+
+  /** The dot shows the color the group will really have; it changes with the tribes that are alive. */
+  private refreshColor(): void {
+    const c = groupColor(this.getSim(), this.tribe, this.genes.hue);
+    this.color.style.visibility = c ? '' : 'hidden';
+    if (c?.tribe) paintTribeSwatch(this.swatch, c.hue);
+    else if (c) paintLonerSwatch(this.swatch, c.hue);
   }
 
   /** Another world: its tribes are other tribes, even where a number is the same, so nobody joins one by accident. */
@@ -137,7 +161,7 @@ export class PopulationDesigner {
 
   /** Rebuild the tribe list (living tribes) keeping the current choice when possible. */
   refreshTribes(): void {
-    if (document.activeElement === this.tribeSelect) return; // never disturb an open dropdown
+    if (document.activeElement === this.tribeSelect) return this.refreshColor(); // never disturb an open dropdown
     let sim: Simulation | null = null;
     try {
       sim = this.getSim();
@@ -147,8 +171,11 @@ export class PopulationDesigner {
     const cur = this.tribeSelect.value || String(this.tribe);
     const opts: HTMLOptionElement[] = [h('option', { value: 'new' }, 'Found a new tribe'), h('option', { value: 'none' }, 'No tribe')];
     if (sim) {
-      const alive = sim.state.tribes.filter((t) => t.extinctTick === -1).sort((a, b) => b.members - a.members);
-      for (const t of alive.slice(0, 40)) opts.push(h('option', { value: String(t.id) }, `Join ${t.name} (${t.members})`));
+      const members = new Map<number, number>();
+      for (const a of sim.state.agents) if (a.alive) members.set(a.tribeId, (members.get(a.tribeId) ?? 0) + 1);
+      const n = (t: { id: number }) => members.get(t.id) ?? 0;
+      const alive = sim.state.tribes.filter((t) => t.extinctTick === -1).sort((a, b) => n(b) - n(a));
+      for (const t of alive.slice(0, 40)) opts.push(h('option', { value: String(t.id) }, `Join ${t.name} (${n(t)})`));
     }
     this.tribeSelect.replaceChildren(...opts);
     this.tribeSelect.value = opts.some((o) => o.value === cur) ? cur : 'new';
@@ -184,14 +211,15 @@ export class PopulationDesigner {
   }
 
   private refreshPreview(): void {
-    this.swatch.style.background = hueCss(this.genes.hue);
     try {
+      this.refreshColor();
+      const day = Math.max(1, this.getSim().config.dayLength);
       const t = expressTraits(GENES.map((g) => this.genes[g]));
       const items: [string, string][] = [
         ['Speed', t.speed.toFixed(2)],
         ['Vision', t.perception.toFixed(0)],
         ['Health', t.maxHealth.toFixed(0)],
-        ['Lifespan', fmtInt(t.longevity)],
+        ['Lifespan', `${(t.longevity / day).toFixed(1)} days`],
       ];
       this.preview.replaceChildren(...items.map(([k, v]) => h('span', { class: 'pv' }, h('span', { class: 'pv-k' }, k), h('span', { class: 'pv-v' }, v))));
     } catch {
