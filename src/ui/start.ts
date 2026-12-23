@@ -1,5 +1,5 @@
 // OWNER: UI shell. Start screen: pick an experiment, optionally a seed, then Start.
-// The map behind it shows a paused preview of the chosen world (App renders it in the room() this screen leaves free).
+// The map behind it shows the chosen world, living (preview.ts); App renders it in the room() this screen leaves free.
 // Large windows: the experiments on the left, the island beside them, and everything about the chosen experiment under
 // the island. Phones and small windows: the island on top or on the right, and the details open under the chosen row.
 import { DEFAULT_CONFIG, PARAM_SPECS } from '../sim/config';

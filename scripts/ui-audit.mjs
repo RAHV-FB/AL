@@ -606,6 +606,38 @@ try {
       assert(r.x1 - r.x0 > (r.cw - r.col) * 0.6 || r.y1 - r.y0 > r.ch * 0.6, 'the preview is not fitted to the free space');
       return `${r.sel}: ${r.colors} colours, world at x ${r.x0.toFixed(0)} to ${r.x1.toFixed(0)}`;
     });
+    await check('the island behind the start screen lives, while the world itself waits at its first moment', async () => {
+      await waitFor(() => window.app.living.sim?.tick > 0);
+      const r = await ev(async () => {
+        const a = window.app;
+        const map = document.querySelector('canvas.world');
+        const look = () => {
+          const c = document.createElement('canvas');
+          c.width = 720;
+          c.height = Math.round((720 * map.height) / map.width);
+          const g = c.getContext('2d');
+          g.drawImage(map, 0, 0, c.width, c.height);
+          return g.getImageData(0, 0, c.width, c.height).data;
+        };
+        const first = look();
+        const from = a.living.sim.tick;
+        while (a.living.sim.tick < from + 30) await window.__ui.frames(1);
+        const then = look();
+        let moved = 0;
+        for (let i = 0; i < first.length; i += 4) if (Math.abs(first[i] - then[i]) + Math.abs(first[i + 1] - then[i + 1]) + Math.abs(first[i + 2] - then[i + 2]) > 40) moved++;
+        return { moved, shown: a.shownSim.tick, mine: a.sim.tick, own: a.living.sim !== a.shownSim && a.living.sim !== a.sim, running: a.running, notices: document.querySelectorAll('.toasts .toast').length };
+      });
+      assert(r.moved > 30, `only ${r.moved} points of the map changed within 30 ticks`);
+      assert(r.own && r.shown === 0 && r.mine === 0 && !r.running && r.notices === 0, JSON.stringify(r));
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await frames(3);
+      const t = await ev(() => window.app.living.sim?.tick);
+      await sleep(500);
+      const later = await ev(() => window.app.living.sim?.tick);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      assert(t === later, `with reduced motion it went on from tick ${t} to ${later}`);
+      return `${r.moved} points changed within a second, tick 0 for the world itself`;
+    });
     await check('lists every experiment with its name and one short line that is never cut off', async () => {
       const items = await ev(() => [...document.querySelectorAll('.st-item')].map((b) => {
         const t = b.querySelector('.st-item-tag');
