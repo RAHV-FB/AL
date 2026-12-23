@@ -3302,14 +3302,45 @@ try {
   // =================================================================== Agent tab
   await section('agent tab', async () => {
     await fresh('eden', 12345, 1500);
-    await check('with nothing selected it asks to click an agent', async () => {
+    await check('with nothing selected it lists all creatures: records first, then the oldest; a name, a state and an order are answered', async () => {
       await ev(() => window.app.select(-1));
       await setTab('Creature');
-      const t = await ev(() => {
-        const e = document.querySelector('.pane-inspector .insp-empty');
-        return e && window.__ui.visible(e) ? e.textContent : '';
+      await sleep(200);
+      const want = await ev(() => {
+        const s = window.app.sim;
+        const by = (f) => s.state.agents.reduce((p, a) => (f(a) > f(p) ? a : p)).name;
+        return { n: s.state.agents.length, oldest: by((a) => a.age), hungry: s.state.agents.filter((a) => a.food <= 0.65 * a.traits.maxFood).length, name: s.state.agents[7].name };
       });
-      assert(t === 'Click a creature on the map, or press N, to see what it is doing and why.', `empty state "${t}"`);
+      const list = () => ev(() => ({ hint: document.querySelector('.find .find-note')?.textContent, count: document.querySelector('.find .find-count span').textContent, first: document.querySelector('.find ul[aria-label="Creatures"] .find-name')?.textContent, rows: document.querySelectorAll('.find ul[aria-label="Creatures"] li').length, records: [...document.querySelectorAll('.find-records .find-label')].filter((e) => window.__ui.visible(e)).map((e) => e.textContent) }));
+      const all = await list();
+      assert(all.hint === 'Click a creature on the map, press N, or look for one here.' && all.count === `${want.n} creatures.` && all.first === want.oldest && all.rows === Math.min(50, want.n) && all.records[0] === 'Longest life', JSON.stringify(all));
+      await page.locator('.find select[aria-label="Which creatures"]').selectOption('hungry');
+      const hungry = await list();
+      assert(new RegExp(`^(${want.hungry}|No) hungry creatures?\\.$`).test(hungry.count) && !hungry.records.length, JSON.stringify(hungry));
+      await page.locator('.find-link', { hasText: 'Show everyone' }).click();
+      await page.locator('.find-text').fill(want.name.slice(0, 3).toLowerCase());
+      const named = await list();
+      assert(named.first?.toLowerCase().startsWith(want.name.slice(0, 3).toLowerCase()) && named.rows < all.rows, JSON.stringify(named));
+      return `${all.count} ${hungry.count} ${named.count}`;
+    });
+    await check('the list by keyboard: down into it, Enter opens a creature, "Find another" comes back to its row, and "Back to" leaves it', async () => {
+      await page.locator('.find-text').fill('');
+      await page.locator('.find-text').press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      const at = () => ev(() => ({ text: document.activeElement.querySelector('.find-name')?.textContent ?? document.activeElement.textContent, cls: document.activeElement.className, sel: window.app.view.selectedId }));
+      const row = await at();
+      await page.keyboard.press('Enter');
+      await sleep(200);
+      const met = await at();
+      await page.locator('.insp-find').press('Enter');
+      await sleep(200);
+      const again = await at();
+      await page.locator('.find-back').press('Enter');
+      await sleep(200);
+      const back = await at();
+      assert(/find-item/.test(row.cls) && met.text === row.text && met.cls === 'insp-name' && met.sel !== -1, JSON.stringify([row, met]));
+      assert(again.text === row.text && /find-item/.test(again.cls) && back.text === row.text && back.cls === 'insp-name', JSON.stringify([again, back]));
+      return row.text;
     });
     const fam = await ev(() => {
       const sim = window.app.sim;
