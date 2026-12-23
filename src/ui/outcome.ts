@@ -63,6 +63,22 @@ export class Outcome {
     return this.iv.kind === 'spawn' && this.gained < this.iv.count;
   }
 
+  /** True when the map shows all there is to say, at the place where it happened: a notice would only cover it. */
+  get plain(): boolean {
+    if (!this.changed || this.short) return false;
+    switch (this.iv.kind) {
+      case 'disaster':
+        return this.iv.radius > 0 && (this.iv.disaster !== 'plague' || !!this.disaster?.infected);
+      case 'spawn':
+      case 'remove':
+        return true;
+      case 'paintTerrain':
+        return this.gained >= 0; // creatures that had nowhere to go died: that is news
+      default:
+        return false;
+    }
+  }
+
   text(sim: Simulation): string {
     const iv = this.iv;
     const tiles = plural(this.tiles.size, 'tile');

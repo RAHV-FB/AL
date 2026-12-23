@@ -47,7 +47,7 @@ import { noteDisasterDeath, updateDisasters } from './disasters';
 import { updateDisease } from './disease';
 import { think, act } from './brain';
 import { updateVitals } from './lifecycle';
-import { keepStory, pruneStories, storyKeepers } from './lifelog';
+import { keepStory, pruneStories, rememberFamilies } from './lifelog';
 import { declareRivalry, updateSocial } from './social';
 import { createStatsState, updateStats } from './stats';
 import { applyIntervention, normalizeIntervention } from './interventions';
@@ -491,15 +491,15 @@ export class Simulation {
   private pruneLineage(): void {
     const s = this.state;
     const excess = s.lineage.length - Math.floor(LIMITS.lineage * 0.9);
-    const spared = storyKeepers(s);
-    let removed = 0;
+    const gone: LineageRecord[] = [];
     const keep: LineageRecord[] = [];
     for (const rec of s.lineage) {
-      if (removed < excess && rec.deathTick !== -1 && !spared.has(rec.id)) {
+      if (gone.length < excess && rec.deathTick !== -1) {
         this.lineageById.delete(rec.id);
-        removed++;
+        gone.push(rec);
       } else keep.push(rec);
     }
+    rememberFamilies(s, gone);
     s.lineage = keep;
   }
 
