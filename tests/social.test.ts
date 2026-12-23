@@ -222,6 +222,7 @@ describe('combat', () => {
     sim.spatial.rebuild(sim.state.agents);
     const deaths0 = sim.state.stats.counters.deathsByCause.combat;
     const before = totalFood(att, def);
+    const stamina = att.energy;
     attack(sim, att, def);
     expect(def.alive).toBe(false);
     expect(def.deathCause).toBe('combat');
@@ -234,7 +235,7 @@ describe('combat', () => {
     expect(totalFood(att, def)).toBeGreaterThan(before + 1);
     expect(totalFood(att, def)).toBeLessThanOrEqual(before + body + 1e-6);
     expect(att.food).toBeLessThanOrEqual(att.traits.maxFood);
-    expect(att.energy).toBeCloseTo(1 - SOCIAL_TUNING.blowEnergy, 6);
+    expect(att.energy).toBeCloseTo(stamina - SOCIAL_TUNING.blowEnergy, 6);
     expect(att.history.some((h) => h.text.includes(def.name))).toBe(true);
   });
 
