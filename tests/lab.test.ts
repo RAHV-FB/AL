@@ -5,7 +5,7 @@ import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { GENES } from '../src/sim/types';
 import type { GeneName, InterventionRecord } from '../src/sim/types';
-import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneReading, geneRows, geneText, labCsv, labSeeds, labVerdict, median, pointsOf, signChance, steered } from '../src/ui/lab-data';
+import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneReading, geneRest, geneRows, geneText, labCsv, labSeeds, labVerdict, median, pointsOf, signChance, steered } from '../src/ui/lab-data';
 import { LAB_EVERY, pointCollector } from '../src/ui/lab-run';
 
 const alive = OUTCOMES.find((o) => o.id === 'alive')!;
@@ -79,10 +79,10 @@ describe('repeated worlds', () => {
 
   it('places this world among the others when nothing was changed', () => {
     const others = [60, 80, 70, 0].map((p, i) => run('plain', i, [100, p]));
-    expect(labVerdict(others, alive, 75, 'day 4', true).text).toBe('This world had 75 creatures alive on day 4. 4 other worlds with the same start had 0 to 80, typically 65. So this world is nothing unusual. In 1 of them everyone had died.');
+    expect(labVerdict(others, alive, 75, 'day 4', true).text).toBe('This world had 75 creatures alive on day 4. 4 other islands with the same rules had 0 to 80, typically 65. So this world is nothing unusual. In 1 of them everyone had died.');
     expect(labVerdict(others, alive, 200, 'day 4', true).text).toContain('200 creatures alive on day 4, more than in any of the others.');
     // the world on screen is not that old yet
-    expect(labVerdict(others, alive, null, 'day 20', true).text).toBe('4 other worlds with the same start had 0 to 80, typically 65 creatures alive on day 20.');
+    expect(labVerdict(others, alive, null, 'day 20', true).text).toBe('4 other islands with the same rules had 0 to 80, typically 65 creatures alive on day 20.');
     expect(bandOf(others, alive)).toEqual({ ticks: [0, 150], mid: [100, 65], lo: [100, 0], hi: [100, 80] });
   });
 
@@ -93,6 +93,8 @@ describe('repeated worlds', () => {
     expect(all[0].plain).toMatchObject({ same: 10, of: 10, clear: true });
     expect(geneText(all[0], 'plain')).toBe('+6 in all 10');
     expect(geneText(all[1], 'plain')).toBe('\u22124 to +4');
+    // the table says what it leaves out
+    expect(geneRest(all)).toBe('The other 10 genes showed no clear change; their averages are under "Numbers (CSV)".');
     // 9 of 10 is clear for one number chosen before, but not for the best of eleven genes
     expect(geneRows(seeds(10).map((s) => run('plain', s, [100, 90], { speed: s ? 0.56 : 0.45, hue: drift(s) }))).map((r) => r.gene)).toEqual(['hue']);
     // steady but smaller than what chance does to the neutral gene: no finding

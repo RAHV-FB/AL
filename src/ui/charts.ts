@@ -66,11 +66,11 @@ export function readTheme(el: Element): ChartTheme {
   return {
     panel: v('--panel', '#1c1b18'),
     text: v('--text', '#e8e3d8'),
-    muted: v('--muted', '#aba596'),
+    muted: v('--muted', '#b8b2a3'),
     grid: v('--border', '#302e29'),
     axis: v('--border-2', '#3e3b34'),
     accent: v('--accent', '#8fb573'),
-    mark: v('--faint', '#938d7f'),
+    mark: v('--faint', '#a8a293'),
     mine: v('--ochre', '#d6a648'),
     font: fontOf(scale),
     scale,
@@ -115,14 +115,15 @@ export function niceStep(range: number, target: number): number {
   return step * mag;
 }
 
-/** Nice ticks covering [min,max]. With `extend`, the domain is widened to the outer ticks. */
-export function niceTicks(min: number, max: number, target = 4, extend = true): { min: number; max: number; ticks: number[] } {
+/** Nice ticks covering [min,max]. With `extend`, the domain is widened to the outer ticks. `whole`: no half creatures. */
+export function niceTicks(min: number, max: number, target = 4, extend = true, whole = false): { min: number; max: number; ticks: number[] } {
   if (!Number.isFinite(min) || !Number.isFinite(max)) {
     min = 0;
     max = 1;
   }
   if (max <= min) max = min + (Math.abs(min) > 0 ? Math.abs(min) * 0.1 : 1);
-  const step = niceStep(max - min, target);
+  const nice = niceStep(max - min, target);
+  const step = whole && nice < 5 ? Math.max(1, Math.ceil(nice)) : nice;
   const lo = extend ? Math.floor(min / step + 1e-9) * step : Math.ceil(min / step - 1e-9) * step;
   const hi = extend ? Math.ceil(max / step - 1e-9) * step : Math.floor(max / step + 1e-9) * step;
   const ticks: number[] = [];
@@ -597,6 +598,8 @@ export interface XYOptions extends BaseOptions {
   /** Horizontal reference lines (e.g. a population cap). */
   refLines?: { y: number; label: string }[];
   yTicks?: number;
+  /** It counts something: the y axis has whole numbers only. */
+  whole?: boolean;
   /** What the y axis measures, with its unit ("agents", "births per day"), written above the axis. */
   yLabel?: string;
   /** Custom x tick positions for [x0, x1] with about `target` ticks (default: nice numbers). */
@@ -792,7 +795,7 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
     const fixed = o.yMin !== undefined && o.yMax !== undefined;
     const u = this.u;
     const target = o.yTicks ?? Math.max(2, Math.min(5, Math.floor(h / (32 * u))));
-    const yt = niceTicks(lo, hi, target, !fixed);
+    const yt = niceTicks(lo, hi, target, !fixed, o.whole);
     const yFmt = o.yFormat ?? formatNum;
     let labelW = 0;
     for (const t of yt.ticks) labelW = Math.max(labelW, ctx.measureText(yFmt(t)).width);
@@ -823,7 +826,8 @@ abstract class XYChart<D extends { x: ArrayLike<number> }> extends CanvasChart<D
     }
     // x labels: both ends first (the first and the last day), then those between them that fit
     const xTarget = Math.max(3, Math.floor(f.w / (70 * u)));
-    const inside = (o.xTicks ? o.xTicks(f.x0, f.x1, xTarget) : niceTicks(f.x0, f.x1, xTarget, false).ticks).filter((t) => t >= f.x0 - 1e-9 && t <= f.x1 + 1e-9);
+    const end = xs[xs.length - 1]; // with a single value the axis names its moment, not a day still to come
+    const inside = (o.xTicks ? o.xTicks(f.x0, end, xTarget) : niceTicks(f.x0, end, xTarget, false).ticks).filter((t) => t >= f.x0 - 1e-9 && t <= end + 1e-9);
     const xFmt = o.xFormat ?? formatNum;
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
@@ -1331,7 +1335,7 @@ export class BarChart extends CanvasChart<BarData, BarOptions> {
     }
     // vertical
     const u = this.u;
-    const yt = niceTicks(0, max > 0 ? max : 1, Math.max(2, Math.min(4, Math.floor(h / (34 * u)))));
+    const yt = niceTicks(0, max > 0 ? max : 1, Math.max(2, Math.min(4, Math.floor(h / (34 * u)))), true, d.bars.every((b) => Number.isInteger(b.value)));
     let labelW = 0;
     for (const t of yt.ticks) labelW = Math.max(labelW, ctx.measureText(fmt(t)).width);
     const fx = Math.ceil(labelW) + 8 * u;

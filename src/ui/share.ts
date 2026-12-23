@@ -70,7 +70,7 @@ export async function copyRunLink(app: Pick<App, 'sim' | 'toaster'> & { save?: A
 const LISTED = 6;
 
 /** One change, to follow its time: "dropped a meteor in the west", "set plant regrowth to 0.6". */
-function sayChange(iv: Intervention, sim: Simulation): string {
+function sayChange(iv: Intervention, sim: Simulation, tick: number): string {
   if (iv.kind === 'spawn') return `added ${plural(iv.count, 'creature')}${iv.tribe === 'new' ? ` as a new tribe${iv.tribeName ? `, ${iv.tribeName}` : ''}` : ''}`;
   if (iv.kind === 'disaster') {
     const where = iv.radius > 0 ? ` in the ${placeName(sim, iv.x, iv.y)}` : ' on the whole map';
@@ -81,14 +81,14 @@ function sayChange(iv: Intervention, sim: Simulation): string {
     const said = all.slice(0, 3).map(([k, v]) => (typeof v === 'boolean' ? `switched ${settingName(k)} ${v ? 'on' : 'off'}` : `set ${settingName(k)} to ${settingValue(v)}`));
     return listOf(all.length > 3 ? [...said, `changed ${all.length - 3} more settings`] : said);
   }
-  const label = actionLabel(iv, sim);
+  const label = actionLabel(iv, sim, tick);
   return `${label.charAt(0).toLowerCase()}${label.slice(1)}`;
 }
 
 /** The changes in a link, one line each: "Day 1, 19:20: added 14 creatures". `sim`: the world it starts, for its clock and its map. */
 export function changeLines(recipe: RunRecipe, sim: Simulation): string[] {
   const made = changesMade(recipe.replay);
-  const lines = made.slice(0, made.length > LISTED + 1 ? LISTED : made.length).map((x) => `${clockOfTick(sim, x.tick)}: ${sayChange(x.intervention, sim)}`);
+  const lines = made.slice(0, made.length > LISTED + 1 ? LISTED : made.length).map((x) => `${clockOfTick(sim, x.tick)}: ${sayChange(x.intervention, sim, x.tick)}`);
   const more = made.length - lines.length;
   if (more > 0) lines.push(`and ${fmtInt(more)} more until ${clockOfTick(sim, made[made.length - 1].tick).replace(/^Day/, 'day').split(',')[0]}`);
   return lines;

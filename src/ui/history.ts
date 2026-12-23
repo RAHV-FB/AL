@@ -5,8 +5,10 @@
 // with everything the user did at the same ticks (Route, Trip), and it is the same world again to the last bit.
 // No DOM in here, so it is tested in Node.
 import { PARAM_SPECS } from '../sim/config';
-import { TERRAIN_INFO } from '../sim/constants';
+import { careAt, careDone, landDone } from '../sim/deeds';
 import { DISASTER_INFO } from '../sim/disasters';
+import { kindnesses } from '../sim/interventions';
+import { cap } from '../sim/logtext';
 import { simFromClone } from '../sim/persistence';
 import type { Simulation } from '../sim/simulation';
 import type { Intervention, InterventionRecord, SimState } from '../sim/types';
@@ -34,30 +36,45 @@ export interface RestorePoint {
   readonly watched: number;
 }
 
-/** An exact, independent copy of a simulation's state (between ticks); simFromClone() makes it run again. */
-export function copyState(sim: Simulation): SimState {
-  // the live generators are the truth: state only holds their last snapshot (see Simulation.step)
-  sim.state.rngState = sim.rng.getState();
-  sim.state.disasterRngState = sim.disasterRng.getState();
-  // the stories of the dead and the records set aside never change again: all points share them, instead of
-  // holding up to 1,500 stories each
-  const { lineage, remembered } = sim.state;
-  const stories = lineage.map((l) => l.story);
-  for (const l of lineage) l.story = undefined;
-  sim.state.remembered = undefined;
-  try {
-    const copy = structuredClone(sim.state);
-    copy.lineage.forEach((l, i) => (l.story = stories[i]));
-    copy.remembered = remembered;
-    return copy;
-  } finally {
-    lineage.forEach((l, i) => (l.story = stories[i]));
-    sim.state.remembered = remembered;
+/**
+ * An independent copy of plain data: what structuredClone gives, in a third of its time (a spread takes over the
+ * shape of an object as it is). It is made before every action, and a crowded world is a few megabytes.
+ * What `v` holds under the name `share` is not copied but shared.
+ */
+function copyPlain<T>(v: T, share?: string): T {
+  if (typeof v !== 'object' || v === null) return v;
+  if (ArrayBuffer.isView(v)) return (v as unknown as Uint8Array).slice() as unknown as T;
+  if (Array.isArray(v)) {
+    const list: unknown[] = v.slice();
+    for (let i = 0; i < list.length; i++) if (typeof list[i] === 'object') list[i] = copyPlain(list[i]);
+    return list as T;
   }
+  const o = { ...v } as Record<string, unknown>;
+  for (const k in o) if (typeof o[k] === 'object' && k !== share) o[k] = copyPlain(o[k]);
+  return o as T;
 }
 
-/** What an intervention does, in a few plain words, for "Undo: …" and the go-back list. */
-export function actionLabel(iv: Intervention, sim: Simulation): string {
+/** An exact, independent copy of a simulation's state (between ticks); simFromClone() makes it run again. */
+export function copyState(sim: Simulation): SimState {
+  const { state } = sim;
+  // the live generators are the truth: state only holds their last snapshot (see Simulation.step)
+  state.rngState = sim.rng.getState();
+  state.disasterRngState = sim.disasterRng.getState();
+  // What never changes again is shared by all points, instead of being held by each: the stories of the dead, the
+  // records set aside, and every statistics sample but the newest (taking the next one still changes that).
+  const { lineage, stats } = state;
+  const { samples } = stats;
+  const copy = copyPlain<SimState>({ ...state, lineage: [], stats: { ...stats, samples: samples.slice(-1) } }, 'remembered');
+  copy.lineage = lineage.map((l) => copyPlain(l, 'story'));
+  copy.stats.samples = [...samples.slice(0, -1), ...copy.stats.samples];
+  return copy;
+}
+
+/**
+ * What an intervention does, in a few plain words, for "Undo: …" and the go-back list. `tick`: when it was done;
+ * without one it is about to be done now.
+ */
+export function actionLabel(iv: Intervention, sim: Simulation, tick?: number): string {
   switch (iv.kind) {
     case 'spawn':
       return iv.count === 1 ? 'Added a creature' : 'Added creatures';
@@ -65,18 +82,20 @@ export function actionLabel(iv: Intervention, sim: Simulation): string {
       return 'Removed creatures';
     case 'killAgent':
       return `Killed ${sim.getAgent(iv.id)?.name ?? 'a creature'}`;
-    case 'boostAgent':
-      return `Healed ${sim.getAgent(iv.id)?.name ?? 'a creature'}`;
+    case 'boostAgent': {
+      const a = sim.getAgent(iv.id);
+      const name = a?.name ?? sim.lineageById.get(iv.id)?.name;
+      if (!name) return 'Fed and healed a creature'; // as the tool is called
+      return cap(careDone(tick !== undefined ? careAt(sim.state, iv.id, tick) : a ? [...kindnesses(a), a.infection > 0 ? 'cured' : ''].join(' ') : '', name));
+    }
     case 'addFood':
       return 'Added food';
     case 'removeFood':
       return 'Removed food';
     case 'fertilize':
       return iv.amount < 0 ? 'Drained the soil' : 'Enriched the soil';
-    case 'paintTerrain': {
-      const t = TERRAIN_INFO[iv.terrain];
-      return t ? `Painted ${t.name.toLowerCase()}` : 'Painted the land';
-    }
+    case 'paintTerrain':
+      return cap(landDone(iv.terrain));
     case 'disaster':
       return DISASTER_INFO[iv.disaster]?.label ?? 'Disaster';
     case 'setConfig': {
@@ -87,8 +106,21 @@ export function actionLabel(iv: Intervention, sim: Simulation): string {
   }
 }
 
-/** Such a label inside a sentence: "Undone: killed Bein". Only its first letter changes, never a name. */
+/** Such a label inside a sentence: "Undone: added food". Only its first letter changes, never a name. */
 export const inSentence = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
+
+/**
+ * What Undo brought back, counted on the world it leads to: "all 14 are alive again", "Bein is alive again". Where
+ * the action (`label`) had cost no lives, what was taken back: "added food".
+ */
+export function undoneWords(left: Simulation, back: Simulation, label: string): string {
+  const dead = back.state.agents.filter((a) => {
+    const r = a.alive && left.lineageById.get(a.id);
+    return r && r.deathTick === back.tick && (r.deathCause === 'disaster' || r.deathCause === 'smitten' || r.deathCause === 'removed');
+  });
+  if (!dead.length) return inSentence(label);
+  return dead.length === 1 ? `${dead[0].name} is alive again` : `all ${dead.length.toLocaleString('en-US')} are alive again`;
+}
 
 /**
  * Interventions with the same key belong to one action and share one restore point: every stamp of a brush

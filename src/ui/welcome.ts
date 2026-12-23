@@ -176,6 +176,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('class', 'wl-mark');
   svg.setAttribute('aria-hidden', 'true');
+  svg.style.display = 'none'; // (a line of no length still shows its round ends: a dot in the corner of the map)
   const pair = (tag: 'circle' | 'line'): SVGElement[] =>
     ['wl-halo', 'wl-dash'].map((cls) => {
       const e = document.createElementNS(SVG, tag);
@@ -645,7 +646,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     },
 
     frame(now) {
-      if (!isOpen || app.startOpen) return;
+      if (!isOpen || app.startOpen) return void (svg.style.display === 'none' || (svg.style.display = 'none'));
       if (app.view.selectedId !== lastSelected) {
         lastSelected = app.view.selectedId;
         if (lastSelected !== NONE) meet(lastSelected);
@@ -658,8 +659,12 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         // whom the step is about has died, or needs no help any more: find somebody else
         if ((step === 'meet' && !app.sim.getAgent(aim.id)) || (step === 'help' && !needText(app.sim, aim as Needy))) {
           const id = step;
-          letGo();
-          choose(id);
+          // on a small screen that would close the panel or the map key: not one that was opened since, to be read
+          if (mediaMatches(COMPACT_QUERY) && (app.el.sideBtn.classList.contains('on') || host.mapKey.isOpen)) cancel();
+          else {
+            letGo();
+            choose(id);
+          }
         }
         paint(now);
         makeWay();

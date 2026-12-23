@@ -364,6 +364,21 @@ export function tellEnds(sim: Simulation, gone: Ended[]): void {
   }
 }
 
+/** " Your meteor killed 75 of them at once.": when one blow took (at least `last` of) a tribe, not only the last ones its books remember. */
+function blowText(sim: Simulation, t: Tribe, last: number): string {
+  let tick = -1;
+  let n = 0;
+  for (const l of sim.state.lineage) {
+    if (l.tribeId !== t.id || l.deathCause !== 'disaster' || l.deathTick < tick) continue;
+    if (l.deathTick > tick) n = 0;
+    tick = l.deathTick;
+    n++;
+  }
+  if (n < Math.max(2, last)) return '';
+  const d = sim.state.disasters.find((o) => o.kind === 'meteor' && o.startTick === tick);
+  return ` ${d ? (d.origin === 'user' ? 'Your meteor' : 'A meteor') : 'A disaster'} killed ${n} of them at once.`;
+}
+
 /**
  * How the last members of a tribe were lost, who killed them, how large it had been, and that its wars are over.
  * "Died out" only when its members died; otherwise it broke up. `cause` is set when they all died of one thing and
@@ -385,7 +400,9 @@ function endText(sim: Simulation, { t, enemies }: Ended): { text: string; tribes
     const byOne = cause === 'combat' && killer !== undefined && killer.n > 1;
     // what they died of: said of the latest losses, because in earlier days most of any tribe dies of old age
     let why = '';
-    if (cause && total === 1) why = ` The last member ${CAUSE_WORDS[cause].one}.`;
+    const blow = cause === 'disaster' ? blowText(sim, t, causeN) : '';
+    if (blow) why = blow;
+    else if (cause && total === 1) why = ` The last member ${CAUSE_WORDS[cause].one}.`;
     else if (cause && causeN === total) why = ` ${total === 2 ? 'Both of their last' : `All of their last ${total}`} members ${diedOf(cause)}.`;
     else if (cause && causeN > 1) why = ` ${causeN} of their last ${total} members ${diedOf(cause)}.`;
     if (byOne) why += ` ${cap(name(killer))} killed ${killer.n} of them in all.`;
@@ -395,10 +412,10 @@ function endText(sim: Simulation, { t, enemies }: Ended): { text: string; tribes
     else if (left > died) text = `have broken up ${after}: ${left} of their last ${total} members left them.`;
     else {
       text = `have died out ${after}.${why}`;
-      if (causeN === total && total > 1 && !byOne && !enemies.length) same = cause;
+      if (causeN === total && total > 1 && !byOne && !blow && !enemies.length) same = cause;
     }
   }
-  text += ` They were ${t.peakMembers} at their peak.`;
+  if (t.peakMembers > 1) text += ` They were ${t.peakMembers} at their peak.`;
   if (enemies.length) {
     const names = enemies.slice(0, 3).map(name);
     if (enemies.length > 3) names.push(`${enemies.length - 3} others`);
