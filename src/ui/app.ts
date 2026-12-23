@@ -15,7 +15,7 @@ import { ageDays } from '../sim/logtext';
 import { GENE_WORDS } from '../sim/words';
 import { GENES, NONE, type GeneName, type TribeId } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
-import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
+import { clockOfTick, createAnalyticsPanel, dayOfTick, plainText, seasonOfDay, tribeColor, type AnalyticsPanel } from './analytics';
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
 import { createInspector, describeAction, nowLines, type Inspector, type InspectorHandlers } from './inspector';
 import type { NameOpener } from './namelinks';
@@ -32,7 +32,7 @@ import { buildSettings, type SettingsDrawer } from './settings';
 import { buildStartScreen, defaultDisasterRateOf, defaultSeedOf, parseSeed, SEED_RULE, type StartScreen } from './start';
 import { BackButton } from './backbutton';
 import { askConfirm, cancelConfirm, confirmOpen } from './confirm';
-import { closeOnLeave, DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, scrollByKey, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
+import { closeOnLeave, DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, restFocus, rovingIndex, scrollByKey, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
 import { buildMapKey, helpGestures, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSentence, undoneWords, type RestorePoint } from './history';
 import type { ChartMark } from './marks';
@@ -211,6 +211,8 @@ export class App {
   /** Focus bookkeeping for the Help dialog and the start screen (focus in on open, back on close). */
   private readonly helpFocus = new DialogFocus();
   private readonly startFocus = new DialogFocus();
+  private readonly speedFocus = new DialogFocus();
+  private readonly backFocus = new DialogFocus();
   private readonly mapKey = buildMapKey(() => this.showHelp(true));
   /** Short messages for screen readers. */
   private readonly speaker: Speaker;
@@ -377,7 +379,7 @@ export class App {
   private lastKept = 0;
   private keeping: Promise<boolean> = Promise.resolve(true);
   /** The run that the current one replaced (null: nothing was left behind): its slot, and the world itself, since not every browser keeps worlds. */
-  private leftRun: { id: string; world: () => Simulation } | null = null;
+  private leftRun: { id: string; about: string; world: () => Simulation } | null = null;
   /** One waiting notice about a simulation event (newest wins). */
   private pendingEvent: { ev: SimEvent; at: number } | null = null;
   private lastEventToast = -Infinity;
@@ -824,7 +826,7 @@ export class App {
     if (!this.hasRun || (this.sim.tick === 0 && !touched(this.sim.state)) || (await this.keepNow())) return true;
     const choice = await askConfirm({
       title: question,
-      message: `This replaces your current world (${this.scenario.name}, day ${fmtInt(Math.floor(this.sim.state.env.day) + 1)}). Anything you have not saved is lost.`,
+      message: `This replaces your current world (${this.scenario.name}, day ${fmtInt(dayOfTick(this.sim, this.sim.tick))}). Anything you have not saved is lost.`,
       ok: okLabel,
       alt: 'Save mine first',
       cancel: 'Keep my world',
@@ -1095,7 +1097,7 @@ export class App {
     this.root.classList.add('start-open');
     const seed = this.sim.config.seed;
     // a loaded world from an experiment this version does not have: nothing in the list matches it
-    this.start.show(this.unknownScenario ? SCENARIOS[0] : this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun ? `${this.scenario.name}, day ${fmtInt(Math.floor(this.sim.state.env.day) + 1)}, ${this.sim.population ? plural(this.sim.population, 'creature') : 'nobody left'}` : '', this.hasRun ? this.sim.config.disasterRate : undefined);
+    this.start.show(this.unknownScenario ? SCENARIOS[0] : this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun ? `${this.scenario.name}, day ${fmtInt(dayOfTick(this.sim, this.sim.tick))}, ${this.sim.population ? plural(this.sim.population, 'creature') : 'nobody left'}` : '', this.hasRun ? this.sim.config.disasterRate : undefined);
     this.keepNow();
     void this.refreshKept();
     this.canvas.tabIndex = -1; // the map behind the start screen is not part of the dialog
@@ -1336,7 +1338,9 @@ export class App {
         void this.keepNow();
         const was = this.sim;
         const { end } = this.history; // an earlier moment is on screen: the run goes on to its end
-        if (end || this.keptTick !== -1) this.leftRun = { id: this.runId, world: () => (end ? simFromClone(end.state) : was) };
+        const left = end ?? was;
+        const many = left.population ? ` with ${plural(left.population, 'creature')}` : ', when nobody was left';
+        if (end || this.keptTick !== -1) this.leftRun = { id: this.runId, about: `You left ${this.scenario.name} on day ${fmtInt(dayOfTick(was, left.tick))}${many}.`, world: () => (end ? simFromClone(end.state) : was) };
       }
       this.history.start(sim);
       this.speaker.clear();
@@ -1481,7 +1485,7 @@ export class App {
       this.loadRefused(file, err);
       return;
     }
-    const savedDay = Math.floor(sim.state.env.day) + 1;
+    const savedDay = dayOfTick(sim, sim.tick);
     if (!(await this.confirmReplace(`Load ${file.name} (day ${fmtInt(savedDay)}, ${plural(sim.state.agents.length, 'creature')})?`, 'Load it'))) {
       this.confirm('Nothing was loaded. Your world goes on.');
       return;
@@ -1771,7 +1775,7 @@ export class App {
     if (this.text.undo === label) return;
     this.text.undo = label;
     const b = this.el.undo as HTMLButtonElement;
-    if (!p && document.activeElement === b) this.el.backBtn.focus(); // its neighbor, before it switches off
+    if (!p && document.activeElement === b) restFocus(this.el.backBtn); // its neighbor, before it switches off
     b.disabled = !p;
     b.dataset.tip = label;
     b.setAttribute('aria-label', p ? `Undo: ${inSentence(p.label)}` : 'Undo');
@@ -1787,10 +1791,10 @@ export class App {
     if (this.trip) this.updateTransport(); // the way goes on: with the panel closed the label on the map shows it
     this.el.backBtn.setAttribute('aria-expanded', String(show));
     this.el.backBtn.classList.toggle('on', show);
-    if (show && !usingPointer()) {
-      this.timePanel.first.focus();
-      if (m.classList.contains('no-line')) this.speaker.say(m.querySelector('.back-note')?.textContent ?? '', 'back'); // nothing to go back to yet
-    } else if (!show && m.contains(document.activeElement)) this.el.backBtn.focus();
+    if (show) {
+      this.backFocus.opened(this.timePanel.first, this.el.backBtn);
+      if (!usingPointer() && m.classList.contains('no-line')) this.speaker.say(m.querySelector('.back-note')?.textContent ?? '', 'back'); // nothing to go back to yet
+    } else this.backFocus.menuClosed(m);
   }
 
   /**
@@ -1817,7 +1821,7 @@ export class App {
       name: this.scenario.name,
       seed: sim.config.seed,
       tick: sim.tick,
-      day: Math.floor(s.env.day) + 1,
+      day: dayOfTick(sim, sim.tick),
       creatures,
       tribes: s.tribes.filter((t) => t.extinctTick === -1).length,
       // behind the start screen the camera shows the preview: the run's own view waits in resumeState
@@ -1829,7 +1833,7 @@ export class App {
   /** A "Back to my world" button for the notice about a world that just replaced it (none: there was no run worth keeping). */
   private backToLeftRun(): ToastOpts['action'] {
     const left = this.leftRun;
-    return left ? { label: 'Back to my world', run: () => void this.continueKept(left.id, left.world) } : undefined;
+    return left ? { label: 'Back to my world', about: left.about, run: () => void this.continueKept(left.id, left.world) } : undefined;
   }
 
   /** The other button of that notice: read what happened in the run that was left. */
@@ -1885,7 +1889,7 @@ export class App {
       this.camera.x = meta.view.x;
       this.camera.y = meta.view.y;
     }
-    this.sayOpened(`Welcome back: ${this.scenario.name}, day ${fmtInt(Math.floor(sim.state.env.day) + 1)}, ${plural(sim.state.agents.length, 'creature')}.`, read, 3200, twice ? 'It is open in another tab too: both go on, and each is kept.' : '');
+    this.sayOpened(`Welcome back: ${this.scenario.name}, day ${fmtInt(dayOfTick(sim, sim.tick))}, ${plural(sim.state.agents.length, 'creature')}.`, read, 3200, twice ? 'It is open in another tab too: both go on, and each is kept.' : '');
   }
 
   // ============================================================== notices
@@ -2391,8 +2395,8 @@ export class App {
     m.classList.toggle('show', show);
     this.el.toDaySub.textContent = this.stopDay ? `set: day ${fmtInt(this.stopDay)}` : 'choose it';
     this.el.speedLabel.setAttribute('aria-expanded', String(show));
-    if (show && !usingPointer()) m.querySelector<HTMLElement>('.menu-item.on')?.focus();
-    else if (!show && m.contains(document.activeElement)) this.el.speedLabel.focus();
+    if (show) this.speedFocus.opened(m.querySelector<HTMLElement>('.menu-item.on'), this.el.speedLabel);
+    else this.speedFocus.menuClosed(m);
   }
 
   private updateTransport(): void {
@@ -3449,7 +3453,7 @@ export class App {
     const modal = this.helpOpen ? (this.el.help.firstElementChild as HTMLElement) : this.startOpen ? this.start.el : null;
     if (modal && trapTab(e, modal)) return;
     // Space and Enter on a control with keyboard focus activate that control, not a global shortcut
-    if ((e.key === ' ' || e.key === 'Enter') && !e.ctrlKey && !e.metaKey && ownsActivationKeys(t)) {
+    if ((e.key === ' ' || e.key === 'Enter') && !e.ctrlKey && !e.metaKey && ownsActivationKeys(t, e.key)) {
       if (e.repeat) e.preventDefault(); // one press, one click, however long the key is held
       return;
     }
@@ -4560,9 +4564,11 @@ export class App {
   private updateTopbar(now: number): void {
     const sim = this.sim;
     const env = sim.state.env;
-    const season = sim.config.seasons ? `, ${(SEASON_NAMES[env.season] ?? '').toLowerCase()}` : '';
+    // the date of the moment the world stands at, as the log dates what is done now (env is that of the tick before)
+    const day = dayOfTick(sim, sim.tick);
+    const { season, year } = seasonOfDay(sim, day);
     // in parts: where the bar is short of room the year makes way first, then the season
-    const clock = [`Day ${fmtInt(Math.floor(env.day) + 1)}`, season, `, year ${env.year + 1}`];
+    const clock = [`Day ${fmtInt(day)}`, sim.config.seasons ? `, ${(SEASON_NAMES[season] ?? '').toLowerCase()}` : '', `, year ${year}`];
     if (this.text.clock !== clock.join('')) {
       this.text.clock = clock.join('');
       this.el.clock.replaceChildren(...clock.filter(Boolean).map((t) => h('span', null, t)));

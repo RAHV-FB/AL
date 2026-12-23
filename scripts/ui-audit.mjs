@@ -5298,7 +5298,7 @@ try {
       await setTab('Overview');
       await page.locator('.twin-go', { hasText: 'Compare with my world as it was' }).waitFor({ timeout: 15_000 });
       await clockBtn.click();
-      await page.locator('.back-menu.show .menu-item', { hasText: 'Back to my world' }).click();
+      await page.locator('.back-menu.show .menu-item', { hasText: /^Back to Garden of Eden, day 2, \d\d:\d\d/ }).click();
       await frames(3);
       const end = await look();
       assert(end.tick === 1000 && end.hash === want.end, `returned to tick ${end.tick}`);

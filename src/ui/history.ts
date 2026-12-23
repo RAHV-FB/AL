@@ -22,7 +22,7 @@ export interface RestorePoint {
    * is not a loss either.
    */
   readonly kind: 'action' | 'day' | 'moment' | 'left';
-  /** What the user did just after an 'action' point ("Meteor", "Added food"); empty for the others. */
+  /** What the user did just after an 'action' point ("Meteor", "Added food"), or last in a run that was left ('left'); empty for the others. */
   readonly label: string;
   readonly tick: number;
   readonly population: number;
@@ -120,6 +120,13 @@ export function undoneWords(left: Simulation, back: Simulation, label: string): 
   });
   if (!dead.length) return inSentence(label);
   return dead.length === 1 ? `${dead[0].name} is alive again` : `all ${dead.length.toLocaleString('en-US')} are alive again`;
+}
+
+/** What the user did last in a run: by that two runs that were left are told apart. */
+function lastDeed(pts: readonly RestorePoint[]): string {
+  let last = '';
+  for (const p of pts) if (p.kind === 'action') last = p.label;
+  return last;
 }
 
 /**
@@ -472,7 +479,7 @@ export class History {
   arrive(trip: Trip, leaving: Simulation): Simulation {
     const { route, sim } = trip;
     leaving.applyPending(); // what the user did just now belongs to the run being left
-    this.run.end ??= this.make('left', '', leaving);
+    this.run.end ??= this.make('left', lastDeed(this.run.pts), leaving);
     setReplay(sim, route.later);
     this.repeats = true;
     this.show(sim);
@@ -503,7 +510,7 @@ export class History {
     if (!r.end) {
       if (!r.acted && sim.tick - r.since < sim.config.dayLength / 2) return;
       sim.applyPending();
-      r.end = this.make('left', '', sim);
+      r.end = this.make('left', lastDeed(r.pts), sim);
     }
     this.others.unshift(r);
   }
