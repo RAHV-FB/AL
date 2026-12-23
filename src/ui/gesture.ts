@@ -9,7 +9,7 @@ export const TOUCH_REACH = 24;
 export const TOUCH_SLOP = 10;
 export const MOUSE_SLOP = 4;
 /** A brush under a finger waits this long (ms) before it paints: a second finger makes it a pinch. */
-export const BRUSH_WAIT_MS = 150;
+export const BRUSH_WAIT_MS = 200;
 /** A touch screen sends the click of a tap within this time (ms) after the lift; a long press may bring none. */
 export const CLICK_WAIT_MS = 120;
 /** Fingers that land on a button this long (ms) before or after the other one are not a pinch (a thumb holding a tablet). */

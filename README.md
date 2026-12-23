@@ -65,7 +65,7 @@ Everything works from the keyboard. Choosing a tool with its number key (or its 
 
 | Input | Action |
 | --- | --- |
-| Wheel | Zoom in or out at the cursor (`Alt`+wheel changes the brush size) |
+| Wheel, or a pinch on a trackpad | Zoom in or out at the cursor (`Alt`+wheel changes the brush size) |
 | Left-drag | Move the map with Inspect, Add creatures, Disaster and Heal or kill; paint with Remove creatures, Add food, Remove food, Fertilize and Paint terrain |
 | Right-drag or middle-drag | Move the map, with any tool |
 | Click (Inspect) | Select the creature under the pointer (within 12 pixels of its dot, at any zoom) and show it in the Creature tab; click the same spot again for the next creature there |
@@ -77,7 +77,9 @@ Everything works from the keyboard. Choosing a tool with its number key (or its 
 
 ### Touch
 
-On a phone or tablet, tap does what a click does and one finger drags the map. Pinch with two fingers to zoom; a second finger cancels the first finger's tap or brush stroke. To kill a creature without a `Shift` key, select it and press Kill in the Creature tab. Hints and tool descriptions say "tap" and "pinch" on touch screens, and buttons, tools and option controls are at least 44 px tall.
+On a phone or tablet, tap does what a click does and one finger drags the map, which glides on for a moment after a quick swipe (not with the system's reduce-motion setting). A tap picks a creature within 24 pixels of its dot, and a double-tap follows it up close. Right after a tap, presses on whatever has just come up under the finger do nothing.
+
+Pinch with two fingers to zoom. They may land on the buttons around the map too, and when one of them lifts the other drags the map on. A second finger cancels the first one's tap, and a painting tool waits a fifth of a second for it before it starts under a finger that holds still. In the side panel, Settings and Help a pinch zooms the page for reading, and a finger that only scrolls past a slider leaves its value alone. To kill a creature without a `Shift` key, select it and press Kill in the Creature tab. Hints and tool descriptions say "tap" and "pinch" on touch screens, and buttons, tools and option controls are at least 44 px tall.
 
 ### Tools
 

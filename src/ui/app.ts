@@ -1943,10 +1943,11 @@ export class App {
     const el = e.target as Element;
     if (el === this.canvas || !e.detail) return; // detail 0: a key pressed the control
     const { guarded, second, mouse, acted } = this.press;
-    if (!guarded && !acted) return;
+    // a finger put down on the map keeps its tap there: browsers move the click to a button close by
+    if (!guarded && !acted && !this.tap) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (!guarded) return; // the click of a tap that has acted on the map already
+    if (!guarded) return this.runTap(); // (does nothing when the tap has acted already)
     const p = this.local(e);
     if (second) {
       if (!mouse) this.doubleTap(p.x, p.y);
@@ -2130,8 +2131,8 @@ export class App {
   // ---- fingers
   /**
    * Fingers on the map, its buttons and the top bar. A second one turns the gesture into a pinch, wherever they
-   * landed: the first finger's tap, pan or brush stroke is dropped and the two zoom and pan the map. When one
-   * lifts, the other moves the map on.
+   * landed: the first finger's tap, pan or brush stroke is dropped and the two zoom and pan the map (only zoom
+   * it while the camera follows a creature). When one lifts, the other moves the map on.
    */
   private onFinger(e: PointerEvent): void {
     if (e.pointerType !== 'touch') return;
@@ -2145,8 +2146,12 @@ export class App {
         if (e.pointerId === a || e.pointerId === b) {
           const other = this.touches.get(e.pointerId === a ? b : a)!;
           const st = pinchStep(f, other, p, other);
-          this.camera.panBy(st.dx, st.dy);
-          this.camera.zoomAt(st.cx, st.cy, st.factor, false);
+          const cam = this.camera;
+          if (this.followId !== -1) cam.zoomAt(cam.viewW / 2, cam.viewH / 2, st.factor, false); // the camera stays with the creature it follows
+          else {
+            cam.panBy(st.dx, st.dy);
+            cam.zoomAt(st.cx, st.cy, st.factor, false);
+          }
         }
       }
       f.x = p.x;
@@ -2157,6 +2162,7 @@ export class App {
     if (!this.pinching || this.touches.size > 1) return;
     this.pinching = false;
     this.noFlickUntil = e.timeStamp + 150;
+    if (this.followId !== -1) return;
     for (const [id, q] of this.touches) this.drag = { kind: 'pan', id, button: 0, sx: q.x, sy: q.y, lx: q.x, ly: q.y, moved: true, tool: this.tool.id, finger: true, second: false };
     this.updateCursor();
   }
@@ -2180,15 +2186,14 @@ export class App {
     if (this.touches.size < 2 || [...this.touches.values()].every((f) => f.side)) return;
     // a page zoomed for reading: the browser's own pinch brings it back
     if (this.pageZoomed) return this.dropDrag();
+    if (!this.pinching) {
+      this.pinching = true;
+      this.dropDrag();
+      this.flight = null;
+      this.glide.stop();
+      this.pointer.inside = false;
+    }
     for (const id of this.touches.keys()) this.capture(id);
-    if (this.pinching) return;
-    this.pinching = true;
-    this.dropDrag();
-    for (const id of this.touches.keys()) this.capture(id);
-    this.stopFollow();
-    this.flight = null;
-    this.glide.stop();
-    this.pointer.inside = false;
   }
 
   /** Zoom around the pointer; from the top bar, around the nearest point of the map. */
