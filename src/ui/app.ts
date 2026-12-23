@@ -10,6 +10,7 @@ import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer
 import type { Camera } from '../render/camera';
 import { DETAIL_ZOOM } from '../render/agents';
 import { geneLayerIndex, isColorMarker } from '../render/geneLayer';
+import { ageDays } from '../sim/logtext';
 import { GENE_WORDS } from '../sim/words';
 import { GENES, NONE, type GeneName, type TribeId } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
@@ -19,7 +20,7 @@ import { createInspector, describeAction, type Inspector, type InspectorHandlers
 import type { NameOpener } from './namelinks';
 import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
-import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
+import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
 import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type TapAt } from './gesture';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
@@ -1435,14 +1436,16 @@ export class App {
       return;
     }
     const mark = this.tripMark;
-    this.travel({ tick: trip.route.tick, kind: 'moment' }, this.history.arrive(trip, this.sim));
+    const there = this.history.arrive(trip, this.sim);
+    const { end } = this.history;
+    if (end) carryGoal(end, there, true); // nobody judged a goal on the way: the run it was decided in knows
+    this.travel({ tick: trip.route.tick, kind: 'moment' }, there);
     this.setPaused(true); // the moment chosen, not one a little later
     if (mark) {
       this.toWatch = mark;
       if (SPEEDS[this.speedIdx] > 2 || SPEEDS[this.speedIdx] === 0) this.setSpeed(2);
       if (mark.x !== undefined && mark.y !== undefined) this.flyTo(mark.x, mark.y, true);
     }
-    const end = this.history.end;
     if (!end) return;
     // the "Paused" label says what is possible now; to look for a moment, the panel stays, unless it hides the map
     this.stopped = { text: againText(this.sim, end, mark, true), go: { label: 'Back to my run', run: () => this.goBackTo(end.id) } };
@@ -1887,7 +1890,7 @@ export class App {
         }
         if (!a && !this.missHinted) {
           this.missHinted = true;
-          this.confirm(this.camera.zoom < 2 ? 'No creature here. Try zooming in (scroll or +) to make them bigger.' : 'No creature here. Click right on a dot.', { timeout: 3200 });
+          this.confirm(this.camera.zoom < 2 ? `No creature here. Try zooming in (${isCoarsePointer() ? 'pinch' : 'scroll'} or +) to make them bigger.` : forPointer('No creature here. Click right on a dot.'), { timeout: 3200 });
         }
         this.select(a ? a.id : -1, true);
         break;
@@ -1918,7 +1921,7 @@ export class App {
       case 'bless': {
         const a = this.agentAtClick(sx, sy, false, reach);
         if (!a) {
-          if (!this.welcome.missed()) this.confirm('Click a creature to heal it, or Shift-click it to kill it.', { timeout: 2500 });
+          if (!this.welcome.missed()) this.confirm(isCoarsePointer() ? 'Tap a creature to heal it.' : 'Click a creature to heal it, or Shift-click it to kill it.', { timeout: 2500 });
           return;
         }
         const at = this.renderer.motion.sync(sim);
@@ -2127,7 +2130,7 @@ export class App {
     this.simError = true;
     this.running = false;
     this.updateTransport();
-    this.toaster.show(`${sentence(errMsg(err))} The run is paused: press play to try again, or restart.`, { kind: 'error', title: 'Simulation error.', timeout: 12000 });
+    this.toaster.show(`${sentence(errMsg(err))} The run is paused: press play to try again, or restart.`, { kind: 'error', title: 'Something went wrong in this world.', timeout: 12000 });
   }
 
   // ============================================================== selection & camera
@@ -3615,7 +3618,7 @@ export class App {
       if (!this.renderErrLogged) {
         this.renderErrLogged = true;
         console.error(err);
-        this.toaster.show(errMsg(err), { kind: 'error', title: 'Drawing error.' });
+        this.toaster.show(errMsg(err), { kind: 'error', title: 'The map could not be drawn.' });
       }
     }
   }
@@ -3723,8 +3726,7 @@ export class App {
     let build: (() => void) | null = null;
     if (a) {
       const tribe = sim.getTribe(a.tribeId);
-      const days = a.age / Math.max(1, sim.config.dayLength);
-      const age = days < 1 ? 'less than a day old' : `${days < 10 ? days.toFixed(1) : Math.round(days)} days old`;
+      const age = `${ageDays(a.age, sim.config.dayLength)} old`; // as in the Creature tab
       // the same sentence and thought text as the Agent tab
       const doing = describeAction(sim, a);
       const said = a.thought ? plainText(a.thought) : '';
@@ -3862,7 +3864,10 @@ export class App {
     const lost = !rect?.visible && !this.startOpen;
     this.el.zoom.classList.toggle('locate', lost);
     if (lost) this.where.update(this.camera, this.sim.worldW, this.sim.worldH);
-    this.extinct.update(this.sim, this.tool.id === 'inspect' && !this.startOpen);
+    // beside an open panel on a small screen there is no room for the card, and the Overview says the same
+    const cramped = mediaMatches(COMPACT_QUERY) && !this.root.classList.contains('no-side');
+    this.extinct.update(this.sim, this.tool.id === 'inspect' && !this.startOpen && !cramped);
+    this.stage.classList.toggle('shallow', upright && vh < 246); // no room for four buttons under those at the top (phone.css)
     const strip = upright ? this.bottomStack() : 0;
     this.view.insets!.bottom = strip;
     this.view.insets!.right = this.rightInset();

@@ -16,6 +16,7 @@
  */
 import type { Simulation } from './simulation';
 import { logLife } from './lifelog';
+import { ageDays } from './logtext';
 import { basalBurn, expressTraits, sanitizeGenome } from './genetics';
 import { plentyAt, temperatureAt, thirstAt } from './disasters';
 import { NONE, type Agent, type AgentId, type DeathCause, type TribeId } from './types';
@@ -162,8 +163,7 @@ function die(sim: Simulation, a: Agent, cause: DeathCause): void {
   const text =
     cause === 'old_age' ? 'Died of old age' : cause === 'starvation' ? 'Starved to death' : cause === 'disease' ? 'Died of illness' : cause === 'combat' ? 'Died of wounds' : 'Died';
   const day = sim.state.config.dayLength > 0 ? sim.state.config.dayLength : 600;
-  const days = Math.floor(a.age / day);
-  addHistory(sim, a, `${text}, ${days < 1 ? 'less than a day' : days === 1 ? '1 day' : `${days} days`} old`);
+  addHistory(sim, a, `${text}, ${ageDays(a.age, day)} old`);
   sim.killAgent(a, cause);
 }
 

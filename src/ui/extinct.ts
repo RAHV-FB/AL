@@ -36,6 +36,7 @@ export class ExtinctCard {
 
   private show(v: boolean): void {
     this.el.classList.toggle('show', v);
+    this.el.parentElement?.classList.toggle('all-dead', v);
   }
 
   /** `free`: no tool is in hand and nothing else needs the map. */
