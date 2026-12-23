@@ -2526,7 +2526,7 @@ try {
       const a = sim.state.agents.find((x) => x.children.some((c) => sim.getAgent(c))) || sim.state.agents.find((x) => x.relationships.some((r) => sim.getAgent(r.id)));
       return a && { id: a.id, name: a.name, x: a.x, y: a.y };
     });
-    await check('a selected agent: name, tribe, age, what it is doing, needs, why, genes', async () => {
+    await check('a selected agent: name, tribe, age, what it is doing, needs, life story and family; why and genes are folded', async () => {
       assert(fam, 'no agent with living relatives');
       await page.keyboard.press('1');
       await ev((id) => window.app.select(id), fam.id);
@@ -2542,7 +2542,9 @@ try {
           meta: q('.insp-meta-2')?.textContent ?? '',
           doing: q('.insp-doing')?.textContent ?? '',
           needs: vis('.insp-needs .insp-meter').map((m) => m.querySelector('.insp-meter-label').textContent),
-          utils: vis('.insp-util').length,
+          utils: document.querySelectorAll('.pane-inspector .insp-util').length,
+          story: vis('.insp-story li').map((x) => [x.firstChild.textContent, x.lastChild.textContent]),
+          star: q('.insp-fav')?.getAttribute('aria-pressed'),
           genes: document.querySelectorAll('.pane-inspector .insp-trait').length,
           heads: vis('.insp-h').map((x) => x.textContent),
           folds: [...document.querySelectorAll('.pane-inspector summary.insp-sec-title')].map((x) => x.textContent),
@@ -2550,14 +2552,17 @@ try {
         };
       });
       assert(st.name === fam.name && st.badge === true, `name ${st.name}, dead badge hidden ${st.badge}`);
-      assert(st.tribe && /days? old/.test(st.meta) && /generation \d+/.test(st.meta), `tribe "${st.tribe}", "${st.meta}"`);
+      assert(st.tribe && /(\d+ days?|less than a day) old/.test(st.meta) && /generation \d+/.test(st.meta), `tribe "${st.tribe}", "${st.meta}"`);
       assert(/^[A-Z].*\.$/.test(st.doing), `doing "${st.doing}"`);
       assert(['Health', 'Hunger', 'Energy', 'Carrying'].every((n) => st.needs.includes(n)), `needs ${st.needs}`);
       assert(st.utils >= 2 && st.genes === 12, `${st.utils} options, ${st.genes} genes`);
-      assert(['Now', 'Why', 'Relationships', 'Family'].every((n) => st.heads.includes(n)), `sections ${st.heads}`);
-      assert(st.folds.join(',') === 'Genes,Skills and lifetime,Life story', `folds ${st.folds}`);
-      assert(st.btns.join(',') === 'Follow,Show on map,Heal,Kill', `buttons ${st.btns}`);
-      return `${st.name}, ${st.tribe}: ${st.doing}`;
+      assert(st.heads.join(',') === 'Now,Life story,Family', `sections ${st.heads}`);
+      assert(st.folds.join(',') === 'Why it does this,Friends and enemies,Genes,Skills and lifetime', `folds ${st.folds}`);
+      assert(st.btns.join(',') === 'Follow,Show on map,Heal,Kill' && st.star === 'false', `buttons ${st.btns}, star ${st.star}`);
+      // from birth on: the first line has its day, and every line is a sentence without raw ticks
+      assert(/^Day \d+$/.test(st.story[0]?.[0]) && /^(Born to|Here when|Came into|Arrived)/.test(st.story[0][1]), `first line ${st.story[0]}`);
+      for (const [, line] of st.story) assert(/^[A-Z].*\.$/.test(line) && !/generation|virulence|experimenter/.test(line), `line "${line}"`);
+      return `${st.name}, ${st.tribe}: ${st.doing} ${st.story[0].join(': ')}`;
     });
     await check('clicking a relative selects it and shows it on the map', async () => {
       const target = await ev(() => {
@@ -2612,10 +2617,17 @@ try {
       const meter = await page.locator('.pane-inspector .insp-m-health .insp-meter-val').textContent();
       assert(meter === `${Math.round(r.hp)} of ${Math.round(r.maxHp)}`, `health meter "${meter}"`);
     });
-    await check('Kill (smite) kills it; the tab shows the death and disables the buttons', async () => {
+    await check('Kill (smite) kills it; the tab tells the death and its whole story, and goes on with a living child, who takes over the star', async () => {
       const t0 = await tick();
-      const id = await ev(() => window.app.view.selectedId);
-      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Kill') }).click();
+      const id = await ev((id) => {
+        window.app.select(id);
+        return id;
+      }, fam.id);
+      await frames(3);
+      await page.locator('.pane-inspector .insp-fav').click();
+      const lines = await page.locator('.pane-inspector .insp-story li').allTextContents();
+      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Kill') }).focus();
+      await page.keyboard.press('Enter');
       await waitTick(t0 + 1);
       await sleep(400);
       const st = await ev(
@@ -2623,15 +2635,25 @@ try {
           alive: !!window.app.sim.getAgent(id),
           badge: document.querySelector('.pane-inspector .insp-badge')?.hidden === false ? document.querySelector('.pane-inspector .insp-badge').textContent : '',
           banner: document.querySelector('.pane-inspector .insp-death')?.textContent,
-          disabled: [...document.querySelectorAll('.pane-inspector .insp-btn')].every((b) => b.disabled),
+          btns: [...document.querySelectorAll('.pane-inspector .insp-btn')].filter((b) => window.__ui.visible(b)).map((b) => b.textContent),
+          focus: document.activeElement?.textContent,
           now: window.__ui.visible(document.querySelector('.pane-inspector .insp-doing')),
+          lines: [...document.querySelectorAll('.pane-inspector .insp-story li')].map((l) => l.textContent),
+          fav: window.app.sim.state.favorites,
         }),
         id,
       );
-      assert(!st.alive && st.badge === 'Dead' && /^Smitten by you/.test(st.banner ?? '') && st.disabled && !st.now, JSON.stringify(st));
-      return st.banner;
+      assert(!st.alive && st.badge === 'Dead' && /^Killed by you on day \d+, .* old\.$/.test(st.banner ?? '') && !st.now, JSON.stringify(st));
+      assert(st.lines.length === lines.length + 1 && st.lines[0] === lines[0] && /Killed by you, .* old\.$/.test(st.lines.at(-1)), `story before ${JSON.stringify(lines)}, after ${JSON.stringify(st.lines)}`);
+      assert(st.btns.length === 1 && /^Go on with /.test(st.btns[0]) && st.focus === st.btns[0] && st.fav?.join() === String(id), `buttons ${st.btns}, focus on "${st.focus}", favorites ${st.fav}`);
+      await page.keyboard.press('Enter');
+      await sleep(300);
+      const next = await ev(() => ({ name: document.querySelector('.pane-inspector .insp-name').textContent, sel: window.app.view.selectedId, follow: window.app.followId, star: document.querySelector('.pane-inspector .insp-fav').getAttribute('aria-pressed'), parents: window.app.sim.getAgent(window.app.view.selectedId)?.parents }));
+      assert(st.btns[0] === `Go on with ${next.name}` && next.parents?.includes(id) && next.follow === next.sel && next.star === 'true', JSON.stringify(next));
+      await ev(() => window.app.stopFollow());
+      return `${st.banner} ${st.btns[0]}`;
     });
-    await check('genes, skills and life story fold and unfold', async () => {
+    await check('why, friends, genes and skills fold and unfold', async () => {
       const n = await page.locator('.pane-inspector summary.insp-sec-title').count();
       for (let i = 0; i < n; i++) {
         const sum = page.locator('.pane-inspector summary.insp-sec-title').nth(i);

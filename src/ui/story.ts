@@ -85,10 +85,13 @@ export interface CreatureStory {
   grandparents: StoryPerson[];
   siblings: StoryPerson[];
   children: StoryPerson[];
+  grandchildren: StoryPerson[];
   /** How many children it ever had (more than are listed once very old records were let go). */
   childCount: number;
   /** Children, grandchildren and so on. `later` are those alive who come after its children, the nearest first. */
   descendants: { living: number; total: number; later: AgentId[] };
+  /** Who its story goes on with: its youngest living child, or else a living one of the next generation that has any. */
+  heir: StoryPerson | null;
   friends: StoryPerson[];
   enemies: StoryPerson[];
   genes: number[] | null;
@@ -443,6 +446,9 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     }
   }
 
+  const descendants = descendantsOf(sim, id);
+  const living = kids.filter((c) => c.deathTick === -1);
+  const heir = living.length ? living.reduce((p, c) => (c.birthTick >= p.birthTick ? c : p)).id : descendants.later[0];
   const tribe = sim.getTribe(a ? a.tribeId : rec.tribeId);
   const genes = a ? a.genes : (kept?.genes ?? null);
   const ties = (sign: 1 | -1): AgentId[] =>
@@ -474,8 +480,10 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     grandparents: grandIds.map(person),
     siblings: siblingIds.map(person),
     children: kids.map((c) => person(c.id)),
+    grandchildren: uniq(kids.flatMap((c) => childrenOf(sim, c.id).map((g) => g.id))).map(person),
     childCount: Math.max(rec.offspring, kids.length),
-    descendants: descendantsOf(sim, id),
+    descendants,
+    heir: heir === undefined ? null : person(heir),
     friends: ties(1).map(person),
     enemies: ties(-1).map(person),
     genes,

@@ -3,7 +3,7 @@
 import { Simulation } from '../sim/simulation';
 import { SCENARIOS } from '../sim/presets';
 import { DEFAULT_CONFIG } from '../sim/config';
-import { SEASON_NAMES, TERRAIN_INFO } from '../sim/constants';
+import { LIMITS, SEASON_NAMES, TERRAIN_INFO } from '../sim/constants';
 import { deserializeState, loadFailure, MAX_SAVE_CHARS, serializeSim, tooLarge } from '../sim/persistence';
 import type { Agent, DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
@@ -29,7 +29,7 @@ import { DialogFocus, Speaker, ownsActivationKeys, ownsArrowKeys, reducedMotion,
 import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, type RestorePoint } from './history';
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
-import { carryFavorites } from './favorites';
+import { carryFavorites, isFavorite, setFavorite } from './favorites';
 import { createTwinCard, type TwinCard } from './twin';
 import { createLabCard, type LabCard } from './lab';
 
@@ -333,6 +333,8 @@ export class App {
       onKill: (id: number) => this.enqueue({ kind: 'killAgent', id }),
       onBoost: (id: number) => this.enqueue({ kind: 'boostAgent', id }),
       onShowOnMap: (id: number) => this.showAgent(id, true),
+      onFavorite: (id: number, on: boolean) => this.markFavorite(id, on),
+      onGoOn: (from: number, to: number) => this.goOnWith(from, to),
     };
     this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.flyTo(x, y, true), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m) });
     // "Did it matter?": this world next to one where the user's latest action never happened
@@ -1334,6 +1336,20 @@ export class App {
     }
     // while paused no tick comes to refresh the panels: the frame loop does it for the edit
     if (!this.running) this.needsApply = true;
+  }
+
+  /** The star of a creature. It is part of the world, so the world is kept again even while the clock stands still. */
+  private markFavorite(id: number, on: boolean): void {
+    if (setFavorite(this.sim, id, on)) this.keptTick = -1;
+    else if (on) this.confirm(`You can have ${LIMITS.favorites} favorites at most. Take the star off another creature first.`, { timeout: 5000 });
+    this.updatePanel('inspector', true);
+  }
+
+  /** After a death: follow its child (or a later descendant) instead. A favorite hands its star on. */
+  private goOnWith(from: number, to: number): void {
+    if (isFavorite(this.sim, from) && !isFavorite(this.sim, to)) this.markFavorite(to, true);
+    this.select(to);
+    this.follow(to);
   }
 
   private clickAt(sx: number, sy: number, shift: boolean): void {
