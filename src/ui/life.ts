@@ -44,7 +44,7 @@ export function lifeFamily(sim: Simulation, st: CreatureStory): [string, string,
     [st.childCount === 1 ? 'Child' : 'Children', st.children, true, st.childCount - st.children.length],
     [grown.length === 1 ? 'Living grandchild' : 'Living grandchildren', grown, false],
   ];
-  return rows.filter(([, people]) => people.length).map(([title, people, fate, lost]) => [title, some(people, fate, lost), people.slice(0, 12).map((p) => p.id)]);
+  return rows.filter(([, people]) => people.length).map(([title, people, fate, lost]) => [title, some(people, fate, lost), people.slice(0, 12).filter((p) => p.known).map((p) => p.id)]);
 }
 
 const TITLES = { days: 'Its days', family: 'Its family' };
