@@ -37,6 +37,8 @@ const FAVORITES_SHOWN = 6;
 
 export function createFinder(host: FinderHost): Finder {
   let sim: Simulation | null = null;
+  /** The question came from another part of the app: it is about the world that update() brings next. */
+  let fromOutside = false;
   let selected: AgentId = NONE;
   let q: Query = { ...EVERYBODY };
   let limit = PAGE;
@@ -126,11 +128,12 @@ export function createFinder(host: FinderHost): Finder {
     const [sw, name, star, need, val] = [...b.children] as HTMLElement[];
     const fav = isFavorite(s, f.id);
     const value = valueText(s, sort, f);
-    const key = `${f.id}|${f.tribe}|${f.alive}|${f.need}|${fav}|${value}|${f.id === selected}`;
+    const t = s.getTribe(f.tribe);
+    // (with the names: after going back in time an id can be another creature's or tribe's)
+    const key = [f.id, f.name, f.hue, f.tribe, t?.name, t?.hue, f.alive, f.need, fav, value, f.id === selected].join('|');
     if (b.dataset.key === key) return;
     b.dataset.key = key;
     b.dataset.id = String(f.id);
-    const t = s.getTribe(f.tribe);
     if (t) paintTribeSwatch(sw, t.hue);
     else paintLonerSwatch(sw, f.hue);
     name.textContent = f.alive ? f.name : `${f.name} (dead)`;
@@ -264,12 +267,21 @@ export function createFinder(host: FinderHost): Finder {
     update(s, id, justOpened = false) {
       const other = s !== sim;
       if (other) {
-        // another world: its tribes are others
+        // another world, or this one at another time: a tribe or an ancestor asked for has to be the same one there,
+        // not somebody else with its id
+        const was = fromOutside ? null : sim;
+        const same = <T extends { name: string }>(find: (w: Simulation) => T | undefined, since: (x: T) => number): boolean => {
+          const now = find(s);
+          const then = was ? find(was) : now;
+          return !!now && !!then && now.name === then.name && since(now) === since(then);
+        };
         sim = s;
-        if (q.tribe !== null && !s.getTribe(q.tribe) && q.tribe !== NONE) q.tribe = null;
-        if (q.of !== null && !recordOf(s, q.of)) q.of = null;
+        const { tribe, of } = q;
+        if (tribe !== null && tribe !== NONE && !same((w) => w.getTribe(tribe), (t) => t.foundedTick)) q.tribe = null;
+        if (of !== null && !same((w) => recordOf(w, of), (l) => l.birthTick)) q.of = null;
         tribesKey = '';
       }
+      fromOutside = false;
       const changed = id !== selected;
       selected = id;
       const who = id === NONE ? undefined : recordOf(s, id);
@@ -278,6 +290,7 @@ export function createFinder(host: FinderHost): Finder {
       if (justOpened || other || changed || performance.now() - last >= Math.max(FRESH, 40 * cost)) render(justOpened || other);
     },
     show(change) {
+      fromOutside = true;
       ask({ ...EVERYBODY, ...change });
     },
     focus(id) {
