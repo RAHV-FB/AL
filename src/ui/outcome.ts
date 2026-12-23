@@ -38,6 +38,11 @@ export class Outcome {
     private readonly label: string,
   ) {}
 
+  /** One creature was killed on purpose. */
+  get killed(): boolean {
+    return this.iv.kind === 'killAgent';
+  }
+
   /** Apply `iv` (with `apply`) and add up what it changed. Call for every stamp of a stroke. */
   measure(sim: Simulation, iv: Intervention, apply: () => void): void {
     const w = sim.state.world;

@@ -296,7 +296,7 @@ export function changesText(replay: readonly InterventionRecord[], dayOf: (tick:
             .join(', ')
         : iv.kind === 'disaster'
           ? `${iv.disaster}${iv.radius > 0 ? '' : ' (whole map)'}`
-          : ({ spawn: 'added creatures', remove: 'removed creatures', killAgent: 'killed a creature', boostAgent: 'healed a creature', addFood: 'added food', removeFood: 'removed food', fertilize: 'changed the soil', paintTerrain: 'painted the land' } as const)[iv.kind];
+          : ({ spawn: 'added creatures', remove: 'removed creatures', killAgent: 'killed a creature', boostAgent: 'fed and healed a creature', addFood: 'added food', removeFood: 'removed food', fertilize: 'changed the soil', paintTerrain: 'painted the land' } as const)[iv.kind];
     out.push(`day ${Math.round(dayOf(r.tick) * 10) / 10}: ${what}`);
   }
   return out.join('; ');

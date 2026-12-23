@@ -549,7 +549,7 @@ async function pickSpeed(i) {
 
 const SPEED_LABELS = ['1/4x', '1/2x', '1x', '2x', '4x', '8x', '16x', '32x', '64x', 'Max'];
 const TOOL_IDS = ['inspect', 'spawn', 'remove', 'addFood', 'removeFood', 'fertilize', 'terrain', 'disaster', 'bless'];
-const TOOL_NAMES = ['Inspect', 'Add creatures', 'Remove creatures', 'Add food', 'Remove food', 'Fertilize', 'Paint terrain', 'Disaster', 'Heal or kill'];
+const TOOL_NAMES = ['Inspect', 'Add creatures', 'Remove creatures', 'Add food', 'Remove food', 'Fertilize', 'Paint terrain', 'Disaster', 'Feed and heal'];
 const TOOL_SLIDERS = {
   inspect: null,
   spawn: ['Group size', 'Brush size'],
@@ -1868,7 +1868,7 @@ try {
       await frames(3);
       assert((await ev(() => window.app.sim.state.interventionLog.length)) === l0, 'an intervention was recorded');
       const t = await page.locator('.toasts .toast').textContent();
-      assert(/Click a creature to heal it/.test(t), `hint "${t}"`);
+      assert(/Click a creature to feed and heal it/.test(t), `hint "${t}"`);
     });
 
     // ---------------- brush size controls
@@ -2654,7 +2654,7 @@ try {
       const st = await ev(() => ({ f: window.app.followId, s: window.app.view.selectedId, z: window.app.camera.zoom, pill: window.__ui.visible(document.querySelectorAll('.pills .pill')[1]), pillText: document.querySelectorAll('.pills .pill')[1].textContent, tab: document.querySelector('.tab.on')?.textContent }));
       assert(st.f === a.id && st.s === a.id && st.tab === 'Creature', JSON.stringify(st));
       approx(st.z, 5, 0.01, 'zoom');
-      assert(st.pill && st.pillText.startsWith('Following '), `follow pill "${st.pillText}"`);
+      assert(st.pill && /^Following \S+: [a-z ]+$/.test(st.pillText), `follow pill "${st.pillText}"`); // whom, and what it is doing
       await page.locator('.pills .pill').nth(1).click();
       assert((await ev(() => window.app.followId)) === -1, 'the Following pill did not stop following');
       return st.pillText;
@@ -3084,7 +3084,7 @@ try {
       return `${r.n} stamps, ${r.notice}`;
     });
 
-    await check('Heal or kill from the keyboard: N chooses, Enter heals, Shift and Enter kills', async () => {
+    await check('Feed and heal from the keyboard: N chooses, Enter feeds and heals, Shift and Enter kills', async () => {
       await fresh('eden', 12345, 40);
       await mapFocus();
       await page.keyboard.press('9');
@@ -3165,12 +3165,13 @@ try {
       return steps.length + ' steps';
     });
 
-    await check('after Heal, Show on map, Kill, a stopped comparison, Undo and a notice the focus has a place', async () => {
+    await check('after Feed and heal, Show on map, Kill, a stopped comparison, Undo and a notice the focus has a place', async () => {
       await fresh('eden', 12345, 40);
       await go('canvas.world');
       const act = (n) => `.pane-inspector .insp-btns .insp-btn >> nth=${n}`;
+      const kill = '.pane-inspector .insp-end .insp-btn';
       const out = [];
-      for (const [what, sel] of [['Show on map', act(1)], ['Heal', act(2)], ['Kill', act(3)]]) {
+      for (const [what, sel] of [['Feed and heal', act(1)], ['Show on map', act(2)], ['Kill this creature', kill]]) {
         await press('n', 'Enter');
         const name = (await focusNow()).name;
         assert(name === (await page.locator('.pane-inspector .insp-name').textContent()), `Enter on the map put the focus on "${name}", not on the creature's name`);
@@ -3422,7 +3423,7 @@ try {
       await page.keyboard.press('Escape');
     });
 
-    await check('the Follow button says Stop following; Kill stands apart from Heal; small targets are at least 24 px; control outlines reach 3:1', async () => {
+    await check('the Follow button says Stop following; Kill is the last button of the page, in red; small targets are at least 24 px; control outlines reach 3:1', async () => {
       await fresh('eden', 12345, 1800);
       const id = await ev(() => window.app.sim.state.agents.filter((a) => a.alive && a.offspring > 0)[0]?.id);
       await ev((id) => window.app.showAgent(id, false), id);
@@ -3436,8 +3437,15 @@ try {
       assert(on.every((b, i) => b.x === off[i].x && b.y === off[i].y), `the buttons moved: ${JSON.stringify(on)}`);
       await press('Enter');
       assert(await ev(() => window.app.followId === -1), 'Stop following went on following');
-      const [heal, kill] = off.slice(-2);
-      assert(kill.t === 'Kill' && kill.x - heal.r >= 10 && kill.h >= 24, `Kill is ${(kill.x - heal.r).toFixed(0)} px from Heal and ${kill.h.toFixed(0)} px high`);
+      const kill = await ev(() => {
+        const all = [...document.querySelectorAll('.pane-inspector button')].filter((b) => window.__ui.visible(b));
+        const k = all.at(-1);
+        const near = all.at(-2).getBoundingClientRect(); // what stands before it: a fold's name, a button
+        const [r, g, b] = getComputedStyle(k).color.match(/[\d.]+/g).map(Number);
+        return { t: k.textContent, gap: k.getBoundingClientRect().top - near.bottom, h: k.getBoundingClientRect().height, red: r > g + 40 && r > b + 40 };
+      });
+      assert(off.map((b) => b.t).join() === 'Follow,Feed and heal,Show on map' && off[1].h === off[0].h, `buttons ${JSON.stringify(off)}`);
+      assert(kill.t === 'Kill this creature' && kill.gap >= 24 && kill.h >= 24 && kill.red, JSON.stringify(kill));
       // (a name in a sentence of the life story is as high as its line)
       const small = await ev(() => [...document.querySelectorAll('.pane-inspector button:not(.insp-story .insp-person)')].filter((b) => window.__ui.visible(b) && b.getBoundingClientRect().height < 24).map((b) => b.textContent));
       assert(!small.length, `lower than 24 px: ${small.join(', ')}`);
@@ -3560,7 +3568,7 @@ try {
       assert(st.utils >= 2 && st.genes === 12, `${st.utils} options, ${st.genes} genes`);
       assert(st.heads.join(',') === 'Now,Life story,Family', `sections ${st.heads}`);
       assert(st.folds.join(',') === 'Why it does this,Friends and enemies,Genes,Skills and lifetime', `folds ${st.folds}`);
-      assert(st.btns.join(',') === 'Follow,Show on map,Heal,Kill' && st.star === 'false', `buttons ${st.btns}, star ${st.star}`);
+      assert(st.btns.join(',') === 'Follow,Feed and heal,Show on map,Kill this creature' && st.star === 'false', `buttons ${st.btns}, star ${st.star}`);
       // from birth on: the first line has its day, and every line is a sentence without raw ticks
       assert(/^Day \d+$/.test(st.story[0]?.[0]) && /^(Born to|Here when|Came into|Arrived)/.test(st.story[0][1]), `first line ${st.story[0]}`);
       for (const [, line] of st.story) assert(/^[A-Z].*\.$/.test(line) && !/generation|virulence|experimenter/.test(line), `line "${line}"`);
@@ -3601,14 +3609,14 @@ try {
       });
       assert(st.d < 6 && st.z >= 3 - 1e-9 && st.f === -1, JSON.stringify(st));
     });
-    await check('Heal (bless) heals and feeds it', async () => {
+    await check('Feed and heal (bless) feeds and heals it', async () => {
       const before = await ev(() => {
         const a = window.app.sim.getAgent(window.app.view.selectedId);
         a.food = a.traits.maxFood * 0.3; // make the effect observable
         a.health = a.traits.maxHealth * 0.5;
         return { food: a.food, hp: a.health, t: window.app.sim.tick };
       });
-      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Heal') }).click();
+      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Feed and heal') }).click();
       const said = await ev(() => document.querySelector('.toasts .toast-msg')?.textContent); // it goes by itself after some seconds
       await waitTick(before.t + 1);
       const r = await ev(() => {
@@ -3632,7 +3640,7 @@ try {
       await frames(3);
       await page.locator('.pane-inspector .insp-fav').click();
       const lines = await page.locator('.pane-inspector .insp-story li').allTextContents();
-      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Kill') }).focus();
+      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Kill this creature') }).focus();
       await page.keyboard.press('Enter');
       await waitTick(t0 + 1);
       await sleep(400);
@@ -5716,20 +5724,20 @@ try {
       return `${n} taps`;
     });
 
-    await check('a tap on a creature where Kill is about to appear only selects it', async () => {
+    await check('a tap on a creature where Feed and heal is about to appear only selects it', async () => {
       // upright the zoom buttons may stand there: a phone held sideways, then a tablet
       try {
         for (const [width, height] of [[390, 664], [844, 390], [1024, 768]]) {
           await page.setViewportSize({ width, height });
           await sleep(250);
-          const kill = (await comingUp()).find((q) => q.name === 'Kill');
-          if (kill && (await tapUnder(kill)) && (await tapUnder({ ...kill, x: kill.x - 6, y: kill.y + 5 }))) return `${width}x${height}`;
+          const heal = (await comingUp()).find((q) => q.name === 'Feed and heal');
+          if (heal && (await tapUnder(heal)) && (await tapUnder({ ...heal, x: heal.x - 6, y: heal.y + 5 }))) return `${width}x${height}`;
         }
       } finally {
         await page.setViewportSize({ width: 390, height: 664 });
         await sleep(250);
       }
-      throw new Skip('Kill does not come up over the map on any of these screens');
+      throw new Skip('Feed and heal does not come up over the map on any of these screens');
     });
 
     await check('a double-tap follows the creature up close, although the first tap opened the panel', async () => {
@@ -5979,7 +5987,7 @@ try {
       const tick = await ev(() => window.app.sim.tick);
       await ctx.close();
       assert(!was.running && was.events >= 2 && was.marks === was.events, JSON.stringify({ ...was, text: undefined }));
-      assert(was.text.includes('What happened') && was.text.includes(`you healed ${was.healed}`) && was.text.includes('#run=two-civs&seed=77'), was.text.slice(0, 1500));
+      assert(was.text.includes('What happened') && was.text.includes(`you fed and healed ${was.healed}`) && was.text.includes('#run=two-civs&seed=77'), was.text.slice(0, 1500));
       assert(!now.open && now.running && now.focus.includes('story-open-btn') && tick - was.tick < 60, JSON.stringify({ now, tick, before: was.tick }));
     });
     await check('it prints on one or two pages, saves as a large picture and copies as text', async () => {

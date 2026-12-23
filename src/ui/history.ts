@@ -66,7 +66,7 @@ export function actionLabel(iv: Intervention, sim: Simulation): string {
     case 'killAgent':
       return `Killed ${sim.getAgent(iv.id)?.name ?? 'a creature'}`;
     case 'boostAgent':
-      return `Healed ${sim.getAgent(iv.id)?.name ?? 'a creature'}`;
+      return `Fed and healed ${sim.getAgent(iv.id)?.name ?? 'a creature'}`;
     case 'addFood':
       return 'Added food';
     case 'removeFood':

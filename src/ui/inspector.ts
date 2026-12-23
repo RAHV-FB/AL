@@ -95,6 +95,25 @@ export function describeAction(sim: Simulation, a: Agent): string {
   }
 }
 
+const wordsOf = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}%]+/gu) ?? [];
+
+/**
+ * What it is doing, and under it its thought, which says why. Often a thought only repeats what the creature does
+ * ("Courting Kal"), or goes on where the sentence ends ("Spending time with Kal (sibling)"): then one line says it all.
+ */
+export function nowLines(sim: Simulation, a: Agent): { doing: string; why: string } {
+  const doing = describeAction(sim, a);
+  const said = doing.slice(0, -1).toLowerCase();
+  let why = plainText(a.thought ?? '');
+  if (why.toLowerCase().endsWith(`, ${said}`)) why = why.slice(0, -said.length - 2); // "Tired, resting"
+  if (why.toLowerCase().startsWith(said) && !/^[\p{L}\p{N}]/u.test(why.slice(said.length))) return { doing: `${why.replace(/\.$/, '')}.`, why: '' };
+  const known = new Set(wordsOf(doing));
+  return { doing, why: wordsOf(why).every((w) => known.has(w)) ? '' : why };
+}
+
+/** The same in two or three words, for the box over the map: "storing food". */
+export const doingShort = (a: Agent): string => (ACTION_LABELS[a.action] ?? a.action).replace(/ (at|from) camp$/, '').toLowerCase();
+
 // ------------------------------------------------------------------ tiny DOM helpers
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -421,13 +440,12 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     deathLine.hidden = true;
     root.append(deathLine);
 
-    // buttons: two for the camera, two small ones that act on the agent
+    // buttons: follow it, help it, see where it is. (Kill stands alone at the end of the page.)
     const btns = h('div', 'insp-btns');
     const bFollow = h('button', 'insp-btn insp-btn-primary', 'Follow');
+    const bBoost = h('button', 'insp-btn insp-btn-care', 'Feed and heal');
     const bShow = h('button', 'insp-btn', 'Show on map');
-    const bBoost = h('button', 'insp-btn insp-btn-small', 'Heal');
-    const bKill = h('button', 'insp-btn insp-btn-small insp-btn-bad', 'Kill');
-    for (const b of [bFollow, bShow, bBoost, bKill]) b.type = 'button';
+    for (const b of [bFollow, bBoost, bShow]) b.type = 'button';
     const showFollow = () => {
       const on = followed === id;
       setText(bFollow, on ? 'Stop following' : 'Follow');
@@ -435,17 +453,13 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       bFollow.dataset.tip = on ? 'Let the camera go its own way again (F)' : 'Keep the camera on this creature (F)';
     };
     showFollow();
+    bBoost.dataset.tip = 'Fully feed, heal and rest this creature';
     bShow.dataset.tip = 'Move the camera to this creature';
-    bBoost.dataset.tip = 'Fully heal, feed and rest this creature';
-    bKill.dataset.tip = 'Kill this creature';
     bFollow.addEventListener('click', () => handlers.onFollow(id));
-    bShow.addEventListener('click', () => (handlers.onShowOnMap ? handlers.onShowOnMap(id) : handlers.onSelect(id)));
     bBoost.addEventListener('click', () => handlers.onBoost(id));
-    bKill.addEventListener('click', () => handlers.onKill(id));
-    for (const b of [bShow, bBoost, bKill]) b.addEventListener('click', () => handlers.onActed?.());
-    const actGroup = h('span', 'insp-btns-act');
-    actGroup.append(bBoost, bKill);
-    btns.append(bFollow, bShow, actGroup);
+    bShow.addEventListener('click', () => (handlers.onShowOnMap ? handlers.onShowOnMap(id) : handlers.onSelect(id)));
+    for (const b of [bBoost, bShow]) b.addEventListener('click', () => handlers.onActed?.());
+    btns.append(bFollow, bBoost, bShow);
     root.append(btns);
     // of the dead only their children can still be followed
     const afterwards = h('div', 'insp-btns');
@@ -568,6 +582,18 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       statCells[k] = dd;
     }
 
+    // ---------------------------------------------------------------- the end of the page, far from what helps it
+    const endB = h('div', 'insp-end');
+    const bKill = h('button', 'insp-btn insp-btn-bad', 'Kill this creature');
+    bKill.type = 'button';
+    bKill.dataset.tip = 'It dies at once. Undo brings it back.';
+    bKill.addEventListener('click', () => {
+      handlers.onKill(id);
+      handlers.onActed?.();
+    });
+    endB.append(bKill);
+    root.append(endB);
+
     function refresh(s2: Simulation, a: Agent | null, story: CreatureStory, force: boolean): void {
       const dl = dayLen();
       const alive = !!a;
@@ -605,8 +631,9 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       deathLine.hidden = alive;
       setText(deathLine, story.death);
       // the keyboard stays in the panel when the button it was on goes away with the life it belonged to
-      const lostFocus = !alive && !btns.hidden && btns.contains(document.activeElement);
+      const lostFocus = !alive && !btns.hidden && (btns.contains(document.activeElement) || endB.contains(document.activeElement));
       btns.hidden = !alive;
+      endB.hidden = !alive;
       afterwards.hidden = alive || !story.heir;
       if (!afterwards.hidden && story.heir) {
         heir = story.heir.id;
@@ -621,14 +648,10 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       whySec.hidden = !alive;
       if (a) {
         const tr = a.traits;
-        const does = describeAction(s2, a);
-        setText(doing, does);
-        // the thought says why; what it does is said just above ("…, resting")
-        let why = plainText(a.thought ?? '');
-        const again = `, ${does.slice(0, -1).toLowerCase()}`;
-        if (why.toLowerCase().endsWith(again)) why = why.slice(0, -again.length);
-        setText(thought, why);
-        thought.hidden = !why;
+        const now = nowLines(s2, a);
+        setText(doing, now.doing);
+        setText(thought, now.why);
+        thought.hidden = !now.why;
 
         setMeter(mHealth, a.health / tr.maxHealth, `${Math.round(a.health)} of ${Math.round(tr.maxHealth)}`);
         const hunger = 1 - a.food / tr.maxFood;

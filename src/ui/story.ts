@@ -425,7 +425,8 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     const later = kids.filter((c) => c.birthTick > e.tick);
     const since = end - e.tick;
     if (alive && since < dl) continue;
-    const had = later.length ? ` and had ${later.length} ${later.length < kids.length ? 'more ' : ''}${later.length === 1 ? 'child' : 'children'}` : '';
+    const more = later.length < Math.max(rec.offspring, kids.length); // it had some before
+    const had = !later.length ? '' : later.length === 1 && !more ? ' and had its first child' : ` and had ${later.length} ${more ? 'more ' : ''}${later.length === 1 ? 'child' : 'children'}`;
     if (alive) e.then = `Has lived ${stretch(since, dl)} since${had}.`;
     else {
       const outlived = later.filter((c) => c.deathTick === -1 || c.deathTick > end).length;
