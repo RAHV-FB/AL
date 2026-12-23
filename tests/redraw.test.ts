@@ -186,3 +186,39 @@ describe('a world that stands still', () => {
     expect(renderer.stats.drawn).toBe(d + 1);
   });
 });
+
+describe('a new season', () => {
+  it('changes the colors of the whole screen at once, and only when they differ', () => {
+    const { renderer, sim, frames } = setup(0);
+    interface Chunk { used: number; pal: number }
+    const ground = (renderer as unknown as { terrain: { chunks: Map<number, Chunk>; frame: number; palVer: number } }).terrain;
+    /** The palettes on screen in the last frame. */
+    const shown = (): number[] => [...new Set([...ground.chunks.values()].filter((c) => c.used === ground.frame && c.pal >= 0).map((c) => c.pal))];
+    const env = sim.state.env;
+    renderer.camera.setZoom(3, false);
+    env.season = 1;
+    env.seasonProgress = 0.3;
+    frames(150);
+    const summer = ground.palVer;
+    expect(ground.chunks.size).toBeGreaterThan(4);
+    expect(shown()).toEqual([summer]);
+    // summer ends: autumn colors, painted over several frames
+    env.seasonProgress = 0.99;
+    renderer.invalidate();
+    let waiting = 0;
+    for (let i = 0; i < 150; i++) {
+      frames(1);
+      expect(shown()).toHaveLength(1);
+      if (ground.palVer !== summer && shown()[0] === summer) waiting++;
+    }
+    expect(waiting).toBeGreaterThan(3);
+    expect(ground.palVer).toBe(summer + 1);
+    expect(shown()).toEqual([summer + 1]);
+    // autumn begins, in the colors already there
+    env.season = 2;
+    env.seasonProgress = 0;
+    renderer.invalidate();
+    frames(20);
+    expect(ground.palVer).toBe(summer + 1);
+  });
+});
