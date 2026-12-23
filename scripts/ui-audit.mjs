@@ -6028,7 +6028,7 @@ try {
       await p.evaluate(() => {
         const a = window.app;
         // before the app makes its copy, and nothing after it: any work there would give the browser the time that a real page has not
-        const note = () => localStorage.setItem('left', JSON.stringify({ tick: a.sim.tick, day: Math.floor(a.sim.state.env.day) + 1, hash: a.sim.hash() }));
+        const note = () => localStorage.setItem('left', JSON.stringify({ tick: a.sim.tick, day: Math.floor(a.sim.state.env.day + 1e-9) + 1, hash: a.sim.hash() })); // (at midnight the day is 1.9999999)
         window.addEventListener('pagehide', note, true);
       });
       p = await leave(p);
