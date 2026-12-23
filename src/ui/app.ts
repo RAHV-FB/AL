@@ -10,6 +10,7 @@ import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer
 import type { Camera } from '../render/camera';
 import { DETAIL_ZOOM } from '../render/agents';
 import { geneLayerIndex, isColorMarker } from '../render/geneLayer';
+import { ageDays } from '../sim/logtext';
 import { GENE_WORDS } from '../sim/words';
 import { GENES, NONE, type GeneName, type TribeId } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
@@ -3713,8 +3714,7 @@ export class App {
     let build: (() => void) | null = null;
     if (a) {
       const tribe = sim.getTribe(a.tribeId);
-      const days = a.age / Math.max(1, sim.config.dayLength);
-      const age = days < 1 ? 'less than a day old' : `${days < 10 ? days.toFixed(1) : Math.round(days)} days old`;
+      const age = `${ageDays(a.age, sim.config.dayLength)} old`; // as in the Creature tab
       // the same sentence and thought text as the Agent tab
       const doing = describeAction(sim, a);
       const said = a.thought ? plainText(a.thought) : '';
