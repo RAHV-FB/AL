@@ -1,0 +1,56 @@
+/**
+ * The words users read for genes and for causes of death (OWNER: Analytics): one name for each thing, in the
+ * event log (src/sim) and in the interface (src/ui) alike. Words only: no logic, and no imports but types, so
+ * every module can use them. File formats (CSV column names, saves) keep the technical names.
+ */
+import type { DeathCause, GeneName } from './types';
+
+/** Plain words for a gene: its name, the two ends of its scale, and how a change of it is said. */
+export interface GeneWords {
+  /** The one plain name used everywhere ("Speed", "Eyesight"). */
+  name: string;
+  /** Short word for the low and the high end of the scale (map legend). */
+  lo: string;
+  hi: string;
+  /** What follows "creatures" after a rise and after a fall; `%` is replaced by "18% " (or nothing). */
+  up: string;
+  down: string;
+  /** Said with "are", so several can be merged ("are 18% faster and 9% bigger"). */
+  copula: boolean;
+}
+
+export const GENE_WORDS: Record<GeneName, GeneWords> = {
+  speed: { name: 'Speed', lo: 'slow', hi: 'fast', up: '%faster', down: '%slower', copula: true },
+  size: { name: 'Body size', lo: 'small', hi: 'big', up: '%bigger', down: '%smaller', copula: true },
+  perception: { name: 'Eyesight', lo: 'sees near', hi: 'sees far', up: 'see %further', down: 'see %less far', copula: false },
+  metabolism: { name: 'Hunger rate', lo: 'slow', hi: 'fast', up: 'burn food %faster', down: 'burn food %more slowly', copula: false },
+  aggression: { name: 'Aggression', lo: 'peaceful', hi: 'aggressive', up: 'more aggressive', down: 'more peaceful', copula: true },
+  sociability: { name: 'Friendliness', lo: 'loner', hi: 'sociable', up: 'seek more company', down: 'keep more to themselves', copula: false },
+  altruism: { name: 'Generosity', lo: 'selfish', hi: 'generous', up: 'share more food', down: 'share less food', copula: false },
+  fertility: { name: 'Breeding drive', lo: 'few young', hi: 'many young', up: 'breed more often', down: 'breed less often', copula: false },
+  // the gene sets how long a creature can live at most; how long it does live also depends on its world
+  longevity: { name: 'Lifespan', lo: 'short', hi: 'long', up: 'can live %longer', down: 'can live %less long', copula: false },
+  immunity: { name: 'Immunity', lo: 'weak', hi: 'strong', up: 'resist disease better', down: 'resist disease less well', copula: false },
+  efficiency: { name: 'Food per bite', lo: 'little', hi: 'a lot', up: 'get %more food from each bite', down: 'get %less food from each bite', copula: false },
+  hue: { name: 'Color marker', lo: 'low', hi: 'high', up: 'changed color', down: 'changed color', copula: false },
+};
+
+/** Plain words for a cause of death. */
+export interface CauseWords {
+  /** Its name in lists, legends and charts ("Hunger"). */
+  name: string;
+  /** After a number of dead: "12 of hunger", "3 in fights". */
+  many: string;
+  /** What happened to one creature: "Vexo died of hunger". */
+  one: string;
+}
+
+export const CAUSE_WORDS: Record<DeathCause, CauseWords> = {
+  starvation: { name: 'Hunger', many: 'of hunger', one: 'died of hunger' },
+  old_age: { name: 'Old age', many: 'of old age', one: 'died of old age' },
+  combat: { name: 'Fights', many: 'in fights', one: 'was killed in a fight' },
+  disease: { name: 'Disease', many: 'of disease', one: 'died of disease' },
+  disaster: { name: 'Disasters', many: 'in disasters', one: 'was killed in a disaster' },
+  removed: { name: 'Removed by you', many: 'removed by you', one: 'was removed by you' },
+  smitten: { name: 'Killed by you', many: 'killed by you', one: 'was killed by you' },
+};
