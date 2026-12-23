@@ -402,7 +402,10 @@ export class App {
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
     this.lab = createLabCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The other worlds stopped.', timeout: 8000 }));
-    this.panes.get('stats')!.firstElementChild?.after(this.twin.el, this.lab.el);
+    // the answer to what the user just did comes right after "Now"; the other worlds after what evolution did in this one
+    const stats = this.panes.get('stats')!;
+    stats.firstElementChild?.after(this.twin.el);
+    stats.querySelector('.an-evo')?.after(this.lab.el);
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
     this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => this.showPlace(x, y));
 
