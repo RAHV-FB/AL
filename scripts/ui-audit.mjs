@@ -6612,6 +6612,19 @@ try {
       return ctx;
     };
 
+    await check('with nothing to point at there is no mark on the map (it left a dot in the top left corner)', async () => {
+      const { ctx, p } = await openPage(1366, 768, 'first minutes mark', '#run=eden&seed=12345');
+      page = p;
+      const shown = () => ev(() => getComputedStyle(document.querySelector('.wl-mark')).display !== 'none');
+      const idle = await shown();
+      await ev(() => localStorage.setItem('al:hint', 'done'));
+      await page.reload();
+      await waitFor(() => window.app?.renderer && document.querySelector('.hint-box'), null, 15_000);
+      await sleep(400);
+      const never = await shown();
+      await ctx.close();
+      assert(!idle && !never, `with the four things and none chosen: ${idle}, without them: ${never}`);
+    });
     const ctx = await walk('1366x768', 1366, 768, {}, false);
     await check('closing it is one click and for good, the map key comes then, and Help brings it back', async () => {
       await page.locator('.wl-x').click();
