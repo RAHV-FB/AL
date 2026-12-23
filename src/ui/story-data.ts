@@ -95,6 +95,9 @@ interface Act {
 /** At most this many lines are told. */
 const ACTS_MAX = 6;
 
+/** The sum of the numbers that log entries give in the same words. */
+const numbersIn = (list: readonly SimEvent[], re: RegExp): number => list.reduce((a, e) => a + (numberIn(re.exec(e.message)?.[1]) || 0), 0);
+
 /** What the user did, in order of time, each with what came of it as far as the records tell. */
 function yourActs(r: Reading): string[] {
   const { sim, n, family } = r;
@@ -146,9 +149,15 @@ function yourActs(r: Reading): string[] {
     const share = n.died > 0 ? Math.round((100 * removed) / n.died) : 0;
     acts.push({ tick: list[0]?.tick ?? 0, weight: 30 + tollWeight(removed, Math.max(n.peak, removed)), text: `You removed ${plural(removed, 'creature')}${list.length ? ` ${when(list)}` : ''}.${removed === n.died ? (n.now === 0 ? ' That was everybody who ever lived in this world.' : ' Nobody has died in any other way.') : share >= 5 ? ` That is ${share}% of all who ever died in this world.` : ''}` });
   }
-  const killed = deathsBy(sim, 'smitten');
+  // the statistics count two things as killed by the user: those killed by hand, and those that painted land left nowhere to go
+  const whole = !sim.state.interventionLogDropped;
+  const hand = new Set(of('killAgent').map((x) => x.intervention.id));
+  const smitten = deathsBy(sim, 'smitten');
+  const lost = numbersIn(entries, /(\d[\d,]*) (?:creatures? )?(?:had nowhere to go|trapped and killed)/i);
+  const killed = whole ? Math.min(smitten, [...hand].filter((id) => (family.byId.get(id)?.deathCause ?? 'smitten') === 'smitten').length) : Math.max(0, smitten - lost);
+  const trapped = whole ? smitten - killed : Math.min(smitten, lost);
   if (killed > 0) {
-    const known = sim.state.lineage.filter((x) => x.deathCause === 'smitten').sort((a, b) => a.deathTick - b.deathTick);
+    const known = sim.state.lineage.filter((x) => x.deathCause === 'smitten' && (hand.has(x.id) || !whole)).sort((a, b) => a.deathTick - b.deathTick);
     if (killed <= 3 && known.length === killed) {
       for (const k of known) {
         const kids = family.children.get(k.id) ?? [];
@@ -186,11 +195,13 @@ function yourActs(r: Reading): string[] {
   // creatures added
   const spawned = of('spawn');
   const added = entries.filter((e) => /^(?:Spawned|You added|Added)\b/i.test(e.message) && /creature/i.test(e.message));
-  const sum = added.reduce((a, e) => a + (numberIn(/(\d[\d,]*) creatures?/i.exec(e.message)?.[1]) || 0), 0);
-  if (spawned.length && sum > 0) {
-    const founded = [...new Set(added.filter((e) => /found/i.test(e.message)).map((e) => (e.tribeId === undefined ? undefined : sim.getTribe(e.tribeId))))].filter((t): t is Tribe => t !== undefined && t.foundedTick > 0);
+  const sum = numbersIn(added, /(\d[\d,]*) creatures?/i);
+  // the log keeps only its last entries: older ones are missing from the sum
+  const older = spawned.length > 0 && (sim.state.events[0]?.tick ?? 0) > spawned[0].tick;
+  if (spawned.length && (sum > 0 || older)) {
+    const founded = [...new Set(added.filter((e) => /\bfounding the /i.test(e.message)).map((e) => (e.tribeId === undefined ? undefined : sim.getTribe(e.tribeId))))].filter((t): t is Tribe => t !== undefined && t.foundedTick > 0);
     const fate = (t: Tribe): string => (t.extinctTick === -1 ? `${theTribe(t)}, who have ${members(r.members(t.id))} today` : `${theTribe(t)}, who were gone by ${day(t.extinctTick)}`);
-    acts.push({ tick: spawned[0].tick, weight: 24 + Math.min(30, (100 * sum) / Math.max(1, n.peak)), text: `You added ${plural(sum, 'creature')} ${when(spawned)}.${founded.length && founded.length <= 3 ? ` They founded ${listOf(founded.map(fate))}.` : ''}` });
+    acts.push({ tick: spawned[0].tick, weight: 24 + Math.min(30, (100 * sum) / Math.max(1, n.peak)), text: `You added ${sum === 0 ? 'creatures' : `${older ? 'at least ' : ''}${plural(sum, 'creature')}`} ${when(spawned)}.${founded.length && founded.length <= 3 ? ` They founded ${listOf(founded.map(fate))}.` : ''}` });
   }
 
   // food, soil and land
@@ -211,8 +222,7 @@ function yourActs(r: Reading): string[] {
   const land = of('paintTerrain');
   if (land.length) {
     const kinds = [...new Set(land.map((x) => TERRAIN_INFO[x.intervention.terrain]?.name.toLowerCase()).filter((x) => x))];
-    const dead = entries.reduce((a, e) => a + (numberIn(/(\d[\d,]*) (?:creatures? )?(?:had nowhere to go|trapped and killed)/i.exec(e.message)?.[1]) || 0), 0);
-    acts.push({ tick: land[0].tick, weight: 18 + tollWeight(dead, n.peak), text: `You painted ${listOf(kinds)} onto the map ${when(land)}${dead ? `, and ${plural(dead, 'creature')} died because of it` : ''}.` });
+    acts.push({ tick: land[0].tick, weight: 18 + tollWeight(trapped, n.peak), text: `You painted ${listOf(kinds)} onto the map ${when(land)}${trapped ? `, and ${plural(trapped, 'creature')} died because of it` : ''}.` });
   }
 
   // settings: from the value at the start to the last one chosen
@@ -244,11 +254,13 @@ function yourActs(r: Reading): string[] {
   }
 
   if (!acts.length) return ['What you did left no lasting mark on this world.'];
-  return acts
+  const all = acts.length <= ACTS_MAX;
+  const told = acts
     .sort((a, b) => b.weight - a.weight || a.tick - b.tick)
     .slice(0, ACTS_MAX)
     .sort((a, b) => a.tick - b.tick || b.weight - a.weight)
     .map((a) => a.text);
+  return all ? told : [...told, 'You did more than this. Only what mattered most is listed.'];
 }
 
 // ------------------------------------------------------------------ who is worth remembering
@@ -311,7 +323,7 @@ function rememberedPeople(r: Reading): StoryPerson[] {
         best = x;
       }
     }
-    if (best && family0 >= Math.max(3, 0.05 * n.now)) add(best, 'The most descendants', `${fmtInt(family0)} of the ${fmtInt(n.now)} creatures alive today come from ${best.name}${best.birthTick <= 0 ? ', who was there at the start' : ''}.`);
+    if (best && family0 >= Math.max(3, 0.05 * n.now)) add(best, 'The most descendants', `${family0 === n.now ? `All ${fmtInt(n.now)}` : `${fmtInt(family0)} of the ${fmtInt(n.now)}`} creatures alive today come from ${best.name}${best.birthTick <= 0 ? ', who was there at the start' : ''}.`);
   }
 
   // kills and gifts: exact for the living and for the dead whose stories are kept; older deaths only left milestones in the log
@@ -382,10 +394,13 @@ function tribeFates(r: Reading): { tribes: StoryTribe[]; note: string | null } {
     const same = t.foundedTick > 0 && day(t.foundedTick) === day(t.extinctTick);
     out.push({ id: t.id, name: cap(theTribe(t)), hue: t.hue, living: false, text: `${origin(t)}, ${end} ${same ? 'the same day' : `on day ${day(t.extinctTick)}`}. ${cap(members(t.peakMembers))} at the most.` });
   }
-  const tribes = out.slice(0, TRIBES_MAX);
+  // room for the largest there ever were: one that shrank to a handful matters more to the story than a small new one
+  const size = (t: StoryTribe): number => sim.getTribe(t.id)?.peakMembers ?? 0;
+  const largest = new Set([...out].sort((a, b) => size(b) - size(a)).slice(0, TRIBES_MAX));
+  const tribes = out.filter((t) => largest.has(t));
   const notes: string[] = [];
   const more = Math.max(out.length, sim.state.nextTribeId - 1) - tribes.length;
-  if (more > 0) notes.push(`${cap(count(more))} smaller ${more === 1 ? 'tribe is' : 'tribes are'} not listed.`);
+  if (more > 0) notes.push(`${cap(count(more))} more ${more === 1 ? 'tribe is' : 'tribes are'} not listed.`);
   const alone = n.now - living.reduce((a, s) => a + s.members, 0);
   if (alone > 0 && out.length) notes.push(`${cap(count(alone))} ${alone === 1 ? 'creature belongs' : 'creatures belong'} to no tribe.`);
   if (!out.length && sim.state.tick > 0) notes.push(n.now > 0 ? 'No tribe has formed yet.' : 'No tribe ever formed.');
@@ -467,19 +482,20 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
       : cause === 'old_age' ? 'A world growing old'
       : 'The great decline';
     const why = founders ? ' Most of those who died were old, and most of the old had been here from the start.' : cause ? ` Most of those who died ${DIED_MANY[cause]}.` : '';
-    const back = n.now >= 1.25 * fall.to.population && n.now - fall.to.population >= 5 ? ` By day ${today} there were ${fmtInt(n.now)} again.` : '';
+    const back = n.now >= 1.25 * fall.to.population && n.now - fall.to.population >= 5 ? ` By day ${today} there were ${fmtInt(n.now)}.` : '';
     leads.push({ weight: 30 + 62 * share, title, headline: `There were ${fmtInt(fall.from.population)} creatures on day ${day(fall.from.tick)}. On day ${day(fall.to.tick)}, only ${fmtInt(fall.to.population)} were left.${why}${back}` });
   }
 
   // growth
-  const living = s.tribes.filter((t) => t.extinctTick === -1).length;
+  const tribes = tribeSummaries(sim);
+  const alone = n.now - tribes.reduce((a, t) => a + t.members, 0);
+  const inTribes = tribes.length < 2 || 2 * alone >= n.now ? '' : `, ${alone ? 'most of them ' : ''}in ${count(tribes.length)} tribes`;
   if (start > 0 && n.now >= 1.4 * start && n.now >= 0.8 * n.peak) {
     const times = n.now / start;
-    leads.push({ weight: 36 + Math.min(44, 20 * Math.log2(times)), title: times >= 1.9 ? 'A world that filled up' : 'A world on the rise', headline: `${plural(start, 'creature')} began this world. After ${spanText(sim, s.tick)} there are ${fmtInt(n.now)}${times >= 1.9 ? `, ${timesAsMany(times)}` : ''}${living >= 2 && times >= 1.9 ? `, in ${count(living)} tribes` : ''}.` });
+    leads.push({ weight: 36 + Math.min(44, 20 * Math.log2(times)), title: times >= 1.9 ? 'A world that filled up' : 'A world on the rise', headline: `${plural(start, 'creature')} began this world. After ${spanText(sim, s.tick)} there are ${fmtInt(n.now)}${times >= 1.9 ? `, ${timesAsMany(times)}` : ''}${times >= 1.9 ? inTribes : ''}.` });
   }
 
   // one tribe above all others, or one of the first tribes brought low
-  const tribes = tribeSummaries(sim);
   const biggest = tribes.length ? sim.getTribe(tribes[0].id) : undefined;
   if (biggest && s.nextTribeId > 3 && biggest.foundedTick > 0) {
     const share = tribes[0].members / Math.max(1, n.now);
@@ -532,13 +548,17 @@ export const scenarioName = (sim: Simulation): string => findScenario(sim.state.
 export function headlineNow(sim: Simulation): string {
   const r = readWorld(sim);
   const day = dayLength(sim);
+  /** Of numbers that were true once only what is still true now is news. */
+  const past = (b: Beat): boolean => b.group === 'start' || b.group === 'peak' || (!b.news && (b.group === 'fall' || b.group === 'recovery' || b.group === 'tribes'));
   const news = worldBeats(sim, r)
-    .filter((b) => b.group !== 'start' && b.group !== 'peak' && b.tick >= sim.state.tick - (b.weight >= 40 ? 3 : 1) * day && (b.you || b.weight >= 24))
+    .filter((b) => !past(b) && b.tick >= sim.state.tick - (b.weight >= 40 ? 3 : 1) * day && (b.you || b.weight >= 24))
     .sort((a, b) => b.tick - a.tick || b.weight - a.weight)[0];
-  if (news) return news.text.replace(/\b(by|to|for|with|from|of|at) you\b/g, '$1 me').replace(/\b[Yy]ou\b/g, 'I').replace(/\byour\b/g, 'my').replace(/\bYour\b/g, 'My');
+  if (news) return (news.news ?? news.text).replace(/\b(by|to|for|with|from|of|at) you\b/g, '$1 me').replace(/\b[Yy]ou\b/g, 'I').replace(/\byour\b/g, 'my').replace(/\bYour\b/g, 'My');
   if (r.n.now === 0) return 'Nobody is alive here.';
-  const tribes = sim.state.tribes.filter((t) => t.extinctTick === -1 && r.members(t.id) > 0).length;
-  return `${plural(r.n.now, 'creature')} ${r.n.now === 1 ? 'lives' : 'live'} ${tribes ? `in ${count(tribes)} ${tribes === 1 ? 'tribe' : 'tribes'}` : 'here'}.`;
+  const sizes = sim.state.tribes.map((t) => (t.extinctTick === -1 ? r.members(t.id) : 0)).filter((k) => k > 0);
+  const members = sizes.reduce((a, k) => a + k, 0);
+  const tribes = `in ${count(sizes.length)} ${sizes.length === 1 ? 'tribe' : 'tribes'}`;
+  return `${plural(r.n.now, 'creature')} ${r.n.now === 1 ? 'lives' : 'live'} ${!members ? 'here' : members === r.n.now ? tribes : `here, ${fmtInt(members)} of them ${tribes}`}.`;
 }
 
 /** What the user played for in this run, and how it went. */

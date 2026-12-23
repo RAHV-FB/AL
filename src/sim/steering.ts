@@ -10,6 +10,7 @@
 import type { Simulation } from './simulation';
 import type { Agent, AgentRoute, TerrainType } from './types';
 import { TERRAIN_INFO } from './constants';
+import { atan2, cos, sin } from './math';
 import { growthFactor } from './lifecycle';
 import { lineClear, planRoute } from './pathfinding';
 
@@ -38,8 +39,8 @@ const N_DEFLECT = 7;
 const DCOS = new Float64Array(N_DEFLECT);
 const DSIN = new Float64Array(N_DEFLECT);
 for (let k = 0; k < N_DEFLECT; k++) {
-  DCOS[k] = Math.cos((k * Math.PI) / 6);
-  DSIN[k] = Math.sin((k * Math.PI) / 6);
+  DCOS[k] = cos((k * Math.PI) / 6);
+  DSIN[k] = sin((k * Math.PI) / 6);
 }
 
 export function halt(a: Agent): void {
@@ -62,7 +63,7 @@ function commit(sim: Simulation, a: Agent, nx: number, ny: number, cx: number, c
   a.y = sim.clampY(ny);
   a.vx = a.x - ox;
   a.vy = a.y - oy;
-  a.heading = Math.atan2(cy, cx);
+  a.heading = atan2(cy, cx);
   const m = Math.sqrt(a.vx * a.vx + a.vy * a.vy);
   if (Number.isFinite(m)) a.stats.distance += m;
   return m;
@@ -126,7 +127,7 @@ export function stepDir(sim: Simulation, a: Agent, dx: number, dy: number, facto
 
 /** 1 or -1: the side of the course (ux,uy) on which the heading h lies. */
 function turnSide(ux: number, uy: number, h: number): number {
-  return ux * Math.sin(h) - uy * Math.cos(h) >= 0 ? 1 : -1;
+  return ux * sin(h) - uy * cos(h) >= 0 ? 1 : -1;
 }
 
 /** Impassable samples in a row (half a tile apart) that make clearPath() report a blocked line. */

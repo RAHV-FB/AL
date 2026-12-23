@@ -51,5 +51,5 @@ export function daysText(ticks: number, dayLength: number): string {
 export function ageDays(ticks: number, dayLength: number): string {
   const tenths = Math.floor((ticks * 10) / Math.max(1, dayLength));
   const n = tenths < 100 ? tenths / 10 : Math.floor(tenths / 10);
-  return n < 1 ? 'less than a day' : `${n.toLocaleString('en-US')} ${n === 1 ? 'day' : 'days'}`;
+  return n < 1 ? 'less than a day' : `${String(n).replace(/\B(?=(\d{3})+$)/g, ',')} ${n === 1 ? 'day' : 'days'}`;
 }

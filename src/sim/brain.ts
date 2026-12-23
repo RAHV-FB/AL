@@ -34,6 +34,7 @@
 import type { Simulation } from './simulation';
 import { ACTIONS, NONE, TERRAIN, type ActionKind, type Agent, type Relationship, type TerrainType, type Tribe } from './types';
 import { LIMITS, TERRAIN_INFO } from './constants';
+import { atan2, cos, pow, sin } from './math';
 import { consumeFood, findFood, foodAt, tileCapacity } from './ecology';
 import {
   SOCIAL_TUNING,
@@ -134,8 +135,8 @@ const FLEE_COS = new Float64Array(7);
 const FLEE_SIN = new Float64Array(7);
 for (let k = 0; k < 7; k++) {
   const ang = (k === 0 ? 0 : (k & 1 ? 1 : -1) * Math.ceil(k / 2)) * (Math.PI / 6);
-  FLEE_COS[k] = Math.cos(ang);
-  FLEE_SIN[k] = Math.sin(ang);
+  FLEE_COS[k] = cos(ang);
+  FLEE_SIN[k] = sin(ang);
 }
 
 // ------------------------------------------------------------------ scratch (module-level, reused)
@@ -314,7 +315,7 @@ function terrainName(sim: Simulation, x: number, y: number): string {
 }
 
 function compass(dx: number, dy: number): string {
-  const oct = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) & 7;
+  const oct = Math.round(atan2(dy, dx) / (Math.PI / 4)) & 7;
   return COMPASS[oct];
 }
 
@@ -1025,8 +1026,8 @@ function pickExploreTarget(sim: Simulation, a: Agent, tribe: Tribe | undefined, 
     const ang = sim.rng.next() * Math.PI * 2;
     const dist = reach * (0.6 + 0.9 * sim.rng.next());
     const jitter = sim.rng.next();
-    const tx = clamp(a.x + Math.cos(ang) * dist, margin, W - margin);
-    const ty = clamp(a.y + Math.sin(ang) * dist, margin, H - margin);
+    const tx = clamp(a.x + cos(ang) * dist, margin, W - margin);
+    const ty = clamp(a.y + sin(ang) * dist, margin, H - margin);
     if (!sim.passableAt(tx, ty)) continue;
     let sc = jitter * 0.4;
     const mem = a.memory.food;
@@ -1533,7 +1534,7 @@ function weigh(sim: Simulation, a: Agent, t: Thought): Choice {
   let migrateDrive = 0;
 
   // ================================================================ utilities
-  const hungerDrive = Math.pow(hunger, 1.4) * 1.25 + (hunger > 0.75 ? (hunger - 0.75) * 2 : 0);
+  const hungerDrive = pow(hunger, 1.4) * 1.25 + (hunger > 0.75 ? (hunger - 0.75) * 2 : 0);
   const foodDrive = hungerDrive * (1 + 0.25 * skForage) * (0.75 + 0.25 * clamp(tr.efficiency, 0.3, 1.5));
   U.fill(0);
 
@@ -1762,7 +1763,7 @@ function weigh(sim: Simulation, a: Agent, t: Thought): Choice {
     const foodAtHand = hereFood >= 1 || (haveFoodTarget && fDist < Math.max(24, 120 * urgency));
     U[I_REST] = Math.max(
       0.005,
-      Math.pow(fatigue, 1.5) * 1.3 +
+      fatigue * Math.sqrt(fatigue) * 1.3 +
         (a.energy < 0.12 ? 0.5 : 0) +
         0.08 * chill +
         sick * 0.3 +
@@ -1968,7 +1969,7 @@ function begin(sim: Simulation, a: Agent, t: Thought, choice: Choice): void {
       if (a.energy < 0.15) thought = `Exhausted (energy ${pct(a.energy)}%), resting`;
       else if (sick > 0) thought = 'Feeling sick, resting to recover';
       else if (hp < 0.5) thought = `${weakness(a, tick, sim.config.dayLength)} (${pct(hp)}% health), resting`;
-      else if (sleepy > 0 && (night > 0.5 || sleepy * NIGHT_SLEEP > Math.pow(fatigue, 1.5) * 1.3))
+      else if (sleepy > 0 && (night > 0.5 || sleepy * NIGHT_SLEEP > fatigue * Math.sqrt(fatigue) * 1.3))
         thought =
           night <= 0.5
             ? env.timeOfDay > 0.5
@@ -1995,8 +1996,8 @@ function begin(sim: Simulation, a: Agent, t: Thought, choice: Choice): void {
       let el = Math.sqrt(ex * ex + ey * ey);
       if (!(el > 1e-6)) {
         const ang = rng.next() * Math.PI * 2;
-        ex = Math.cos(ang);
-        ey = Math.sin(ang);
+        ex = cos(ang);
+        ey = sin(ang);
         el = 1;
       }
       let towardCamp = false;
@@ -2223,7 +2224,7 @@ function begin(sim: Simulation, a: Agent, t: Thought, choice: Choice): void {
         ax += (dx / d) * mem[i].value;
         ay += (dy / d) * mem[i].value;
       }
-      if (ax !== 0 || ay !== 0) a.heading = Math.atan2(ay, ax);
+      if (ax !== 0 || ay !== 0) a.heading = atan2(ay, ax);
       thought = 'Uneasy, avoiding a dangerous place';
     }
   }
@@ -2453,8 +2454,8 @@ function actFlee(sim: Simulation, a: Agent): void {
       dx = ex / d;
       dy = ey / d;
     } else {
-      dx = Math.cos(a.heading);
-      dy = Math.sin(a.heading);
+      dx = cos(a.heading);
+      dy = sin(a.heading);
     }
   }
   if (Number.isFinite(a.targetX) && Number.isFinite(a.targetY)) {
@@ -2500,7 +2501,7 @@ function actAttack(sim: Simulation, a: Agent): void {
   // blow; halting here let any fleeing target slip out before the strike window came round)
   if (d > reach * 0.6) moveToward(sim, a, t.x, t.y, 1, reach * 0.5);
   else halt(a);
-  if (d > 1e-6) a.heading = Math.atan2(dy, dx);
+  if (d > 1e-6) a.heading = atan2(dy, dx);
   if ((sim.state.tick + a.id) % ATTACK_INTERVAL === 0) {
     if (!inTouch(sim, a.x, a.y, t.x, t.y)) {
       rethink(a); // a wall between them: big creatures would reach across one
@@ -2697,8 +2698,8 @@ function plunder(sim: Simulation, a: Agent): void {
 
 function actWander(sim: Simulation, a: Agent): void {
   const h = (Number.isFinite(a.heading) ? a.heading : 0) + (sim.rng.next() - 0.5) * 0.6;
-  let dx = Math.cos(h);
-  let dy = Math.sin(h);
+  let dx = cos(h);
+  let dy = sin(h);
   let factor = 0.5;
   if (a.targetId !== NONE) {
     // juvenile following its mother
