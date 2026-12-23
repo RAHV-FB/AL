@@ -26,9 +26,12 @@ import { OVERLAYS, VIEW_TOGGLES, applyConnections, brushText, buildLayersMenu, b
 import { buildSettings, type SettingsDrawer } from './settings';
 import { buildStartScreen, defaultDisasterRateOf, defaultSeedOf, parseSeed, SEED_RULE, type StartScreen } from './start';
 import { askConfirm, confirmOpen } from './confirm';
-import { DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
+import { closeOnLeave, DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
 import { buildMapKey, helpGuide } from './help';
-import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, inSentence, type RestorePoint } from './history';
+import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSentence, type RestorePoint } from './history';
+import type { ChartMark } from './marks';
+import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope } from './moments';
+import { againText, createTimePanel, momentWords, type TimePanel } from './timeline';
 import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept } from './keep';
 import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
 import { openedWords } from './loadnote';
@@ -64,6 +67,8 @@ export function dayPace(secondsPerDay: number): string {
 }
 /** Hard budget for simulation stepping per animation frame (ms). */
 const STEP_BUDGET_MS = 12;
+/** The same on the way to another moment: nothing moves on screen but the progress bar. */
+const TRIP_BUDGET_MS = 40;
 const PAN_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 /** Keys that act once however long they are held: repeated, they would flip back and forth or run through every step. */
 const ONCE_KEYS = /^( |Escape|\?|[0-9cefhmov])$/i;
@@ -278,7 +283,28 @@ export class App {
   private tickCost = 1;
   private lastEventId = 0;
   /** Restore points: before each of the user's actions (Undo) and at each new day (go back in time). */
-  private readonly history = new History(isCoarsePointer() ? HISTORY_LIMITS_TOUCH : HISTORY_LIMITS);
+  readonly history = new History(isCoarsePointer() ? HISTORY_LIMITS_TOUCH : HISTORY_LIMITS);
+  private timePanel!: TimePanel;
+  /** On the way to another moment of this run (the world on screen stands still meanwhile). */
+  trip: Trip | null = null;
+  private tripMark: ChartMark | null = null;
+  /** When to tell screen readers that it takes a while. */
+  private tripSaid = Infinity;
+  /** The event the user went back to watch, until it has happened. */
+  private toWatch: ChartMark | null = null;
+  /** Time stops at the start of this day (0: on none). */
+  stopDay = 0;
+  /** The day of the last tick, as the clock counts it. */
+  private today = 1;
+  /** What the "Paused" label on the map says when it was not the user who paused (null), and its button. `at`: the events of this tick are told by it. */
+  private stopped: { text: string; go?: { label: string; run: () => void }; at?: number } | null = null;
+  /** Whose big moments stop time (Settings, Notices). */
+  stopScope: StopScope = STOP_SCOPES.find((s) => s === store.get('stops')) ?? 'mine';
+  private readonly moments = new MomentWatch();
+  /** Big moments of the tick that is just running. */
+  private readonly due: Moment[] = [];
+  /** Where the world stood after the last full tick. */
+  private stepped = -1;
   /** This run's slot among the worlds kept on this device, the tick and the user's doings it was last kept with, and when. */
   private runId = newRunId();
   private keptTick = -1;
@@ -374,6 +400,12 @@ export class App {
       say: (m, o) => this.confirm(m, o),
       notices: () => this.notices,
     });
+    this.mine.onNews = (n) => {
+      // (an edit while paused can be news too: then a notice says it, time stands still already)
+      if (this.sim.tick === this.stepped || !stopsFor(this.sim, n, this.stopScope)) return false;
+      this.due.push(n);
+      return true;
+    };
 
     // ---------------------------------------------------------- layout
     this.toolPanel = buildToolPanel(this, this.canvas);
@@ -634,9 +666,10 @@ export class App {
       el.speedMenu,
     );
     el.undo = h('button', { type: 'button', class: 'btn icon ghost undo-btn', 'aria-label': 'Undo', tip: 'Undo what you did last (Ctrl+Z)', disabled: true, onclick: () => this.undo() }, icon('undo', 17));
-    el.backBtn = h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Go back in time', 'aria-expanded': 'false', tip: 'Go back in time: to an earlier day, or to before something you did', onclick: () => this.toggleBackMenu() }, icon('history', 17));
-    el.backMenu = h('div', { class: 'menu back-menu', role: 'group', 'aria-label': 'Go back in time' });
-    menuKeys(el.backMenu, () => this.toggleBackMenu(false));
+    el.backBtn = h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Go back in time', 'aria-expanded': 'false', tip: 'Go back in time: to any moment of this run, or to before something you did', onclick: () => this.toggleBackMenu() }, icon('history', 17));
+    this.timePanel = createTimePanel(this);
+    el.backMenu = this.timePanel.el;
+    closeOnLeave(el.backMenu, () => this.toggleBackMenu(false));
     el.sideBtn = h('button', { type: 'button', class: 'btn icon ghost', tip: 'Show or hide the side panel', 'aria-label': 'Side panel', onclick: () => this.showSide(this.root.classList.contains('no-side')) }, icon('panelRight', 18));
     el.settingsBtn = h('button', { type: 'button', class: 'btn ghost', 'aria-label': 'Settings', onclick: () => this.showSettings(!this.drawer.isOpen) }, icon('gear', 17), h('span', null, 'Settings'));
     return h(
@@ -698,9 +731,12 @@ export class App {
     const el = this.el;
     // tool rail on the left edge, the options of the active tool next to it
     // status pills at the top centre
-    el.paused = h('button', { type: 'button', class: 'pill', onclick: () => { this.playPause(); this.toMap(); }, tip: 'Click or press Space to continue' }, icon('pause', 13), 'Paused');
+    el.pausedWhy = h('span', { class: 'pill-name' }, 'Paused');
+    el.paused = h('button', { type: 'button', class: 'pill', onclick: () => { this.playPause(); this.toMap(); }, tip: 'Click or press Space to continue' }, icon('pause', 13), el.pausedWhy);
     el.follow = h('button', { type: 'button', class: 'pill', onclick: () => { this.stopFollow(); this.toMap(); }, tip: 'Stop following (F, or move the map)' });
-    el.pills = h('div', { class: 'pills' }, el.paused, el.follow);
+    el.pausedGo = h('button', { type: 'button', class: 'pill-go', onclick: () => this.stopped?.go?.run() });
+    el.stop = h('div', { class: 'stop-box' }, el.paused, el.pausedGo);
+    el.pills = h('div', { class: 'pills' }, el.stop, el.follow);
     // layers (top right)
     el.mapTr = h('div', { class: 'map-tr' }, this.mapKey.button, this.layers.button, this.layers.menu, this.mapKey.panel);
     // zoom (bottom right)
@@ -916,7 +952,11 @@ export class App {
     this.forgetLink();
     store.set('lastScenario', sc.id);
     this.setSpeed(2);
-    this.setPaused(false);
+    this.setPaused(this.start.startPaused);
+    if (!this.running) {
+      this.stopped = { text: `Paused. It is ${this.clockWords(this.sim.tick)}, and nothing has happened yet.` };
+      this.updateTransport();
+    }
     this.maybeShowHint();
   }
 
@@ -1055,13 +1095,19 @@ export class App {
         void this.keepNow();
         if (this.keptTick !== -1) this.leftRun = this.runId;
       }
-      this.history.clear();
+      this.history.start(sim);
       this.speaker.clear();
       this.linked = 0;
       this.runId = slot;
       holdSlot(slot);
       this.keptTick = -1;
     }
+    this.trip = null;
+    this.toWatch = null;
+    this.stopped = null;
+    this.today = Math.floor(sim.state.env.day) + 1;
+    this.stepped = sim.tick;
+    if (!sameRun || this.stopDay <= this.today) this.stopDay = 0;
     this.sim = sim;
     this.scenario = sc;
     this.unknownScenario = false;
@@ -1087,6 +1133,7 @@ export class App {
     this.updateFollowChip();
     this.updatePanels(true);
     this.updateUndo();
+    this.updateTransport();
   }
 
   /** The current experiment's starting configuration (for "reset to experiment defaults"). */
@@ -1230,25 +1277,100 @@ export class App {
       this.confirm('Nothing to undo: you have not changed this world yet.', { timeout: 2600 });
       return;
     }
-    this.travel(p);
+    this.travel(p, this.history.goTo(p, this.sim));
     this.confirm(`Undone: ${inSentence(p.label)}. It is ${this.clockWords(p.tick)} again.`, { timeout: 4500 });
   }
 
-  /** Go back to a restore point (or forward again, to the world that was left). */
+  /** Go back to just before an action, or to the end of a run that was left. */
   goBackTo(id: number): void {
     const p = this.history.point(id);
     if (!p || this.startOpen) return;
-    this.travel(p);
+    this.trip = null;
+    this.travel(p, this.history.goTo(p, this.sim));
+    this.toggleBackMenu(false);
     this.confirm(p.kind === 'left' ? `Back where you were, ${this.clockWords(p.tick)}.` : `It is ${this.clockWords(p.tick)} again. What happened after it is gone, unless you choose to return.`, { timeout: 5500 });
+  }
+
+  /**
+   * Go to exactly a moment of this run: from the nearest restore point before it the world runs forward, with
+   * what the user did, a slice in every frame (rideOn). `mark`: the user wants to watch that event.
+   */
+  jumpTo(tick: number, mark: ChartMark | null = null): void {
+    const { end } = this.history;
+    if (this.startOpen || this.trip || tick === this.sim.tick) return;
+    if (end && tick >= end.tick) {
+      this.goBackTo(end.id);
+      return;
+    }
+    void this.keepNow(); // the run as it is now also stays on this device
+    const route = this.history.route(tick, this.sim);
+    if (!route) return;
+    try {
+      this.trip = new Trip(route);
+      this.tripMark = mark;
+      this.tripSaid = performance.now() + 1000;
+    } catch (err) {
+      this.onSimError(err);
+    }
+    this.timePanel.update();
+  }
+
+  /** Close the panel (TimeHost). */
+  close(): void {
+    this.toggleBackMenu(false);
+  }
+
+  cancelTrip(): void {
+    this.trip = null;
+    this.timePanel.update();
+  }
+
+  get watching(): ChartMark | null {
+    const m = this.toWatch;
+    return m && this.history.end && this.sim.tick <= m.tick ? m : null;
+  }
+
+  /** One frame on the way to another moment. */
+  private rideOn(trip: Trip): void {
+    try {
+      if (!trip.run(TRIP_BUDGET_MS)) {
+        this.timePanel.update();
+        if (performance.now() > this.tripSaid) {
+          this.tripSaid = Infinity;
+          this.speaker.say(`On the way to ${this.clockWords(trip.route.tick)}.`);
+        }
+        return;
+      }
+    } catch (err) {
+      this.trip = null;
+      this.onSimError(err);
+      return;
+    }
+    const mark = this.tripMark;
+    this.travel({ tick: trip.route.tick, kind: 'moment' }, this.history.arrive(trip, this.sim));
+    this.setPaused(true); // the moment chosen, not one a little later
+    if (mark) {
+      this.toWatch = mark;
+      if (SPEEDS[this.speedIdx] > 2 || SPEEDS[this.speedIdx] === 0) this.setSpeed(2);
+      if (mark.x !== undefined && mark.y !== undefined) this.flyTo(mark.x, mark.y, true);
+    }
+    const end = this.history.end;
+    if (!end) return;
+    // the "Paused" label says what is possible now; to look for a moment, the panel stays, unless it hides the map
+    this.stopped = { text: againText(this.sim, end, mark, true), go: { label: 'Back to my run', run: () => this.goBackTo(end.id) } };
+    this.updateTransport();
+    if (mark || mediaMatches(COMPACT_QUERY)) this.toggleBackMenu(false);
+    else this.timePanel.open();
+    this.speaker.say(againText(this.sim, end, mark));
   }
 
   /** "day 6, 14:20" */
   private clockWords(tick: number): string {
-    return clockOfTick(this.sim, tick).replace(/^Day/, 'day');
+    return momentWords(this.sim, tick);
   }
 
   /** Put another moment of this run on screen; the view, the tool and the open panels stay as they are. */
-  private travel(p: RestorePoint): void {
+  private travel(p: Pick<RestorePoint, 'tick' | 'kind'>, back: Simulation): void {
     const cam = this.camera;
     const { x, y, targetZoom } = cam;
     // back to before the compared action: both worlds are the same again
@@ -1256,7 +1378,7 @@ export class App {
     const selected = this.view.selectedId;
     const followed = this.followId;
     const unknown = this.unknownScenario;
-    const back = this.history.goTo(p, this.sim);
+    this.toaster.clear(); // it is about the moment that is left
     carryFavorites(this.sim, back, p.kind === 'left');
     carryMyTribe(this.sim, back, p.kind === 'left');
     this.setSim(back, this.scenario, true);
@@ -1269,8 +1391,18 @@ export class App {
       this.updatePanel('inspector', true);
     }
     if (followed !== -1) this.follow(followed);
+    this.runId = this.history.slot ??= this.runId;
+    holdSlot(this.runId);
     this.keptTick = -1;
     this.updateUndo();
+  }
+
+  /** The user did something new at an earlier moment: from here on it is a run of its own, kept in its own slot. */
+  private branched(): void {
+    this.toWatch = this.stopped = null;
+    this.updateTransport();
+    this.runId = this.history.slot = `${this.runId.replace(/\+$/, '')}+`;
+    holdSlot(this.runId);
   }
 
   /** Short notice of what the user just did and what came of it, with an Undo button. */
@@ -1302,7 +1434,7 @@ export class App {
 
   private updateUndo(): void {
     const p = this.history.undoPoint;
-    this.twin?.offer(p);
+    this.twin?.offer(p, this.history.branchPoint);
     const label = p ? `Undo: ${inSentence(p.label)} (Ctrl+Z)` : 'Nothing to undo yet';
     if (this.text.undo === label) return;
     this.text.undo = label;
@@ -1317,30 +1449,16 @@ export class App {
     const m = this.el.backMenu;
     const show = v ?? !m.classList.contains('show');
     if (show === m.classList.contains('show')) return;
-    if (show) this.fillBackMenu();
     m.classList.toggle('show', show);
+    this.root.classList.toggle('time-open', show);
+    if (show) this.timePanel.open();
+    else this.trip = null; // closed on the way: stay here
     this.el.backBtn.setAttribute('aria-expanded', String(show));
     this.el.backBtn.classList.toggle('on', show);
     if (show && !usingPointer()) {
-      const first = m.querySelector<HTMLElement>('.menu-item');
-      if (first) first.focus();
-      else this.speaker.say(m.querySelector('.back-note')?.textContent ?? '', 'back'); // nothing to go back to yet
+      this.timePanel.first.focus();
+      if (m.classList.contains('no-line')) this.speaker.say(m.querySelector('.back-note')?.textContent ?? '', 'back'); // nothing to go back to yet
     } else if (!show && m.contains(document.activeElement)) this.el.backBtn.focus();
-  }
-
-  private fillBackMenu(): void {
-    const pts = this.history.points;
-    const row = (p: RestorePoint) => {
-      const when = clockOfTick(this.sim, p.tick);
-      const [main, sub] = p.kind === 'left' ? [`Return to ${this.clockWords(p.tick)}`, 'where you were'] : p.kind === 'day' ? [`Start of ${this.clockWords(p.tick).split(',')[0]}`, plural(p.population, 'creature')] : [`Before: ${p.label}`, when];
-      return h('button', { type: 'button', class: `menu-item back-${p.kind}`, onclick: () => { this.toggleBackMenu(false); this.goBackTo(p.id); } }, h('span', null, main), h('span', { class: 'menu-sub' }, sub));
-    };
-    fill(
-      this.el.backMenu,
-      h('div', { class: 'menu-title' }, 'Go back in time'),
-      ...pts.map(row),
-      h('p', { class: 'back-note' }, pts.length ? 'The world goes on from the moment you choose.' : 'Nothing to go back to yet. A moment is kept at the start of each day and before everything you do.'),
-    );
   }
 
   /**
@@ -1350,6 +1468,8 @@ export class App {
   private keepNow(): Promise<boolean> {
     const sim = this.sim;
     if (!this.hasRun || (sim.tick < KEEP_MIN_TICKS && !touched(sim.state))) return Promise.resolve(true);
+    // an earlier moment is only looked at so far: the run to its end is what stays kept (see jumpTo)
+    if (this.history.end) return this.keeping;
     const done = userKey(sim.state);
     if (sim.tick === this.keptTick && done === this.keptKey) return this.keeping;
     this.lastKept = performance.now();
@@ -1483,7 +1603,7 @@ export class App {
       const newest = evs[evs.length - 1].id;
       if (newest > this.lastEventId) {
         for (let i = evs.length - 1; i >= 0 && evs[i].id > this.lastEventId; i--) {
-          if (this.notices && !this.startOpen && this.isMajor(evs[i]) && !this.ownDisaster(evs[i])) {
+          if (this.notices && !this.startOpen && this.isMajor(evs[i]) && !this.ownDisaster(evs[i]) && evs[i].tick !== this.stopped?.at) {
             if (!this.pendingEvent || this.pendingEvent.ev.id < evs[i].id) this.pendingEvent = { ev: evs[i], at: performance.now() };
             break;
           }
@@ -1580,7 +1700,10 @@ export class App {
     if (iv.kind !== 'setConfig') this.aimed = true;
     // the world as it is now is what Undo goes back to (one point per brush stroke or slider drag)
     const label = actionLabel(iv, this.sim);
+    this.trip = null; // it is for the world on screen
+    const left = this.history.end;
     const fresh = this.history.before(this.sim, iv, performance.now());
+    if (left && !this.history.end) this.branched();
     if (fresh || !this.outcome) this.outcome = new Outcome(iv, label);
     this.keptTick = -1; // the world changes even if the clock stands still
     // it takes effect now, just as it would at the start of the next tick, so what it did can be said at once
@@ -1730,7 +1853,9 @@ export class App {
   // ============================================================== transport
   togglePause(): void {
     if (this.startOpen && !this.running) return; // nothing runs behind the start screen
+    if (this.trip) this.cancelTrip(); // it is about the world on screen
     this.running = !this.running;
+    this.stopped = null;
     if (this.running) this.simError = false;
     // an edit made just before the pause has not been applied yet: show it now, not at the next play
     else if (this.sim.state.pendingQueue?.length) this.needsApply = true;
@@ -1758,12 +1883,60 @@ export class App {
 
   stepOnce(): void {
     if (this.startOpen) return;
+    if (this.trip) this.cancelTrip();
+    this.stopped = null;
     if (this.running) this.running = false;
     this.simError = false;
     this.safeStep(1);
     this.tickAcc = 0;
     this.updateTransport();
     this.updatePanels(false);
+  }
+
+  /** Time stops at the start of `day` (0: it no longer does). */
+  setStopDay(day: number): void {
+    this.stopDay = day;
+    this.speaker.say(day ? `Time stops at the start of day ${fmtInt(day)}.` : 'Time no longer stops on a day.');
+  }
+
+  /** After every single tick, at any speed: a new day is kept as a restore point, and time may stop right here. */
+  private afterStep(): void {
+    const { sim, due } = this;
+    this.stepped = sim.tick;
+    this.history.tick(sim);
+    for (const m of this.moments.step(sim, this.stopScope)) due.push(m);
+    const day = Math.floor(sim.state.env.day) + 1;
+    if (day !== this.today) {
+      this.today = day;
+      if (this.stopDay && day >= this.stopDay) {
+        this.stopDay = 0;
+        due.unshift({ text: `Day ${fmtInt(day)} begins.` });
+      }
+    }
+    if (due.length) this.halt(due.splice(0));
+  }
+
+  /** Time stops by itself: only a pause, the world is not touched. */
+  private halt(why: Moment[]): void {
+    this.running = false;
+    this.perfDirty = true;
+    const text = why.slice(0, 2).map((m) => m.text).join(' ');
+    const at = why.find((m) => m.agentId !== undefined || m.x !== undefined);
+    const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : at && { label: 'Take me there', run: () => this.showMoment(at) };
+    this.stopped = { text: `Paused. ${text}`, go, at: this.sim.tick - 1 };
+    this.updateTransport();
+    this.speaker.say(`Paused. ${text} Space goes on.`);
+  }
+
+  private showMoment(m: Moment): void {
+    if (m.agentId !== undefined && this.sim.getAgent(m.agentId)) return this.showAgent(m.agentId, true);
+    if (m.agentId !== undefined) this.select(m.agentId); // dead: its story
+    if (m.x !== undefined && m.y !== undefined) this.goTo(m.x, m.y);
+  }
+
+  setStopScope(scope: StopScope): void {
+    this.stopScope = scope;
+    store.set('stops', scope);
   }
 
   setSpeed(i: number): void {
@@ -1795,7 +1968,12 @@ export class App {
     this.el.play.replaceChildren(icon(this.running ? 'pause' : 'play', 17));
     this.el.play.setAttribute('aria-label', this.running ? 'Pause' : 'Play');
     this.el.play.classList.toggle('is-paused', !this.running);
-    this.el.paused.style.display = this.running || this.startOpen ? 'none' : '';
+    const s = this.stopped;
+    this.el.stop.style.display = this.running || this.startOpen ? 'none' : '';
+    this.el.stop.classList.toggle('why', Boolean(s));
+    this.el.pausedWhy.textContent = s?.text ?? 'Paused';
+    this.el.pausedGo.textContent = s?.go?.label ?? '';
+    this.el.pausedGo.style.display = s?.go ? '' : 'none';
   }
 
   private safeStep(n: number): number {
@@ -1806,6 +1984,7 @@ export class App {
         this.sim.step();
         this.mine.tick(this.sim);
         this.favNews.tick(this.sim, this.notices, performance.now());
+        this.afterStep();
       }
     } catch (err) {
       this.onSimError(err);
@@ -2795,7 +2974,8 @@ export class App {
         else this.useTool(e.shiftKey);
         break;
       case 'Escape':
-        this.stepBack();
+        if (this.trip) this.cancelTrip();
+        else this.stepBack();
         break;
       case 'v':
       case 'V':
@@ -3158,12 +3338,16 @@ export class App {
       this.needsApply = false;
       return;
     }
+    if (this.trip) {
+      this.rideOn(this.trip);
+      return;
+    }
     let ticks = 0;
     const t0 = performance.now();
     // Another tick is run only if it is expected to finish inside the budget. Checking only
     // "budget not yet exceeded" overshoots by up to one tick (several ms at ~1000 agents), which
     // pushes busy frames past the display refresh.
-    const fits = () => performance.now() - t0 + this.tickCost <= STEP_BUDGET_MS;
+    const fits = () => this.running && performance.now() - t0 + this.tickCost <= STEP_BUDGET_MS; // (afterStep may stop time)
     try {
       if (this.running) {
         const sp = SPEEDS[this.speedIdx];
@@ -3203,7 +3387,6 @@ export class App {
     }
     this.needsApply = false;
     this.ticksCounted += ticks;
-    if (ticks && !this.simError) this.history.tick(this.sim);
   }
 
   /** One simulation tick, timed into the smoothed per-tick cost used for frame budgeting. */
@@ -3215,6 +3398,7 @@ export class App {
     this.favNews.tick(this.sim, this.notices, performance.now());
     const ms = performance.now() - t;
     this.tickCost += (Math.min(ms, 50) - this.tickCost) * 0.1;
+    this.afterStep();
   }
 
   private updateCamera(now: number, dt = 1000 / 60): void {
@@ -3240,8 +3424,8 @@ export class App {
         const id = this.followId;
         const story = creatureStory(this.sim, id);
         const heir = story?.heir;
-        // (of a favorite its own notice says it)
-        if (story && !(this.notices && isFavorite(this.sim, id))) {
+        // (of a favorite its own notice says it, and so does the reason why time has stopped)
+        if (story && !(this.notices && isFavorite(this.sim, id)) && !this.stopped?.text.includes(story.name)) {
           this.confirm(`${story.name} ${deathPhrase(story.cause)}, ${story.age}. The camera stopped following.`, { timeout: 9000, action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) } : undefined });
         }
         this.followId = -1;
@@ -3557,16 +3741,20 @@ export class App {
     if (upright || !shown.length || !tr) return;
     const w = shown.reduce((sum, p) => sum + p.offsetWidth + 8, -8);
     const x0 = this.toolsRight() + 8;
-    const x1 = tr.offsetLeft - 8;
+    // a label that says why time stopped is taller than the buttons: it stays clear of the map key too, and
+    // wraps rather than moving down a row
+    const why = this.el.stop.classList.contains('why') && this.el.stop.offsetWidth > 0;
+    const mapKey = why ? tr.querySelector<HTMLElement>('.map-key.show') : null;
+    const x1 = tr.offsetLeft + Math.min(0, mapKey?.offsetLeft ?? 0) - 8;
     const right = tr.offsetLeft + tr.offsetWidth;
-    const fits = x1 - x0 >= w;
+    const fits = x1 - x0 >= (why ? Math.min(w, 250) : w);
     const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}`;
     if (key === this.pillsKey) return;
     this.pillsKey = key;
     const st = this.stage.style;
     st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, this.camera.viewW / 2)) : right - Math.min(w, right - x0) / 2)}px`);
     st.setProperty('--pills-y', fits ? '10px' : `${tr.offsetTop + tr.offsetHeight + 6}px`);
-    st.setProperty('--pills-w', `${Math.max(100, right - x0)}px`);
+    st.setProperty('--pills-w', `${fits && why ? x1 - x0 : Math.max(100, right - x0)}px`);
   }
   private pillsKey = '';
 
@@ -3693,6 +3881,8 @@ export class App {
     else if (!this.startOpen && !this.root.classList.contains('no-side')) this.updatePanel(this.tab, false);
     this.checkEvents();
     if (this.drawer.isOpen) this.drawer.sync();
+    if (this.history.end) this.updateUndo(); // what is done again can be undone again
+    if (this.el.backMenu.classList.contains('show')) this.timePanel.update();
     this.updateHoverCard();
     this.updateFollowChip();
     if (this.tool.id === 'spawn' && ++this.panelTicks % 8 === 0) this.designer.refreshTribes();
