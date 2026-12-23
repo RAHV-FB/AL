@@ -14,8 +14,9 @@ import { createFinder } from './finder';
 import type { MineButton } from './mytribeview';
 import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type Relationship, type Traits } from '../sim/types';
-import { ACTION_LABELS, OPTION_LABELS, GENE_DESCRIPTIONS, GENE_LABELS, ROLE_LABELS, clockOfTick, plainText } from './analytics';
+import { ACTION_LABELS, OPTION_LABELS, ROLE_LABELS, clockOfTick, plainText } from './analytics';
 import { creatureStory, storyPerson, type CreatureStory, type StoryEntry, type StoryPerson } from './story';
+import { GENE_WORDS } from '../sim/words';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 import { REPRO, mateFoodThreshold, rangeFoodThreshold } from '../sim/genetics';
 import { localFoodFraction } from '../sim/ecology';
@@ -41,10 +42,14 @@ export interface InspectorHandlers {
   onBoost(id: number): void; // enqueue boostAgent
   /** Move the camera to this agent without following it (optional). */
   onShowOnMap?(id: number): void;
+  /** Open the page of a tribe. */
+  onTribe?(id: number): void;
   /** Mark it as a favorite, or take the mark away. */
   onFavorite(id: number, on: boolean): void;
   /** `from` is dead: go on with `to`, its child or a later descendant. */
   onGoOn(from: number, to: number): void;
+  /** Its life as a page to read, print, save or send (life.ts). */
+  onLife?(id: number): void;
   /** A button did something to the creature: keyboard focus may go to the map, where that can be seen. */
   onActed?(): void;
   /** The button that makes the creature's tribe the user's own (mytribeview.ts). */
@@ -383,7 +388,9 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     nameLine.append(name, badge, bFav);
     const meta1 = h('div', 'insp-meta');
     const sw = h('i', 'insp-swatch');
-    const tribeName = h('span', 'insp-tribe');
+    const tribeName = h('button', 'insp-tribe name-link');
+    tribeName.type = 'button';
+    tribeName.addEventListener('click', () => handlers.onTribe?.(Number(tribeName.dataset.tribe)));
     const mine = handlers.mineButton?.();
     meta1.append(sw, tribeName, ...(mine ? [mine.el] : []));
     const meta2 = h('span', 'insp-meta-2');
@@ -415,8 +422,8 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     };
     showFollow();
     bShow.dataset.tip = 'Move the camera to this creature';
-    bBoost.dataset.tip = 'Fully heal, feed and rest this creature (bless it)';
-    bKill.dataset.tip = 'Kill this creature (smite it)';
+    bBoost.dataset.tip = 'Fully heal, feed and rest this creature';
+    bKill.dataset.tip = 'Kill this creature';
     bFollow.addEventListener('click', () => handlers.onFollow(id));
     bShow.addEventListener('click', () => (handlers.onShowOnMap ? handlers.onShowOnMap(id) : handlers.onSelect(id)));
     bBoost.addEventListener('click', () => handlers.onBoost(id));
@@ -454,7 +461,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     const navLine = h('p', 'insp-status');
     navLine.hidden = true;
     repro.dataset.tip =
-      'To breed, a creature must be an adult and not too old, past the rest after its last birth, well fed (how full depends on its fertility gene), rested and healthy, with a willing partner nearby.';
+      'To breed, a creature must be an adult and not too old, past the rest after its last birth, well fed (how full depends on its breeding drive), rested and healthy, with a willing partner nearby.';
     nowB.append(disease, repro, navLine);
 
     // ---------------------------------------------------------------- life story and family
@@ -475,7 +482,11 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       if (byKey) focusFrom(storyList, at);
     });
     const storyGap = h('p', 'insp-explain', 'Only births, deaths and family are on record for this creature. Its own days were not kept.');
-    storyB.append(storyGap);
+    const lifePage = h('button', 'insp-more', 'Its life on one page');
+    lifePage.type = 'button';
+    lifePage.dataset.tip = 'The story of its life with its family, to read, print, save as a picture or send';
+    lifePage.addEventListener('click', () => handlers.onLife?.(id));
+    storyB.append(storyGap, lifePage);
 
     const famB = block(root, 'Family');
     const famParents = h('div', 'insp-row');
@@ -514,8 +525,8 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     traitSec.append(traitTable);
     const traitRows = GENES.map((g) => {
       const row = h('div', 'insp-trait');
-      row.dataset.tip = GENE_DESCRIPTIONS[g];
-      const lab = h('span', 'insp-trait-name', GENE_LABELS[g]);
+      row.dataset.tip = GENE_WORDS[g].about;
+      const lab = h('span', 'insp-trait-name', GENE_WORDS[g].name);
       const track = h('span', 'insp-track insp-track-thin');
       const fill = h('span', 'insp-fill insp-fill-gene');
       track.append(fill);
@@ -561,7 +572,10 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       mine?.update(tribe ? s2.getTribe(tribe.id) : undefined);
       setText(tribeName, tribe ? tribe.name + (tribe.diedOut ? ' (died out)' : '') : 'No tribe');
       const members = tribe ? (s2.getTribe(tribe.id)?.members ?? 0) : 0;
-      tribeName.dataset.tip = tribe ? `${tribe.name}: ${members} ${members === 1 ? 'member' : 'members'}` : 'Not a member of any tribe';
+      const page = Boolean(tribe && s2.getTribe(tribe.id)); // the world forgets tribes that are long gone
+      tribeName.dataset.tip = tribe ? `${tribe.name}: ${members} ${members === 1 ? 'member' : 'members'}.${page ? ' Click to read about them.' : ''}` : 'Not a member of any tribe';
+      tribeName.dataset.tribe = String(tribe ? tribe.id : NONE);
+      tribeName.disabled = !page;
       const about = [
         story.role === 'none' ? '' : ROLE_LABELS[story.role],
         alive ? story.age : '', // of the dead the line below says it

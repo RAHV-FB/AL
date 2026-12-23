@@ -69,6 +69,7 @@ const ICONS: Record<string, string> = {
   sprout: '<path d="M12 20.5v-8"/><path d="M12 12.5c0-4 2.7-6.5 7-6.5 0 4-2.7 6.5-7 6.5z"/><path d="M12 15c0-3-2-5-5.5-5 0 3 2 5 5.5 5z"/><path d="M8 20.5h8"/>',
   terrain: '<path d="M2.5 19.5l7-11.5 4.2 6.6 2.6-3.6 5.2 8.5z"/>',
   bolt: '<path d="M13 2.8L4.8 13.4h6.4l-.9 7.8 8.2-10.6h-6.4z"/>',
+  wall: '<path d="M3.5 6.5h17v11h-17z"/><path d="M3.5 12h17M9 6.5V12M15 6.5V12M6.5 12v5.5M12 12v5.5M17.5 12v5.5"/>',
   hand: '<path d="M8 13.5V6.6a1.3 1.3 0 0 1 2.6 0V11"/><path d="M10.6 11V4.9a1.3 1.3 0 0 1 2.6 0V11"/><path d="M13.2 11V5.9a1.3 1.3 0 0 1 2.6 0V11"/><path d="M15.8 11V8.1a1.3 1.3 0 0 1 2.6 0v5.4c0 4-2.6 6.9-6.4 6.9-2.6 0-4.1-1.1-5.4-3.1L4.4 13.7a1.3 1.3 0 0 1 2.2-1.4L8 14"/>',
   brush: '<path d="M18.5 3.5l2 2-8.2 8.2-2-2z"/><path d="M10.3 11.7c-2.2-.3-4 1.2-4.2 3.4-.2 1.8-1 3-2.6 3.6 3.4 1.6 7.8.6 8.8-2.8.3-1.1 0-2.6-2-4.2z"/>',
   // people and society
@@ -322,13 +323,14 @@ export class Toaster {
     return this.cur !== null;
   }
 
-  show(message: string, opts: ToastOpts = {}): void {
+  /** Show a notice in place of the one there is. Returns how to close it again (nothing happens once it is gone). */
+  show(message: string, opts: ToastOpts = {}): () => void {
     const kind = opts.kind ?? 'info';
     this.clear();
     const close = h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss' }, icon('x', 14));
     const el = h(
       'div',
-      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}${opts.action && message.length > 90 ? ' toast-long' : ''}`, role: 'group', 'aria-label': 'Notice' },
+      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}${opts.action && (opts.also || message.length > 90) ? ' toast-long' : ''}`, role: 'group', 'aria-label': 'Notice' },
       h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
       ...[opts.action, opts.also].map((act) =>
         act
@@ -395,10 +397,11 @@ export class Toaster {
     this.el.append(el);
     this.cur = el;
     // Undo has its key; any other button is worth a mention
-    const button = opts.action && opts.action.label !== 'Undo' ? `Button: ${opts.action.label}.` : '';
+    const button = opts.action && opts.action.label !== 'Undo' ? `Button${opts.also ? 's' : ''}: ${opts.action.label}${opts.also ? `, ${opts.also.label}` : ''}.` : '';
     this.say([opts.title, message, button].filter(Boolean).join(' '), kind === 'error');
     this.lastShown = performance.now();
     this.timer = window.setTimeout(dismiss, ms);
+    return dismiss;
   }
 
   clear(): void {
@@ -639,7 +642,7 @@ export function mediaMatches(query: string): boolean {
 const TOUCH_WORDS: [RegExp, string][] = [
   [/Scroll to zoom, drag to move\./g, 'Pinch to zoom, drag to move.'],
   [/Scroll to zoom/g, 'Pinch to zoom'],
-  [/ Shift-click a creature to kill it \(smite\)\./g, ' To kill one (smite), select it with Inspect and press Kill.'],
+  [/ Shift-click a creature to kill it\./g, ' To kill one, select it with Inspect and press Kill.'],
   [/Hold the button still/g, 'Hold your finger still'],
   [/\b([Dd])ouble-click/g, '$1ouble-tap'],
   [/\bClick(s|ed|ing)?\b/g, 'Tap$1'],

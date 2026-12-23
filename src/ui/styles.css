@@ -41,8 +41,11 @@
 @media (max-width: 1360px) {
   :root { --side-w: 320px; --start-w: 400px; }
 }
+@media (min-width: 1600px) {
+  :root { --side-w: 400px; }
+}
 @media (min-width: 1900px) {
-  :root { --side-w: 380px; }
+  :root { --side-w: 440px; }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -375,6 +378,8 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
 .pane.on { visibility: visible; }
 
 /* ================================================================ settings drawer */
+/* "Saved" and the like are answers to what was pressed in there: over the panel, not behind it */
+.settings-open .toasts { z-index: 21; }
 .drawer {
   position: absolute;
   top: var(--top-h);
@@ -480,7 +485,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 
 /* designer (Add agents) */
 .designer .presets { margin-top: 2px; }
-.designer-swatch { width: 12px; height: 12px; border-radius: 50%; }
+.designer-swatch { display: inline-block; width: 12px; height: 12px; margin-left: 3px; border-radius: 50%; vertical-align: -1px; }
 .designer-preview { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 2px 10px; margin-top: 10px; padding: 7px 0 0; border-top: 1px solid var(--border); font-size: 0.75rem; }
 .designer-preview .pv { display: flex; flex-direction: column; }
 .pv-k { color: var(--faint); }
@@ -541,25 +546,6 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 .zoom .btn { width: 34px; height: 34px; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
 .zoom .btn:hover { background: var(--raised); color: var(--text); }
 .zoom .btn + .btn { border-top: 1px solid var(--border); }
-
-.hint-box {
-  position: absolute;
-  left: 14px;
-  bottom: 14px;
-  z-index: 3;
-  display: none;
-  align-items: center;
-  gap: 8px;
-  max-width: min(380px, calc(100% - 100px));
-  padding: 6px 6px 6px 12px;
-  border: 1px solid var(--border-2);
-  background: var(--panel);
-  color: var(--text);
-  font-size: 0.8125rem;
-}
-.hint-box.show { display: flex; }
-/* notices sit above the hint while it is shown */
-.stage.hint-on .toasts { bottom: 64px; }
 
 .hover-card {
   position: absolute;
@@ -739,7 +725,6 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 /* the side panel's own close button, shown when it is a sheet under the map */
 .side { position: relative; }
 .side-x { display: none; }
-.hint-box.show.squeezed { display: none; }
 
 /* narrow (a phone held upright, a desktop window at 200% zoom): the top bar takes two rows and
    the side panel becomes a sheet under the map, closed at first. SHEET_QUERY */
@@ -797,16 +782,16 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
   .stop-box.why { flex-direction: column; max-width: 100%; }
   .stop-box.why .pill { padding: 8px; }
   .pill-go { min-height: 44px; margin: -1px 0 0; border-radius: 0 0 var(--r) var(--r); }
-  .tool-panel.show ~ .hint-box, .tool-panel.show:not(.folded) ~ .pills, .tool-panel.show:not(.folded) ~ .zoom { display: none; }
+  .tool-panel.show:not(.folded) ~ .pills, .tool-panel.show:not(.folded) ~ .zoom { display: none; }
   .tool-panel.show.folded ~ .pills, .tool-panel.show.folded ~ .zoom { bottom: calc(16px + var(--strip-h)); }
-  .stage.hint-on:not(.tool-open) .pills { bottom: 72px; }
 }
 /* touch screens: every control at least 44 px (Apple's minimum touch target) */
 @media (pointer: coarse) {
   :root { --top-h: max(56px, 3.5rem); }
   .btn, .select, .text, .exp-btn, .pill { height: max(44px, 2.75rem); }
   .select, .text { font-size: max(16px, 1rem); } /* a phone zooms the page in on a field with smaller text */
-  .btn.icon, .topbar .btn.ghost, .zoom .btn { width: 44px; }
+  .btn.icon, .zoom .btn { width: 44px; }
+  .topbar .btn.ghost { min-width: 44px; }
   .zoom .btn { height: 44px; }
   .rail { grid-template-rows: repeat(auto-fit, 44px); }
   .rail-btn { width: 44px; height: 44px; }
@@ -833,7 +818,6 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
   .toasts.high, .stage.hint-on .toasts.high { top: 62px; }
   .toast { align-items: center; padding-top: 5px; padding-bottom: 5px; }
   .toast-body { padding-top: 0; }
-  .hint-box { padding-top: 0; padding-bottom: 0; }
 }
 @media (pointer: coarse) and (max-width: 80em) {
   .exp-kicker { display: none; }

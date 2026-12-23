@@ -8,9 +8,9 @@ import { NONE, type AgentId } from '../sim/types';
 import { recordOf } from '../sim/lifelog';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 import { liveRegion, rovingIndex } from './a11y';
-import { forPointer, h, icon, isCoarsePointer } from './dom';
+import { fmtInt, forPointer, h, icon, isCoarsePointer } from './dom';
 import { isFavorite } from './favorites';
-import { EVERYBODY, RECORD_LABELS, SORTS, SORT_LABELS, WHO, WHO_LABELS, countText, find, recordText, valueText, worldRecords, type Found, type Query, type Sort, type Who } from './find';
+import { EVERYBODY, RECORD_LABELS, SORTS, SORT_LABELS, WHO, WHO_LABELS, countText, find, recordText, stillKnown, valueText, worldRecords, type Found, type Query, type Sort, type Who } from './find';
 
 export interface FinderHost {
   /** Open this creature and show it on the map. */
@@ -31,7 +31,7 @@ export interface Finder {
 
 /** Rows shown at once, and added by the button under the list. */
 const PAGE = 50;
-/** The list is worked out anew this often (ms). */
+/** The list is worked out anew this often (ms), and less often where that takes long: 40 times as long as it took. */
 const FRESH = 1000;
 const FAVORITES_SHOWN = 6;
 
@@ -41,6 +41,7 @@ export function createFinder(host: FinderHost): Finder {
   let q: Query = { ...EVERYBODY };
   let limit = PAGE;
   let last = -Infinity;
+  let cost = 0;
   let shown: AgentId[] = [];
   let current = 0;
   let hovered = false;
@@ -54,15 +55,14 @@ export function createFinder(host: FinderHost): Finder {
   const tribeSel = h('select', { class: 'select', 'aria-label': 'Tribe' });
   const whoSel = h('select', { class: 'select', 'aria-label': 'Which creatures' }, ...WHO.map((w) => h('option', { value: w }, WHO_LABELS[w])));
   const sortSel = h('select', { class: 'select', 'aria-label': 'Order' }, ...SORTS.map((s) => h('option', { value: s }, SORT_LABELS[s])));
-  const ofName = h('span');
-  const ofRow = h('p', { class: 'find-of', hidden: true }, ofName, h('button', { type: 'button', class: 'find-x', 'aria-label': 'Look among all creatures again', onclick: () => ask({ of: null }) }, icon('x', 14)));
 
   // ---------------------------------------------------------------- the answer
   const favList = h('ul', { class: 'find-list', 'aria-label': 'Your favorites' });
   const favNone = h('p', { class: 'find-note' }, "The star in a creature's panel keeps it here, marks it on the map and tells you what happens to it.");
   const favMore = h('button', { type: 'button', class: 'link find-link', hidden: true, onclick: () => ask({ who: 'favorites' }) });
   const recList = h('ul', { class: 'find-list find-records', 'aria-label': 'Records of this world' });
-  const start = h('div', null, h('h4', { class: 'find-h' }, 'Your favorites'), favList, favNone, favMore, h('h4', { class: 'find-h' }, 'Records of this world'), recList);
+  const recNote = h('p', { class: 'find-note', hidden: true });
+  const start = h('div', null, h('h4', { class: 'find-h' }, 'Your favorites'), favList, favNone, favMore, h('h4', { class: 'find-h' }, 'Records of this world'), recNote, recList);
   const count = h('span');
   const clear = h('button', { type: 'button', class: 'link find-link', hidden: true, onclick: () => { ask({ ...EVERYBODY }); search.focus(); } }, 'Show everyone');
   const list = h('ul', { class: 'find-list', 'aria-label': 'Creatures' });
@@ -72,10 +72,9 @@ export function createFinder(host: FinderHost): Finder {
     { class: 'find' },
     back,
     h('h3', { class: 'an-h' }, 'Find a creature'),
-    h('p', { class: 'find-note' }, forPointer(isCoarsePointer() ? 'Click a creature on the map, or look for one here.' : 'Click a creature on the map, press N, or look for one here.')),
+    h('p', { class: 'find-note' }, forPointer(isCoarsePointer() ? 'Click a creature on the map, or look for one here.' : 'Click one on the map, press N, or look for one here.')),
     search,
     h('div', { class: 'find-by' }, tribeSel, whoSel, sortSel),
-    ofRow,
     start,
     h('p', { class: 'find-count' }, count, clear),
     list,
@@ -98,7 +97,10 @@ export function createFinder(host: FinderHost): Finder {
   }
   search.addEventListener('input', () => ask({ text: search.value }));
   tribeSel.addEventListener('change', () => ask({ tribe: tribeSel.value === '' ? null : Number(tribeSel.value) }));
-  whoSel.addEventListener('change', () => ask({ who: whoSel.value as Who }));
+  whoSel.addEventListener('change', () => {
+    const who = whoSel.value as Who;
+    ask(who === 'dead' || who === 'all' ? { who, of: null } : { who }); // a family is listed with its living only
+  });
   sortSel.addEventListener('change', () => ask({ sort: sortSel.value as Sort }));
   search.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && search.value) {
@@ -207,10 +209,8 @@ export function createFinder(host: FinderHost): Finder {
 
   function render(anew: boolean): void {
     const s = sim!;
-    last = performance.now();
+    const began = performance.now();
     fillTribes(s);
-    ofRow.hidden = q.of === null;
-    if (q.of !== null) ofName.textContent = `Living descendants of ${recordOf(s, q.of)?.name ?? `creature ${q.of}`}`;
     const asked = q.text.trim() !== '' || q.tribe !== null || q.who !== 'alive' || q.sort !== 'age' || q.of !== null;
     start.hidden = asked;
     clear.hidden = !asked;
@@ -222,6 +222,9 @@ export function createFinder(host: FinderHost): Finder {
       favNone.hidden = favs.length > 0;
       favMore.hidden = all;
       favMore.textContent = `Show all ${favs.length} favorites`;
+      const known = stillKnown(s);
+      recNote.hidden = known === null;
+      if (known !== null) recNote.textContent = `Among the ${fmtInt(known)} creatures still on record.`;
       const recs = worldRecords(s);
       while (recList.children.length > recs.length) recList.lastElementChild!.remove();
       recs.forEach((r, i) => {
@@ -252,6 +255,8 @@ export function createFinder(host: FinderHost): Finder {
     const rest = found.length - rows.length;
     more.hidden = rest <= 0;
     more.textContent = `Show ${Math.min(PAGE, rest)} more`;
+    last = performance.now();
+    cost = last - began;
   }
 
   return {
@@ -270,7 +275,7 @@ export function createFinder(host: FinderHost): Finder {
       const who = id === NONE ? undefined : recordOf(s, id);
       back.hidden = !who;
       if (who && back.textContent !== `Back to ${who.name}`) back.replaceChildren(icon('chevronLeft', 14), `Back to ${who.name}`);
-      if (justOpened || other || changed || performance.now() - last >= FRESH) render(justOpened || other);
+      if (justOpened || other || changed || performance.now() - last >= Math.max(FRESH, 40 * cost)) render(justOpened || other);
     },
     show(change) {
       ask({ ...EVERYBODY, ...change });
