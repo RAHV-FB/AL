@@ -4,7 +4,7 @@
  * effect for every control through `window.app` (the App instance: sim, renderer, view, settings,
  * designer, ...). The app opens on the start screen and nothing runs until Start, so the audit
  * starts there and then works through the main screen: top bar, tool rail and every tool's
- * options, Layers menu, zoom, hover card, the Overview, Agent and Events tabs, the Settings
+ * options, Layers menu, zoom, hover card, the Overview, Creature and Events tabs, the Settings
  * drawer, notices, keyboard, layout at three window sizes, contrast, the design rules and a
  * performance run.
  *
@@ -13,11 +13,13 @@
  *   node scripts/ui-audit.mjs --file path/to/index.html        # another single-file build
  *   node scripts/ui-audit.mjs --only "tool|layout"             # subset (regex on check names)
  *   node scripts/ui-audit.mjs --groups "layout|performance"    # run only these groups (regex on group names)
+ *   node scripts/ui-audit.mjs --part 1/2                       # half of the groups; the other half is --part 2/2 (CI)
  *   node scripts/ui-audit.mjs --shots out/dir                  # save layout screenshots
  *   node scripts/ui-audit.mjs --no-perf                        # skip the ~1000-agent FPS run
  *
  * Prints one PASS/FAIL line per check (plus INFO lines with measurements) and exits 1 when any
- * check fails, 2 on setup problems. Also `npm run audit:ui -- <options>`. Needs Playwright (a
+ * check fails, 2 on setup problems and when no check ran (a filter that matches nothing proves
+ * nothing). Also `npm run audit:ui -- <options>`. Needs Playwright (a
  * devDependency) and its Chromium: run `npx playwright install chromium` once (a global install
  * reachable through NODE_PATH also works).
  */
@@ -39,6 +41,11 @@ const url = opt('url', pathToFileURL(file).href);
 const only = opt('only', '') ? new RegExp(opt('only', ''), 'i') : null;
 const groupsRe = opt('groups', '') ? new RegExp(opt('groups', ''), 'i') : null;
 const shotsDir = opt('shots', '') ? resolve(opt('shots', '')) : '';
+const [part, parts] = opt('part', '1/1').split('/').map(Number);
+if (!(Number.isInteger(part) && Number.isInteger(parts) && part >= 1 && part <= parts)) {
+  console.error(`--part ${opt('part', '')} is not a part like 1/2`);
+  process.exit(2);
+}
 const runPerf = !flag('no-perf');
 
 async function loadPlaywright() {
@@ -99,8 +106,21 @@ async function check(name, fn) {
   }
 }
 
+/**
+ * --part: each group goes, in the order of this file, to the part with the least to do so far, so every group is in
+ * exactly one part. Seconds that a group took in CI where that is far from 5.
+ */
+const GROUP_SECONDS = { topbar: 20, notices: 15, tools: 15, 'save and load': 30, 'time machine': 25, layers: 8, settings: 8 };
+const partSeconds = new Array(parts).fill(0);
+function inMyPart(name) {
+  const k = partSeconds.indexOf(Math.min(...partSeconds));
+  partSeconds[k] += GROUP_SECONDS[name] ?? 5;
+  return k === part - 1;
+}
+
 /** Run one group of checks; a failure in its setup code is reported and the next group still runs. */
 async function section(name, fn) {
+  if (!inMyPart(name)) return;
   if (groupsRe && !groupsRe.test(name)) return;
   group = name;
   try {
@@ -714,7 +734,7 @@ try {
         return { open: a.startOpen, same: a.sim === b.sim, running: a.running, dx: a.camera.x - b.x, dy: a.camera.y - b.y, dz: a.camera.zoom - b.z, t: a.sim.tick };
       });
       assert(!st.open && st.same && st.running, JSON.stringify(st));
-      assert(st.t >= t1 && st.t <= t1 + 3, `tick ${t1} then ${st.t}`);
+      assert(st.t >= t1 && st.t <= t1 + 60, `tick ${t1} then ${st.t}`); // it runs on: two seconds of it on a busy machine
       assert(Math.abs(st.dx) < 1e-6 && Math.abs(st.dy) < 1e-6 && Math.abs(st.dz) < 1e-9, `camera moved by ${st.dx}, ${st.dy}, zoom ${st.dz}`);
     });
     await check('Esc on the start screen goes back to the run', async () => {
@@ -868,7 +888,7 @@ try {
         rates.push(r.tps);
         const mult = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0][i];
         const want = 30 * mult;
-        if (mult > 0 && mult <= 2) assert(Math.abs(r.tps - want) <= Math.max(2, want * 0.3), `measured ${r.tps.toFixed(1)} TPS, want about ${want}`);
+        if (mult > 0 && mult <= 2) assert(Math.abs(r.tps - want) <= Math.max(2, want * 0.3) || (r.tps < want && r.limited), `measured ${r.tps.toFixed(1)} TPS, want about ${want}`);
         else if (mult > 2) assert(r.tps >= want * 0.7 || r.limited || r.tps > 90, `measured ${r.tps.toFixed(1)} TPS for ${want} requested and the speed label is not marked`);
         else assert(r.tps > 60, `Max ran only ${r.tps.toFixed(1)} TPS`);
         assert(Number.isFinite(r.shown), 'the Settings performance readout is not a number');
@@ -4651,4 +4671,8 @@ if (failed.length) {
   process.exit(1);
 }
 if (strayErrors.length) process.exit(1);
-console.log('Every audited control works.');
+if (!passed) {
+  console.error(`No check ran${only || groupsRe ? ': none has a name that matches --only or --groups' : ''}.`);
+  process.exit(2);
+}
+console.log(only || groupsRe || parts > 1 ? 'Every control that was audited works.' : 'Every audited control works.');

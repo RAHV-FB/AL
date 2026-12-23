@@ -365,23 +365,23 @@ AL_LONGRUN_TICKS=5000 npx vitest run tests/longrun.test.ts --silent=false  # qui
 
 The environment knobs are `AL_INVARIANT_TICKS`, `AL_LONGRUN_TICKS`, `AL_LONGRUN_HEAP_MB`, `AL_PERF_BUDGET_MS`, `AL_TIME_SCALE` (the factor applied to time budgets; default 1, or 2 when `CI` is set), `AL_BALANCE_DAYS`, `AL_BALANCE_SCENARIO` and `AL_SEED`.
 
-The browser scripts use Playwright, a dev dependency pinned to an exact version. Install its Chromium once with `npx playwright install chromium`; a global install reachable through `NODE_PATH` also works. The smoke test accepts `--url <url>`, `--file <html>`, `--wait <ms>`, `--out <png>`, `--scale <n>` and `--no-screenshot`. The UI audit accepts `--url`, `--file`, `--only <regex>`, `--groups <regex>`, `--shots <dir>` and `--no-perf`.
+The browser scripts use Playwright, a dev dependency pinned to an exact version. Install its Chromium once with `npx playwright install chromium`; a global install reachable through `NODE_PATH` also works. The smoke test accepts `--url <url>`, `--file <html>`, `--wait <ms>`, `--out <png>`, `--scale <n>` and `--no-screenshot`. The UI audit accepts `--url`, `--file`, `--only <regex>`, `--groups <regex>`, `--part <k>/<n>`, `--shots <dir>` and `--no-perf`; when no check matches, it fails.
 
 Recorded results are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 
 ### CI and deployment
 
-`.github/workflows/ci.yml` runs three jobs in parallel:
+`.github/workflows/ci.yml` runs its jobs at the same time:
 
-- `test`: `npm test`.
+- `test`: `npm test`, in four parts on four machines. `tests/parts.ts` deals the test files out so that every part takes about as long, and `tests/ci-parts.test.ts` checks that every file is in exactly one part. To run one part alone: `npm test -- --shard=2/4`.
 - `build`: the typecheck and the build, then a check that `release/artificial-life.html` is byte-identical to the fresh `dist/index.html` (the build is reproducible, so run `npm run release` and commit the file whenever the app changes). It uploads `dist/index.html` as a build artifact.
-- `browser`: installs Chromium for Playwright (cached between runs), builds, and runs `npm run smoke:browser` and `npm run audit:ui -- --no-perf` against the build. The screenshots are uploaded as an artifact.
+- `browser`: installs Chromium for Playwright (cached between runs), builds, and runs `npm run smoke:browser` and `npm run audit:ui -- --no-perf` against the build. The audit runs in two parts on two machines (`--part 1/2` and `--part 2/2`). The screenshots are uploaded as artifacts.
 
 CI runs on pushes to every branch except `main` and on pull requests from forks (a pull request from a branch of this repository is already checked by the push).
 
 `.github/workflows/pages.yml` runs on every push to `main` (or when started manually). Its `ci` job calls `ci.yml`, and its `deploy` job deploys `dist/` to GitHub Pages only after every CI job has passed. Only the `deploy` job gets the `pages` and `id-token` write permissions. Every action in both workflows is pinned to a full commit SHA, with the release in a comment.
 
-The `github-pages` environment only deploys from the default branch, so publish by pushing to `main`. If a deploy fails in its `deploy` job, check that the repository's Pages source is set to GitHub Actions, and check which branches the `github-pages` environment allows to deploy.
+The site shows `main` and nothing else. `main` is not the repository's default branch today, so merging a pull request into the default branch does not change the site: to publish, push the same commit to `main` too. If a deploy fails in its `deploy` job, check that the repository's Pages source is set to GitHub Actions, and that the `github-pages` environment allows `main` to deploy. In a copy (fork) of the repository the checks run and the `deploy` job is skipped.
 
 ## Limitations
 

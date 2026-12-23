@@ -147,7 +147,7 @@ Mitigated on 2026-11-19. Recorded entries are canonical (no-op interventions are
 
 All six "Deploy to GitHub Pages" runs (#1 to #6), up to commit `7d0a909` (run 42089509958), built successfully but failed in the `deploy` job, which never got a runner and failed after about 2 seconds. CI passed on the same commit. <https://rahv-fb.github.io/AL/> was therefore most likely not live. The repository had a single branch, `claude/artificial-life-simulator-8iuk86`. The suggested fix was to set the Pages source to GitHub Actions in the repository settings and allow that branch in the `github-pages` environment, or to deploy from a `main` branch.
 
-Fixed on 2026-11-19. The `github-pages` environment only deploys from the default branch, so the finished code was pushed to `main`, and Pages run #12 deployed it. <https://rahv-fb.github.io/AL/> loads and runs (HTTP 200, no console errors).
+Fixed on 2026-11-19. The `github-pages` environment rejected deploys from that branch, so the finished code was pushed to `main`, and Pages run #12 deployed it. Since then the site deploys only from `main`, which is not the repository's default branch. <https://rahv-fb.github.io/AL/> loads and runs (HTTP 200, no console errors).
 
 ### G3: A regional cold snap chilled the whole world (P2, fixed)
 
@@ -181,6 +181,6 @@ Food is the only resource. Exchange is limited to gifts and the shared tribe sto
 
 `release/artificial-life.html` was a hand copy of `dist/index.html`, and no npm script produced it. The suggested fix was to add one, for example `"release": "npm run build && cp dist/index.html release/artificial-life.html"`, and to rebuild after source fixes. Done on 2026-11-19: `npm run release` rebuilds `release/artificial-life.html`.
 
-### G9: The GitHub Pages deploy skips tests (P4)
+### G9: The GitHub Pages deploy skipped the tests (P4, fixed)
 
-The Pages workflow typechecks and builds without running the tests. Only `ci.yml` runs them.
+At baseline the Pages workflow typechecked and built without running the tests; only `ci.yml` ran them. Fixed on 2026-12-17: `pages.yml` runs all of `ci.yml` first and deploys only when every job has passed.
