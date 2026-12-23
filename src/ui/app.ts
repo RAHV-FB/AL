@@ -10,11 +10,13 @@ import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer
 import type { Camera } from '../render/camera';
 import { geneLayerIndex } from '../render/geneLayer';
 import { GENE_WORDS } from './evolution';
-import { GENES, type GeneName } from '../sim/types';
+import { GENES, NONE, type GeneName, type Tribe, type TribeId } from '../sim/types';
 import { PICK_PX, pickAgents, screenGapPx, zoomAnchor } from '../render/pick';
 import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
 import { createInspector, describeAction, type Inspector, type InspectorHandlers } from './inspector';
+import type { NameOpener } from './namelinks';
+import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
 import { COMPACT_QUERY, SHEET_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
@@ -71,7 +73,7 @@ const ZOOM_COL = 56;
 /** Room kept above the minimap for the renderer's map legend (connections and territory edges, 115 px with its gap). */
 const LEGEND_ZONE = 120;
 
-type Tab = 'stats' | 'inspector' | 'events';
+type Tab = 'stats' | 'inspector' | 'tribe' | 'events';
 
 const DEATH_LABEL: Record<DeathCause, string> = {
   starvation: 'starved',
@@ -171,6 +173,9 @@ export class App {
   private twin: TwinCard | null = null;
   private lab: LabCard | null = null;
   private readonly inspector: Inspector;
+  private readonly tribePage: TribePage;
+  /** The tribe whose page is open under the Tribe tab; NONE shows the list of all tribes. */
+  private tribeId: TribeId = NONE;
   private readonly eventlog: EventLogPanel;
   private readonly painter: Painter;
   private readonly railBtns = new Map<ToolId, HTMLButtonElement>();
@@ -333,13 +338,16 @@ export class App {
       onKill: (id: number) => this.enqueue({ kind: 'killAgent', id }),
       onBoost: (id: number) => this.enqueue({ kind: 'boostAgent', id }),
       onShowOnMap: (id: number) => this.showAgent(id, true),
+      onTribe: (id: number) => this.openTribe(id),
     };
-    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => { this.flyTo(x, y, true); this.ripple(x, y, 30, 'rgba(214,166,72,0.9)'); }, onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m) });
+    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => { this.flyTo(x, y, true); this.ripple(x, y, 30, 'rgba(214,166,72,0.9)'); }, onTribe: (id) => this.openTribe(id), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m) });
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
     this.lab = createLabCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The other worlds stopped.', timeout: 8000 }));
     this.panes.get('stats')!.firstElementChild?.after(this.twin.el, this.lab.el);
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
+    const names: NameOpener = { onTribe: (id) => this.openTribe(id), onAgent: (id) => this.openAgent(id) };
+    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => this.showCamp(t), onAll: () => this.openTribe(NONE) });
     this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => {
       this.flyTo(x, y, true);
       this.ripple(x, y, 30, 'rgba(214,166,72,0.9)');
@@ -523,6 +531,7 @@ export class App {
     const tabs: { id: Tab; label: string; icon: string }[] = [
       { id: 'stats', label: 'Overview', icon: 'chart' },
       { id: 'inspector', label: 'Creature', icon: 'person' },
+      { id: 'tribe', label: 'Tribe', icon: 'camp' },
       { id: 'events', label: 'Events', icon: 'list' },
     ];
     const bar = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Side panel' });
@@ -902,6 +911,10 @@ export class App {
       this.runId = newRunId();
       this.keptTick = -1;
     }
+    // the page stays open when time goes back in the same run and the tribe was there already
+    const open = this.sim?.getTribe(this.tribeId);
+    const same = open && sameRun ? sim.getTribe(open.id) : undefined;
+    if (!open || same?.foundedTick !== open.foundedTick) this.tribeId = NONE;
     this.sim = sim;
     this.scenario = sc;
     this.unknownScenario = false;
@@ -1341,7 +1354,13 @@ export class App {
     const sim = this.sim;
     switch (this.tool.id) {
       case 'inspect': {
-        const a = this.agentAtClick(sx, sy, true);
+        const named = this.tribeUnder(sx, sy, false);
+        const a = named ? null : this.agentAtClick(sx, sy, true);
+        const tribe = named ?? (a ? undefined : this.tribeUnder(sx, sy, true, isCoarsePointer() ? 14 : 0));
+        if (tribe) {
+          this.openTribe(tribe.id, false);
+          break;
+        }
         if (!a && !this.missHinted) {
           this.missHinted = true;
           this.confirm(this.camera.zoom < 2 ? 'No creature here. Try zooming in (scroll or +) to make them bigger.' : 'No creature here. Click right on a dot.', { timeout: 3200 });
@@ -1511,6 +1530,37 @@ export class App {
     if (id !== -1 && fromMap && this.root.classList.contains('no-side')) this.showSide(true);
     if (id !== -1 && this.tab !== 'inspector') this.setTab('inspector');
     else this.updatePanel('inspector', true);
+  }
+
+  /**
+   * Open the page of a tribe, living or gone, or the list of all tribes (NONE). A living tribe's camp is shown on
+   * the map too, unless `show` is false (its name on the map was clicked: the reader is looking at it).
+   */
+  openTribe(id: TribeId, show = true): void {
+    const t = this.sim.getTribe(id);
+    this.tribeId = t ? id : NONE;
+    if (this.root.classList.contains('no-side')) this.showSide(true);
+    if (this.tab !== 'tribe') this.setTab('tribe');
+    else this.updatePanel('tribe', true);
+    this.panes.get('tribe')!.scrollTop = 0;
+    if (!usingPointer()) this.tribePage.title.focus({ preventScroll: true });
+    if (show && t && t.extinctTick === -1) this.showCamp(t);
+  }
+
+  private showCamp(t: Tribe): void {
+    this.flyTo(t.homeX, t.homeY, true);
+    this.ripple(t.homeX, t.homeY, 30, 'rgba(214,166,72,0.9)');
+  }
+
+  /** Open the page of a creature named in a sentence, living or dead. */
+  private openAgent(id: number): void {
+    this.showAgent(id, false);
+    if (!usingPointer()) this.focusCreature();
+  }
+
+  /** The tribe under a point of the map: its name or its row in the legend, which are drawn over the creatures, or its camp. */
+  private tribeUnder(sx: number, sy: number, camp: boolean, reach = 0): Tribe | undefined {
+    return this.sim.getTribe(this.renderer.tribeAt(sx, sy, reach, !camp));
   }
 
   /** Select an agent and move the camera to it (zooming in when far out), without following. */
@@ -2183,6 +2233,10 @@ export class App {
     if (this.root.classList.contains('no-side')) this.showSide(true);
     this.setTab('inspector');
     this.updatePanel('inspector', true);
+    this.focusCreature();
+  }
+
+  private focusCreature(): void {
     const pane = this.panes.get('inspector')!;
     (tabbables(pane)[0] ?? pane).focus({ preventScroll: true });
   }
@@ -2514,8 +2568,9 @@ export class App {
   /** Hovered agent: view.hoverId (the renderer rings it) and the hover card. */
   private updateHover(): void {
     const allow = !this.startOpen && this.pointer.inside && !this.drag && (this.tool.mode !== 'paint' || this.tool.id === 'remove') && !this.helpOpen && !this.minimapWorld(this.pointer.x, this.pointer.y);
-    let a = allow ? this.heldHover(this.pointer.x, this.pointer.y) : null;
-    if (allow && !a) {
+    const named = allow && this.tool.id === 'inspect' && this.tribeUnder(this.pointer.x, this.pointer.y, false);
+    let a = allow && !named ? this.heldHover(this.pointer.x, this.pointer.y) : null;
+    if (allow && !named && !a) {
       a = this.renderer.pickAgent(this.sim, this.pointer.x, this.pointer.y);
       this.hoverAt = { x: this.pointer.x, y: this.pointer.y };
     }
@@ -2526,8 +2581,13 @@ export class App {
       this.updateHoverCard();
     } else if (this.frames % 6 === 0) this.updateHoverCard();
     else this.placeHoverCard();
-    this.canvas.style.cursor = a && !this.drag && this.tool.mode !== 'paint' ? 'pointer' : this.cursorStyle;
+    const tribe = named || (allow && !a && this.tool.id === 'inspect' && this.tribeUnder(this.pointer.x, this.pointer.y, true));
+    this.hoverTribe = tribe ? tribe.id : NONE;
+    this.canvas.style.cursor = (a || tribe) && !this.drag && this.tool.mode !== 'paint' ? 'pointer' : this.cursorStyle;
   }
+
+  /** The tribe whose name, camp or legend row is under the pointer. */
+  private hoverTribe: TribeId = NONE;
 
   /** Card near the cursor: the hovered agent (Inspect tool), or the ground under it while a data layer is on. */
   private updateHoverCard(): void {
@@ -2563,6 +2623,10 @@ export class App {
           geneLine ? h('div', { class: 'hc-sub' }, geneLine) : null,
           thought ? h('div', { class: 'hc-thought' }, thought) : null,
         );
+    } else if (this.hoverTribe !== NONE && sim.getTribe(this.hoverTribe)) {
+      const t = sim.getTribe(this.hoverTribe)!;
+      key = `n|${t.id}|${t.members}`;
+      build = () => fill(card, h('div', { class: 'hc-name' }, h('span', { class: 'hc-dot', style: tribeSwatchStyle(t.hue) }), t.name), h('div', { class: 'hc-sub' }, `${plural(t.members, 'member')}. Click to read about them.`));
     } else if (this.view.overlay !== 'none') {
       const w = this.camera.screenToWorld(this.pointer.x, this.pointer.y);
       const i = sim.tileIndex(w.x, w.y);
@@ -2720,6 +2784,7 @@ export class App {
         this.lab?.update(sim, this.unknownScenario ? null : this.scenario);
       }
       else if (t === 'inspector') this.inspector?.update(sim, this.view.selectedId, force);
+      else if (t === 'tribe') this.tribePage?.update(sim, this.tribeId);
       else this.eventlog?.update(sim);
     } catch (err) {
       this.logPanelErr(err);

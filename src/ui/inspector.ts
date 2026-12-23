@@ -36,6 +36,8 @@ export interface InspectorHandlers {
   onBoost(id: number): void; // enqueue boostAgent
   /** Move the camera to this agent without following it (optional). */
   onShowOnMap?(id: number): void;
+  /** Open the page of a tribe. */
+  onTribe?(id: number): void;
 }
 
 export interface Inspector {
@@ -364,7 +366,9 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     nameLine.append(name, badge);
     const meta1 = h('div', 'insp-meta');
     const sw = h('i', 'insp-swatch');
-    const tribeName = h('span', 'insp-tribe');
+    const tribeName = h('button', 'insp-tribe name-link');
+    tribeName.type = 'button';
+    tribeName.addEventListener('click', () => handlers.onTribe?.(Number(tribeName.dataset.tribe)));
     meta1.append(sw, tribeName);
     const meta2 = h('div', 'insp-meta insp-meta-2');
     head.append(nameLine, meta1, meta2);
@@ -502,7 +506,9 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       if (tribe) paintTribeSwatch(sw, tribe.hue);
       else paintLonerSwatch(sw, hue);
       setText(tribeName, tribe ? tribe.name + (tribe.extinctTick !== -1 ? ' (died out)' : '') : 'No tribe');
-      tribeName.dataset.tip = tribe ? `${tribe.name}: ${tribe.members} members` : 'Not a member of any tribe';
+      tribeName.dataset.tip = tribe ? `${tribe.name}: ${tribe.members} members. Click to read about them.` : 'Not a member of any tribe';
+      tribeName.dataset.tribe = String(tribe ? tribe.id : NONE);
+      tribeName.disabled = !tribe;
       const role = a ? a.role : 'none';
       const birth = a ? a.birthTick : rec ? rec.birthTick : 0;
       const deathTick = a ? a.deathTick : rec ? rec.deathTick : -1;

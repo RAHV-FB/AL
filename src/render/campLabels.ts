@@ -26,13 +26,16 @@ export interface TribeSpot {
   y0: number;
   x1: number;
   y1: number;
+  /** Drawn over the creatures (a name, a legend row), so whoever points at it means it. */
+  over?: boolean;
 }
 
 /** Tribe of the nearest spot within `reach` px of a point, or -1; of two that hold the point, the later one. */
-export function spotAt(spots: readonly TribeSpot[], x: number, y: number, reach = 0): number {
+export function spotAt(spots: readonly TribeSpot[], x: number, y: number, reach = 0, over = false): number {
   let best = -1;
   let bestD = reach;
   for (const s of spots) {
+    if (over && !s.over) continue;
     const dx = x < s.x0 ? s.x0 - x : x > s.x1 ? x - s.x1 : 0;
     const dy = y < s.y0 ? s.y0 - y : y > s.y1 ? y - s.y1 : 0;
     const d = Math.max(dx, dy);
@@ -141,7 +144,7 @@ export class CampLabels {
         continue;
       }
       places.set(t.id, place);
-      spots.push({ id: t.id, x0: at.x, y0: at.y, x1: at.x + w, y1: at.y + h });
+      spots.push({ id: t.id, x0: at.x, y0: at.y, x1: at.x + w, y1: at.y + h, over: true });
       const nx = at.x + (w - nw) / 2;
       const ny = at.y + 2;
       ctx.strokeStyle = PAL.ink;

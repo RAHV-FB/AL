@@ -12,6 +12,7 @@
 import type { Simulation } from '../sim/simulation';
 import { TERRAIN, type Tribe } from '../sim/types';
 import { makeRamp, type Ramp, drawTribeMark, tribeColor, tribeRgb } from './colors';
+import type { TribeSpot } from './campLabels';
 import type { OverlayKind } from './renderer';
 
 /** Width of the overlay legend panel (CSS px). */
@@ -423,7 +424,7 @@ export class OverlayLayer {
    * Draw a compact legend with its bottom-right corner at (right, bottom) in CSS px
    * (ctx in CSS-pixel screen space). Returns the legend height.
    */
-  drawLegend(ctx: CanvasRenderingContext2D, sim: Simulation, kind: OverlayKind, right: number, bottom: number): number {
+  drawLegend(ctx: CanvasRenderingContext2D, sim: Simulation, kind: OverlayKind, right: number, bottom: number, spots?: TribeSpot[]): number {
     if (kind === 'none' || kind === 'gene') return 0; // the gene layer draws its own legend (geneLayer.ts)
     const pad = 10;
     const w = LEGEND_WIDTH;
@@ -457,6 +458,7 @@ export class OverlayLayer {
         const tiles = this.tribeTiles.get(t.id) ?? t.territory ?? 0;
         const s = `${tiles} tiles`;
         ctx.fillText(s, x + w - pad - ctx.measureText(s).width, yy);
+        spots?.push({ id: t.id, x0: x, y0: yy - 13, x1: x + w, y1: yy + 5, over: true }); // a click opens its page
       }
       if (tribes.length > shown) {
         ctx.fillStyle = C_MUTED;

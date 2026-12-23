@@ -349,7 +349,7 @@ export class Renderer {
     if (view.showLegend !== false && view.overlay !== 'none') {
       const right = vw - ins.right - 12;
       const bottom = vh - ins.bottom - 12;
-      lr.h = geneOn ? drawGeneLegend(ctx, sim, gene, GENE_WORDS[GENES[gene]], right, bottom) : this.overlays.drawLegend(ctx, sim, ground, right, bottom);
+      lr.h = geneOn ? drawGeneLegend(ctx, sim, gene, GENE_WORDS[GENES[gene]], right, bottom) : this.overlays.drawLegend(ctx, sim, ground, right, bottom, this.campLabels.spots);
       lr.w = geneOn ? GENE_LEGEND_WIDTH : LEGEND_WIDTH;
       lr.x = right - lr.w;
       lr.y = bottom - lr.h;
@@ -373,11 +373,12 @@ export class Renderer {
   }
 
   /**
-   * Tribe whose camp or name on the map is within `reach` px of a point (CSS px), or -1.
-   * For clicks and hints: a creature under the pointer should win over it.
+   * Tribe whose camp, name on the map or row in the legend is within `reach` px of a point (CSS px), or -1.
+   * For clicks and hints: a creature under the pointer should win over a camp, but not over what is drawn over
+   * the creatures (`over`: names and legend rows only).
    */
-  tribeAt(sx: number, sy: number, reach = 0): number {
-    return spotAt(this.campLabels.spots, sx, sy, reach);
+  tribeAt(sx: number, sy: number, reach = 0, over = false): number {
+    return spotAt(this.campLabels.spots, sx, sy, reach, over);
   }
 
   // ------------------------------------------------------------ lighting

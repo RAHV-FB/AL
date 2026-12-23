@@ -8,10 +8,12 @@
 import type { Simulation } from '../sim/simulation';
 import { AGENT_FOOD_PER_TICK } from '../sim/ecology';
 import { deathsOf, tribeEnd } from '../sim/tribeBooks';
+import { theTribe } from '../sim/social';
 import { DEATH_CAUSES, GENES, GENE_COUNT, NONE, type Agent, type AgentId, type DeathCause, type LineageRecord, type Role, type StatsSample, type Tribe, type TribeId, type TribeTies } from '../sim/types';
 import { CAUSE_WORDS, GENE_WORDS } from '../sim/words';
 import { dayOfTick, dayPosOfTick, landShare, shareText, tribeRelations } from './analytics';
 import { geneChanges } from './evolution';
+import type { ChartMark } from './marks';
 import { agentName, listed, say, tribeName, type Line, type Piece } from './namelinks';
 import { storyPerson, wholeDays } from './story';
 
@@ -52,19 +54,19 @@ const count = (n: number, one: string, many = `${one}s`): string => `${fmt(n)} $
 const dayLength = (sim: Simulation): number => Math.max(1, Math.round(sim.config.dayLength || 600));
 const cap = (line: Line): Line => line.map((p, i) => (i ? p : { ...p, text: p.text.charAt(0).toUpperCase() + p.text.slice(1) }));
 
-const ROLE_WORDS: [Role, string, string][] = [
-  ['forager', 'forager', 'foragers'],
-  ['warrior', 'warrior', 'warriors'],
-  ['caretaker', 'caretaker', 'caretakers'],
-  ['explorer', 'explorer', 'explorers'],
-  ['none', 'without a job', 'without a job'],
+const ROLE_WORDS: [Role, string][] = [
+  ['forager', 'foragers'],
+  ['warrior', 'warriors'],
+  ['caretaker', 'caretakers'],
+  ['explorer', 'explorers'],
+  ['none', 'without a job'],
 ];
 
 // ------------------------------------------------------------------ numbers
 
 type Deaths = Partial<Record<DeathCause, number>>;
 
-/** Who of the tribe is on record: its members, living or dead, and those who died as members since `since`. */
+/** The records of its members: the living, and those who died as members (the oldest are forgotten in a long run). */
 function recordsOf(sim: Simulation, id: TribeId): LineageRecord[] {
   return sim.state.lineage.filter((l) => l.tribeId === id);
 }
@@ -92,8 +94,10 @@ function membersBefore(sim: Simulation, t: Tribe, ago: number): number | null {
   return s[i].tribePops.find((p) => p[0] === t.id)?.[1] ?? null;
 }
 
+const membersOf = (sim: Simulation, id: TribeId): Agent[] => sim.state.agents.filter((a) => a.alive && a.tribeId === id);
+
 /** Members over time: calendar positions (dayPosOfTick) and numbers, from the founding to now or to the end. */
-export function sizeSeries(sim: Simulation, t: Tribe, members: number): { x: Float64Array; y: Float64Array } {
+export function sizeSeries(sim: Simulation, t: Tribe): { x: Float64Array; y: Float64Array } {
   const x: number[] = [];
   const y: number[] = [];
   const gone = t.extinctTick !== -1;
@@ -108,7 +112,7 @@ export function sizeSeries(sim: Simulation, t: Tribe, members: number): { x: Flo
     const n = s.tribePops.find((p) => p[0] === t.id)?.[1];
     if (n !== undefined) add(s.tick, n);
   }
-  add(gone ? t.extinctTick : sim.tick, gone ? 0 : members);
+  add(gone ? t.extinctTick : sim.tick, gone ? 0 : membersOf(sim, t.id).length);
   return { x: Float64Array.from(x), y: Float64Array.from(y) };
 }
 
@@ -143,13 +147,27 @@ export function flowSeries(sim: Simulation, t: Tribe): { x: Float64Array; born: 
   return { x: Float64Array.from(x), born: Float64Array.from(born), died: Float64Array.from(died), days };
 }
 
+/** What explains a bend in the line of members: tribes that split from them, and wars. In order of time. */
+export function tribeMarks(sim: Simulation, t: Tribe): ChartMark[] {
+  const b = t.books;
+  if (!b) return [];
+  const the = (id: TribeId, name: string): string => theTribe(sim.getTribe(id) ?? { name });
+  const out: ChartMark[] = b.splits.map((s) => ({ tick: s.tick, kind: 'split', text: `${count(s.n, 'member')} left to found ${the(s.id, s.name)}` }));
+  for (const o of b.others) for (const [from] of o.wars) if (from > t.foundedTick) out.push({ tick: from, kind: 'war', text: `War with ${the(o.id, o.name)}` });
+  return out.sort((a, z) => a.tick - z.tick);
+}
+
 // ------------------------------------------------------------------ sentences
 
-/** "died of hunger", "died in fights", "were removed by you". */
+/** What follows a number of dead: "12 died of hunger", "1 was killed in a fight", "3 were removed by you". */
 function died(cause: DeathCause, n: number): string {
-  const w = CAUSE_WORDS[cause].many;
-  return cause === 'removed' || cause === 'smitten' ? `${n === 1 ? 'was' : 'were'} ${w}` : `died ${w}`;
+  const { many, one } = CAUSE_WORDS[cause];
+  return n === 1 ? one : byYou(cause) ? `were ${many}` : `died ${many}`;
 }
+const byYou = (cause: DeathCause): boolean => cause === 'removed' || cause === 'smitten';
+
+/** The same for all of them: "9 died so far, all of them in fights", "All 9 were removed by you". */
+const allDied = (cause: DeathCause, n: number, since = ''): string => (byYou(cause) ? `All ${fmt(n)} ${died(cause, n)}` : `${fmt(n)} died${since}, all of them ${CAUSE_WORDS[cause].many}`);
 
 const some = (n: number, verb: string, verbs: string): string => (n ? `${fmt(n)} ${n === 1 ? verb : verbs}` : `nobody ${verb}`);
 
@@ -167,8 +185,19 @@ function founded(sim: Simulation, t: Tribe): { by: Piece | null; from: Line | nu
   return { by, from, day: dayOfTick(sim, t.foundedTick) };
 }
 
-function leadLines(sim: Simulation, t: Tribe, members: number): Line[] {
+/** ", most of them warriors": what most of them do, when more than half have the same job. */
+function trade(own: readonly Agent[]): string {
+  for (const [role, many] of ROLE_WORDS) {
+    if (role === 'none') continue;
+    const n = own.reduce((k, a) => k + (a.role === role ? 1 : 0), 0);
+    if (own.length > 2 && n * 2 > own.length) return `, ${n === own.length ? 'all' : 'most'} of them ${many}`;
+  }
+  return '';
+}
+
+function leadLines(sim: Simulation, t: Tribe, own: readonly Agent[]): Line[] {
   const { by, from, day } = founded(sim, t);
+  const members = own.length;
   if (t.extinctTick !== -1) {
     const end = tribeEnd(t);
     const verb = end && end.left > end.died ? 'broke up' : 'died out';
@@ -181,13 +210,15 @@ function leadLines(sim: Simulation, t: Tribe, members: number): Line[] {
     const why = endLine(sim, t);
     return why.length ? [first, why] : [first];
   }
-  const head = members > 1 ? `A tribe of ${fmt(members)}` : members === 1 ? 'The last of a tribe' : 'Nobody is left of a tribe';
-  const link = members > 1 ? (from ? ' that ' : ', ') : ' that ';
+  const job = trade(own);
+  const head = members > 1 ? `A tribe of ${fmt(members)}${job}` : members === 1 ? 'The last of a tribe' : 'Nobody is left of a tribe';
   const first = from
-    ? say`${head} that split from ${from} on day ${day}${by ? say`, led by ${by}` : ''}.`
+    ? job
+      ? say`${head}. They split from ${from} on day ${day}${by ? say`, led by ${by}` : ''}.`
+      : say`${head} that split from ${from} on day ${day}${by ? say`, led by ${by}` : ''}.`
     : by
       ? say`${head}${members > 1 ? ',' : ''} founded by ${by} on day ${day}.`
-      : say`${head}${link}${members > 1 ? '' : 'has been '}here since day ${day}.`;
+      : say`${head}${members > 1 ? ', here' : ' that has been here'} since day ${day}.`;
   return [first, relationsLine(sim, t)];
 }
 
@@ -213,41 +244,34 @@ export function endLine(sim: Simulation, t: Tribe): Line {
   const b = t.books;
   const end = tribeEnd(t);
   if (!b || !end || !end.last.n) return [];
-  const { last } = end;
-  const to = last.to ? tribeName(sim, last.to.id, last.to.name) : null;
-  const went = to ? say`joined ${to}` : say`went off to live alone`;
+  const { last, killer } = end;
+  const went = last.to ? say`joined ${tribeName(sim, last.to.id, last.to.name)}` : say`went off to live alone`;
   if (end.left > end.died || end.cause === null) {
     if (last.how === 'died') return say`Most of the last members left for other tribes or to live alone.`;
     return say`Nobody was left: the last ${last.n === 1 ? 'member' : `${fmt(last.n)} members`} ${went}.`;
   }
   // the numbers of its whole life where they tell the same story as its last losses, else those of the losses: a
   // people that lived for thirty days did not end because most of them had died of old age
-  const total = deathsOf(b);
   const all = b.deaths[end.cause] ?? 0;
+  const total = deathsOf(b);
   const life = all * 2 > total;
   const [n, of] = life ? [all, total] : [end.causeN, end.died];
   const how = died(end.cause, n);
-  let line = life
-    ? n === of
-      ? of === 1
-        ? say`The only one who died ${how}`
-        : say`All ${fmt(of)} ${how}`
-      : say`${fmt(n)} of ${fmt(of)} ${how}`
-    : n === of
-      ? say`The last ${fmt(of)} all ${how}`
-      : say`${fmt(n)} of the last ${fmt(of)} ${how}`;
-  if (of === 1 && life && n === 1) line = say`One ${how}`;
-  const k = end.killer;
-  if (k && end.cause === 'combat') {
-    const name = tribeName(sim, k.id, k.name);
-    if (life && k.n * 4 >= k.of) line = say`${line}, ${k.n === k.of ? (k.of === 1 ? '' : 'all of them ') : k.n * 2 > k.of ? 'most of them ' : `${fmt(k.n)} of them `}against ${name}`;
-    else if (!life && k.n * 2 > k.of) line = say`${line}. In all, ${fmt(k.n)} of their ${fmt(k.of)} dead in fights fell against ${name}`;
+  let line: Line;
+  if (of === 1) line = say`${life ? 'One' : 'The last one'} ${how}`;
+  else if (n === of) line = life ? say`${allDied(end.cause, of)}` : say`The last ${fmt(of)} all ${how}`;
+  else line = say`${fmt(n)} of ${life ? '' : 'the last '}${fmt(of)} ${how}`;
+  if (killer && end.cause === 'combat') {
+    const name = tribeName(sim, killer.id, killer.name);
+    const part = killer.n === killer.of ? '' : killer.n * 2 > killer.of ? ', most of them' : `, ${fmt(killer.n)} of them`;
+    if (life && killer.n * 4 >= killer.of) line = say`${line}${part} against ${name}`;
+    else if (!life && killer.n * 2 > killer.of) line = say`${line}. Of all ${fmt(killer.of)} who died in fights, ${fmt(killer.n)} fell to ${name}`;
   }
   if (last.how !== 'died') line = say`${line}. The last ${last.n === 1 ? 'one' : fmt(last.n)} ${went}`;
   return say`${line}.`;
 }
 
-function sizeLines(sim: Simulation, t: Tribe, own: readonly Agent[], records: readonly LineageRecord[]): Line[] {
+function sizeLines(sim: Simulation, t: Tribe, own: readonly Agent[]): Line[] {
   const dl = dayLength(sim);
   const b = t.books;
   if (t.extinctTick !== -1) {
@@ -261,7 +285,7 @@ function sizeLines(sim: Simulation, t: Tribe, own: readonly Agent[], records: re
         at = s.tick;
       }
     }
-    const out = [say`They lasted ${wholeDays(t.extinctTick - t.foundedTick, dl)}. At their largest they were ${fmt(Math.max(t.peakMembers, most))}${at >= 0 ? `, on day ${dayOfTick(sim, at)}` : ''}.`];
+    const out = [say`They lasted ${about(t.extinctTick - t.foundedTick, dl)}. At their largest they were ${fmt(Math.max(t.peakMembers, most))}${at >= 0 ? `, on day ${dayOfTick(sim, at)}` : ''}.`];
     if (b) {
       const joined = b.joined - b.founders;
       out.push(say`${cap(say`${some(b.births, 'was', 'were')}`)} born to them${joined ? `, ${fmt(joined)} joined` : ''}${b.left ? `${joined ? ' and' : ','} ${fmt(b.left)} left` : ''}.`);
@@ -270,19 +294,17 @@ function sizeLines(sim: Simulation, t: Tribe, own: readonly Agent[], records: re
   }
   const n = own.length;
   const then = membersBefore(sim, t, dl);
-  const first = b ? b.start || b.founders : 0;
-  let head = '';
-  if (then !== null) head = n === then ? `${count(n, 'member')}, as many as a day ago.` : `${count(n, 'member')}, ${fmt(Math.abs(n - then))} ${n > then ? 'more' : 'fewer'} than a day ago.`;
-  else head = first && first !== n ? `${count(n, 'member')}. They began with ${fmt(first)}.` : `${count(n, 'member')}.`;
-  const out = [say`${head}`];
+  const most = Math.max(t.peakMembers, n);
+  const change = then === null ? '' : n === then ? ', as many as a day ago' : `, ${fmt(Math.abs(n - then))} ${n > then ? 'more' : 'fewer'} than a day ago`;
+  const out = [say`${count(n, 'member')}${change}. ${n === most ? 'They were never more.' : `At their largest they were ${fmt(most)}.`}`];
   // births and deaths by calendar day, as the chart shows them
   if (b && b.flow.span === dl) {
     const i = Math.floor((sim.tick - b.flow.from) / b.flow.span);
     const born = (k: number) => b.flow.born[k] ?? 0;
     const lost = (k: number) => b.flow.died[k] ?? 0;
     const today = `today so far: ${fmt(born(i))} born, ${fmt(lost(i))} died`;
-    if (i > 0) out.push(say`Yesterday ${some(born(i - 1), 'was born', 'were born')} and ${some(lost(i - 1), 'died', 'died')}, ${today}.`);
-    else out.push(say`${today.charAt(0).toUpperCase()}${today.slice(1)}.`);
+    if (i > 0) out.push(say`Yesterday ${some(born(i - 1), 'was born', 'were born')} and ${some(lost(i - 1), 'died', 'died')}; ${today}.`);
+    else out.push(cap(say`${today}.`));
   } else if (b) out.push(say`Since day ${dayOfTick(sim, b.since)}, ${some(b.births, 'was born', 'were born')} and ${some(deathsOf(b), 'died', 'died')}.`);
   let ill = 0;
   let starving = 0;
@@ -291,32 +313,27 @@ function sizeLines(sim: Simulation, t: Tribe, own: readonly Agent[], records: re
     if (a.food <= 0) starving++;
   }
   const bad = [...(starving ? [`${fmt(starving)} ${starving === 1 ? 'is' : 'are'} starving`] : []), ...(ill ? [`${fmt(ill)} ${ill === 1 ? 'is' : 'are'} ill`] : [])];
-  if (bad.length) out.push(say`Now ${bad.join(' and ')}.`);
-  void records;
+  if (bad.length) out.push(say`${bad.join(' and ')} now.`);
   return out;
 }
 
 function deathLines(sim: Simulation, t: Tribe, causes: { cause: DeathCause; n: number }[], records: readonly LineageRecord[]): Line[] {
   const b = t.books;
   const gone = t.extinctTick !== -1;
-  const since = b && b.since > t.foundedTick ? `since day ${dayOfTick(sim, b.since)}` : 'so far';
-  if (!causes.length) return [say`Nobody has died ${since}.`];
+  const since = b && b.since > t.foundedTick ? ` since day ${dayOfTick(sim, b.since)}` : gone ? '' : ' so far';
+  if (!causes.length) return [say`Nobody has died${since}.`];
   const total = sum(causes);
   const { cause, n } = causes[0];
-  const what = CAUSE_WORDS[cause].many;
   const out: Line[] = [];
-  if (total === 1) out.push(say`One ${died(cause, 1)}${gone ? '' : `, nobody else has died ${since}`}.`);
-  else if (n === total) out.push(say`All ${fmt(total)} ${died(cause, n)}.`);
+  if (total === 1) out.push(say`One ${died(cause, 1)}. Nobody else has died${since}.`);
+  else if (n === total) out.push(say`${allDied(cause, n, since)}.`);
   else if (n * 2 > total) out.push(say`Most ${died(cause, 2)}: ${fmt(n)} of ${fmt(total)}.`);
   else out.push(say`More ${died(cause, 2)} than for any other reason: ${fmt(n)} of ${fmt(total)}.`);
-  void what;
-  if (!gone) {
-    const dl = dayLength(sim);
-    const late = sorted(deathsIn(records, sim.tick - dl));
-    const k = sum(late);
-    if (!k) out.push(say`Nobody died in the last day.`);
-    else if (k < total) out.push(say`In the last day ${late.map((c, i) => `${fmt(c.n)} ${i && !/ you$/.test(CAUSE_WORDS[c.cause].many) ? CAUSE_WORDS[c.cause].many : died(c.cause, c.n)}`).join(', ')}.`);
-  }
+  if (gone) return out;
+  const late = sorted(deathsIn(records, sim.tick - dayLength(sim)));
+  const k = sum(late);
+  if (!k) out.push(say`Nobody died in the last day.`);
+  else if (k < total) out.push(say`In the last day ${late.map((c) => `${fmt(c.n)} ${died(c.cause, c.n)}`).join(', ')}.`);
   return out;
 }
 
@@ -370,7 +387,7 @@ function tieRows(sim: Simulation, t: Tribe): { rows: TieRow[]; note: string } {
   list.sort((a, b) => b.weight - a.weight || a.id - b.id);
   const notes: string[] = [];
   const own = books.find((o) => o.id === t.id)?.killedBy ?? 0;
-  if (own) notes.push(`${fmt(own)} died in ${own === 1 ? 'a fight' : 'fights'} among themselves.`);
+  if (own) notes.push(own === 1 ? 'One died in a fight among themselves.' : `${fmt(own)} died in fights among themselves.`);
   if (r) {
     const rest = r.others - met;
     if (!r.others) notes.push('There is no other tribe now.');
@@ -382,25 +399,18 @@ function tieRows(sim: Simulation, t: Tribe): { rows: TieRow[]; note: string } {
 
 function familyRows(sim: Simulation, t: Tribe): TieRow[] {
   const out: TieRow[] = [];
-  const { members } = tribeCount(sim);
   const status = (id: TribeId): string => {
     const o = sim.getTribe(id);
-    return o && o.extinctTick === -1 ? `${count(members.get(id) ?? 0, 'member')} now.` : goneText(sim, o);
+    return o && o.extinctTick === -1 ? `${count(membersOf(sim, id).length, 'member')} now.` : goneText(sim, o);
   };
   const add = (id: TribeId, name: string, text: string) => {
     out.push({ id, name: tribeName(sim, id, name).slice(1), hue: sim.getTribe(id)?.hue ?? null, text: `${text} ${status(id)}` });
   };
   const b = t.books;
-  if (t.parentTribeId !== NONE) add(t.parentTribeId, b?.parent ?? '', `They split from it on day ${dayOfTick(sim, t.foundedTick)}${b?.founders ? ` with ${count(b.founders, 'member')}` : ''}.`);
-  if (b) for (const s of b.splits) add(s.id, s.name, `Split from them on day ${dayOfTick(sim, s.tick)} with ${count(s.n, 'member')}.`);
-  else for (const o of sim.state.tribes) if (o.parentTribeId === t.id) add(o.id, o.name, `Split from them on day ${dayOfTick(sim, o.foundedTick)}.`);
+  if (t.parentTribeId !== NONE) add(t.parentTribeId, b?.parent ?? '', `Where they come from: ${b?.founders ? count(b.founders, 'member') : 'some'} left to found this tribe on day ${dayOfTick(sim, t.foundedTick)}.`);
+  if (b) for (const s of b.splits) add(s.id, s.name, `Founded by ${count(s.n, 'member')} of this tribe on day ${dayOfTick(sim, s.tick)}.`);
+  else for (const o of sim.state.tribes) if (o.parentTribeId === t.id) add(o.id, o.name, `Founded by members of this tribe on day ${dayOfTick(sim, o.foundedTick)}.`);
   return out;
-}
-
-function tribeCount(sim: Simulation): { members: Map<TribeId, number> } {
-  const members = new Map<TribeId, number>();
-  for (const a of sim.state.agents) if (a.alive && a.tribeId !== NONE) members.set(a.tribeId, (members.get(a.tribeId) ?? 0) + 1);
-  return { members };
 }
 
 function notable(sim: Simulation, t: Tribe, own: readonly Agent[], records: readonly LineageRecord[]): TribeFacts['people'] {
@@ -447,6 +457,8 @@ function foodLines(sim: Simulation, t: Tribe, members: number): Line[] {
 // ------------------------------------------------------------------ how they differ
 
 type Averages = Pick<StatsSample, 'population' | 'geneMeans' | 'geneStd'>;
+/** A smaller difference between two averages (genes run from 0 to 1) is not worth a word. */
+const NOTICEABLE = 0.05;
 
 function averages(list: readonly (readonly number[])[]): Averages {
   const n = list.length;
@@ -472,7 +484,9 @@ function differLine(t: Tribe, c: { own: Averages; rest: Averages }): Line {
   const gone = t.extinctTick !== -1;
   if (c.own.population < 2) return gone ? [] : say`Too few of them are left to compare.`;
   if (c.rest.population < 2) return gone ? [] : say`There is nobody to compare them with.`;
-  const changes = geneChanges(c.rest as StatsSample, c.own as StatsSample).slice(0, 4);
+  const changes = geneChanges(c.rest as StatsSample, c.own as StatsSample)
+    .filter((x) => Math.abs(x.delta) >= NOTICEABLE)
+    .slice(0, 4);
   if (!changes.length) return gone ? say`They were much like everybody else in their time.` : say`They are much like everybody else.`;
   const are = changes.filter((x) => GENE_WORDS[x.gene].copula).map((x) => x.phrase.replace(/^are /, ''));
   const verbs = changes.filter((x) => !GENE_WORDS[x.gene].copula).map((x) => (gone ? past(x.phrase) : x.phrase));
@@ -509,7 +523,7 @@ function numberRows(sim: Simulation, t: Tribe, own: readonly Agent[]): TribeFact
       roles[a.role] = (roles[a.role] ?? 0) + 1;
     }
     out.push(['Ill now', fmt(ill)], ['Average age', `${(age / dl).toFixed(1)} days`]);
-    for (const [r, one, many] of ROLE_WORDS) if (roles[r]) out.push([many.charAt(0).toUpperCase() + many.slice(1), fmt(roles[r]!)]), void one;
+    for (const [r, many] of ROLE_WORDS) if (roles[r]) out.push([many.charAt(0).toUpperCase() + many.slice(1), fmt(roles[r]!)]);
   }
   return out;
 }
@@ -520,7 +534,7 @@ function numberRows(sim: Simulation, t: Tribe, own: readonly Agent[]): TribeFact
 export function tribeFacts(sim: Simulation, id: TribeId): TribeFacts | null {
   const t = sim.getTribe(id);
   if (!t) return null;
-  const own = sim.state.agents.filter((a) => a.alive && a.tribeId === id);
+  const own = membersOf(sim, id);
   const records = recordsOf(sim, id);
   const causes = sorted(t.books ? t.books.deaths : deathsIn(records));
   const ties = tieRows(sim, t);
@@ -528,8 +542,8 @@ export function tribeFacts(sim: Simulation, id: TribeId): TribeFacts | null {
   const gone = t.extinctTick !== -1;
   return {
     gone,
-    lead: leadLines(sim, t, own.length).filter((l) => l.length),
-    size: sizeLines(sim, t, own, records),
+    lead: leadLines(sim, t, own),
+    size: sizeLines(sim, t, own),
     deaths: deathLines(sim, t, causes, records),
     causes,
     ties: ties.rows,

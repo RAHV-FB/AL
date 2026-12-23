@@ -45,8 +45,10 @@ export interface AnalyticsPanel {
 }
 
 export interface AnalyticsPanelOptions {
-  /** Move the camera to a world position (a tribe row calls it with the tribe's camp position). */
+  /** Move the camera to a world position. */
   onJump?(x: number, y: number): void;
+  /** Open the page of a tribe, or the list of all tribes, also those that are gone (NONE). */
+  onTribe?(id: TribeId): void;
   /** Colour the creatures on the map by a gene (index into GENES): the evolution headline's "Show on the map". */
   onShowGene?(gene: number): void;
   /** Short confirmation (e.g. after an export download). */
@@ -666,7 +668,8 @@ interface TribeRow {
   name: HTMLElement;
   count: HTMLElement;
   rel: HTMLElement;
-  pos: { x: number; y: number };
+  /** The row: the button that opens the tribe's page, with room for one more beside it. */
+  box: HTMLElement;
 }
 
 // ------------------------------------------------------------------ evolution headline
@@ -801,7 +804,11 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   // the agents in no tribe, so the members listed add up to the population shown above
   const triLoners = h('p', 'an-empty an-tribe-loners', '');
   triLoners.hidden = true;
-  triB.body.append(triList, triEmpty, triMore, triLoners);
+  const triGone = h('button', 'an-link', '');
+  triGone.type = 'button';
+  triGone.hidden = true;
+  triGone.addEventListener('click', () => opts.onTribe?.(NONE));
+  triB.body.append(triList, triEmpty, triMore, triLoners, triGone);
   const TRIBES_SHOWN = 8;
   let showAllTribes = false;
   triMore.addEventListener('click', () => {
@@ -809,7 +816,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     if (sim) updateTribes(sim);
   });
   const triRows = new Map<TribeId, TribeRow>();
-  const makeTribeRow = (): TribeRow => {
+  const makeTribeRow = (id: TribeId): TribeRow => {
     const el = h('button', 'an-tribe');
     el.type = 'button';
     const sw = h('i', 'an-sw');
@@ -819,11 +826,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const top = h('span', 'an-tribe-top');
     top.append(sw, name, count);
     el.append(top, rel);
-    const row: TribeRow = { el, sw, name, count, rel, pos: { x: NaN, y: NaN } };
-    el.addEventListener('click', () => {
-      if (opts.onJump && Number.isFinite(row.pos.x) && Number.isFinite(row.pos.y)) opts.onJump(row.pos.x, row.pos.y);
-    });
-    return row;
+    const box = h('div', 'an-tribe-row');
+    box.append(el);
+    el.addEventListener('click', () => opts.onTribe?.(id));
+    return { el, sw, name, count, rel, box };
   };
 
   // --- more charts (folded)
@@ -1102,22 +1108,24 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     shown.forEach((t, i) => {
       seen.add(t.id);
       let row = triRows.get(t.id);
-      if (!row) triRows.set(t.id, (row = makeTribeRow()));
-      row.pos.x = t.x;
-      row.pos.y = t.y;
+      if (!row) triRows.set(t.id, (row = makeTribeRow(t.id)));
       paintTribeSwatch(row.sw, t.hue);
       setText(row.name, t.name);
       setText(row.count, `${plural(t.members, 'member')}, ${fmtInt(t.stored)} food`);
-      setText(row.rel, t.relations);
-      row.el.dataset.tip = `${t.name}: ${plural(t.members, 'member')}, ${fmtInt(t.stored)} food stored at the camp.${opts.onJump ? ' Click to show the camp on the map.' : ''}`;
-      if (triList.children[i] !== row.el) triList.insertBefore(row.el, triList.children[i] ?? null);
+      setText(row.rel, `${t.tiles ? `Holds ${shareText(t.share)} of the land` : 'Holds no land yet'}. ${t.relations}`);
+      row.el.dataset.tip = `${t.name}: ${plural(t.members, 'member')}, ${fmtInt(t.stored)} food stored at the camp, ${plural(t.tiles, 'tile')} of land.${opts.onTribe ? ' Click to read about them.' : ''}`;
+      if (triList.children[i] !== row.box) triList.insertBefore(row.box, triList.children[i] ?? null);
     });
     for (const [id, row] of triRows) {
       if (!seen.has(id)) {
-        row.el.remove();
+        row.box.remove();
         triRows.delete(id);
       }
     }
+    let gone = 0;
+    for (const t of s.state.tribes) if (t.extinctTick !== -1) gone++;
+    triGone.hidden = !gone || !opts.onTribe;
+    setText(triGone, `${gone === 1 ? 'One tribe is' : `${gone} tribes are`} gone. See what became of ${gone === 1 ? 'it' : 'them'}`);
   }
 
   function renderGenetics(samples: StatsSample[], x: Float64Array, key: string): void {
