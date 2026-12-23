@@ -139,7 +139,7 @@ describe('worlds that did not happen', () => {
     c.stop();
   });
 
-  it('"my run as it was" is the run that was left, with everything done in it later, and "without it" is this one', async () => {
+  it('"my world as it was" is the run that was left, with everything done in it later, and "without it" is this one', async () => {
     const { mine, history } = run();
     const trip = new Trip(history.route(180, mine.sim)!);
     while (!trip.run(50));
@@ -153,7 +153,7 @@ describe('worlds that did not happen', () => {
     const c = createTwinCard(fail);
     c.update(here.sim);
     c.offer(history.momentOf(history.undoPoint!, here.sim), history.branchPoint, here.sim);
-    card(c).press('Compare with my run as it was');
+    card(c).press('Compare with my world as it was');
     await until(() => (thread.got.at(-1) as { tick: number } | undefined)?.tick === END);
     expect(samplesOf()).toEqual(rows(mine.sim.state.stats.samples));
     expect(samplesOf()).not.toEqual(rows(here.sim.state.stats.samples));

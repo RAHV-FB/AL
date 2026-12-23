@@ -1535,7 +1535,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     rngState = rs.map((v: number) => v >>> 0);
   } else {
     rngState = new Rng((config.seed ^ tick) >>> 0, 7).getState();
-    r.note('The state of chance was damaged and starts anew, so this run will not go on exactly as it would have.');
+    r.note('The state of chance was damaged and starts anew, so this world will not go on exactly as it would have.');
   }
   // random-disaster stream (Simulation.disasterRng). Saves from before it existed have none: derive one
   // from the seed and tick, so loading such a save is still deterministic.

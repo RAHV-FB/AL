@@ -652,7 +652,7 @@ export class App {
     const said: string[] = [];
     if (hash.run && !SCENARIOS.some((s) => s.id === hash.run)) said.push(`This version has no experiment ${quoteShort(hash.run)}, so ${sc.name} was opened instead.`);
     if (badHashSeed(hash)) said.push(`${quoteShort(hash.seedText ?? '')} is not a seed (${SEED_RULE.replace(/^A seed is /, 'it must be ').replace(/\.$/, '')}), so the experiment's own seed ${this.sim.config.seed} was used.`);
-    if (said.length && hash.log !== null) said.push('The changes in the link belong to that run, so they were left out.');
+    if (said.length && hash.log !== null) said.push('The changes in the link belong to that world, so they were left out.');
     if (said.length) this.toaster.show(said.join(' '), { kind: 'bad', title: 'Part of the link was not understood.', timeout: 12000 });
   }
 
@@ -662,11 +662,11 @@ export class App {
     if (!hash.run) return; // no experiment named (#run alone only matters when the page opens)
     const sc = SCENARIOS.find((s) => s.id === hash.run);
     if (!sc) {
-      this.toaster.show(`This version has no experiment ${quoteShort(hash.run)}. Your current run goes on.`, { kind: 'bad', title: 'The link was not understood.', timeout: 9000 });
+      this.toaster.show(`This version has no experiment ${quoteShort(hash.run)}. Your current world goes on.`, { kind: 'bad', title: 'The link was not understood.', timeout: 9000 });
       return;
     }
     if (badHashSeed(hash)) {
-      this.toaster.show(`${quoteShort(hash.seedText ?? '')} is not a seed. ${SEED_RULE} Your current run goes on.`, { kind: 'bad', title: 'The link was not understood.', timeout: 9000 });
+      this.toaster.show(`${quoteShort(hash.seedText ?? '')} is not a seed. ${SEED_RULE} Your current world goes on.`, { kind: 'bad', title: 'The link was not understood.', timeout: 9000 });
       return;
     }
     const seed = hash.seed ?? defaultSeedOf(sc);
@@ -687,7 +687,7 @@ export class App {
     try {
       recipe = await readRecipe(packed, sc);
     } catch (err) {
-      this.toaster.show(`${errMsg(err)} ${opening ? `${sc.name} starts without them.` : 'Your current run goes on.'}`, { kind: 'bad', title: 'The link was not understood.', timeout: 12000 });
+      this.toaster.show(`${errMsg(err)} ${opening ? `${sc.name} starts without them.` : 'Your current world goes on.'}`, { kind: 'bad', title: 'The link was not understood.', timeout: 12000 });
       if (opening) this.beginLinked(wishes);
       return;
     }
@@ -779,10 +779,10 @@ export class App {
     if (!this.hasRun || (this.sim.tick === 0 && !touched(this.sim.state)) || (await this.keepNow())) return true;
     const choice = await askConfirm({
       title: question,
-      message: `This replaces your current run (${this.scenario.name}, day ${fmtInt(Math.floor(this.sim.state.env.day) + 1)}). Anything you have not saved is lost.`,
+      message: `This replaces your current world (${this.scenario.name}, day ${fmtInt(Math.floor(this.sim.state.env.day) + 1)}). Anything you have not saved is lost.`,
       ok: okLabel,
       alt: 'Save mine first',
-      cancel: 'Keep my run',
+      cancel: 'Keep my world',
     });
     if (choice === 'cancel') return false;
     if (choice !== 'alt') return true;
@@ -795,7 +795,7 @@ export class App {
 
   /** `words`, and where to find the run that was saved first. */
   private withSaved(words: string): string {
-    const also = this.savedFirst ? 'The run you had before is in your Downloads folder.' : '';
+    const also = this.savedFirst ? 'The world you had before is in your Downloads folder.' : '';
     this.savedFirst = false;
     return [words, also].filter(Boolean).join(' ');
   }
@@ -843,7 +843,7 @@ export class App {
       el.speedMenu,
     );
     el.undo = h('button', { type: 'button', class: 'btn icon ghost undo-btn', 'aria-label': 'Undo', tip: 'Undo what you did last (Ctrl+Z)', disabled: true, onclick: () => this.undo() }, icon('undo', 17));
-    el.backBtn = h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Go back in time', 'aria-expanded': 'false', tip: 'Go back in time: to any moment of this run, or to before something you did', onclick: () => this.toggleBackMenu() }, icon('history', 17));
+    el.backBtn = h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Go back in time', 'aria-expanded': 'false', tip: 'Go back in time: to any moment of this world, or to before something you did', onclick: () => this.toggleBackMenu() }, icon('history', 17));
     this.timePanel = createTimePanel(this);
     el.backMenu = this.timePanel.el;
     closeOnLeave(el.backMenu, () => this.toggleBackMenu(false));
@@ -1263,7 +1263,7 @@ export class App {
     if (!this.startScenario(this.scenario, { seed, replay: log, quiet: true })) return;
     const action = this.backToLeftRun();
     if (incomplete) {
-      this.toaster.show('You did more than the app can remember, so your first actions are missing and this replay will differ from your run.', { kind: 'bad', title: 'Replay is incomplete.', timeout: 9000, action, also: this.storyOfLeftRun() });
+      this.toaster.show('You did more than the app can remember, so your first actions are missing and this replay will differ from your world.', { kind: 'bad', title: 'Replay is incomplete.', timeout: 9000, action, also: this.storyOfLeftRun() });
       return;
     }
     const n = countActions(log);
@@ -1404,7 +1404,7 @@ export class App {
     let msg = why === 'newer-version' ? 'Open it with the version that made it, or get the newest version of the app first.' : errMsg(err).replace(/^Cannot load: /, '');
     msg = msg.charAt(0).toUpperCase() + msg.slice(1);
     console.info('Rejected save file:', errMsg(err));
-    this.toaster.show(this.hasRun ? `${msg} Your current run was not changed.` : msg, { kind: 'error', title, timeout: 10000 });
+    this.toaster.show(this.hasRun ? `${msg} Your current world was not changed.` : msg, { kind: 'error', title, timeout: 10000 });
   }
 
   private async loadFileNow(file: File): Promise<void> {
@@ -1430,7 +1430,7 @@ export class App {
     }
     const savedDay = Math.floor(sim.state.env.day) + 1;
     if (!(await this.confirmReplace(`Load ${file.name} (day ${fmtInt(savedDay)}, ${plural(sim.state.agents.length, 'creature')})?`, 'Load it'))) {
-      this.confirm('Nothing was loaded. Your run goes on.');
+      this.confirm('Nothing was loaded. Your world goes on.');
       return;
     }
     this.showLoaded(sim);
@@ -1616,7 +1616,7 @@ export class App {
 
   /** An earlier moment of a run is on screen (again): the "Paused" label says so, and what is possible now. */
   private sayAgain(end: RestorePoint, mark: ChartMark | null = null): void {
-    this.stopped = { text: againText(this.sim, end, mark, true), go: { label: 'Back to my run', run: () => this.goBackTo(end.id) } };
+    this.stopped = { text: againText(this.sim, end, mark, true), go: { label: 'Back to my world', run: () => this.goBackTo(end.id) } };
     this.updateTransport();
   }
 
@@ -1770,10 +1770,10 @@ export class App {
     return this.keeping;
   }
 
-  /** A "Back to my run" button for the notice about a world that just replaced it (none: there was no run worth keeping). */
+  /** A "Back to my world" button for the notice about a world that just replaced it (none: there was no run worth keeping). */
   private backToLeftRun(): ToastOpts['action'] {
     const left = this.leftRun;
-    return left ? { label: 'Back to my run', run: () => void this.continueKept(left.id, left.world) } : undefined;
+    return left ? { label: 'Back to my world', run: () => void this.continueKept(left.id, left.world) } : undefined;
   }
 
   /** The other button of that notice: read what happened in the run that was left. */
@@ -2371,7 +2371,7 @@ export class App {
     this.simError = true;
     this.running = false;
     this.updateTransport();
-    this.toaster.show(`${sentence(errMsg(err))} The run is paused: press play to try again, or restart.`, { kind: 'error', title: 'Something went wrong in this world.', timeout: 12000 });
+    this.toaster.show(`${sentence(errMsg(err))} The world is paused: press play to try again, or restart.`, { kind: 'error', title: 'Something went wrong in this world.', timeout: 12000 });
   }
 
   // ============================================================== selection & camera

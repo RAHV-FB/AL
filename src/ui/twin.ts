@@ -93,8 +93,8 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     fill(
       el,
       h('h3', { class: 'an-h' }, 'Did it matter?'),
-      b ? h('p', { class: 'twin-note' }, 'You are in a new branch of your run. The run as it was can go on beside it, so you see where they part.') : null,
-      b ? go(b, 'Compare with my run as it was') : null,
+      b ? h('p', { class: 'twin-note' }, 'You are in a new branch of your world. The world as it was can go on beside it, so you see where they part.') : null,
+      b ? go(b, 'Compare with my world as it was') : null,
       p !== b ? h('p', { class: 'twin-note' }, `A second copy of this world can go on without ${offeredWhat}, so you see the difference.`) : null,
       p !== b ? go(p, 'Compare with a world without it') : null,
     );
@@ -158,7 +158,7 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
       genes,
       about,
     );
-    chart = new LineChart(chartBox, { height: 110, xFormat: dayTickLabel, xTicks: dayTicks, xHoverFormat: clockOfDayPos, ariaLabel: p.watched ? 'Creatures in this branch and in your run as it was' : 'Creatures in this world and in the world without your action' });
+    chart = new LineChart(chartBox, { height: 110, xFormat: dayTickLabel, xTicks: dayTicks, xHoverFormat: clockOfDayPos, ariaLabel: p.watched ? 'Creatures in this branch and in your world as it was' : 'Creatures in this world and in the world without your action' });
     if (latest) update(latest);
     // the button just pressed is gone: keep keyboard focus in the card
     if (!usingPointer()) el.querySelector<HTMLElement>('.twin-head .btn')?.focus({ preventScroll: true });
@@ -168,7 +168,7 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     if (!point) return;
     const from = point.tick;
     const run = point.watched !== 0; // the other world is the user's own run
-    const [here, there] = run ? ['This branch', 'Your run'] : ['This world', 'Without'];
+    const [here, there] = run ? ['This branch', 'Your world'] : ['This world', 'Without'];
     // both worlds at this very moment, not at the last sample: time may stand still while somebody is removed
     const at0 = now?.tick ?? Infinity;
     const c = compareRuns(samplesNow(sim), now ? [...samples.filter((s) => s.tick < at0), now] : samples, from);
@@ -180,9 +180,9 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     const { log, kept } = leftOut(sim, point);
     const thing = run ? '' : whatYouDid(log, c ? c.with.added - c.without.added : Infinity);
     const what = run ? '' : `${thing}${whenYouDid(log, (t) => dayOfTick(sim, t))}`;
-    title.textContent = run ? 'Your run as it was' : `Without ${thing}`;
+    title.textContent = run ? 'Your world as it was' : `Without ${thing}`;
     const at = clockOfTick(sim, Math.max(0, from - 1)).replace(/^Day/, 'day');
-    about.textContent = `${run ? `Both are the same up to ${at}. In your run, what you did after that happens as it did` : `The other world is the same up to ${at}, and nobody touches it after that`}.${!run && kept ? ` ${kept === 1 ? 'The one change' : `The ${plural(kept, 'change')}`} made before that ${kept === 1 ? 'is' : 'are'} in both worlds.` : ''} Chance plays a part too: the longer both run, the more small things differ.`;
+    about.textContent = `${run ? `Both are the same up to ${at}. In your world, what you did after that happens as it did` : `The other world is the same up to ${at}, and nobody touches it after that`}.${!run && kept ? ` ${kept === 1 ? 'The one change' : `The ${plural(kept, 'change')}`} made before that ${kept === 1 ? 'is' : 'are'} in both worlds.` : ''} Chance plays a part too: the longer both run, the more small things differ.`;
     const behind = c !== null && lag > 90;
     const text = !c ? 'The other world is being set up. Let time run to see the difference.' : behind ? 'The other world is catching up.' : '';
     if (stateText.textContent !== text) stateText.textContent = text;

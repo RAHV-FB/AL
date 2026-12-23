@@ -3617,7 +3617,7 @@ try {
       await ev(() => window.app.toggleBackMenu(true));
       await frames(2);
       await go('.tl-range');
-      await once(['Home', 'Enter'], /^You are on day 1 again, \d\d:\d\d\. What you do now starts a new branch; Back to my run returns to day 1, \d\d:\d\d\.$/);
+      await once(['Home', 'Enter'], /^You are on day 1 again, \d\d:\d\d\. What you do now starts a new branch; Back to my world returns to day 1, \d\d:\d\d\.$/);
       const map = await ev(() => {
         const c = document.querySelector('canvas.world');
         return [c.getAttribute('role'), c.getAttribute('aria-roledescription'), c.getAttribute('aria-label'), document.getElementById(c.getAttribute('aria-describedby')).textContent.length > 40].join();
@@ -4891,10 +4891,10 @@ try {
       'Difference between mates': 'mateCompatibility',
       'Population limit': 'maxAgents',
     };
-    await check('the drawer: world rules, this run, save and load, notices, performance', async () => {
+    await check('the drawer: world rules, this world, save and load, notices, performance', async () => {
       const st = await ev(() => ({ heads: [...document.querySelectorAll('.drawer .dsec h3')].map((x) => x.textContent), title: document.querySelector('.drawer h2').textContent, fold: document.querySelector('.drawer details.fold summary').textContent, letters: document.querySelector('.drawer .letters').textContent }));
       assert(/^Letters too small\? .*press plus/.test(st.letters), 'no word on how to make the letters larger');
-      assert(st.title === 'Settings' && st.heads.join('|') === 'World rules|This run|Save and load|Notices|Performance' && st.fold === 'More settings', JSON.stringify(st));
+      assert(st.title === 'Settings' && st.heads.join('|') === 'World rules|This world|Save and load|Notices|Performance' && st.fold === 'More settings', JSON.stringify(st));
     });
     await check('"Stop time at big moments" offers never, your own and everybody, says what each means, and is remembered', async () => {
       const pick = (name) => page.locator('.drawer').getByRole('radio', { name, exact: true });
@@ -5232,7 +5232,7 @@ try {
       const back = await look();
       assert(back.tick === 520 && back.hash === want.early && !(await ev(() => window.app.running)), `arrived at tick ${back.tick}, another world or not paused`);
       const line = await page.locator('.tl-again p').first().textContent();
-      assert(/^You are on day 2 again, \d\d:\d\d\. What you do now starts a new branch; Back to my run returns to day 2, \d\d:\d\d\.$/.test(line), `line "${line}"`);
+      assert(/^You are on day 2 again, \d\d:\d\d\. What you do now starts a new branch; Back to my world returns to day 2, \d\d:\d\d\.$/.test(line), `line "${line}"`);
       const on = await ev(() => {
         const a = window.app;
         while (a.sim.tick < 1000) {
@@ -5245,19 +5245,19 @@ try {
       return says;
     });
 
-    await check('what is done at an earlier moment is a new branch; Back to my run brings the old one back to the tick', async () => {
+    await check('what is done at an earlier moment is a new branch; Back to my world brings the old one back to the tick', async () => {
       const want = await meteorRun();
       await goByKeys(520);
       await page.keyboard.press('Escape'); // closes the panel: the label on the map says the same
       const label = page.locator('.stop-box');
-      assert(/^You are on day 2 again, \d\d:\d\d\. What you do now starts a new branch\.Back to my run$/.test(await label.textContent()), `label "${await label.textContent()}"`);
+      assert(/^You are on day 2 again, \d\d:\d\d\. What you do now starts a new branch\.Back to my world$/.test(await label.textContent()), `label "${await label.textContent()}"`);
       await ev(() => window.app.enqueue({ kind: 'addFood', x: 600, y: 450, radius: 60, amount: 8 }));
       await frames(3);
       assert((await label.textContent()) === 'Paused', `after the change: "${await label.textContent()}"`);
       await setTab('Overview');
-      await page.locator('.twin-go', { hasText: 'Compare with my run as it was' }).waitFor({ timeout: 15_000 });
+      await page.locator('.twin-go', { hasText: 'Compare with my world as it was' }).waitFor({ timeout: 15_000 });
       await clockBtn.click();
-      await page.locator('.back-menu.show .menu-item', { hasText: 'Back to my run' }).click();
+      await page.locator('.back-menu.show .menu-item', { hasText: 'Back to my world' }).click();
       await frames(3);
       const end = await look();
       assert(end.tick === 1000 && end.hash === want.end, `returned to tick ${end.tick}`);
@@ -5355,9 +5355,9 @@ try {
       const label = await page.locator('.stop-box').textContent();
       assert(at.tick === 625 && /just before you dropped a meteor/.test(label), `tick ${at.tick}, label "${label}"`);
       assert(!(await page.locator('.back-menu').isVisible()), 'the panel hides the place');
-      await page.locator('.pill-go', { hasText: 'Back to my run' }).click();
+      await page.locator('.pill-go', { hasText: 'Back to my world' }).click();
       await frames(3);
-      assert((await tick()) === 1000, 'Back to my run in the label did not return');
+      assert((await tick()) === 1000, 'Back to my world in the label did not return');
       await clockBtn.click();
       await page.locator('.back-menu.show summary', { hasText: 'Take back what you did' }).click();
       await page.locator('.back-menu.show .menu-item', { hasText: /^Before: Meteor/ }).click();
@@ -5597,35 +5597,35 @@ try {
       return says;
     });
 
-    await check('Restart keeps the run: "Back to my run" in the notice brings it back', async () => {
+    await check('Restart keeps the run: "Back to my world" in the notice brings it back', async () => {
       await fresh('two-civs', 12345, 200);
       const mine = await look();
-      await holdNotice('Back to my run');
+      await holdNotice('Back to my world');
       await ev(() => window.app.restart());
       await frames(3);
       assert((await tick()) === 0, 'the world did not restart');
-      await clickNotice('Back to my run');
+      await clickNotice('Back to my world');
       await waitFor((t) => window.app.sim.tick === t, mine.tick, 10_000);
       assert((await look()).hash === mine.hash, 'another world came back');
     });
 
-    await check('Restart from an earlier moment keeps the whole run: "Back to my run" leads to its end', async () => {
+    await check('Restart from an earlier moment keeps the whole run: "Back to my world" leads to its end', async () => {
       await fresh('two-civs', 12345, 0);
       await ev(() => window.app.safeStep(200));
       const mine = await look();
       await ev(() => window.app.jumpTo(60));
       await waitFor(() => !window.app.trip && window.app.sim.tick === 60, null, 30_000);
-      await holdNotice('Back to my run');
+      await holdNotice('Back to my world');
       await ev(() => {
         window.app.restart();
         window.app.setPaused(true);
       });
-      await clickNotice('Back to my run');
+      await clickNotice('Back to my world');
       await waitFor((t) => window.app.sim.tick === t, mine.tick, 10_000);
       assert((await look()).hash === mine.hash, 'another world came back');
     });
 
-    await check('"Continue" pressed twice opens the world once: "Back to my run" leads to the one that was left', async () => {
+    await check('"Continue" pressed twice opens the world once: "Back to my world" leads to the one that was left', async () => {
       await fresh('eden', 12345, 0);
       const first = await ev(() => {
         window.app.safeStep(200);
@@ -5638,10 +5638,10 @@ try {
       });
       const left = await look();
       await waitFor(async (id) => (await window.app.keeping) && window.app.runId !== id, first);
-      await holdNotice('Back to my run');
+      await holdNotice('Back to my world');
       await ev((id) => Promise.all([window.app.continueKept(id), window.app.continueKept(id)]).then(() => window.app.setPaused(true)), first);
       assert((await ev(() => window.app.runId)) === first, 'the kept world did not open');
-      await clickNotice('Back to my run');
+      await clickNotice('Back to my world');
       await waitFor((id) => window.app.runId !== id, first, 10_000);
       const back = await look();
       assert(back.tick === left.tick && back.hash === left.hash, `came back to tick ${back.tick}, left at ${left.tick}`);
@@ -5671,7 +5671,7 @@ try {
       assert(paused, 'Restart set a world going that the user had paused');
     });
 
-    await check('where the browser keeps nothing (storage full, or blocked) "Back to my run" and "Read its story" still work', async () => {
+    await check('where the browser keeps nothing (storage full, or blocked) "Back to my world" and "Read its story" still work', async () => {
       const { ctx, p } = await openPage(1280, 800, 'keeps nothing', '#run=eden&seed=12345');
       try {
         for (const how of ['full', 'blocked']) {
@@ -5712,7 +5712,7 @@ try {
               if (!b) throw new Error(`no "${label}" in "${document.querySelector('.toasts').textContent}"`);
               b.click();
             }, label);
-          await leaveAndPress('Back to my run');
+          await leaveAndPress('Back to my world');
           await p.waitForFunction((t) => window.app.sim.tick >= t, left.tick, { timeout: 10_000 });
           const back = await p.evaluate(() => {
             window.app.setPaused(true);
@@ -5845,13 +5845,13 @@ try {
       // the run that was on screen is kept on the device, so there is nothing to ask
       assert(!asked, 'a question before the load, although the replaced run is kept');
       await waitFor((t) => window.app.sim.tick === t, saved.tick);
-      assert((await page.locator('.toasts .toast-act').first().textContent()) === 'Back to my run', 'the notice offers no way back to the run that was replaced');
+      assert((await page.locator('.toasts .toast-act').first().textContent()) === 'Back to my world', 'the notice offers no way back to the run that was replaced');
       const st = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash() }));
       assert(st.tick === saved.tick && st.hash === saved.hash, `loaded tick ${st.tick} hash ${st.hash}, saved ${saved.tick} ${saved.hash}`);
       const after = await stepN(40);
       assert(after === contHash, 'continuing after the load diverges from the original run');
       const t = await page.locator('.toasts .toast').textContent();
-      assert(t.startsWith(`Loaded ${saved.name}: day `) && t.includes('Back to my run'), `confirmation "${t}"`);
+      assert(t.startsWith(`Loaded ${saved.name}: day `) && t.includes('Back to my world'), `confirmation "${t}"`);
       return `tick ${st.tick}, hash ${st.hash}`;
     });
     await check('Replay after loading reproduces the saved state', async () => {
@@ -5873,7 +5873,7 @@ try {
       await loadThroughChooser(() => toolBtn('.drawer', 'Load a saved world').click(), bad);
       await page.locator('.toasts .toast-error').waitFor({ timeout: 15_000 });
       const msg = await page.locator('.toasts .toast-error').textContent();
-      assert(/^broken\.json is damaged and cannot be loaded\..*not valid JSON.*Your current run was not changed\./.test(msg), `error "${msg}"`);
+      assert(/^broken\.json is damaged and cannot be loaded\..*not valid JSON.*Your current world was not changed\./.test(msg), `error "${msg}"`);
       await ev(() => window.app.setPaused(false));
       await waitFor((t) => window.app.sim.tick > t + 3, t0); // the run goes on
       await ev(() => window.app.setPaused(true));
@@ -5976,7 +5976,7 @@ try {
     await check('a save of a newer version is refused with a clear message', async () => {
       const before = await ev(() => window.app.sim.hash());
       const t = await loadChanged('newer.json', (f) => (f.version = 99));
-      assert(/^newer\.json was made by a newer version\..*Your current run was not changed\.$/.test(t), `notice "${t}"`);
+      assert(/^newer\.json was made by a newer version\..*Your current world was not changed\.$/.test(t), `notice "${t}"`);
       assert((await ev(() => window.app.sim.hash())) === before, 'the run changed');
       return t;
     });
@@ -5994,7 +5994,7 @@ try {
       await stepN(20);
       assert((await tick()) === at + 20, 'the world does not go on');
     });
-    await check('where the browser cannot keep a run, loading asks: Keep my run, and Save mine first', async () => {
+    await check('where the browser cannot keep a run, loading asks: Keep my world, and Save mine first', async () => {
       await fresh('two-civs', 777, 200);
       await ev(() => {
         window.app.keepNowReal = window.app.keepNow;
@@ -6009,7 +6009,7 @@ try {
           await page.locator('.modal.confirm').waitFor({ state: 'visible', timeout: 5000 });
         };
         await ask();
-        await page.locator('.modal.confirm button', { hasText: 'Keep my run' }).click();
+        await page.locator('.modal.confirm button', { hasText: 'Keep my world' }).click();
         await sleep(300);
         assert((await ev(() => window.app.sim.hash())) === mine && /Nothing was loaded/.test(await notice()), `notice "${await notice()}"`);
         await ask();
@@ -6018,7 +6018,7 @@ try {
         const file = JSON.parse(readFileSync(await dl.path(), 'utf8'));
         assert(file.state.scenarioId === 'two-civs' && file.tick === 200, `saved ${file.state.scenarioId} at tick ${file.tick}`);
         const t = await notice();
-        assert(/^Loaded .*The run you had before is in your Downloads folder\.$/.test(t), `notice "${t}"`);
+        assert(/^Loaded .*The world you had before is in your Downloads folder\.$/.test(t), `notice "${t}"`);
         return dl.suggestedFilename();
       } finally {
         await ev(() => (window.app.keepNow = window.app.keepNowReal));

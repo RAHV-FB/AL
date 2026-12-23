@@ -132,7 +132,7 @@ export function buildSettings(app: App): SettingsDrawer {
     {
       type: 'button',
       class: 'btn wide',
-      tip: 'Start again from the beginning with this seed and redo everything you did, each at its moment. With the same seed you get your run again; with another seed you do the same things in a different world.',
+      tip: 'Start again from the beginning with this seed and redo everything you did, each at its moment. With the same seed you get your world again; with another seed you do the same things in a different one.',
       onclick: withSeed((s) => app.replay(s)),
     },
     icon('replay', 15),
@@ -206,7 +206,7 @@ export function buildSettings(app: App): SettingsDrawer {
       h(
         'section',
         { class: 'dsec' },
-        h('h3', null, 'This run'),
+        h('h3', null, 'This world'),
         h('div', { class: 'seed-row' }, h('label', { class: 'ctl-label' }, 'Seed'), seedInput),
         seedNote,
         h(

@@ -61,7 +61,7 @@ export function touched(s: SimState): boolean {
 }
 
 /** Said when a run is started again that an older version began: even with the same seed it takes another course. */
-export const OLDER_RULES = 'An older version of the app began this run and its rules have changed since, so it will not go exactly the same way.';
+export const OLDER_RULES = 'An older version of the app began this world and its rules have changed since, so it will not go exactly the same way.';
 
 /** Did an older version begin this run? Then the same seed and the same actions no longer give the same run. */
 export function olderRules(s: SimState): boolean {

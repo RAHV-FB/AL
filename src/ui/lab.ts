@@ -238,7 +238,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
     for (const e of [bar, stopBtn, state]) e.style.display = busy || (e === state && stopped) ? '' : 'none';
     const left = p > 0.03 ? ((now - startedAt) / p) * (1 - p) : NaN;
     const time = Number.isNaN(left) ? '' : left < 50_000 ? ', less than a minute left' : `, about ${fmtInt(Math.ceil(left / 60_000))} min left`;
-    state.textContent = busy ? `${fmtInt(runs.length)} of ${fmtInt(jobs.length)} runs done${time}. You can go on playing; what you change now is not part of this.` : stopped ? `Stopped after ${fmtInt(runs.length)} of ${fmtInt(jobs.length)} runs, so take this as a hint only.` : '';
+    state.textContent = busy ? `${fmtInt(runs.length)} of ${fmtInt(jobs.length)} done${time}. You can go on playing; what you change now is not part of this.` : stopped ? `Stopped after ${fmtInt(runs.length)} of ${fmtInt(jobs.length)}, so take this as a hint only.` : '';
   };
 
   const paint = () => {
@@ -326,7 +326,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
       note,
       ...[
         genes,
-        v.test && outcomeSel.value !== chosen ? `${v.test} You picked this number after the run, so take it as a hint: one of many looks clear by luck.` : v.test,
+        v.test && outcomeSel.value !== chosen ? `${v.test} You picked this number when the results were there, so take it as a hint: one of many looks clear by luck.` : v.test,
         changes ? `Your changes: ${changes}.` : '',
         later ? `What you changed after ${clockOfDayPos(dayPosOfTick(sim, until))} is not part of this.` : '',
         `Seeds ${Math.min(...seeds)} to ${Math.max(...seeds)}, until ${dayText()}.`,
