@@ -9,6 +9,8 @@ import { deserializeState, loadSim, serializeSim, simFromClone } from '../src/si
 import type { Simulation } from '../src/sim/simulation';
 import { copyState } from '../src/ui/history';
 import { setFavorite } from '../src/ui/favorites';
+import { goalIn, startGoal } from '../src/ui/goals';
+import { setMyTribe } from '../src/ui/mytribe';
 import { replayLog } from '../src/ui/replay';
 import { busy, smallScenario, smallWorld, stateDiff } from './small-world';
 
@@ -23,6 +25,14 @@ describe('nothing is lost or changed by saving, loading and going on', () => {
       a.run(150);
       setFavorite(a, a.state.agents[2].id, true);
       setFavorite(a, a.state.lineage[0].id, true);
+      // what the user has chosen in this run: a goal (still open, or lost) and a tribe of their own
+      const goal = goalIn(sc.id);
+      startGoal(a, goal?.id);
+      if (a.state.goal && a.state.goal.id.length % 2) a.state.goal.end = { won: false, tick: a.tick - 9, why: 'It ended "early", with 3 creatures.' };
+      setMyTribe(a, a.state.tribes[a.state.tribes.length - 1].id);
+      expect(Boolean(a.state.goal), 'a goal of this experiment').toBe(Boolean(goal));
+      expect(a.state.myTribe).toBeDefined();
+      expect(a.state.tribes.some((t) => t.books)).toBe(true);
       a.enqueue({ kind: 'addFood', x: 100, y: 100, radius: 30, amount: 5 }); // waits for the next tick
       a.state.pendingReplay = [{ tick: a.tick + 40, intervention: { kind: 'removeFood', x: 90, y: 90, radius: 30 } }];
 
@@ -50,7 +60,11 @@ describe('nothing is lost or changed by saving, loading and going on', () => {
   it('a replay of a busy run ends in the same whole state', () => {
     const a = smallWorld('two-civs', 9, 100);
     busy(a);
-    a.run(200);
+    for (let k = 1; k <= 6; k++) {
+      a.enqueue({ kind: 'setConfig', patch: { foodRegen: 1 + k / 10 } }); // a slider that is dragged
+      a.run(5);
+    }
+    a.run(170);
     const b = smallWorld('two-civs', 9, a.tick, { replay: replayLog(a.state) });
     expect(stateDiff(now(a), now(b))).toEqual([]);
   });
@@ -74,6 +88,7 @@ describe('a save in the middle of a brush stroke', () => {
     fertilize: (k: number) => ({ kind: 'fertilize', x: 180 + k * 10, y: 150, radius: 40, amount: 0.1, stroke: 9001 }) as const,
     paintTerrain: (k: number) => ({ kind: 'paintTerrain', x: 180 + k * 10, y: 150, radius: 30, terrain: 5, stroke: 9001 }) as const,
     remove: (k: number) => ({ kind: 'remove', x: 180 + k * 30, y: 150, radius: 60, stroke: 9001 }) as const,
+    'the drag of a slider': (k: number) => ({ kind: 'setConfig', patch: { foodRegen: 1.1 + k / 10 } }) as const,
   };
   for (const [name, stamp] of Object.entries(stamps)) {
     it(name, () => {
