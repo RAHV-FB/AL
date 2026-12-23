@@ -484,15 +484,17 @@ async function setRange(locator, value) {
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }, value);
 }
-/** The next notice waits for its answer: on a busy machine its time could be over before a check gets to its button. */
-const holdNotice = () =>
-  ev(() => {
+/** The next notice with this button waits for its answer: on a busy machine its time could be over before a check gets there. */
+const holdNotice = (button) =>
+  ev((button) => {
     const t = window.app.toaster;
+    const { show } = Object.getPrototypeOf(t);
     t.show = (message, opts) => {
-      delete t.show; // from here on the class's own again
-      return t.show(message, { ...opts, timeout: 600_000 });
+      const it = opts?.action?.label.startsWith(button);
+      if (it) delete t.show;
+      return show.call(t, message, it ? { ...opts, timeout: 600_000 } : opts);
     };
-  });
+  }, button);
 /** Click the button of a notice at once: on a busy machine the notice may be gone before the usual click has waited for it to stand still. */
 const clickNotice = (text) =>
   page.locator('.toasts .toast-act', { hasText: text }).evaluate((b) => {
@@ -4704,7 +4706,7 @@ try {
     await check('a change the map does not show at a glance is named in a notice with its own Undo', async () => {
       await fresh('eden', 12345, 40);
       const before = await look();
-      await holdNotice();
+      await holdNotice('Undo');
       await ev(() => {
         const a = window.app;
         const t = a.sim.state.tribes[0];
@@ -5009,7 +5011,7 @@ try {
     await check('Restart keeps the run: "Back to my run" in the notice brings it back', async () => {
       await fresh('two-civs', 12345, 200);
       const mine = await look();
-      await holdNotice();
+      await holdNotice('Back to my run');
       await ev(() => window.app.restart());
       await frames(3);
       assert((await tick()) === 0, 'the world did not restart');
@@ -5420,14 +5422,16 @@ try {
       await page.locator('.pane-inspector .insp-fav').click();
       const star = await ev(() => ({ pressed: document.querySelector('.pane-inspector .insp-fav').getAttribute('aria-pressed'), kept: window.app.sim.state.favorites }));
       assert(star.pressed === 'true' && star.kept?.join() === String(who.id), JSON.stringify(star));
-      await holdNotice();
+      await holdNotice('Go on with');
       await ev((id) => {
         const a = window.app;
         a.select(-1);
         a.toaster.clear();
         a.lastEventToast = -Infinity;
+        a.stopScope = 'never'; // where time stops for it, the label at the top says it instead (checked with the time machine)
         a.sim.getAgent(id).health = 0;
         a.stepOnce();
+        a.stopScope = 'mine';
       }, who.id);
       await page.locator('.toasts .toast', { hasText: who.name }).waitFor({ timeout: 15_000 });
       const t = await page.locator('.toasts .toast').textContent();
