@@ -1214,7 +1214,7 @@ try {
       await frames(4);
       const r = await ev(() => {
         const a = window.app;
-        const env = a.sim.state.env;
+        const day = Math.floor((a.sim.tick + 180) / 600); // the day of now, not that of the tick before (env)
         // the population is written with the panels (4 times a second), from the living agents: refresh, then compare
         a.updatePanels(false);
         return {
@@ -1223,8 +1223,8 @@ try {
           icon: !!document.querySelector('.day-ic svg'),
           pop: document.querySelector('.pop-text').textContent,
           n: a.sim.state.agents.filter((g) => g.alive).length,
-          day: Math.floor(env.day) + 1,
-          year: env.year + 1,
+          day: day + 1,
+          year: Math.floor(day / (4 * a.sim.config.daysPerSeason)) + 1,
           simTick: a.sim.tick,
           top: document.querySelector('.topbar').textContent,
         };
@@ -3380,6 +3380,55 @@ try {
       return steps.length + ' steps';
     });
 
+    await check('once a menu or a page has closed, Space is for time again, whether a click or Enter had opened it; Enter opens it once more, and Space does when Space had opened it', async () => {
+      await fresh('eden', 12345, 40);
+      const view = page.viewportSize();
+      const now = (box) => ev((box) => ({ open: (document.querySelector(box)?.getClientRects().length ?? 0) > 0, runs: window.app.running }), box);
+      const places = [
+        ['button[aria-label="Go back in time"]', '.back-menu'],
+        ['.speed-label', '.speed-menu'],
+        ['.layers-btn', '.layers-menu'],
+        ['.mk-btn', '.map-key'],
+        ['.exp-btn', '.start'],
+        ['button[aria-label="Settings"]', '.drawer.show'],
+        ['button[aria-label="Help"]', '.modal[aria-label="Help"]'],
+        ['.rail-open', '.rail.open'], // the list of tools, on a narrow map
+      ];
+      try {
+        for (const [button, box] of places) {
+          if (button === '.rail-open') await page.setViewportSize({ width: 560, height: 700 });
+          if ((await now(box)).open) await press('Escape'); // the map key opens by itself
+          for (const how of button === '.speed-label' ? ['a click', 'Enter', 'Space'] : ['a click', 'Enter']) {
+            if (how === 'a click') await page.locator(button).click();
+            else {
+              await go('.play-btn');
+              await go(button);
+              await press(how);
+            }
+            assert((await now(box)).open, `${button}: ${how} did not open it`);
+            await press('Escape');
+            assert(!(await now(box)).open, `${button}: Escape did not close it after ${how}`);
+            const held = await ev((button) => document.activeElement === document.querySelector(button), button);
+            assert(held === (how !== 'a click'), `${button}: after ${how} and Escape the focus is on "${(await focusNow()).name}"`);
+            await press('Space');
+            const then = await now(box);
+            assert(how === 'Space' ? then.open && !then.runs : !then.open && then.runs, `${button}: ${how}, Escape, Space: ${JSON.stringify(then)}`);
+            if (how !== 'Space') await press('Space');
+            if (how === 'Enter') {
+              await press('Enter');
+              assert((await now(box)).open, `${button}: Enter did not open it once more`);
+            }
+            if (how !== 'a click') await press('Escape');
+            assert(!(await now(box)).open && !(await now(box)).runs, `${button}: left open, or time runs`);
+          }
+        }
+      } finally {
+        await page.setViewportSize(view);
+        await ev(() => window.app.setPaused(true));
+      }
+      return `${places.length} places`;
+    });
+
     await check('after Feed and heal, Show on map, Kill, a stopped comparison, Undo and a notice the focus has a place', async () => {
       await fresh('eden', 12345, 40);
       await go('canvas.world');
@@ -5438,6 +5487,78 @@ try {
       return name;
     });
 
+    await check('a day to pause on is set, then Escape, then Space: time runs, the panel stays closed and the day stays set', async () => {
+      const out = [];
+      for (const how of ['a click', 'Enter']) {
+        await fresh('eden', 12345, 0);
+        await clockBtn.click();
+        await page.getByRole('spinbutton', { name: 'Pause on day' }).click();
+        await page.keyboard.press('Control+a');
+        await page.keyboard.type('3');
+        if (how === 'Enter') await page.keyboard.press('Enter');
+        else await page.locator('.back-menu.show').getByRole('button', { name: 'Set', exact: true }).click();
+        await page.keyboard.press('Escape');
+        await frames(3);
+        await page.keyboard.press('Space');
+        const st = await ev(() => ({ runs: window.app.running, open: !!document.querySelector('.back-menu.show'), day: window.app.stopDay }));
+        await ev(() => window.app.setPaused(true));
+        assert(st.runs && !st.open && st.day === 3, `set with ${how}: ${JSON.stringify(st)}`);
+        out.push(how);
+      }
+      return out.join(', ');
+    });
+
+    await check('what you do now has the clock of now: in the panel, in the log and after Undo; "Event before" leads to it and nothing lies ahead', async () => {
+      await fresh('eden', 12345, 0);
+      await ev(() => {
+        const a = window.app;
+        const ten = (tick) => Math.floor((tick + 180) / (600 / 144) + 1e-9); // the tens of minutes that have begun
+        a.safeStep(640);
+        while (ten(a.sim.tick) === ten(a.sim.tick - 1)) a.safeStep(1); // the tick before still has an earlier clock
+        const t = a.sim.state.tribes[0];
+        a.enqueue({ kind: 'addFood', x: t.homeX, y: t.homeY, radius: 60, amount: 4 });
+      });
+      await setTab('Events');
+      const log = await page.locator('.ev-list li', { hasText: /Added \d+ food/ }).first().locator('.ev-time').textContent();
+      await clockBtn.click();
+      const panel = page.locator('.back-menu.show');
+      const read = await panel.locator('.tl-read').textContent();
+      const clock = /^Now: (day 2, \d\d:\d\d)/.exec(read)?.[1];
+      assert(clock && log.toLowerCase() === clock && read.toLowerCase().includes(`${clock}: added`), `the panel "${read}", the log "${log}"`);
+      const step = (name) => panel.getByRole('button', { name });
+      assert(await step('Event after').isDisabled(), 'something lies ahead of now');
+      await step('Event before').click();
+      assert(/just before you added \d+ food/i.test(await panel.locator('.tl-read').textContent()), `"Event before" leads to "${await panel.locator('.tl-read').textContent()}"`);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Control+z');
+      await frames(3);
+      const { notice } = await look();
+      assert(notice.includes(`It is ${clock} again.`), `now ${clock}, but "${notice}"`);
+      return clock;
+    });
+
+    await check('every world that was left is offered by its experiment, day, clock, creatures and the last action in it', async () => {
+      await fresh('eden', 12345, 0);
+      const many = await ev(() => {
+        const a = window.app;
+        const { homeX: x, homeY: y } = a.sim.state.tribes[0];
+        const out = [];
+        a.safeStep(520);
+        for (const iv of [{ kind: 'disaster', disaster: 'meteor', x, y, radius: 120, intensity: 1, duration: 60 }, { kind: 'addFood', x, y, radius: 60, amount: 4 }]) {
+          a.enqueue(iv);
+          a.safeStep(120);
+          out.unshift(a.sim.population.toLocaleString('en-US'));
+          a.undo();
+        }
+        return out;
+      });
+      await clockBtn.click();
+      const rows = await page.locator('.back-menu.show .back-left').allTextContents();
+      const [food, meteor] = many.map((n, i) => new RegExp(`^Back to Garden of Eden, day 2, \\d\\d:\\d\\d${n} creatures, last action: ${i ? 'meteor' : 'added food'}$`));
+      assert(rows.length === 2 && food.test(rows[0]) && meteor.test(rows[1]), rows.join(' | '));
+      return rows.join(' | ');
+    });
+
     await check('"Pause on day" stops at the first tick of that day at the highest speed, says so, and can be cancelled', async () => {
       await fresh('eden', 12345, 0);
       await clockBtn.click();
@@ -5675,6 +5796,8 @@ try {
       await ev(() => window.app.restart());
       await frames(3);
       assert((await tick()) === 0, 'the world did not restart');
+      const { notice } = await look();
+      assert(notice.includes(`You left Two Civilizations on day 1 with ${mine.pop} creatures.`), `the notice does not say which world: "${notice}"`);
       await clickNotice('Back to my world');
       await waitFor((t) => window.app.sim.tick === t, mine.tick, 10_000);
       assert((await look()).hash === mine.hash, 'another world came back');

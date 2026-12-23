@@ -26,8 +26,9 @@ import { GENE_WORDS } from './words';
 
 /**
  * "By chance up to": this many times what luck alone typically does. Luck alone stays below that in about 99 of 100
- * cases, which is what the Overview tells its readers. (Measured with genes that do nothing in seven experiments on
- * days 4, 10 and 20: 99.5 of 100 or more, and still 99 of 100 when tribes differ in the gene a little.)
+ * cases, which is what the Overview tells its readers. (Measured with genes that do nothing in the family trees of
+ * all seven experiments on days 4, 10 and 20: in 99.5 of 100, and in 99 of 100 when the tribes differ a little in the
+ * gene. When they differ much and one of them shrinks, it is less: then the sentence gives that as the reason.)
  */
 export const SE_FACTOR = 3;
 /** Made-up genes passed down the family tree to measure chance, 32 to a word: 256 of them give it to about 4%. */

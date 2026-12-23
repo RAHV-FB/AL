@@ -5,10 +5,14 @@
 /* room for the status pills: the key button shrinks to its icon when a tool's options are open or the window is narrow */
 .stage.tool-open .mk-btn > span { display: none; }
 @media (max-width: 1100px) { .mk-btn > span { display: none; } }
-.map-key { position: absolute; top: 46px; right: 10px; z-index: 4; display: none; width: 14.5rem; max-height: min(var(--map-menu-h, 460px), calc(100% - 56px)); overflow-y: auto; overscroll-behavior: contain; padding: 5px 10px 8px; border: 1px solid var(--border-2); border-radius: var(--r); background: var(--panel); font-size: 0.78125rem; }
-.map-key.show { display: block; }
+.map-key { position: absolute; top: 46px; right: var(--key-r, 10px); z-index: 4; display: none; flex-direction: column; width: 14.5rem; max-height: calc(min(var(--map-menu-h, 460px), 100% - 56px) - var(--key-foot, 0px)); padding: 5px 0 0; border: 1px solid var(--border-2); border-radius: var(--r); background: var(--panel); font-size: 0.78125rem; }
+.map-key.show { display: flex; }
+.mk-body { min-height: 0; padding: 0 10px 8px; overflow-y: auto; overscroll-behavior: contain; }
+/* over its last line, until it has been scrolled to the end */
+.mk-below { position: sticky; bottom: -8px; display: flex; align-items: center; justify-content: center; gap: 4px; visibility: hidden; height: 1.75rem; margin: -1.75rem -10px 0; border-top: 1px solid var(--border-2); background: var(--panel); cursor: pointer; }
+.mk-below.show { visibility: visible; }
 .al.start-open .map-key { display: none; }
-.mk-head { display: flex; align-items: center; justify-content: space-between; margin: 0 -5px 2px 0; font-weight: 600; }
+.mk-head { display: flex; flex: none; align-items: center; justify-content: space-between; margin: 0 5px 2px 10px; font-weight: 600; }
 .mk-x { width: 24px; height: 24px; }
 .mk-rows { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
 .mk-row { display: flex; align-items: center; gap: 8px; min-height: 1.3125rem; }
@@ -55,7 +59,7 @@
 /* touch screens: text to read at arm's length */
 @media (pointer: coarse) {
   .map-key { top: calc(16px + max(44px, 2.75rem)); width: 16.5rem; font-size: 0.875rem; }
-  .mk-x { height: max(44px, 2.75rem); margin: -6px -8px -6px 0; }
+  .mk-x { height: max(44px, 2.75rem); margin: -6px -3px -6px 0; }
   .mk-row { min-height: 1.625rem; }
   .mk-near .mk-item:first-child:nth-last-child(2) { width: 6.75rem; }
   .help-guide, .key-row, .modal-note { font-size: 0.9375rem; }
