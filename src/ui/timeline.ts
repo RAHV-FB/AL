@@ -126,6 +126,18 @@ export function wholeRun(sim: Simulation, history: History): Simulation {
   return whole;
 }
 
+/** For a world that was opened again: why the way back takes longer now, or ends there (empty for one that began here). */
+export function openedNote(sim: Simulation, history: History): string {
+  const at = history.opened;
+  if (at === null) return '';
+  const all = history.span(sim).from < at;
+  return `Earlier moments are kept only while a world is on screen. You opened this one on ${momentWords(sim, at)}${all ? ': any moment before that is worked out again from day 1, which can take a while.' : ', and that is as far back as you can go.'}`;
+}
+
+const write = (el: HTMLElement, text: string): void => {
+  if (el.textContent !== text) el.textContent = text;
+};
+
 /** Whether the user did something in the run after the moment on screen. */
 function repeats(sim: Simulation, end: RestorePoint): boolean {
   const done = (s: SimState) => s.interventionLog.length + (s.interventionLogDropped ?? 0);
@@ -184,7 +196,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
   });
 
   const key = h('p', { class: 'tl-key', 'aria-hidden': 'true' });
-  const empty = h('p', { class: 'back-note' }, 'This world has only just begun. Let time run, then come back here to go to any moment of it.');
+  const empty = h('p', { class: 'back-note' });
   const opened = h('p', { class: 'tl-opened' });
   const again = h('div', { class: 'tl-again' });
   const read = h('div', { class: 'tl-read' }, halted, h('div', { class: 'tl-read-row' }, when, count), what);
@@ -423,7 +435,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
     const left = history.left;
     const acts = history.points.filter((p) => p.kind === 'action').slice(0, 6);
     const older = history.olderDeeds(sim, 6 - acts.length);
-    const id = `${[...left, ...acts].map((p) => p.id).join()}|${older.map((d) => d.tick).join()}|${history.opened}|${history.end?.id ?? 0}|${history.end ? momentWords(sim, sim.tick) : ''}`;
+    const id = `${[...left, ...acts].map((p) => p.id).join()}|${older.map((d) => d.tick).join()}|${history.end?.id ?? 0}|${history.end ? momentWords(sim, sim.tick) : ''}`;
     if (id === listed) return;
     listed = id;
     fill(
@@ -439,11 +451,6 @@ export function createTimePanel(host: TimeHost): TimePanel {
         .map((d) => row(d.go, `Before: ${d.label}`, momentWords(sim, d.tick), 'back-action')),
       h('p', { class: 'back-note' }, 'The world returns to just before it. It does not happen again, nor does what you did after it.'),
     );
-    // a world that was opened again: why the way back is longer now, or ends here
-    const { from } = history.span(sim);
-    const at = history.opened;
-    opened.style.display = at === null ? 'none' : '';
-    if (at !== null) opened.textContent = `Earlier moments are kept only while a world is on screen. You opened this one on ${momentWords(sim, at)}${from < at ? ': any moment before that is worked out again from day 1, which can take a while.' : ', and that is as far back as you can go.'}`;
     const end = history.end;
     again.style.display = end ? '' : 'none';
     if (end) fill(again, h('div', null, h('p', null, againText(sim, end)), h('p', { class: 'back-note' }, `Until you do something, everything happens as it did${repeats(sim, end) ? ', also what you did later' : ''}.`)), h('button', { type: 'button', class: 'btn', onclick: () => host.goBackTo(end.id) }, icon('undo', 15), 'Back to my world'));
@@ -482,7 +489,9 @@ export function createTimePanel(host: TimeHost): TimePanel {
     const now = history.span(sim);
     const some = now.to > now.from;
     el.classList.toggle('no-line', !some);
-    empty.hidden = history.opened !== null; // it has not only just begun
+    const note = openedNote(sim, history);
+    write(empty, note || 'This world has only just begun. Let time run, then come back here to go to any moment of it.');
+    write(opened, some ? note : '');
     if (!some) return;
     // new events, points or days: draw the line anew, but not while a mark is about to be pressed
     const last = history.end?.state ?? sim.state;
