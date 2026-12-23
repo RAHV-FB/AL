@@ -1,5 +1,6 @@
 /** Map picking: a fixed reach in screen pixels at every zoom, and zoom anchors that land on creatures. */
 import { describe, expect, it } from 'vitest';
+import { MIN_DOT_PX } from '../src/render/agents';
 import { Camera } from '../src/render/camera';
 import { PICK_PX, pickAgentAt, pickAgents, screenGapPx, zoomAnchor } from '../src/render/pick';
 import type { Agent } from '../src/sim/types';
@@ -22,7 +23,7 @@ describe('pickAgents', () => {
       const c = cam(z);
       const a = agent(1, 500, 500);
       const s = c.worldToScreen(a.x, a.y);
-      const r = Math.max(1.6, 3 * z); // drawn radius of an adult of size 1
+      const r = Math.max(MIN_DOT_PX, 3 * z); // drawn radius of an adult of size 1
       expect(pickAgentAt(c, [a], s.x + r + PICK_PX - 0.5, s.y), `zoom ${z} inside reach`).toBe(a);
       expect(pickAgentAt(c, [a], s.x + r + PICK_PX + 0.5, s.y), `zoom ${z} outside reach`).toBeNull();
       expect(screenGapPx(c, a, s.x, s.y)).toBe(0);

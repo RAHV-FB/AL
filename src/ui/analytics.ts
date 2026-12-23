@@ -587,7 +587,7 @@ function renderLegend(el: HTMLElement, items: { name: string; color: string; val
  * `windowTicks`: early in a run it reaches back before the start, when nothing was counted, so the first
  * births are not extrapolated into a spike (37 births in the first 60 ticks used to read as 370 a day).
  */
-export function rollingRate(samples: StatsSample[], get: (s: StatsSample) => number, windowTicks: number, dayLen: number, interval: number): Float64Array {
+export function rollingRate(samples: StatsSample[], get: (s: StatsSample) => number, windowTicks: number, dayLen: number): Float64Array {
   const n = samples.length;
   const out = new Float64Array(n);
   let first = 0;
@@ -598,7 +598,8 @@ export function rollingRate(samples: StatsSample[], get: (s: StatsSample) => num
       sum -= get(samples[first]);
       first++;
     }
-    const startTick = first > 0 ? samples[first - 1].tick : samples[0].tick - interval;
+    // a row counts from the row before it, and the first from the start of the run (however much it covers)
+    const startTick = first > 0 ? samples[first - 1].tick : 0;
     out[i] = (sum / Math.max(1, windowTicks, samples[i].tick - startTick)) * dayLen;
   }
   return out;
@@ -1150,9 +1151,9 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     seg.dataset.tip = n0 ? `${fmtInt(n0)} samples, one every ${interval} ticks` : 'No samples yet';
     // rates over the full history, then sliced to the selected range
     const halfDay = dayLen / 2;
-    const birthsAll = rollingRate(all, (x) => x.births, halfDay, dayLen, interval);
-    const deathsAll = rollingRate(all, (x) => x.deaths, halfDay, dayLen, interval);
-    const causeAll = DEATH_CAUSES.map((c) => rollingRate(all, (x) => x.deathsByCause[c] ?? 0, dayLen, dayLen, interval));
+    const birthsAll = rollingRate(all, (x) => x.births, halfDay, dayLen);
+    const deathsAll = rollingRate(all, (x) => x.deaths, halfDay, dayLen);
+    const causeAll = DEATH_CAUSES.map((c) => rollingRate(all, (x) => x.deathsByCause[c] ?? 0, dayLen, dayLen));
     const xAll = new Float64Array(n0);
     for (let i = 0; i < n0; i++) xAll[i] = dayPosOfTick(s, all[i].tick); // the clock's day numbering
 

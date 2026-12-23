@@ -455,7 +455,14 @@ export interface StatsSample {
   population: number;
   births: number; // since previous sample
   deaths: number; // since previous sample
+  /**
+   * Creatures that joined without being born here, since the previous sample: added by the user or by the
+   * experiment's script. The founders (there before the first sample) are not counted, so
+   * population = previous population + births + added - deaths. Absent in samples from older saves.
+   */
+  added?: number;
   deathsByCause: Record<DeathCause, number>; // since previous sample
+  // Averages over the living creatures. Nobody alive has no average: NaN (missing), never 0.
   avgHealth: number; // 0..1 (fraction of max)
   avgEnergy: number; // 0..1
   avgHunger: number; // 0..1
@@ -463,17 +470,28 @@ export interface StatsSample {
   totalFood: number;
   avgFertility: number;
   infected: number;
+  /** Epidemic books (absent in samples from older saves): new infections and recoveries since the previous sample ... */
+  infections?: number;
+  recoveries?: number;
+  /** ... and creatures now immune because they had the disease. */
+  immune?: number;
   tribeCount: number;
-  meanGeneration: number;
+  meanGeneration: number; // NaN when nobody is alive
   maxGeneration: number;
-  /** Mean of each gene (normalised 0..1), length GENE_COUNT. */
+  /** Mean of each gene (normalised 0..1), length GENE_COUNT; NaN when nobody is alive. */
   geneMeans: number[];
-  /** Std-dev of each gene, length GENE_COUNT. */
+  /** Std-dev of each gene, length GENE_COUNT; NaN when nobody is alive. */
   geneStd: number[];
   /** HIST_BINS-bin histogram per gene (counts), length GENE_COUNT * HIST_BINS. */
   geneHist: number[];
   /** [tribeId, members] pairs for living tribes. */
   tribePops: [TribeId, number][];
+  /**
+   * Members and gene means of every tribe, and of the creatures without one (NONE). Kept only where a "since then"
+   * can start, in the first sample and after creatures were added: it tells a change inside the tribes from a
+   * change in the mix of tribes.
+   */
+  byTribe?: [TribeId, number, number[]][];
   roles: Record<Role, number>;
   actions: Partial<Record<ActionKind, number>>;
   fights: number; // since previous sample
@@ -484,6 +502,9 @@ export const HIST_BINS = 10;
 export interface StatsCounters {
   births: number;
   deaths: number;
+  added?: number; // see StatsSample.added
+  infections?: number;
+  recoveries?: number;
   deathsByCause: Record<DeathCause, number>;
   fights: number;
   shares: number;
@@ -573,8 +594,12 @@ export interface SimState {
      */
     rivals?: number[];
   };
-  /** Epidemic log bookkeeping (disease.ts): saved so a loaded run reports the same deaths and peak. */
-  epidemic?: { fresh: boolean; active: boolean; pandemic: boolean; deaths: number; peak: number };
+  /**
+   * Epidemic log bookkeeping (disease.ts): saved so a loaded run reports the same deaths and peak. `cases` and
+   * `recovered` count who caught it and who got over it since the last time nobody was ill; absent while an
+   * epidemic that began in an older version (which did not count them) is still going on.
+   */
+  epidemic?: { fresh: boolean; active: boolean; pandemic: boolean; deaths: number; peak: number; cases?: number; recovered?: number };
 }
 
 // ---------------------------------------------------------------- scenarios

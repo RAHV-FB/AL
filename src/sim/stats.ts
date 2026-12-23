@@ -8,9 +8,10 @@
  * (population milestones, crashes, extinction, gene-mean drift, generation
  * records) are written to the event log.
  *
- * History is bounded by LIMITS.statSamples: when full, the oldest half is merged
- * pairwise (flows summed, snapshots averaged by time span, later tick kept), so
- * recent history stays at full resolution while old history coarsens gradually.
+ * History is bounded by LIMITS.statSamples: when full, neighboring rows are merged (flows summed, snapshots
+ * averaged, later tick kept), the shortest spans first, so old history coarsens evenly. The newest quarter
+ * stays at full resolution, and the first row (the founders, which every "since the start" compares with) is
+ * never merged.
  */
 import type { Simulation } from './simulation';
 import { LIMITS, TERRAIN_INFO } from './constants';
@@ -66,7 +67,7 @@ export function createStatsState(): StatsState {
   return {
     sampleInterval: 30,
     samples: [],
-    counters: { births: 0, deaths: 0, deathsByCause: emptyCauses(), fights: 0, shares: 0 },
+    counters: { births: 0, deaths: 0, added: 0, infections: 0, recoveries: 0, deathsByCause: emptyCauses(), fights: 0, shares: 0 },
     totals: { births: 0, deaths: 0, peakPopulation: 0, peakTick: 0 },
   };
 }
@@ -112,9 +113,26 @@ function resetCounters(st: StatsState): void {
   const c = st.counters;
   c.births = 0;
   c.deaths = 0;
+  c.added = 0;
+  c.infections = 0;
+  c.recoveries = 0;
   c.fights = 0;
   c.shares = 0;
   for (const k of DEATH_CAUSES) c.deathsByCause[k] = 0;
+}
+
+/** Members and gene means of every tribe with living members, and of the creatures without one (NONE); by tribe id. */
+export function genesByTribe(sim: Simulation): [TribeId, number, number[]][] {
+  const groups = new Map<TribeId, [TribeId, number, number[]]>();
+  for (const a of sim.state.agents) {
+    if (!a.alive) continue;
+    let g = groups.get(a.tribeId);
+    if (!g) groups.set(a.tribeId, (g = [a.tribeId, 0, new Array<number>(GENE_COUNT).fill(0)]));
+    g[1]++;
+    for (let i = 0; i < GENE_COUNT; i++) g[2][i] += clamp01(a.genes[i]);
+  }
+  for (const g of groups.values()) for (let i = 0; i < GENE_COUNT; i++) g[2][i] = r4(g[2][i] / g[1]);
+  return [...groups.values()].sort((x, y) => x[0] - y[0]);
 }
 
 /** Build a snapshot of the current state (pure read; consumes the flow counters' values but does not reset them). */
@@ -133,6 +151,7 @@ export function takeSample(sim: Simulation): StatsSample {
   let hungerSum = 0;
   let ageSum = 0;
   let infected = 0;
+  let immune = 0;
   let genSum = 0;
   let genMax = 0;
 
@@ -145,6 +164,7 @@ export function takeSample(sim: Simulation): StatsSample {
     hungerSum += clamp01(1 - a.food / (tr.maxFood > 0 ? tr.maxFood : 1));
     ageSum += a.age > 0 ? a.age : 0;
     if (a.infection > 0) infected++;
+    else if (a.immuneTicks > 0) immune++;
     genSum += a.generation;
     if (a.generation > genMax) genMax = a.generation;
     const g = a.genes;
@@ -161,12 +181,13 @@ export function takeSample(sim: Simulation): StatsSample {
     if (a.tribeId !== NONE) tribeCounts.set(a.tribeId, (tribeCounts.get(a.tribeId) ?? 0) + 1);
   }
 
+  // with nobody alive (n = 0) every average is NaN: a missing value, not a zero
   const geneMeans: number[] = new Array<number>(GENE_COUNT);
   const geneStd: number[] = new Array<number>(GENE_COUNT);
   for (let i = 0; i < GENE_COUNT; i++) {
-    const m = n ? geneSum[i] / n : 0;
+    const m = n ? geneSum[i] / n : NaN;
     geneMeans[i] = r4(m);
-    geneStd[i] = r4(n ? Math.sqrt(Math.max(0, geneSq[i] / n - m * m)) : 0);
+    geneStd[i] = r4(n ? Math.sqrt(Math.max(0, geneSq[i] / n - m * m)) : NaN);
   }
 
   // World resources.
@@ -189,27 +210,33 @@ export function takeSample(sim: Simulation): StatsSample {
   const tribePops = [...tribeCounts.entries()].sort((x, y) => x[0] - y[0]);
   const deathsByCause = emptyCauses();
   for (const k of DEATH_CAUSES) deathsByCause[k] = c.deathsByCause[k] ?? 0;
+  const canStart = s.stats.samples.length === 0 || (c.added ?? 0) > 0; // see StatsSample.byTribe
 
   return {
     tick: s.tick,
     population: n,
     births: c.births,
     deaths: c.deaths,
+    added: c.added ?? 0,
     deathsByCause,
-    avgHealth: r4(n ? hSum / n : 0),
-    avgEnergy: r4(n ? eSum / n : 0),
-    avgHunger: r4(n ? hungerSum / n : 0),
-    avgAge: r1(n ? ageSum / n : 0),
+    avgHealth: r4(n ? hSum / n : NaN),
+    avgEnergy: r4(n ? eSum / n : NaN),
+    avgHunger: r4(n ? hungerSum / n : NaN),
+    avgAge: r1(n ? ageSum / n : NaN),
     totalFood: r1(totalFood),
     avgFertility: r4(land ? fert / land : 0),
     infected,
+    infections: c.infections ?? 0,
+    recoveries: c.recoveries ?? 0,
+    immune,
     tribeCount: tribePops.length,
-    meanGeneration: r2(n ? genSum / n : 0),
+    meanGeneration: r2(n ? genSum / n : NaN),
     maxGeneration: genMax,
     geneMeans,
     geneStd,
     geneHist: hist,
     tribePops,
+    ...(canStart ? { byTribe: genesByTribe(sim) } : {}),
     roles,
     actions,
     fights: c.fights,
@@ -322,32 +349,58 @@ const CAUSE_LABEL: Record<DeathCause, string> = {
 
 // ------------------------------------------------------------------ compaction
 
-/** Keep `samples.length <= cap` by merging the oldest half pairwise (in place). */
+/** Share of the newest rows that compaction leaves alone (300 of 1,200: the trend lines and the last days). */
+const KEEP_NEWEST = 0.25;
+
+/**
+ * Keep `samples.length <= cap` by merging neighbors (in place): the pairs that together span the least time
+ * first. The first row and the newest quarter are never merged, and no birth, death or addition is lost.
+ */
 export function compactSamples(samples: StatsSample[], cap: number): void {
   const limit = Math.max(2, Math.floor(cap));
   while (samples.length > limit) {
-    let k = Math.floor(limit / 2);
-    if (k % 2) k--;
-    if (k < 2) k = 2;
-    if (k > samples.length) k = samples.length - (samples.length % 2);
-    const merged: StatsSample[] = [];
-    for (let i = 0; i + 1 < k; i += 2) {
-      const a = samples[i];
-      const b = samples[i + 1];
-      const wb = b.tick - a.tick;
-      const wa = i > 0 ? a.tick - samples[i - 1].tick : wb;
-      merged.push(mergeSamples(a, b, wa, wb));
+    const end = samples.length - Math.floor(limit * KEEP_NEWEST);
+    const span = (i: number) => samples[i + 1].tick - samples[i - 1].tick; // of the pair (i, i + 1)
+    let shortest = Infinity;
+    for (let i = 1; i + 1 < end; i++) if (span(i) < shortest) shortest = span(i);
+    let w = 1;
+    for (let i = 1; i < samples.length; w++) {
+      if (i + 1 < end && !(span(i) > shortest)) {
+        samples[w] = mergeSamples(samples[i], samples[i + 1], samples[i].tick - samples[i - 1].tick, samples[i + 1].tick - samples[i].tick);
+        i += 2;
+      } else samples[w] = samples[i++];
     }
-    samples.splice(0, k, ...merged);
+    samples.length = w;
   }
 }
 
-/** Merge two consecutive samples: flows summed, snapshots averaged (weighted by time span), later tick kept. */
+/**
+ * Creatures that joined without being born, for samples of a save made before they were counted: what births and
+ * deaths leave unexplained between two unmerged rows. A merged row holds an average, so there it stays unknown.
+ */
+export function deriveAdded(samples: StatsSample[], interval: number): void {
+  const snapshot = (i: number) => samples[i].tick - (i > 0 ? samples[i - 1].tick : 0) <= interval;
+  samples.forEach((s, i) => {
+    if (s.added !== undefined) return;
+    if (i === 0) s.added = 0;
+    else if (snapshot(i) && snapshot(i - 1)) s.added = Math.max(0, s.population - samples[i - 1].population - s.births + s.deaths);
+  });
+}
+
+/**
+ * Merge two consecutive samples: flows summed, snapshots averaged (weighted by time span), later tick kept.
+ * Averages over the creatures are weighted by how many there were too, so a row with nobody alive has no say.
+ */
 export function mergeSamples(a: StatsSample, b: StatsSample, wa = 1, wb = 1): StatsSample {
   const tw = wa + wb;
   const fa = tw > 0 && wa >= 0 && wb >= 0 ? wa / tw : 0.5;
   const fb = 1 - fa;
   const avg = (x: number, y: number) => (x ?? 0) * fa + (y ?? 0) * fb;
+  const pa = fa * a.population;
+  const pb = fb * b.population;
+  const perHead = (x: number, y: number) => (pa + pb > 0 ? ((pa > 0 ? x * pa : 0) + (pb > 0 ? y * pb : 0)) / (pa + pb) : NaN);
+  // counts that older saves do not have stay unknown when neither row has them
+  const sum = (x?: number, y?: number) => (x === undefined && y === undefined ? undefined : (x ?? 0) + (y ?? 0));
   const deathsByCause = emptyCauses();
   for (const k of DEATH_CAUSES) deathsByCause[k] = (a.deathsByCause[k] ?? 0) + (b.deathsByCause[k] ?? 0);
   const roles = emptyRoles();
@@ -367,32 +420,41 @@ export function mergeSamples(a: StatsSample, b: StatsSample, wa = 1, wb = 1): St
     .map(([id, [x, y]]) => [id, r2(avg(x, y))] as [TribeId, number])
     .filter((e) => e[1] > 0)
     .sort((x, y) => x[0] - y[0]);
-  const mapArr = (x: number[], y: number[], round: (v: number) => number) => {
+  const mapArr = (x: number[], y: number[], round: (v: number) => number, mean = avg) => {
     const len = Math.max(x.length, y.length);
     const out = new Array<number>(len);
-    for (let i = 0; i < len; i++) out[i] = round(avg(x[i] ?? 0, y[i] ?? 0));
+    for (let i = 0; i < len; i++) out[i] = round(mean(x[i] ?? 0, y[i] ?? 0));
     return out;
   };
+  const byTribe = b.byTribe ?? a.byTribe;
+  const added = sum(a.added, b.added);
+  const infections = sum(a.infections, b.infections);
+  const recoveries = sum(a.recoveries, b.recoveries);
   return {
     tick: b.tick,
     population: r2(avg(a.population, b.population)),
     births: a.births + b.births,
     deaths: a.deaths + b.deaths,
+    ...(added === undefined ? {} : { added }),
     deathsByCause,
-    avgHealth: r4(avg(a.avgHealth, b.avgHealth)),
-    avgEnergy: r4(avg(a.avgEnergy, b.avgEnergy)),
-    avgHunger: r4(avg(a.avgHunger, b.avgHunger)),
-    avgAge: r1(avg(a.avgAge, b.avgAge)),
+    avgHealth: r4(perHead(a.avgHealth, b.avgHealth)),
+    avgEnergy: r4(perHead(a.avgEnergy, b.avgEnergy)),
+    avgHunger: r4(perHead(a.avgHunger, b.avgHunger)),
+    avgAge: r1(perHead(a.avgAge, b.avgAge)),
     totalFood: r1(avg(a.totalFood, b.totalFood)),
     avgFertility: r4(avg(a.avgFertility, b.avgFertility)),
     infected: r2(avg(a.infected, b.infected)),
+    ...(infections === undefined ? {} : { infections }),
+    ...(recoveries === undefined ? {} : { recoveries }),
+    ...(a.immune === undefined && b.immune === undefined ? {} : { immune: r2(avg(a.immune ?? 0, b.immune ?? 0)) }),
     tribeCount: r2(avg(a.tribeCount, b.tribeCount)),
-    meanGeneration: r2(avg(a.meanGeneration, b.meanGeneration)),
+    meanGeneration: r2(perHead(a.meanGeneration, b.meanGeneration)),
     maxGeneration: Math.max(a.maxGeneration, b.maxGeneration),
-    geneMeans: mapArr(a.geneMeans, b.geneMeans, r4),
-    geneStd: mapArr(a.geneStd, b.geneStd, r4),
+    geneMeans: mapArr(a.geneMeans, b.geneMeans, r4, perHead),
+    geneStd: mapArr(a.geneStd, b.geneStd, r4, perHead),
     geneHist: mapArr(a.geneHist, b.geneHist, r2),
     tribePops,
+    ...(byTribe ? { byTribe } : {}),
     roles,
     actions,
     fights: a.fights + b.fights,
@@ -450,7 +512,8 @@ export function currentSummary(sim: Simulation): StatsSummary {
     day: s.tick / dayLength,
     population: n,
     peakPopulation: Math.max(st.totals.peakPopulation, n),
-    peakTick: st.totals.peakTick,
+    // creatures added while paused can make a new high before the next tick records it
+    peakTick: n > st.totals.peakPopulation ? s.tick : st.totals.peakTick,
     totalBirths: st.totals.births,
     totalDeaths: st.totals.deaths,
     birthsPerDay: rates.births,
@@ -480,7 +543,7 @@ export function recentRates(sim: Simulation, window: number): { births: number; 
     if (sm.tick <= cutoff) break;
     births += sm.births;
     deaths += sm.deaths;
-    from = i > 0 ? samples[i - 1].tick : Math.max(0, sm.tick - st.sampleInterval);
+    from = i > 0 ? samples[i - 1].tick : 0; // the first row counts from the start of the run
   }
   const span = Math.max(1, now - from);
   return { births: (births / span) * dayLength, deaths: (deaths / span) * dayLength };
