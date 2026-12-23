@@ -3,8 +3,8 @@
  * alternatives charts and sparklines expose to screen readers. The keyboard flows themselves (Space on a
  * focused tab, dialog focus traps, N / Enter agent selection) are driven in the browser by Playwright.
  */
-import { describe, expect, it } from 'vitest';
-import { Announcer, chartSummary, describeTrend, rovingIndex } from '../src/ui/a11y';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Announcer, chartSummary, describeTrend, rovingIndex, Speaker } from '../src/ui/a11y';
 
 const fmt = (v: number) => String(Math.round(v));
 
@@ -22,6 +22,64 @@ describe('roving focus keys', () => {
     expect(rovingIndex('ArrowDown', 0, 3, 'horizontal')).toBe(-1);
     expect(rovingIndex('ArrowRight', 0, 3, 'vertical')).toBe(-1);
     expect(rovingIndex('ArrowUp', 1, 3, 'vertical')).toBe(0);
+  });
+});
+
+describe('what is said about an action', () => {
+  /** What a screen reader hears: words that were put into an empty region. `!` marks what may interrupt. */
+  let heard: string[];
+  let speaker: Speaker;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', globalThis);
+    heard = [];
+    speaker = new Speaker((text, urgent) => text && heard.push((urgent ? '!' : '') + text));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('says each action once, and the same words again when they are true again', () => {
+    speaker.say('Paused.', 'play');
+    vi.advanceTimersByTime(1000);
+    speaker.say('Playing.', 'play');
+    vi.advanceTimersByTime(1000);
+    speaker.say('Paused.', 'play');
+    vi.advanceTimersByTime(20_000);
+    expect(heard).toEqual(['Paused.', 'Playing.', 'Paused.']);
+  });
+
+  it('says only where a held key ends', () => {
+    for (const s of ['2x', '4x', '8x', '16x']) {
+      speaker.say(`Speed ${s}.`, 'speed', 350);
+      vi.advanceTimersByTime(40);
+    }
+    vi.advanceTimersByTime(1000);
+    expect(heard).toEqual(['Speed 16x.']);
+  });
+
+  it('keeps apart what comes at the same moment', () => {
+    speaker.say('Killed Ada.');
+    speaker.say('Bo selected.', 'selected');
+    speaker.say('Cy selected.', 'selected');
+    vi.advanceTimersByTime(1000);
+    expect(heard).toEqual(['Killed Ada. Cy selected.']);
+  });
+
+  it('interrupts only for an error', () => {
+    speaker.alert('This file cannot be read.');
+    vi.advanceTimersByTime(1000);
+    speaker.say('Paused.', 'play');
+    vi.advanceTimersByTime(1000);
+    expect(heard).toEqual(['!This file cannot be read.', 'Paused.']);
+  });
+
+  it('does not say something about a world that is gone', () => {
+    speaker.say('Speed 4x.', 'speed', 350);
+    speaker.clear();
+    vi.advanceTimersByTime(1000);
+    expect(heard).toEqual([]);
   });
 });
 

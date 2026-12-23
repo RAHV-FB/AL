@@ -210,7 +210,7 @@ function yourActs(r: Reading): string[] {
   const land = of('paintTerrain');
   if (land.length) {
     const kinds = [...new Set(land.map((x) => TERRAIN_INFO[x.intervention.terrain]?.name.toLowerCase()).filter((x) => x))];
-    const dead = entries.reduce((a, e) => a + (numberIn(/(\d[\d,]*) (?:creatures? )?trapped and killed/i.exec(e.message)?.[1]) || 0), 0);
+    const dead = entries.reduce((a, e) => a + (numberIn(/(\d[\d,]*) (?:creatures? )?(?:had nowhere to go|trapped and killed)/i.exec(e.message)?.[1]) || 0), 0);
     acts.push({ tick: land[0].tick, weight: 18 + tollWeight(dead, n.peak), text: `You painted ${listOf(kinds)} onto the map ${when(land)}${dead ? `, and ${plural(dead, 'creature')} died because of it` : ''}.` });
   }
 
@@ -325,7 +325,7 @@ function rememberedPeople(r: Reading): StoryPerson[] {
   }
   if (!all) {
     for (const e of r.events) {
-      const k = numberIn(/has now killed (\d+) others/i.exec(e.message)?.[1]);
+      const k = numberIn(/has (?:now )?killed (\d+) others/i.exec(e.message)?.[1]);
       const rec = e.agentId === undefined ? undefined : family.byId.get(e.agentId);
       if (rec && rec.deathTick !== -1 && !rec.story && k > (fierce?.value ?? 1)) fierce = { rec, value: k, alive: false, atLeast: true };
     }

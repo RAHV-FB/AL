@@ -714,6 +714,28 @@ export interface SimState {
     spread?: boolean;
     outbreak?: { n: number; user: boolean; x: number; y: number; radius: number };
   };
+  /** What the event log has told so far (beats.ts); absent in older saves. */
+  told?: ToldState;
+}
+
+/** What the event log has told so far (beats.ts), so that every record and every occasion is told once. */
+export interface ToldState {
+  /** Most children and most kills of one creature that were told, and whether any killing was. */
+  kids: number;
+  kills: number;
+  blood: boolean;
+  /** Greatest age told, in whole days. */
+  age: number;
+  /** Most living descendants of a creature whose death was told. */
+  line: number;
+  /** Peoples (the first tribe of each family of tribes) that have met another people. */
+  met: TribeId[];
+  /** For each living tribe: its largest size since its last fall was told, how many creatures lived then, and when. */
+  high: Record<TribeId, [members: number, population: number, tick: number]>;
+  /** Creatures that starved lately: every death counts 1 and fades within about half a day. */
+  starved: number;
+  /** A famine under way: when it was told, how many have starved and how many tribes have come to an end in it. */
+  famine?: { from: number; starved: number; tribes: number };
 }
 
 // ---------------------------------------------------------------- scenarios
