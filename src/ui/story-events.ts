@@ -445,7 +445,8 @@ export function disasterBeats(r: Reading): DisasterBeat[] {
     let text: string;
     if (kind === 'meteor') {
       const hurt = d?.injured ?? numberIn(/(\d[\d,]*) injured/i.exec(e.message)?.[1]);
-      const cost = dead === null ? '' : dead > 0 ? ` It killed ${plural(dead, 'creature')}${hurt > 0 ? ` and injured ${fmtInt(hurt)}` : ''}.` : hurt > 0 ? ` It killed nobody, but it injured ${fmtInt(hurt)}.` : ' It hurt nobody.';
+      const whom = /\bkilled \(([^)]+)\)/i.exec(e.message)?.[1];
+      const cost = dead === null ? '' : dead > 0 ? ` It killed ${plural(dead, 'creature')}${whom ? ` (${whom})` : ''}${hurt > 0 ? ` and injured ${fmtInt(hurt)}` : ''}.` : hurt > 0 ? ` It killed nobody, but it injured ${fmtInt(hurt)}.` : ' It hurt nobody.';
       text = `${you ? 'You dropped a meteor in' : 'A meteor struck'} ${place}.${cost}`;
     } else {
       const until = end ? `it ended on day ${dayOfTick(sim, end.tick)}` : '';
@@ -549,6 +550,8 @@ function userBeats(r: Reading): Beat[] {
   const { sim, n, events, used } = r;
   const out: Beat[] = [];
   const end = n.now === 0 ? lastOnes(r).tick : Infinity;
+  // groups added on one day are told together, with all their creatures
+  let group: { tick: number; beat: Beat; came: number; times: number; tribes: string[] } | null = null;
   for (const e of events) {
     if (e.category !== 'intervention' || used.has(e) || e.tick === 0 || e.tick >= end) continue; // the end itself is told by lastBeat
     const pop = populationAt(n.series, e.tick - 1) ?? populationAt(n.series, e.tick) ?? n.peak;
@@ -560,7 +563,16 @@ function userBeats(r: Reading): Beat[] {
     if (gone > 0) add(12 + tollWeight(gone, pop), `You removed ${plural(gone, 'creature')}.`);
     else if (came > 0) {
       const t = / founding the /i.test(e.message) && e.tribeId !== undefined ? sim.getTribe(e.tribeId) : undefined;
-      add(12 + Math.min(60, (150 * came) / Math.max(1, pop)), `You added ${plural(came, 'creature')}${t ? `, and they founded ${theTribe(t)}` : ''}.`);
+      if (!group || dayOfTick(sim, group.tick) !== dayOfTick(sim, e.tick)) {
+        add(0, '');
+        group = { tick: e.tick, beat: out[out.length - 1], came: 0, times: 0, tribes: [] };
+      }
+      group.came += came;
+      group.times++;
+      if (t && !group.tribes.includes(theTribe(t))) group.tribes.push(theTribe(t));
+      const { beat, times, tribes } = group;
+      beat.weight = Math.max(beat.weight, 12 + Math.min(60, (150 * group.came) / Math.max(1, pop)));
+      beat.text = `You added ${plural(group.came, 'creature')}${times > 1 ? ` in ${count(times)} groups` : ''}${tribes.length && tribes.length <= 3 ? `, and they founded ${listOf(tribes)}` : ''}.`;
     } else if (trapped > 0) add(12 + tollWeight(trapped, pop), `You changed the land, and ${plural(trapped, 'creature')} died because of it.`);
     else if (/ was (?:smitten|killed by you)/i.test(e.message)) add(13, `You killed ${/^(.+) was (?:smitten|killed by you)/i.exec(e.message)![1]}.`);
   }

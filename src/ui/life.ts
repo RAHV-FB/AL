@@ -18,29 +18,33 @@ import { bareAddress, closing, entry, heading, openerOn, openPaper, sentence, sm
 export function lifeLead(st: CreatureStory): string {
   const has = st.alive ? 'has' : 'had';
   const said = [st.alive ? `${st.name} is ${st.age} and ${st.tribe ? `lives with ${theTribe(st.tribe)}` : 'belongs to no tribe'}.` : `${st.name} ${st.how} on day ${fmtInt(st.diedOnDay ?? 0)}, ${st.age}.${st.tribe ? ` It belonged to ${theTribe(st.tribe)}.` : ''}`];
-  const { total, living } = st.descendants;
+  const { total, living, whole } = st.descendants;
   if (!st.childCount) said.push(`It ${has} no children.`);
-  else if (total <= st.childCount) said.push(`It ${has} ${plural(st.childCount, 'child', 'children')}, ${st.childCount === 1 ? (living ? 'who is alive' : 'who has died') : living === st.childCount ? (living === 2 ? 'both alive' : 'all alive') : `${living ? fmtInt(living) : 'none'} of them alive`}.`);
+  // very old records are let go: what is said of the rest must stay true (the living are always on record)
+  else if (!whole && total > st.children.length) said.push(`It ${has} ${plural(st.childCount, 'child', 'children')}. ${living ? `At least ${fmtInt(living)}` : 'None'} of its descendants${living ? '' : ' still on record'} ${living > 1 ? 'are' : 'is'} alive.`);
+  else if (total <= st.childCount) said.push(`It ${has} ${plural(st.childCount, 'child', 'children')}, ${st.childCount === 1 ? (living ? 'who is alive' : 'who has died') : living === st.childCount ? (living === 2 ? 'both alive' : 'all alive') : `${living ? fmtInt(living) : st.childCount === 2 ? 'neither' : 'none'} of them alive`}.`);
   else if (living === total) said.push(`It ${has} ${plural(st.childCount, 'child', 'children')}. ${living === 2 ? 'Both' : `All ${fmtInt(total)}`} of its descendants are alive.`);
-  else said.push(`It ${has} ${plural(st.childCount, 'child', 'children')}. ${living ? `Of its ${fmtInt(total)} descendants, ${fmtInt(living)} ${living === 1 ? 'is' : 'are'}` : `None of its ${fmtInt(total)} descendants is`} alive.`);
+  else said.push(`It ${has} ${plural(st.childCount, 'child', 'children')}. ${living ? `Of its ${fmtInt(total)} descendants, ${fmtInt(living)} ${living === 1 ? 'is' : 'are'}` : total === 2 ? 'Neither of its descendants is' : `None of its ${fmtInt(total)} descendants is`} alive.`);
   return said.join(' ');
 }
 
 /** Its family, nearest first: [who, their names and what became of them, the ids of those named]. */
 export function lifeFamily(sim: Simulation, st: CreatureStory): [string, string, AgentId[]][] {
-  const some = (people: StoryPerson[], fate = true): string => {
+  const some = (people: StoryPerson[], fate = true, lost = 0): string => {
     const shown = people.slice(0, 12).map((p) => (fate && p.fate ? `${p.name} (${p.fate})` : p.name));
-    return `${people.length > 12 ? `${shown.join(', ')} and ${fmtInt(people.length - 12)} more` : listOf(shown)}.`;
+    const gone = lost ? ` ${fmtInt(lost)} more ${lost === 1 ? 'is' : 'are'} no longer on record.` : '';
+    return `${people.length > 12 ? `${shown.join(', ')} and ${fmtInt(people.length - 12)} more` : listOf(shown)}.${gone}`;
   };
-  const partners = [...new Set(childrenOf(sim, st.id).flatMap((c) => c.parents))].filter((p) => p !== NONE && p !== st.id).map((p) => storyPerson(sim, p));
+  const mates = [...new Set(childrenOf(sim, st.id).flatMap((c) => c.parents))].filter((p) => p !== NONE && p !== st.id).map((p) => storyPerson(sim, p));
+  const partners = mates.filter((p) => p.known);
   const grown = st.grandchildren.filter((g) => g.alive);
-  const rows: [string, StoryPerson[], boolean][] = [
+  const rows: [string, StoryPerson[], boolean, number?][] = [
     [st.parents.length === 1 ? 'Parent' : 'Parents', st.parents, true],
-    ['Had children with', partners, true],
-    [st.children.length === 1 ? 'Child' : 'Children', st.children, true],
+    ['Had children with', partners, true, mates.length - partners.length],
+    [st.childCount === 1 ? 'Child' : 'Children', st.children, true, st.childCount - st.children.length],
     [grown.length === 1 ? 'Living grandchild' : 'Living grandchildren', grown, false],
   ];
-  return rows.filter(([, people]) => people.length).map(([title, people, fate]) => [title, some(people, fate), people.slice(0, 12).map((p) => p.id)]);
+  return rows.filter(([, people]) => people.length).map(([title, people, fate, lost]) => [title, some(people, fate, lost), people.slice(0, 12).filter((p) => p.known).map((p) => p.id)]);
 }
 
 const TITLES = { days: 'Its days', family: 'Its family' };

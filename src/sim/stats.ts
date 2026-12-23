@@ -71,7 +71,10 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 const r4 = (v: number) => Math.round(v * 10000) / 10000;
 const clamp01 = (v: number) => (v > 0 ? (v < 1 ? v : 1) : 0); // NaN → 0
 
-/** Called once per tick (after births/deaths are flushed). */
+/**
+ * Called once per tick, after births and deaths are flushed, and once more before the first tick does anything:
+ * so the first row shows the founders alone, and what happens in the first tick counts in the row after it.
+ */
 export function updateStats(sim: Simulation): void {
   const s = sim.state;
   const st = s.stats;
@@ -85,6 +88,7 @@ export function updateStats(sim: Simulation): void {
 
   const interval = Math.max(1, Math.floor(st.sampleInterval) || 30);
   if (s.tick % interval !== 0) return;
+  if (s.tick === 0 && st.samples.length > 0) return; // the first tick has its row already
 
   const sample = takeSample(sim);
   resetCounters(st);

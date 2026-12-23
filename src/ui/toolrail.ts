@@ -15,7 +15,7 @@ const SHORT: Record<ToolId, string> = {
   fertilize: 'Fertilize',
   terrain: 'Terrain',
   disaster: 'Disaster',
-  bless: 'Heal',
+  bless: 'Feed, heal',
 };
 
 export class ToolRail {

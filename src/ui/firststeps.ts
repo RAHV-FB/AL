@@ -1,6 +1,7 @@
 // OWNER: welcome. The four first things to try (welcome.ts shows them): whom to meet, who needs help, where a
 // meteor or a wall would matter, and what to say about it afterwards. Everything is read from the world as it is,
 // and nothing here changes the world or draws from its random numbers. No DOM in here, so it is tested in Node.
+import { whomText } from '../sim/deeds';
 import { DISASTER_TUNING } from '../sim/disasters';
 import { isAdult } from '../sim/lifecycle';
 import { ageDays } from '../sim/logtext';
@@ -41,7 +42,7 @@ const TOLD: [RegExp, string][] = [
   [/^Night is falling, heading back to camp$/, 'It is on its way back to the camp because night is falling'],
   [/^Night, heading back to camp to sleep$/, 'It is on its way back to the camp to sleep'],
   [/^Patch grazed bare, moving to the next one$/, 'It is looking for food farther on because the ground here is eaten bare'],
-  [/^Gathering food for the stockpile\b.*$/, "It is gathering food for its tribe's store"],
+  [/^Gathering food for the (?:store|stockpile)\b.*$/, "It is gathering food for its tribe's store"],
   [/^Full, gathering food for the tribe$/, 'It has eaten enough and is gathering food for its tribe'],
   [/^Arrived, (.+)$/, 'It is $1'],
 ];
@@ -308,7 +309,10 @@ export function struckText(sim: Simulation, d: { x: number; y: number }, was: Ro
   const only = tribes.size === 1 ? sim.getTribe([...tribes][0]) : undefined;
   const who = dead.length === 1 ? (was.get(dead[0])?.name ?? 'one creature') : only ? `${fmtInt(dead.length)} of ${theTribe(only)}` : `${fmtInt(dead.length)} creatures`;
   const friend = dead.length > 1 && dead.includes(met) ? `, ${was.get(met)!.name} among them,` : '';
-  return `The meteor killed ${who}${friend}${hurt ? ` and hurt ${fmtInt(hurt)} more` : ''}.`.replace(/,\.$/, '.');
+  const by = new Map<number, number>();
+  for (const id of dead) by.set(was.get(id)?.tribeId ?? NONE, (by.get(was.get(id)?.tribeId ?? NONE) ?? 0) + 1);
+  const whom = tribes.size > 1 ? whomText((id) => sim.getTribe(id), by) : '';
+  return `The meteor killed ${who}${whom && ` (${whom})`}${friend}${hurt ? ` and hurt ${fmtInt(hurt)} more` : ''}.`.replace(/,\.$/, '.');
 }
 
 /** Whom to watch after a meteor: those running from it, then how many of the wounded live. Without any, how many creatures are left at all. */
@@ -413,7 +417,7 @@ export function wallText(sim: Simulation, tiles: ReadonlySet<number>, was: Roll)
   let most: Agent[] = [];
   for (const list of behind.values()) if (list.length > most.length) most = list;
   const tribe = most.length ? aliveTribe(sim, most[0].tribeId) : undefined;
-  if (!tribe) return { text: `Your wall is ${fmtInt(long)} ${long === 1 ? 'tile' : 'tiles'} long. No creature can walk through it.${died}`, watch: NONE, named: false };
+  if (!tribe) return { text: `Your wall is ${fmtInt(long)} ${long === 1 ? 'tile' : 'tiles'} long. Creatures have to walk around it.${died}`, watch: NONE, named: false };
   const shut = most.filter((a) => was.get(a.id)?.home && !canGoHome(sim, a));
   if (shut.length) most = shut;
   const named = most.length === 1;

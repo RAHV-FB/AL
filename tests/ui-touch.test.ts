@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { pinchStep } from '../src/ui/pinch';
-import { clipToMap, Glide, isSecondTap, TapGuard, wheelZoom } from '../src/ui/gesture';
+import { clipToMap, Glide, isSecondTap, isTapBeside, TapGuard, wheelZoom } from '../src/ui/gesture';
 import { forPointer, mediaMatches, touchWording } from '../src/ui/dom';
 import { TOOLS } from '../src/ui/tools';
 
@@ -40,6 +40,18 @@ describe('pinchStep', () => {
 });
 
 describe('taps', () => {
+  it('a quick, still tap beside a finger that rests on the map is a tap, not a pinch', () => {
+    const rest = { x: 20, y: 350, sx: 21, sy: 351, t: 1000 };
+    const tap = { x: 270, y: 409, sx: 268, sy: 407, t: 5000 };
+    expect(isTapBeside(tap, rest, 5040)).toBe(true);
+    expect(isTapBeside(tap, rest, 5330)).toBe(true); // a slow finger too
+    expect(isTapBeside(tap, rest, 5900)).toBe(false); // held: not a tap
+    expect(isTapBeside({ ...tap, t: 1200 }, rest, 1240)).toBe(false); // both came down together: two fingers for the map
+    expect(isTapBeside({ ...tap, x: 300 }, rest, 5040)).toBe(false); // the map was pinched or turned with it
+    expect(isTapBeside(tap, { ...rest, x: 60 }, 5040)).toBe(false);
+    expect(isTapBeside(rest, tap, 5040)).toBe(false); // the resting finger lifts first
+  });
+
   it('a second tap counts within 400 ms and a fingertip of the first, a second click within 500 ms on the spot', () => {
     const first = { x: 100, y: 100, t: 1000 };
     expect(isSecondTap(first, 118, 82, 1350, true)).toBe(true);
@@ -155,7 +167,7 @@ describe('touch wording', () => {
 
   it('tells touch users how to smite without a Shift key', () => {
     const bless = TOOLS.find((t) => t.id === 'bless')!;
-    expect(touchWording(bless.how)).toContain('press Kill');
+    expect(touchWording(bless.how)).toContain('press Kill this creature');
   });
 
   it('keeps double-click and past tense readable', () => {

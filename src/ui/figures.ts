@@ -31,6 +31,11 @@ export interface FigureInfo {
   now?: boolean;
 }
 
+/** Puts the enlarged chart on screen back (null: there is none). */
+let shrink: (() => void) | null = null;
+export const chartEnlarged = (): boolean => shrink !== null;
+export const closeChart = (): void => shrink?.();
+
 export interface Figures {
   /** Give a chart its button. Call it once, when the chart stands at its place in the panel. */
   add(chart: ChartLike, info: FigureInfo): void;
@@ -68,7 +73,7 @@ export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onCl
   const saveButton = (cls: string, text: string, chart: ChartLike, info: FigureInfo): HTMLButtonElement => {
     const b = button(cls, text, () => {
       void o.save(pictureOf(chart, info)).then((ok) => {
-        b.textContent = ok ? 'Saved' : text;
+        b.textContent = ok ? 'Goes to Downloads' : text;
         window.setTimeout(() => (b.textContent = text), 2500);
       });
     });
@@ -104,6 +109,7 @@ export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onCl
     focus.closed(back);
     back.remove();
     back = null;
+    shrink = null;
   };
 
   const open = (chart: ChartLike, info: FigureInfo, from: HTMLElement): void => {
@@ -147,6 +153,7 @@ export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onCl
     });
     document.addEventListener('keydown', onKey, true);
     document.body.append(back);
+    shrink = close;
     from.focus({ preventScroll: true }); // where the focus goes back to, after a click as well
     focus.opened(chart.el);
     if (usingPointer()) {
