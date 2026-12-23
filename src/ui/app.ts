@@ -199,6 +199,8 @@ interface Beside {
 
 /** A world that another one replaced: its slot, a sentence about it, the world itself at its end, and the run that had been left for it and is kept beside it. */
 interface LeftRun {
+  /** It was left on the way back to an earlier one: "my world" would be either of them. */
+  other?: boolean;
   id: string;
   about: string;
   world: () => Simulation;
@@ -1960,7 +1962,7 @@ export class App {
   /** A "Back to my world" button for the notice about a world that just replaced it (none: there was no run worth keeping). */
   private backToLeftRun(): ToastOpts['action'] {
     const left = this.leftRun;
-    return left ? { label: 'Back to my world', about: left.about, run: () => void this.continueKept(left.id, left) } : undefined;
+    return left ? { label: left.other ? 'Back to the other world' : 'Back to my world', about: left.about, run: () => void this.continueKept(left.id, left) } : undefined;
   }
 
   /** The same from the panel behind the clock (TimeHost). */
@@ -2021,6 +2023,7 @@ export class App {
     }
     const twice = await openElsewhere(id);
     this.showLoaded(sim, twice ? undefined : id);
+    if (left && this.leftRun) this.leftRun.other = true;
     if (beside) this.history.resume(beside.world, beside.own);
     if (this.history.end) {
       // it was left at an earlier moment of its run: there it is again, with the way forth
