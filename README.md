@@ -187,6 +187,8 @@ Print it or save it as a PDF (one or two pages of A4 or Letter), save it as a pi
 
 The camera button at the map takes a picture of this moment: the map as it is on screen, without the controls, with the latest news above it and the day below ("I dropped a meteor in the east. It killed 8 creatures and injured 32."). Save it, or on a phone share it.
 
+"Its life on one page" under the life story of a creature opens the same kind of page for one creature, alive or dead: who it is, a close look at it while it lives, its days in order from birth with what you did for it in bold, and its family. It prints, saves as a picture, copies as text and is shared like the story of the world.
+
 ## Experiment presets
 
 Each preset is a declarative `ScenarioDef` in `src/sim/presets.ts`. It sets the config, the world-generation options, the starting populations (gene templates and tribes) and the scheduled events, plus a list of what to watch for, which the start screen shows.
@@ -336,7 +338,7 @@ src/
   ui/              app shell and frame loop, start screen, top bar, tools and their options, Layers menu, Settings, side panel (Overview, Creature, Events), population designer, charts;
                    history.ts (undo, restore points and the way to any moment), timeline.ts (the "Go back in time" panel), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker), lab.ts, lab-data.ts and lab-run.ts (the experiment repeated in other worlds, run in workers), link.ts and share.ts (a run as a link)
                    history.ts (undo and restore points), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker), lab.ts, lab-data.ts and lab-run.ts (the experiment repeated in other worlds, run in workers), link.ts and share.ts (a run as a link)
-                   moment.ts (the map on screen as a picture), story-page.ts, story-draw.ts and story.css (the story of this world as a page, on paper and as a picture), story-data.ts, story-events.ts and story-base.ts (its sentences, chosen from the state)
+                   moment.ts (the map on screen as a picture), life.ts (one creature), story-page.ts, story-draw.ts and story.css (the story of this world as a page, on paper and as a picture), story-data.ts, story-events.ts and story-base.ts (its sentences, chosen from the state)
 tests/             vitest (node): a unit test per module plus smoke, determinism, invariants, long-run, perf, balance and spec tests
 scripts/           QA helpers, the Playwright browser smoke test and UI audit, and the measuring of the experiments
 release/           committed single-file build (artificial-life.html)
