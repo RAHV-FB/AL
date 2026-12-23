@@ -83,23 +83,33 @@ function db(): Promise<IDBDatabase | null> {
 // Asked for as soon as the page opens: the answer takes a moment, and whoever leaves before it has come leaves nothing behind.
 if (typeof indexedDB !== 'undefined') void db();
 
-/** When this page last wrote something (performance.now()). */
-let wroteAt = -Infinity;
-/** Sooner than the browsers forget how much room there is. */
-const ASK_AGAIN_MS = 15_000;
+/** When the browser last looked how much room there is (performance.now()), and how long it remembers that (ms). */
+let lookedAt = -Infinity;
+const REMEMBERS_MS = 30_000;
+const remembers = (): boolean => performance.now() - lookedAt <= REMEMBERS_MS;
+
+/** A write has begun: if it is one for which the browser looks, that is over when the write is. */
+function noteWrite(tx: IDBTransaction): void {
+  if (remembers()) return;
+  lookedAt = performance.now();
+  tx.addEventListener('complete', () => (lookedAt = performance.now()));
+}
 
 /**
- * Before Chromium finishes a write it asks how much room there is, and if the page is gone before the answer comes, it
- * throws the write away (one of 60 on a very busy computer). It remembers an answer for half a minute: a tiny write
- * gets one. So this belongs before all that may be worth keeping: when the page opens, and when somebody comes back to it.
+ * Before Chromium finishes a write it looks how much room there is, and when the page is gone before it knows, it throws
+ * the write away: on a very busy computer that was the last copy of one world in 60. What it has seen counts for half a
+ * minute, however much is written meanwhile. So a tiny write makes it look in advance. To be called when the storage is
+ * open, all the while a world runs, and when somebody comes back to one that stands still; mostly it does nothing.
  */
 export function keepReady(): void {
-  if (!opened || performance.now() - wroteAt < ASK_AGAIN_MS) return;
-  wroteAt = performance.now();
+  if (!opened || remembers()) return;
   try {
-    const metas = opened.transaction(META, 'readwrite').objectStore(META);
+    const tx = opened.transaction(META, 'readwrite');
+    noteWrite(tx);
+    const metas = tx.objectStore(META);
     metas.put({ id: '?' });
     metas.delete('?');
+    tx.commit?.(); // (else it ends only when the page has heard the answers, and the copy of a page that closes would wait for it)
   } catch {
     /* closed meanwhile */
   }
@@ -205,7 +215,7 @@ export async function keepWorld(sim: Simulation | null, meta: Omit<KeptMeta, 'at
   let tx: IDBTransaction | undefined;
   try {
     tx = d.transaction([META, WORLDS], 'readwrite');
-    wroteAt = performance.now();
+    noteWrite(tx);
     const ok = done(tx);
     const worlds = tx.objectStore(WORLDS);
     if (beside) putWorld(worlds, meta.id, beside);
