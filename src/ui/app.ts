@@ -398,7 +398,13 @@ export class App {
       onActed: () => this.toMap(),
       mineButton: () => this.mine.button(true),
     };
-    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.showPlace(x, y), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m), mineButton: () => this.mine.button(false) });
+    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, {
+      onJump: (x, y) => this.showPlace(x, y),
+      onShowGene: (g) => (g < 0 ? this.setOverlay('none') : this.setGeneLayer(g)),
+      geneShown: () => (this.view.overlay === 'gene' ? geneLayerIndex(this.view.geneLayer) : -1),
+      onNotify: (m) => this.confirm(m),
+      mineButton: () => this.mine.button(false),
+    });
     this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.prepend(this.mine.line);
     this.panes.get('stats')!.querySelector('.an-tribes')?.parentElement?.append(this.mine.hint);
     // "Did it matter?": this world next to one where the user's latest action never happened

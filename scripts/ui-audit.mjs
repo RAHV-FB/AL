@@ -3326,7 +3326,7 @@ try {
       assert(Number(popRow.v.replace(/,/g, '')) === n, `population ${popRow.v} vs ${n}`);
       const tribes = await ev(() => window.app.sim.state.tribes.filter((t) => t.extinctTick === -1 && t.members > 0).length);
       assert(Number(st[3].v) === tribes, `tribes ${st[3].v} vs ${tribes}`);
-      assert(/^\d+%$/.test(st[6].v), `food "${st[6].v}"`);
+      assert(/^(\d{1,2}%|100%|over 100%)$/.test(st[6].v), `food "${st[6].v}"`);
       const drawn = st.filter((k) => k.spark > 0.003).length;
       assert(drawn >= 5, `${drawn} of 7 trend lines drawn`);
       return st.map((k) => `${k.l} ${k.v}`).join(', ');
@@ -3479,6 +3479,45 @@ try {
       const births = await ev(() => window.app.sim.state.stats.totals.births);
       assert(/^[\d,]+ so far$/.test(st[0]) && /^[\d,]+ so far$/.test(st[1]) && Number(st[0].replace(/\D/g, '')) === births, `${st.join(', ')} (births ${births})`);
       return st.join(', ');
+    });
+    const evolution = () =>
+      ev(() => ({
+        text: document.querySelector('.pane-stats .an-evo-text').textContent,
+        rows: [...document.querySelectorAll('.pane-stats .an-evo-table tbody tr')].map((r) => [...r.children].map((c) => c.textContent)),
+        button: document.querySelector('.pane-stats .an-evo-actions button').textContent,
+        layer: window.app.view.overlay,
+      }));
+    await check("How they're changing: the numbers behind the sentence, and a button that colors the map and stops again", async () => {
+      await fresh('eden', 12345, 700);
+      await ev(() => {
+        for (const a of window.app.sim.state.agents) a.genes[0] = Math.min(1, a.genes[0] + 0.3);
+        window.app.sim.run(31);
+      });
+      await sleep(1100);
+      await page.locator('.pane-stats .an-evo-numbers summary').click();
+      const st = await evolution();
+      assert(/^Since day 1, creatures are \d+% faster/.test(st.text), `headline "${st.text}"`);
+      assert(st.rows.length >= 2 && st.rows[0][0] === 'Speed' && st.rows[st.rows.length - 1][0] === 'Color', JSON.stringify(st.rows));
+      assert(/^\+\d+ \(\d\.\d SD\)$/.test(st.rows[0][3]) && /^(up to \d+|mix of tribes)$/.test(st.rows[0][4]), JSON.stringify(st.rows[0]));
+      await page.locator('.pane-stats .an-evo-actions button').first().focus();
+      await page.keyboard.press('Enter');
+      const on = await evolution();
+      assert(on.layer === 'gene' && on.button === 'Stop coloring the map by speed', JSON.stringify(on));
+      await page.keyboard.press('Enter'); // the button keeps the focus
+      const off = await evolution();
+      assert(off.layer === 'none' && off.button === 'Color the map by speed', JSON.stringify(off));
+      return `${st.text} ${st.rows[0].join(', ')}`;
+    });
+    await check('when everyone has died the Overview says so in every part', async () => {
+      await ev(() => {
+        for (const a of [...window.app.sim.state.agents]) window.app.sim.killAgent(a, 'removed');
+        window.app.sim.run(31);
+      });
+      await sleep(1100);
+      const st = await ev(() => ({ now: [...document.querySelectorAll('.pane-stats .an-now-text p')].map((p) => p.textContent), evo: document.querySelector('.pane-stats .an-evo-text').textContent, page: document.querySelector('.pane-stats').innerText }));
+      assert(st.now[0] === 'No creatures are alive.' && /^The last [\d,]+ were removed by you on day \d+\.$/.test(st.now[1]), st.now.join(' '));
+      assert(/^Everyone has died/.test(st.evo) && st.page.includes('No tribes are left.') && !/NaN|undefined/.test(st.page), st.evo);
+      return st.now.join(' ');
     });
   });
 

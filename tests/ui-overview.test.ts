@@ -115,14 +115,78 @@ describe('describeNow', () => {
     expect(lines.some((l) => l.includes('reached the cap of 100'))).toBe(true);
   });
 
-  it('an empty world says so', () => {
+  it('an empty world says so, who was last, and how to go on', () => {
     const sim = Simulation.create({ scenario: scenario('eden'), seed: 3 });
+    const founders = living(sim);
     sim.enqueue({ kind: 'remove', x: 800, y: 500, radius: 5000 });
     sim.run(2);
     expect(living(sim)).toBe(0);
+    let lines = describeNow(sim);
+    checkSentences(lines);
+    expect(lines.slice(0, 3)).toEqual(['No creatures are alive.', `The last ${founders} were removed by you on day 1.`, 'Add creatures to start again, or go back in time.']);
+
+    const one = Simulation.create({ scenario: scenario('eden'), seed: 3 });
+    one.run(40);
+    const [last, ...rest] = [...one.state.agents];
+    for (const a of rest) one.killAgent(a, 'removed');
+    one.run(2);
+    expect(describeNow(one)[0]).toMatch(/^Only one creature is alive(, the last of its tribe)?\.$/);
+    one.killAgent(last, 'starvation');
+    one.run(40);
+    lines = describeNow(one);
+    checkSentences(lines);
+    expect(lines[1]).toBe(`The last one, ${last.name}, died of hunger on day 1.`);
+    expect(lines.some((l) => /Extinction/.test(l))).toBe(false); // said already
+    // a day later nothing has happened: no line about births and deaths
+    one.run(one.config.dayLength * 1.2);
+    expect(describeNow(one).some((l) => l.startsWith('The population'))).toBe(false);
+  });
+
+  it('creatures that were added are not called births', () => {
+    const sim = Simulation.create({ scenario: scenario('eden'), seed: 9 });
+    const founders = living(sim);
+    sim.run(100);
+    sim.enqueue({ kind: 'spawn', x: sim.state.agents[0].x, y: sim.state.agents[0].y, count: 200, radius: 200, tribe: 'none' });
+    sim.run(110);
+    const { births } = sim.state.stats.totals;
+    const trend = describeNow(sim).find((l) => l.startsWith('The population'));
+    expect(trend).toBe(`The population has grown by ${living(sim) - founders} since the start (${births} births, 200 added, 0 deaths).`);
+    expect(living(sim) - founders).toBe(births + 200);
+  });
+
+  it('counts several disasters of one kind instead of repeating it', () => {
+    const sim = Simulation.create({ scenario: scenario('eden'), seed: 9 });
+    sim.run(40);
+    for (const [x, duration] of [[500, 620], [1000, 640]]) sim.enqueue({ kind: 'disaster', disaster: 'bloom', x, y: 500, radius: 150, intensity: 1, duration });
+    sim.run(2);
+    expect(describeNow(sim)).toContain('2 periods of abundance (about a day left) are under way.');
+    sim.enqueue({ kind: 'disaster', disaster: 'bloom', x: 800, y: 500, radius: 150, intensity: 1, duration: 3000 });
+    sim.run(2);
+    expect(describeNow(sim)).toContain('3 periods of abundance (the longest: 5 days left) are under way.');
+  });
+
+  it('food above what the land can hold is said to rot away, not to stand at 104%', () => {
+    const sim = Simulation.create({ scenario: scenario('eden'), seed: 9 });
+    sim.run(40);
+    const { food } = sim.state.world;
+    for (let i = 0; i < food.length; i++) food[i] *= 2;
     const lines = describeNow(sim);
     checkSentences(lines);
-    expect(lines[0]).toBe('No creatures are alive.');
+    expect(lines.find((l) => /food/i.test(l))).toMatch(/^There is more food on the map than the land can hold, and the surplus is rotting away; its regrowth/);
+    expect(lines.join(' ')).not.toMatch(/\d{3}%/);
+  });
+
+  it('an epidemic past its peak is fading, and its cases are counted', () => {
+    const sim = Simulation.create({ scenario: scenario('eden'), seed: 9 });
+    sim.run(40);
+    sim.state.agents.slice(0, 12).forEach((a) => (a.infection = 0.5));
+    const epidemic = (over: object) => {
+      sim.state.epidemic = { active: true, fresh: false, pandemic: false, peak: 88, deaths: 20, ...over };
+      return describeNow(sim).find((l) => /epidemic/.test(l));
+    };
+    expect(epidemic({})).toBe('An epidemic is fading: 12 infected now, down from 88 at its peak, 20 dead so far.'); // a save from before cases were counted
+    expect(epidemic({ cases: 140, recovered: 108 })).toBe('An epidemic is fading: 12 infected now, down from 88 at its peak; 140 have caught it so far and 20 of them died.');
+    expect(epidemic({ peak: 12, deaths: 0, cases: 12 })).toBe('An epidemic is spreading: 12 infected now.');
   });
 
   it('works on a fresh world before any samples exist', () => {

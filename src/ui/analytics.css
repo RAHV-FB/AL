@@ -1223,6 +1223,37 @@ span.insp-person {
   gap: 6px 12px;
   margin-top: 6px;
 }
+.an-evo-numbers {
+  margin: 0 0 4px;
+}
+.an-evo-numbers > summary {
+  width: fit-content;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.an-evo-table {
+  width: 100%;
+  margin: 4px 0 6px;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.an-evo-table th,
+.an-evo-table td {
+  padding: 3px 0 3px 6px;
+  border-bottom: 1px solid var(--_line);
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+.an-evo-table th:first-child {
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+}
+.an-evo-table thead th {
+  color: var(--_muted);
+}
 .an-tech {
   font-size: 0.6875rem;
   opacity: 0.85;
