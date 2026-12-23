@@ -2976,14 +2976,16 @@ try {
       const r = await ev(() => {
         const a = window.app;
         const d = a.sim.state.disasters.at(-1);
-        return { iv: a.sim.state.interventionLog.at(-1)?.intervention, killed: d?.killed, injured: d?.injured, pop: a.sim.population, sel: a.view.selectedId, notice: document.querySelector('.toast .toast-msg')?.textContent ?? '', folded: a.toolPanel.folded };
+        return { iv: a.sim.state.interventionLog.at(-1)?.intervention, killed: d?.killed, injured: d?.injured, pop: a.sim.population, sel: a.view.selectedId, folded: a.toolPanel.folded };
       });
       assert(r.iv?.disaster === 'meteor' && Math.hypot(r.iv.x - aim.x, r.iv.y - aim.y) < 1, `last intervention ${JSON.stringify(r.iv)}, aimed at ${aim.x}, ${aim.y}`);
       assert(r.killed > 0 && r.pop === pop - r.killed && r.sel === -1, `${pop} creatures, then ${JSON.stringify(r)}`);
-      // the map itself says it at the crater, so no notice covers the place: it is said to screen readers, and Undo lights up
+      // the map itself says it at the crater, so no notice repeats it: it is said to screen readers, and Undo lights up
+      // (a tribe that dies out under the meteor is news of its own: that has a notice, and is said in the same breath)
       const said = `Meteor: ${r.killed} killed, ${r.injured} injured.`;
-      await waitFor((t) => [...document.querySelectorAll('.stage > .sr-only[aria-live]')].some((e) => e.textContent === t), said, 3000);
-      assert(!r.notice && r.folded && (await page.locator('.undo-btn.fresh').count()) === 1, `notice "${r.notice}" over the map, options folded ${r.folded}`);
+      await waitFor((t) => [...document.querySelectorAll('.stage > .sr-only[aria-live]')].some((e) => e.textContent.includes(t)), said, 3000);
+      const notices = (await page.locator('.toast .toast-msg').allTextContents()).join(' ');
+      assert(!notices.includes('Meteor') && r.folded && (await page.locator('.undo-btn.fresh').count()) === 1, `notice "${notices}" over the map, options folded ${r.folded}`);
       return said;
     });
 
@@ -3146,12 +3148,12 @@ try {
     await check('after Heal, Show on map, Kill, a stopped comparison, Undo and a notice the focus has a place', async () => {
       await fresh('eden', 12345, 40);
       await go('canvas.world');
-      const act = (n) => `.insp-btns .insp-btn >> nth=${n}`;
+      const act = (n) => `.pane-inspector .insp-btns .insp-btn >> nth=${n}`;
       const out = [];
       for (const [what, sel] of [['Show on map', act(1)], ['Heal', act(2)], ['Kill', act(3)]]) {
         await press('n', 'Enter');
         const name = (await focusNow()).name;
-        assert(name === (await page.locator('.insp-name').textContent()), `Enter on the map put the focus on "${name}", not on the creature's name`);
+        assert(name === (await page.locator('.pane-inspector .insp-name').textContent()), `Enter on the map put the focus on "${name}", not on the creature's name`);
         await go(sel);
         await press('Enter');
         await ev(() => window.clearTimeout(window.app.toaster.timer)); // the notice stays, however slow the machine is
@@ -3176,11 +3178,11 @@ try {
       await go('canvas.world');
       const id = await ev(() => window.app.sim.state.agents.filter((a) => a.alive && a.offspring > 0)[0]?.id);
       await ev((id) => window.app.select(id), id);
-      await go('.insp-person');
+      await go('.pane-inspector .insp-person');
       const next = (await focusNow()).name;
       await press('Enter');
       const f = await focusNow();
-      assert(f.name === next && (await page.locator('.insp-name').textContent()) === next, `the name "${next}" led to "${f.name}"`);
+      assert(f.name === next && (await page.locator('.pane-inspector .insp-name').textContent()) === next, `the name "${next}" led to "${f.name}"`);
       return out.join(', ');
     });
 
@@ -3279,7 +3281,7 @@ try {
         window.__ear = new MutationObserver((list) => {
           for (const el of new Set(list.map((m) => (m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('[aria-live], [role=status], [role=alert]')))) {
             const t = el?.textContent.trim();
-            if (t) window.__heard.push(t);
+            if (t && el.getAttribute('aria-live') !== 'off') window.__heard.push(t); // (a region that is off says nothing)
           }
         });
         window.__ear.observe(document.body, { subtree: true, childList: true, characterData: true });
@@ -3333,9 +3335,9 @@ try {
       assert(found.length === 1 && /^(Showing \d+ of \d+ events\.|Nothing )/.test(found[0]), `after typing: ${JSON.stringify(found)}`);
       await press('Escape');
       await sleep(900);
-      await go('button.ev-line');
+      await go('button.ev-where');
       const shown = await heard(() => press('Enter'));
-      assert(shown.length === 1 && shown[0] === 'Shown on the map.', `after Enter on an event: ${JSON.stringify(shown)}`);
+      assert(shown.length === 1 && shown[0] === 'Shown on the map.', `after Enter on the button of an event's place: ${JSON.stringify(shown)}`);
       return found[0];
     });
 
@@ -3405,9 +3407,9 @@ try {
       const id = await ev(() => window.app.sim.state.agents.filter((a) => a.alive && a.offspring > 0)[0]?.id);
       await ev((id) => window.app.showAgent(id, false), id);
       await frames(3);
-      const row = () => ev(() => [...document.querySelectorAll('.insp-btns .insp-btn')].map((b) => ({ t: b.textContent, on: b.getAttribute('aria-pressed'), x: b.getBoundingClientRect().left, r: b.getBoundingClientRect().right, y: b.getBoundingClientRect().top, h: b.getBoundingClientRect().height })));
+      const row = () => ev(() => [...document.querySelectorAll('.pane-inspector .insp-btns .insp-btn')].filter((b) => window.__ui.visible(b)).map((b) => ({ t: b.textContent, on: b.getAttribute('aria-pressed'), x: b.getBoundingClientRect().left, r: b.getBoundingClientRect().right, y: b.getBoundingClientRect().top, h: b.getBoundingClientRect().height })));
       const off = await row();
-      await go('.insp-btns .insp-btn');
+      await go('.pane-inspector .insp-btns .insp-btn');
       await press('Enter');
       const on = await row();
       assert(off[0].t === 'Follow' && off[0].on === 'false' && on[0].t === 'Stop following' && on[0].on === 'true', `${off[0].t} (${off[0].on}), then ${on[0].t} (${on[0].on})`);
