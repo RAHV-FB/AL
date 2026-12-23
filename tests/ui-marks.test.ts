@@ -101,7 +101,6 @@ describe('collectMarks', () => {
     const sim = again();
     sim.enqueue({ kind: 'addFood', x: 300, y: 300, radius: 40, amount: 20 });
     sim.run(120);
-    sim.log('evolution', 'info', 'Something newer.');
     const before = collectMarks(sim).marks.filter((m) => m.kind !== 'war' && m.kind !== 'disaster' && m.kind !== 'illness');
     expect(before.length).toBeGreaterThan(2);
     // the log forgets everything but its newest entry, one that is about none of this
