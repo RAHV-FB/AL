@@ -1922,7 +1922,7 @@ export class App {
     const { heir } = n;
     this.toaster.show(afterName(n.text), {
       kind: n.good ? 'good' : 'major',
-      title: n.bond ? `${n.name}, ${n.bond}` : n.name,
+      title: n.bond ? `${n.name}, ${n.bond},` : n.name, // "Tho, whom you met on day 1, died of old age"
       mark: n.bond ? undefined : h('i', { class: 'fav-mark', 'aria-hidden': 'true' }, icon('star', 15)),
       timeout: n.bond ? 12000 : dead ? 20000 : 9000,
       action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(n.id, heir.id) } : { label: dead ? 'Read its story' : `Go to ${n.name}`, run: read },
