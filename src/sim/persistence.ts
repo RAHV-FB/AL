@@ -748,9 +748,10 @@ function configValue(r: Repairs, key: keyof SimConfig, v: unknown): number | boo
     if (s !== v) r.fix(field);
     return s;
   }
-  // the simulation also runs below a slider's range (an experiment may turn births off with 0), so only less than 0 is wrong
+  // A setting outside its slider's range is brought into it, so such a run goes on differently after loading (births switched
+  // off with reproductionRate 0 come back at 0.2). Nobody can set one in the app: only tests that build such worlds see it.
   const spec = SPEC_BY_KEY.get(key);
-  const [lo, hi] = spec ? [Math.min(spec.min, 0), spec.max] : (EXTRA_BOUNDS[key] ?? [-BIG, BIG]);
+  const [lo, hi] = spec ? [spec.min, spec.max] : (EXTRA_BOUNDS[key] ?? [-BIG, BIG]);
   const x = clamp(INT_CONFIG_KEYS.has(key) ? Math.round(v) : v, lo, hi);
   if (x !== v) r.fix(field);
   return x;

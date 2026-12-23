@@ -725,16 +725,17 @@ try {
       assert(st.sel === 'Two Civilizations' && st.seed === '4242', `selected ${st.sel}, seed box "${st.seed}"`);
     });
     await check('Back to current run closes it without changes', async () => {
-      const t1 = await tick();
-      await page.locator('.st-back').click();
-      await frames(1);
-      const st = await ev(() => {
+      const back = page.locator('.st-back');
+      await back.click({ trial: true }); // a person could click it: it is in view and nothing covers it
+      const st = await back.evaluate((el) => {
         const a = window.app;
         const b = window.__before;
-        return { open: a.startOpen, same: a.sim === b.sim, running: a.running, dx: a.camera.x - b.x, dy: a.camera.y - b.y, dz: a.camera.zoom - b.z, t: a.sim.tick };
+        const t1 = a.sim.tick;
+        el.click(); // read before and after within one call: no frame in between, however busy the machine is
+        return { open: a.startOpen, same: a.sim === b.sim, running: a.running, dx: a.camera.x - b.x, dy: a.camera.y - b.y, dz: a.camera.zoom - b.z, t1, t2: a.sim.tick };
       });
       assert(!st.open && st.same && st.running, JSON.stringify(st));
-      assert(st.t >= t1 && st.t <= t1 + 60, `tick ${t1} then ${st.t}`); // it runs on: two seconds of it on a busy machine
+      assert(st.t1 === st.t2, `tick ${st.t1} before the click and ${st.t2} after it`);
       assert(Math.abs(st.dx) < 1e-6 && Math.abs(st.dy) < 1e-6 && Math.abs(st.dz) < 1e-9, `camera moved by ${st.dx}, ${st.dy}, zoom ${st.dz}`);
     });
     await check('Esc on the start screen goes back to the run', async () => {
