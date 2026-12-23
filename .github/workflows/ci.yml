@@ -1,4 +1,5 @@
-# Checks: typecheck, test suite, production build, release-file drift, browser smoke test and UI audit.
+# Checks: typecheck, test suite (four parts at the same time), production build, release-file drift, browser smoke
+# test and UI audit (two parts at the same time).
 # Runs on pushes to branches other than main and on pull requests. Pushes to main run it through
 # pages.yml (workflow_call), which deploys only when every job here passes.
 # Actions are pinned to full commit SHAs; the comment names the release.
@@ -30,6 +31,12 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      # tests/parts.ts deals the files out, so that every part takes about as long; tests/ci-parts.test.ts checks
+      # that no file is left out. A failure in one part does not hide what the others find.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -43,7 +50,7 @@ jobs:
 
       - name: Test
         # --silent=false prints the invariant/long-run/perf summaries in the job log
-        run: npm test -- --silent=false
+        run: npm test -- --silent=false --shard=${{ matrix.part }}/${{ strategy.job-total }}
 
   build:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
@@ -91,6 +98,11 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      # scripts/ui-audit.mjs deals its groups of checks out: every group is in exactly one part
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -120,16 +132,17 @@ jobs:
         run: npm run build
 
       - name: Browser smoke test
+        if: matrix.part == 1
         run: npm run smoke:browser -- --out ci-shots/smoke.png
 
       - name: UI audit
         # --no-perf skips the ~1000-agent frame-rate check: runners have no GPU, so it measures the runner.
-        run: npm run audit:ui -- --no-perf --shots ci-shots
+        run: npm run audit:ui -- --no-perf --shots ci-shots --part ${{ matrix.part }}/${{ strategy.job-total }}
 
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: browser-screenshots
+          name: browser-screenshots-${{ matrix.part }}
           path: ci-shots/
           if-no-files-found: ignore

@@ -1,16 +1,18 @@
 /**
- * Documentation drift guards for the save / load section of README.md (owner: requirements/docs audit).
+ * Documentation drift guards for the save / load section of README.md (owner: saving and replay).
  *
- * README states two facts about loading untrusted save files that depend on code in two different
- * places: the loader (src/sim/persistence.ts) can list every repair it makes, and the app
- * (src/ui/app.ts, App.loadFile) does not show that list. These tests fail as soon as either side
- * changes, so the README is updated with it. Files are read through a dynamic `node:fs` import because
- * tsconfig uses "types": [] (no @types/node), like tests/spec-requirements.test.ts.
+ * README states two facts about loading untrusted save files that depend on code in two different places: the loader
+ * (src/sim/persistence.ts) can list every repair it makes, and the app (src/ui/app.ts, App.sayOpened) says in one
+ * notice that the world was loaded and what was repaired. These tests fail when either side changes, so that the
+ * README is updated with it. Files are read through a dynamic `node:fs` import because tsconfig uses "types": []
+ * (no @types/node), like tests/spec-requirements.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import { findScenario } from '../src/sim/presets';
 import { deserializeState, serializeSim } from '../src/sim/persistence';
+import { SAVE_VERSION } from '../src/sim/constants';
+import { PARAM_SPECS } from '../src/sim/config';
 
 interface FsLike {
   readFileSync(path: URL, encoding: 'utf8'): string;
@@ -19,6 +21,8 @@ const FS_MODULE = 'node:fs';
 const fs = (await import(/* @vite-ignore */ FS_MODULE)) as FsLike;
 const ROOT = new URL('../', import.meta.url);
 const read = (rel: string): string => fs.readFileSync(new URL(rel, ROOT), 'utf8');
+
+const MOST = PARAM_SPECS.find((p) => p.key === 'maxAgents')!.max;
 
 describe('README: loading save files', () => {
   it('the loader repairs damaged values and lists each repair only when asked', () => {
@@ -37,12 +41,17 @@ describe('README: loading save files', () => {
     expect(read('README.md')).toContain('`deserializeState(json, { warnings })`');
   });
 
-  it('README says whether the app shows the repairs, matching App.loadFile', () => {
+  it('the app says in one notice that the world was loaded and what was repaired, as README says', () => {
     const app = read('src/ui/app.ts');
-    const call = /deserializeState\(([^)]*)\)/.exec(app);
-    expect(call, 'App.loadFile calls deserializeState').not.toBeNull();
-    const appShowsRepairs = /warnings/.test(call![1]);
-    const readmeSaysHidden = read('README.md').includes('the app does not show that list');
-    expect(readmeSaysHidden, 'README "Loading" bullet is out of date with App.loadFile').toBe(!appShowsRepairs);
+    const say = app.slice(app.indexOf('private sayOpened('), app.indexOf('private showLoaded('));
+    expect(say).toMatch(/openedWords\(read\.warnings/);
+    expect(say).toMatch(/console\.info\([^)]*read\.warnings/);
+    expect(app.match(/this\.sayOpened\(/g), 'after a file and after a kept world').toHaveLength(2);
+    expect(read('README.md')).toContain('The app says in one notice that the world was loaded and, in plain words, what was damaged and repaired, and puts the full list in the browser console');
+  });
+
+  it('README names the version the app writes', () => {
+    expect(read('README.md')).toContain(`(\`SAVE_VERSION\`, now ${SAVE_VERSION})`);
+    expect(read('README.md')).toContain(`more than any world can hold (${MOST.toLocaleString('en-US')})`);
   });
 });

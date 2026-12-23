@@ -22,8 +22,9 @@
  * Floats are exact (typed arrays as raw bytes, JS numbers via shortest round-trip JSON).
  * The RNG states are captured from `sim.rng` and `sim.disasterRng` directly, so saving right after Simulation.create()
  * (before any step) is also exact.
- * Also saved: interventions enqueue()d but not yet applied (state.pendingQueue) and the rest of a
- * "restart & replay" in progress (state.pendingReplay), so a save taken mid-replay continues it exactly.
+ * Also saved: interventions enqueue()d but not yet applied (state.pendingQueue), the rest of a
+ * "restart & replay" in progress (state.pendingReplay) and the brush stroke logged last (state.openStroke), so a
+ * save taken mid-replay or mid-stroke continues it exactly.
  *
  * LOADING treats the file as untrusted input: size limit, friendly JSON errors, format/version check,
  * then every field is validated & sanitised (see sanitizeState). Fatal problems (not a save, wrong
@@ -31,12 +32,16 @@
  * else is repaired and reported through `options.warnings` / validateSave().warnings.
  * Sanitisation is the identity on any state a correct simulation can produce: references to agents
  * or tribes that merely died are kept (the live simulation keeps them too); only ids that were never
- * allocated (≥ nextAgentId / nextTribeId, non-integers, …) are dropped.
+ * allocated (≥ nextAgentId / nextTribeId, non-integers, …) are dropped. Optional fields this file does not know
+ * (a new field that has no check here yet) are kept when they hold plain data, so that they are never lost.
+ *
+ * VERSIONS: older saves are read, and the state then remembers which version started it (state.startVersion).
+ * Saves of a newer version are refused with a message that says so.
  */
 import { Simulation } from './simulation';
 import { DISASTER_RNG_SALT, Rng } from './rng';
 import { DEFAULT_CONFIG, PARAM_SPECS } from './config';
-import { LIMITS, SAVE_VERSION, TERRAIN_INFO } from './constants';
+import { LIMITS, MAX_ID, MAX_TICK, MAX_TRIBE_ID, SAVE_VERSION, TERRAIN_INFO } from './constants';
 import { findPassableInWorld } from './world';
 import { expressTraits } from './genetics';
 import { DAY_START, initEnvironment } from './ecology';
@@ -60,6 +65,7 @@ import {
   type DeathCause,
   type EnvState,
   type EventCategory,
+  type ChronicleState,
   type Intervention,
   type InterventionRecord,
   type LineageRecord,
@@ -80,17 +86,19 @@ const MIN_DIM = 4;
 const MAX_DIM = 4096;
 const MAX_TILES = 4_000_000;
 const MAX_TILE_SIZE = 64;
-const MAX_TICK = 1e12;
-const MAX_ID = 2 ** 31 - 2;
 /** Generous bound for counters / timers / cooldowns (only rejects absurd or non-finite values). */
 const BIG = 1e12;
 const MAX_COORD = 1e7;
 const MAX_TILE_FOOD = 1e6;
-/** Agent records read at most (a bound on work for hostile files); loading then keeps at most config.maxAgents. */
+/** Agent records read at most (a bound on work for hostile files). */
 const MAX_AGENTS_HARD = 20_000;
+/** Living creatures loaded at most, against hostile files: the most a world can be set to hold. */
+const MAX_AGENTS_LOADED = PARAM_SPECS.find((p) => p.key === 'maxAgents')?.max ?? 2000;
 const MAX_TRIBES_HARD = 2_000;
 const MAX_DISASTERS = 1_000;
 const MAX_SCHEDULED = 5_000;
+/** Interventions waiting to be repeated or applied: more than the log holds, since a replay can be replayed. */
+const MAX_PENDING = 100_000;
 /** Creatures or tribes one event may name (SimEvent.agents, SimEvent.tribes). */
 const MAX_EVENT_NAMES = 12;
 const MAX_REPAIR_MESSAGES = 60;
@@ -167,6 +175,9 @@ class Repairs {
   private readonly counts = new Map<string, number>();
   private readonly notes: string[] = [];
 
+  /** `older`: an older version wrote the file, so what a newer one added is rightly missing. */
+  constructor(readonly older = false) {}
+
   fix(field: string, n = 1): void {
     this.counts.set(field, (this.counts.get(field) ?? 0) + n);
   }
@@ -232,6 +243,69 @@ function bool(r: Repairs, field: string, v: unknown, def: boolean): boolean {
   r.fix(field);
   return def;
 }
+
+// Fields without a check of their own. A part of the simulation that adds an optional field may forget to add its
+// check here; losing the field on load would be worse than carrying it unchecked, so it is kept when it is plain
+// data. Give it a real check anyway where a wrong value could do harm.
+const PLAIN_DEPTH = 6;
+const PLAIN_ITEMS = 100_000;
+const PLAIN_TEXT = 2_000;
+
+/** Finite numbers, short texts, booleans, null, number arrays, and lists and records of these. */
+function isPlain(v: unknown, depth = 0): boolean {
+  if (typeof v === 'number') return Number.isFinite(v) && Math.abs(v) <= 1e15;
+  if (typeof v === 'string') return v.length <= PLAIN_TEXT;
+  if (v === null || typeof v === 'boolean') return true;
+  if (typeof v !== 'object' || depth >= PLAIN_DEPTH) return false;
+  if (ArrayBuffer.isView(v)) return (v as TypedArray).length <= MAX_TILES && (v as TypedArray).every((x: number) => Number.isFinite(x));
+  if (Array.isArray(v)) return v.length <= PLAIN_ITEMS && v.every((x) => isPlain(x, depth + 1));
+  const keys = Object.keys(v);
+  return keys.length <= PLAIN_ITEMS && keys.every((k) => isPlain((v as Obj)[k], depth + 1));
+}
+
+/** Of a record that is checked in place: drop unknown fields that do not hold plain data. */
+function checkExtras(r: Repairs, field: string, o: Obj, known: ReadonlySet<string>): void {
+  for (const k in o) {
+    if (known.has(k) || o[k] === undefined || isPlain(o[k])) continue;
+    delete o[k];
+    r.fix(`${field}.${k.slice(0, 40)}`);
+  }
+}
+
+/**
+ * Of a record that is rebuilt (`to`): carry over the fields of `from` that `to` does not have when they hold plain
+ * data. `known` names the optional fields that have a check of their own and were left out because of it.
+ */
+function copyExtras(r: Repairs, field: string, from: Obj, to: Obj, known: ReadonlySet<string> = KNOWN.none): void {
+  for (const k in from) {
+    if (has(to, k) || known.has(k) || from[k] === undefined) continue;
+    if (isPlain(from[k])) to[k] = from[k];
+    else r.fix(`${field}.${k.slice(0, 40)}`);
+  }
+}
+
+/**
+ * The fields checked one by one below, for checkExtras and copyExtras. An optional field with a check of its own
+ * belongs in here: copyExtras would carry over what that check refused.
+ */
+const KNOWN = {
+  none: new Set<string>(),
+  world: new Set(['width', 'height', 'tileSize', 'terrain', 'food', 'fertility', 'baseFertility', 'elevation', 'climateMod', 'territory', 'terrainVersion', 'navVersion']),
+  tribe: new Set(['id', 'name', 'hue', 'foundedTick', 'founderId', 'homeX', 'homeY', 'stockpile', 'members', 'peakMembers', 'totalJoined', 'extinctTick', 'relations', 'territory', 'roles', 'meanGenes', 'parentTribeId', 'books']),
+  lineage: new Set(['id', 'name', 'parents', 'generation', 'birthTick', 'deathTick', 'deathCause', 'hue', 'tribeId', 'offspring', 'story']),
+  event: new Set(['id', 'tick', 'category', 'severity', 'message', 'x', 'y', 'agentId', 'tribeId', 'agents', 'tribes']),
+  disaster: new Set(['id', 'kind', 'x', 'y', 'radius', 'startTick', 'duration', 'intensity', 'active', 'killed', 'injured', 'infected', 'deaths', 'origin', 'there', 'before', 'shared']),
+  sample: new Set(['tick', 'population', 'births', 'deaths', 'avgHealth', 'avgEnergy', 'avgHunger', 'avgAge', 'totalFood', 'avgFertility', 'infected', 'tribeCount', 'meanGeneration', 'maxGeneration', 'fights', 'shares', 'deathsByCause', 'geneMeans', 'geneStd', 'geneHist', 'tribePops', 'roles', 'actions', 'added', 'infections', 'recoveries', 'immune', 'byTribe']),
+  stats: new Set(['sampleInterval', 'samples', 'counters', 'totals', 'chronicle']),
+  counters: new Set(['births', 'deaths', 'added', 'infections', 'recoveries', 'fights', 'shares', 'deathsByCause']),
+  totals: new Set(['births', 'deaths', 'peakPopulation', 'peakTick']),
+  chronicle: new Set(['startPop', 'doubled', 'firsts', 'day', 'dayStartPop', 'dayBirths', 'dayDeaths', 'dayCauses', 'halfRef', 'lastHalfTick', 'sizeSaid', 'geneSince', 'geneSteps']),
+  record: new Set(['tick', 'intervention', 'note', 'repeat']),
+  diplomacy: new Set(['wars', 'alliances', 'feuds', 'rivals']),
+  epidemic: new Set(['fresh', 'active', 'pandemic', 'deaths', 'peak', 'cases', 'recovered', 'told', 'spread', 'outbreak']),
+  told: new Set(['kids', 'kills', 'blood', 'age', 'line', 'met', 'high', 'starved', 'famine']),
+  stroke: new Set(['stroke', 'kind', 'event', 'sums', 'tiles']),
+};
 
 // ---------------------------------------------------------------- base64 (browser + Node, no Buffer/btoa)
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -407,22 +481,26 @@ function reviver(key: string, value: unknown): unknown {
 
 // ---------------------------------------------------------------- public API
 
-/** Serialise a simulation to JSON text (typed arrays → base64). Take saves between ticks. */
-export function serializeSim(sim: Simulation, opts: { savedAt?: string; pretty?: boolean } = {}): string {
-  const s = sim.state;
-  // state.rngState is only refreshed at the end of step(); take the live generator state so a save made
-  // after RNG use outside a tick (e.g. right after Simulation.create spawned the founders) is exact.
-  const state: SimState = { ...s, version: SAVE_VERSION, rngState: sim.rng.getState(), disasterRngState: sim.disasterRng.getState() };
+/** The text of a save file for `state`, with the version the state itself names. */
+function stateToText(state: SimState, savedAt: string, pretty = false): string {
   const file = {
     format: SAVE_FORMAT,
-    version: SAVE_VERSION,
-    savedAt: opts.savedAt ?? new Date().toISOString(),
-    scenarioId: s.scenarioId,
-    tick: s.tick,
-    population: s.agents.length,
+    version: state.version,
+    savedAt,
+    scenarioId: state.scenarioId,
+    tick: state.tick,
+    population: state.agents?.length,
     state,
   };
-  return JSON.stringify(file, replacer, opts.pretty ? 1 : undefined);
+  return JSON.stringify(file, replacer, pretty ? 1 : undefined);
+}
+
+/** Serialise a simulation to JSON text (typed arrays → base64). Take saves between ticks. */
+export function serializeSim(sim: Simulation, opts: { savedAt?: string; pretty?: boolean } = {}): string {
+  // state.rngState is only refreshed at the end of step(); take the live generator state so a save made
+  // after RNG use outside a tick (e.g. right after Simulation.create spawned the founders) is exact.
+  const state: SimState = { ...sim.state, version: SAVE_VERSION, rngState: sim.rng.getState(), disasterRngState: sim.disasterRng.getState() };
+  return stateToText(state, opts.savedAt ?? new Date().toISOString(), opts.pretty);
 }
 
 export interface LoadOptions {
@@ -430,6 +508,8 @@ export interface LoadOptions {
   warnings?: string[];
   /** Override the size limit (characters). Default MAX_SAVE_CHARS (100 MB). */
   maxChars?: number;
+  /** Set by the loader: the format version of the file. */
+  version?: number;
 }
 
 /** Parse + validate a save file. Throws Error with a human-readable message on invalid input. */
@@ -461,14 +541,17 @@ export function deserializeState(json: string, options: LoadOptions = {}): SimSt
   if (version > SAVE_VERSION) {
     throw new SaveLoadError(
       'newer-version',
-      `Cannot load: this save was made by a newer version of Artificial Life (save format v${version}; this version reads up to v${SAVE_VERSION}). Open it with the version that made it.`,
+      'Cannot load: this save was made by a newer version of Artificial Life than this one. Open it with the version that made it, or get the newest version first.',
     );
   }
   if (!isObj(root.state)) throw new Error('Cannot load: the save file contains no simulation state.');
 
-  const r = new Repairs();
-  if (version < SAVE_VERSION) r.note(`Save format v${version} upgraded to v${SAVE_VERSION}; missing fields were filled with defaults.`);
+  options.version = version;
+  const r = new Repairs(version < SAVE_VERSION);
   const state = sanitizeState(root.state, r);
+  keepUnchecked(root.state, state, r);
+  // a run that an older version started followed that version's rules from its first day: replay and restart say so
+  if (version < SAVE_VERSION) state.startVersion ??= version;
   if (options.warnings) options.warnings.push(...r.list());
   return state;
 }
@@ -503,17 +586,18 @@ export function loadSim(json: string, options: LoadOptions = {}): Simulation {
   return Simulation.fromState(deserializeState(json, options));
 }
 
-/** Suggested download name, e.g. "artificial-life_two-civs_seed42_day4_t2100.json" (the clock's day: Day 1 is the first). */
 /**
  * A simulation that goes on from a structured clone of a state (an in-memory copy, IndexedDB, postMessage).
  * Cloned agents have other V8 hidden classes than live ones, which makes every tick markedly slower
  * (tests/agent-shape.test.ts), so the state is rebuilt through the save format. That also checks a state that
- * another version of the app stored. `state` itself is only read and can be used again.
+ * another version of the app stored, by the version it names. `state` itself is only read and can be used again;
+ * its random streams must be up to date (history.copyState and keep.keepWorld see to that).
  */
-export function simFromClone(state: SimState): Simulation {
-  return loadSim(serializeSim(Simulation.fromState(state)));
+export function simFromClone(state: SimState, options: LoadOptions = {}): Simulation {
+  return loadSim(stateToText(state, ''), options);
 }
 
+/** Suggested download name, e.g. "artificial-life_two-civs_seed42_day4_t2100.json" (the clock's day: Day 1 is the first). */
 export function saveFileName(sim: Simulation): string {
   const s = sim.state;
   const scen = String(s.scenarioId || 'custom')
@@ -665,6 +749,8 @@ function configValue(r: Repairs, key: keyof SimConfig, v: unknown): number | boo
     if (s !== v) r.fix(field);
     return s;
   }
+  // A setting outside its slider's range is brought into it, so such a run goes on differently after loading (births switched
+  // off with reproductionRate 0 come back at 0.2). Nobody can set one in the app: only tests that build such worlds see it.
   const spec = SPEC_BY_KEY.get(key);
   const [lo, hi] = spec ? [spec.min, spec.max] : (EXTRA_BOUNDS[key] ?? [-BIG, BIG]);
   const x = clamp(INT_CONFIG_KEYS.has(key) ? Math.round(v) : v, lo, hi);
@@ -681,13 +767,13 @@ function sanitizeConfig(raw: unknown, r: Repairs): SimConfig {
   const out = cfg as unknown as Obj;
   for (const key of Object.keys(DEFAULT_CONFIG) as (keyof SimConfig)[]) {
     if (!has(raw, key)) {
-      r.fix(`config.${key} (missing)`);
+      if (!r.older) r.fix(`config.${key} (missing)`);
       continue;
     }
     const v = configValue(r, key, raw[key]);
     if (v !== undefined) out[key] = v;
   }
-  for (const key of Object.keys(raw)) if (!has(DEFAULT_CONFIG as unknown as Obj, key)) r.note(`Ignored unknown setting "config.${key}".`);
+  for (const key of Object.keys(raw)) if (!has(DEFAULT_CONFIG as unknown as Obj, key)) r.note(`This version has no setting "${key.slice(0, 40)}", so it was left out.`);
   return cfg;
 }
 
@@ -768,6 +854,7 @@ function sanitizeWorld(raw: unknown, r: Repairs): WorldState {
   raw.territory = territory; // values checked once tribe ids are known
   raw.terrainVersion = int(r, 'world.terrainVersion', raw.terrainVersion ?? 0, 0, 0, Number.MAX_SAFE_INTEGER);
   raw.navVersion = int(r, 'world.navVersion', raw.navVersion ?? 0, 0, 0, Number.MAX_SAFE_INTEGER);
+  checkExtras(r, 'world', raw, KNOWN.world);
   return raw as unknown as WorldState;
 }
 
@@ -788,26 +875,29 @@ function sanitizeEnv(raw: unknown, config: SimConfig, r: Repairs): EnvState {
   raw.temperature = num(r, 'env.temperature', raw.temperature, def.temperature, -500, 500);
   raw.tempOffset = num(r, 'env.tempOffset', raw.tempOffset, def.tempOffset, -500, 500);
   raw.seasonGrowth = num(r, 'env.seasonGrowth', raw.seasonGrowth, def.seasonGrowth, 0, 1000);
+  checkExtras(r, 'env', raw, new Set(Object.keys(def)));
   return raw as unknown as EnvState;
 }
 
 // ---------------------------------------------------------------- agents
 
 /**
- * Pass 1: keep agents with a usable identity (unique id, alive, genes, finite position), at most `cap`
- * of them (the population cap: the first ones in the file, so the result is deterministic). A file whose
- * agent list cannot be read at all is refused rather than loaded as an empty world.
+ * Pass 1: keep agents with a usable identity (unique id, alive, genes, finite position). More than any world can
+ * hold are cut (keeping the first ones in the file, so the result is deterministic), but not those above the
+ * world's own cap: lowering that cap removes nobody in a running world, so saving and loading must not either.
+ * A file whose agent list cannot be read at all is refused rather than loaded as an empty world.
  */
-function collectAgents(raw: unknown, r: Repairs, cap: number): Obj[] {
+function collectAgents(raw: unknown, r: Repairs, ownCap: number): Obj[] {
+  const cap = Math.max(ownCap, MAX_AGENTS_LOADED);
   if (!Array.isArray(raw)) {
     throw new SaveLoadError(
       'damaged',
-      `Cannot load: the save is damaged. Its agent list is ${raw === undefined ? 'missing' : 'unreadable'}, so it would load as an empty world.`,
+      `Cannot load: the save is damaged. Its list of creatures is ${raw === undefined ? 'missing' : 'unreadable'}, so it would load as an empty world.`,
     );
   }
   let src: unknown[] = raw;
   if (src.length > MAX_AGENTS_HARD) {
-    r.note(`The save lists ${src.length} agents; only the first ${MAX_AGENTS_HARD} were read.`);
+    r.note(`The save lists ${src.length} creatures; only the first ${MAX_AGENTS_HARD} were read.`);
     src = src.slice(0, MAX_AGENTS_HARD);
   }
   const seen = new Set<number>();
@@ -826,13 +916,13 @@ function collectAgents(raw: unknown, r: Repairs, cap: number): Obj[] {
     }
   }
   if (invalid && !out.length) {
-    throw new SaveLoadError('damaged', `Cannot load: the save is damaged. None of its ${src.length} agent records could be read, so it would load as an empty world.`);
+    throw new SaveLoadError('damaged', `Cannot load: the save is damaged. None of its ${src.length} creatures could be read, so it would load as an empty world.`);
   }
-  if (invalid) r.note(`Removed ${invalid} corrupt agent record${invalid === 1 ? '' : 's'} (bad id, genes or position).`);
-  if (dupes) r.note(`Removed ${dupes} agent${dupes === 1 ? '' : 's'} with duplicate ids.`);
-  if (dead) r.note(`Removed ${dead} dead agent${dead === 1 ? '' : 's'} from the living population.`);
+  if (invalid) r.note(`Removed ${invalid} creature${invalid === 1 ? '' : 's'} with an unusable number, genes or position.`);
+  if (dupes) r.note(`Removed ${dupes} creature${dupes === 1 ? '' : 's'} listed twice.`);
+  if (dead) r.note(`Removed ${dead} dead creature${dead === 1 ? '' : 's'} from the list of the living.`);
   if (out.length > cap) {
-    r.note(`The save has ${out.length} living agents, more than its population cap of ${cap}. Only the first ${cap} were loaded, so the simulation stays fast.`);
+    r.note(`The save has ${out.length} living creatures, more than the ${cap} a world can hold. Only the first ${cap} were loaded.`);
     out.length = cap;
   }
   return out;
@@ -849,18 +939,18 @@ function memorySpot(r: Repairs, field: string, e: unknown): Obj | null {
   return e;
 }
 
-/** Pass 2: sanitise every field of a living agent in place (unknown extension fields are kept). */
 /**
  * Rebuild a sanitised agent as ONE object literal in lifecycle.createAgent's key order (nested records too).
  * Adding 47 fields one by one would drop the object into V8's slow dictionary mode, and a different key
  * order would give loaded agents another hidden class than live ones — either makes every tick markedly
- * slower. Unknown extra fields are not part of the contract and are dropped.
+ * slower. So a new field of createAgent belongs in this literal, at the same place (tests/agent-shape.test.ts);
+ * one that is missing here is carried over at the end.
  */
-function canonicalAgent(a: Obj): Obj {
+function canonicalAgent(a: Obj, r: Repairs): Obj {
   const sk = a.skills as Obj;
   const st = a.stats as Obj;
   const mem = a.memory as Obj;
-  return {
+  const out: Obj = {
     id: a.id,
     name: a.name,
     alive: a.alive,
@@ -909,8 +999,14 @@ function canonicalAgent(a: Obj): Obj {
     trek: a.trek,
     diseaseHp: a.diseaseHp,
   };
+  copyExtras(r, 'agent', a, out);
+  copyExtras(r, 'agent.skills', sk, out.skills as Obj);
+  copyExtras(r, 'agent.memory', mem, out.memory as Obj);
+  copyExtras(r, 'agent.stats', st, out.stats as Obj);
+  return out;
 }
 
+/** Pass 2: sanitise every known field of a living agent in place. */
 function sanitizeAgent(a: Obj, refs: Refs, r: Repairs): void {
   a.name = str(r, 'agent.name', a.name, 'Nameless', 40);
   if (a.alive !== true) {
@@ -1089,6 +1185,7 @@ function sanitizeAgent(a: Obj, refs: Refs, r: Repairs): void {
 // ---------------------------------------------------------------- tribes & lineage
 
 function collectById(raw: unknown, what: string, cap: number, r: Repairs): Obj[] {
+  const maxId = what === 'tribe' ? MAX_TRIBE_ID : MAX_ID;
   if (!Array.isArray(raw)) {
     if (raw !== undefined) r.note(`The ${what} list was unreadable and has been reset.`);
     return [];
@@ -1097,7 +1194,7 @@ function collectById(raw: unknown, what: string, cap: number, r: Repairs): Obj[]
   const out: Obj[] = [];
   let bad = 0;
   for (const e of raw) {
-    if (!isObj(e) || !isInt(e.id) || e.id < 1 || e.id > MAX_ID || seen.has(e.id)) bad++;
+    if (!isObj(e) || !isInt(e.id) || e.id < 1 || e.id > maxId || seen.has(e.id)) bad++;
     else {
       seen.add(e.id);
       out.push(e);
@@ -1112,6 +1209,7 @@ function collectById(raw: unknown, what: string, cap: number, r: Repairs): Obj[]
 }
 
 function sanitizeTribe(t: Obj, refs: Refs, r: Repairs): void {
+  checkExtras(r, 'tribe', t, KNOWN.tribe);
   t.name = str(r, 'tribe.name', t.name, `Tribe ${t.id as number}`, 60);
   t.hue = num(r, 'tribe.hue', t.hue, 0, 0, 360);
   t.foundedTick = num(r, 'tribe.foundedTick', t.foundedTick, 0);
@@ -1189,6 +1287,7 @@ function keptStory(v: unknown, dead: boolean, refs: Refs, r: Repairs): Obj | und
 }
 
 function sanitizeLineage(l: Obj, refs: Refs, r: Repairs): void {
+  checkExtras(r, 'lineage', l, KNOWN.lineage);
   l.name = str(r, 'lineage.name', l.name, 'Nameless', 40);
   l.parents = parentPair(r, 'lineage.parents', refs, l.parents);
   l.generation = int(r, 'lineage.generation', l.generation, 0, 0, 1e9);
@@ -1239,30 +1338,83 @@ const SAMPLE_AVERAGES = new Set<string>(['avgHealth', 'avgEnergy', 'avgHunger', 
 /** Counts that older saves do not have (absent stays absent). */
 const SAMPLE_NEW_COUNTS = ['added', 'infections', 'recoveries', 'immune'] as const;
 
+/** One sample of the charts. None of its values is ever below 0. */
 function sanitizeSample(e: unknown, r: Repairs): Obj | null {
   if (!isObj(e)) return null;
   const missing = (v: unknown) => e.population === 0 && (v === 0 || v === undefined || Number.isNaN(v));
-  for (const k of SAMPLE_NUM_KEYS) e[k] = SAMPLE_AVERAGES.has(k) && missing(e[k]) ? NaN : num(r, 'stats.samples', e[k] ?? 0, 0, -1e15, 1e15);
+  for (const k of SAMPLE_NUM_KEYS) e[k] = SAMPLE_AVERAGES.has(k) && missing(e[k]) ? NaN : num(r, 'stats.samples', e[k] ?? 0, 0, 0, 1e15);
   for (const k of SAMPLE_NEW_COUNTS) if (e[k] !== undefined) e[k] = num(r, 'stats.samples', e[k], 0, 0, BIG);
   e.deathsByCause = causeRecord(r, 'stats.samples', e.deathsByCause);
   const perGene = (v: unknown) =>
-    Array.isArray(v) && v.length === GENE_COUNT && v.every(missing) ? new Array<number>(GENE_COUNT).fill(NaN) : fixedNumArray(r, 'stats.samples', v, GENE_COUNT, 0, -1e15, 1e15);
+    Array.isArray(v) && v.length === GENE_COUNT && v.every(missing) ? new Array<number>(GENE_COUNT).fill(NaN) : fixedNumArray(r, 'stats.samples', v, GENE_COUNT, 0, 0, 1e15);
   e.geneMeans = perGene(e.geneMeans);
   e.geneStd = perGene(e.geneStd);
-  e.geneHist = fixedNumArray(r, 'stats.samples', e.geneHist, GENE_COUNT * HIST_BINS, 0, -1e15, 1e15);
+  e.geneHist = fixedNumArray(r, 'stats.samples', e.geneHist, GENE_COUNT * HIST_BINS, 0, 0, 1e15);
   e.tribePops = list(r, 'stats.samples', e.tribePops ?? [], 10_000, false, (p) =>
-    Array.isArray(p) && p.length === 2 && isInt(p[0]) && isFiniteNum(p[1]) ? p : null,
+    Array.isArray(p) && p.length === 2 && isInt(p[0]) && isFiniteNum(p[1]) && p[1] >= 0 ? p : null,
   );
   if (e.byTribe !== undefined)
     e.byTribe = list(r, 'stats.samples', e.byTribe, 10_000, false, (g) =>
-      Array.isArray(g) && g.length === 3 && isInt(g[0]) && isFiniteNum(g[1]) && Array.isArray(g[2]) && g[2].length === GENE_COUNT && g[2].every(isFiniteNum) ? g : null,
+      Array.isArray(g) && g.length === 3 && isInt(g[0]) && isFiniteNum(g[1]) && g[1] >= 0 && Array.isArray(g[2]) && g[2].length === GENE_COUNT && g[2].every(isFiniteNum) ? g : null,
     );
   e.roles = roleRecord(r, 'stats.samples', e.roles ?? {});
   e.actions = actionRecord(r, 'stats.samples', e.actions ?? {});
   return e;
 }
 
-function sanitizeStats(raw: unknown, r: Repairs): StatsState {
+/** Samples are taken one after another, none in the future: a chart's time axis must be able to rely on that. */
+function samplesInOrder(v: unknown, tick: number, r: Repairs): unknown {
+  if (!Array.isArray(v)) return v;
+  let last = -1;
+  return v.filter((e) => {
+    if (!isObj(e) || !isFiniteNum(e.tick) || e.tick <= last || e.tick > tick) {
+      r.fix('stats.samples');
+      return false;
+    }
+    last = e.tick;
+    checkExtras(r, 'stats.samples', e, KNOWN.sample);
+    return true;
+  });
+}
+
+/**
+ * The event log's own bookkeeping (chronicle.ts), whole or not at all: one wrong number makes the rest worthless,
+ * and `doubled` far below 0 would keep its search for the next doubling busy for ever. Without it the chronicle
+ * starts anew at the next sample.
+ */
+function sanitizeChronicle(c: unknown, tick: number, r: Repairs): ChronicleState | undefined {
+  if (c === undefined) return undefined;
+  const within = (v: unknown, lo: number, hi: number): v is number => isFiniteNum(v) && v >= lo && v <= hi;
+  const ok =
+    isObj(c) &&
+    isInt(c.doubled) && within(c.doubled, 0, 60) &&
+    isInt(c.firsts) && within(c.firsts, 0, 2 ** 31 - 1) &&
+    isInt(c.day) && within(c.day, 0, BIG) &&
+    ['startPop', 'dayStartPop', 'dayBirths', 'dayDeaths', 'halfRef'].every((k) => within(c[k], 0, BIG)) &&
+    within(c.lastHalfTick, -BIG, tick) &&
+    isObj(c.dayCauses);
+  if (!ok) {
+    r.fix('stats.chronicle');
+    return undefined;
+  }
+  const causes = c.dayCauses as Obj;
+  for (const k of Object.keys(causes)) {
+    if (CAUSE_SET.has(k) && within(causes[k], 0, BIG)) continue;
+    delete causes[k];
+    r.fix('stats.chronicle');
+  }
+  // sizes and genes told so far: chronicle.ts works them out again when they are missing
+  const told: [string, boolean][] = [
+    ['sizeSaid', within(c.sizeSaid, 0, BIG)],
+    ['geneSince', within(c.geneSince, 0, tick)],
+    ['geneSteps', Array.isArray(c.geneSteps) && c.geneSteps.length === GENE_COUNT && c.geneSteps.every((v) => isInt(v) && within(v, -1000, 1000))],
+  ];
+  for (const [k, sound] of told) if (c[k] !== undefined && !sound) (r.fix('stats.chronicle'), delete c[k]);
+  checkExtras(r, 'stats.chronicle', c, KNOWN.chronicle);
+  return c as unknown as ChronicleState;
+}
+
+function sanitizeStats(raw: unknown, tick: number, r: Repairs): StatsState {
   const def = createStatsState();
   if (!isObj(raw)) {
     r.note('The statistics history was missing, so the charts start again from now.');
@@ -1270,6 +1422,7 @@ function sanitizeStats(raw: unknown, r: Repairs): StatsState {
   }
   // fill any missing top-level field (including module extensions) from the defaults
   for (const [k, v] of Object.entries(def)) if (!has(raw, k)) raw[k] = v;
+  raw.samples = samplesInOrder(raw.samples, tick, r);
   raw.sampleInterval = int(r, 'stats.sampleInterval', raw.sampleInterval, def.sampleInterval, 1, 1_000_000);
   raw.samples = list(r, 'stats.samples', raw.samples, LIMITS.statSamples, true, (e) => sanitizeSample(e, r));
   deriveAdded(raw.samples as StatsState['samples'], raw.sampleInterval as number);
@@ -1280,23 +1433,69 @@ function sanitizeStats(raw: unknown, r: Repairs): StatsState {
   const t = isObj(raw.totals) ? raw.totals : (r.fix('stats.totals'), { ...def.totals } as unknown as Obj);
   for (const k of ['births', 'deaths', 'peakPopulation', 'peakTick']) t[k] = num(r, 'stats.totals', t[k] ?? 0, 0, 0, BIG);
   raw.totals = t;
+  const chronicle = sanitizeChronicle(raw.chronicle, tick, r);
+  if (chronicle) raw.chronicle = chronicle;
+  else delete raw.chronicle;
+  checkExtras(r, 'stats.counters', c, KNOWN.counters);
+  checkExtras(r, 'stats.totals', t, KNOWN.totals);
+  checkExtras(r, 'stats', raw, KNOWN.stats);
   return raw as unknown as StatsState;
 }
 
 // ---------------------------------------------------------------- root
 
+/** Fields of the state that are checked in sanitizeState; others are carried over (keepUnchecked). */
 const STATE_KEYS = new Set([
+  'openStroke', 'startVersion',
   'version', 'scenarioId', 'config', 'tick', 'rngState', 'disasterRngState', 'nextAgentId', 'nextTribeId', 'nextEventId', 'nextDisasterId',
   'world', 'env', 'agents', 'tribes', 'lineage', 'events', 'disasters', 'scheduled', 'interventionLog', 'stats',
   'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'told', 'startConfig', 'favorites', 'remembered', 'myTribe',
 ]);
 
+/** Optional fields that have no check yet, on the state and on the records it rebuilds. */
+function keepUnchecked(raw: Obj, state: SimState, r: Repairs): void {
+  copyExtras(r, 'state', raw, state as unknown as Obj, STATE_KEYS);
+  if (state.diplomacy && isObj(raw.diplomacy)) copyExtras(r, 'diplomacy', raw.diplomacy, state.diplomacy as unknown as Obj, KNOWN.diplomacy);
+  if (state.epidemic && isObj(raw.epidemic)) copyExtras(r, 'epidemic', raw.epidemic, state.epidemic as unknown as Obj, KNOWN.epidemic);
+  if (state.told && isObj(raw.told)) copyExtras(r, 'told', raw.told, state.told as unknown as Obj, KNOWN.told);
+}
+
 /** Next free id: the saved counter when it is sane, but always above every id in use. */
-function nextId(r: Repairs, field: string, v: unknown, maxUsed: number): number {
+function nextId(r: Repairs, field: string, v: unknown, maxUsed: number, maxId = MAX_ID): number {
   const min = maxUsed + 1;
-  if (isInt(v) && v >= min && v <= MAX_ID + 1) return v;
+  if (isInt(v) && v >= min && v <= maxId + 1) return v;
   r.fix(field);
   return Math.max(min, 1);
+}
+
+/** Entries of the intervention log, or of the replay still to come. */
+function sanitizeRecords(raw: unknown, field: string, cap: number, refs: Refs, r: Repairs): InterventionRecord[] {
+  return list(r, field, raw, cap, true, (e) => {
+    if (!isObj(e) || !isFiniteNum(e.tick) || e.tick < 0) return null;
+    const intervention = sanitizeIntervention(e.intervention, refs, r);
+    if (!intervention) return null;
+    const out: Obj = { tick: Math.floor(e.tick), intervention };
+    copyExtras(r, field, e, out, KNOWN.record);
+    return out as unknown as InterventionRecord;
+  });
+}
+
+/** The brush stroke logged last (interventions.logBrush): whole or not at all, since a stroke without it only opens a new entry. */
+function sanitizeOpenStroke(o: unknown, tileCount: number, r: Repairs): SimState['openStroke'] {
+  const ids = isObj(o) && o.kind === 'paintTerrain' ? MAX_ID + 1 : tileCount; // creatures that were moved, not tiles
+  if (
+    isObj(o) &&
+    isInt(o.stroke) && o.stroke >= 1 && o.stroke < 2 ** 31 &&
+    typeof o.kind === 'string' && o.kind.length <= 40 &&
+    isInt(o.event) && o.event >= 0 &&
+    Array.isArray(o.sums) && o.sums.length <= 16 && o.sums.every((v) => isFiniteNum(v) && Math.abs(v) <= BIG) &&
+    Array.isArray(o.tiles) && o.tiles.every((i) => isInt(i) && i >= 0 && i < ids) && new Set(o.tiles).size === o.tiles.length
+  ) {
+    checkExtras(r, 'openStroke', o, KNOWN.stroke);
+    return o as unknown as SimState['openStroke'];
+  }
+  r.fix('openStroke');
+  return undefined;
 }
 
 function sanitizeState(raw: Obj, r: Repairs): SimState {
@@ -1310,7 +1509,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
   const world = sanitizeWorld(raw.world, r);
   const config = sanitizeConfig(raw.config, r);
   if (config.worldWidth !== world.width || config.worldHeight !== world.height || config.tileSize !== world.tileSize) {
-    if (isObj(raw.config)) r.note('World-size settings did not match the stored map and were corrected.');
+    if (isObj(raw.config)) r.note('The size in the settings did not match the map and was corrected.');
     config.worldWidth = world.width;
     config.worldHeight = world.height;
     config.tileSize = world.tileSize;
@@ -1324,7 +1523,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     rngState = rs.map((v: number) => v >>> 0);
   } else {
     rngState = new Rng((config.seed ^ tick) >>> 0, 7).getState();
-    r.note('The random-number generator state was missing or corrupt and has been re-seeded. The run continues but no longer matches the original.');
+    r.note('The state of chance was damaged and starts anew, so this run will not go on exactly as it would have.');
   }
   // random-disaster stream (Simulation.disasterRng). Saves from before it existed have none: derive one
   // from the seed and tick, so loading such a save is still deterministic.
@@ -1334,7 +1533,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     disasterRngState = ds.map((v: number) => v >>> 0);
   } else {
     disasterRngState = new Rng((config.seed ^ tick) >>> 0, DISASTER_RNG_SALT).getState();
-    if (ds !== undefined) r.note('The random-disaster generator state was corrupt and has been re-seeded. The run continues but its random disasters no longer match the original.');
+    if (ds !== undefined) r.note('The state of the random disasters was damaged and starts anew, so other disasters may come than would have.');
   }
 
   // --- pass 1: identities, then id counters (references are validated against them)
@@ -1353,7 +1552,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     H: world.height * world.tileSize,
     world,
     nextAgentId: nextId(r, 'nextAgentId', raw.nextAgentId, maxAgentId),
-    nextTribeId: nextId(r, 'nextTribeId', raw.nextTribeId, maxTribeId),
+    nextTribeId: nextId(r, 'nextTribeId', raw.nextTribeId, maxTribeId, MAX_TRIBE_ID),
     tribeIds: new Set(tribes.map((t) => t.id as number)),
   };
 
@@ -1361,7 +1560,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
   for (const a of agents) sanitizeAgent(a, refs, r);
   // rebuild every agent with the canonical field order (the live createAgent shape; JSON drops undefined
   // fields), so a loaded simulation keeps one hidden class per agent and runs as fast as a fresh one
-  for (let k = 0; k < agents.length; k++) agents[k] = canonicalAgent(agents[k]);
+  for (let k = 0; k < agents.length; k++) agents[k] = canonicalAgent(agents[k], r);
   for (const t of tribes) sanitizeTribe(t, refs, r);
   for (const l of lineage) sanitizeLineage(l, refs, r);
   let badTerr = 0;
@@ -1395,12 +1594,24 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
       const ids = e[k];
       if (ids !== undefined && !(Array.isArray(ids) && ids.length <= MAX_EVENT_NAMES && ids.every(isInt))) (r.fix('events'), delete e[k]);
     }
+    checkExtras(r, 'events', e, KNOWN.event);
     return e;
   });
+  const openStroke = raw.openStroke === undefined ? undefined : sanitizeOpenStroke(raw.openStroke, world.width * world.height, r);
+  // Numbers so high that the next one could not be told from them would hide every later entry. An event's number
+  // means nothing but its order, so count from 1 again.
+  if (maxEventId > MAX_ID) {
+    r.fix('events (numbers)');
+    if (openStroke) openStroke.event = events.findIndex((e) => e.id === openStroke.event) + 1;
+    events.forEach((e, i) => (e.id = i + 1));
+    maxEventId = events.length;
+  }
   let maxDisasterId = 0;
   const disasters = list(r, 'disasters', raw.disasters, MAX_DISASTERS, true, (d) => {
     if (!isObj(d) || !isInt(d.id) || d.id < 1 || typeof d.kind !== 'string' || !DISASTER_SET.has(d.kind) || !isFiniteNum(d.x) || !isFiniteNum(d.y)) return null;
     maxDisasterId = Math.max(maxDisasterId, d.id);
+    checkExtras(r, 'disasters', d, KNOWN.disaster);
+    for (const k of ['killed', 'injured', 'infected', 'deaths']) if (d[k] !== undefined) d[k] = int(r, `disasters.${k}`, d[k], 0, 0, BIG);
     d.radius = num(r, 'disasters', d.radius, 0, 0, MAX_COORD);
     d.startTick = num(r, 'disasters', d.startTick, tick, -BIG, tick); // a disaster never starts in the future
     d.duration = num(r, 'disasters', d.duration, 0, 0, BIG);
@@ -1421,6 +1632,11 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     }
     return d;
   });
+  if (maxDisasterId > MAX_ID) {
+    r.fix('disasters (numbers)'); // as for events
+    disasters.forEach((d, i) => (d.id = i + 1));
+    maxDisasterId = disasters.length;
+  }
   const scheduled = list(r, 'scheduled', raw.scheduled, MAX_SCHEDULED, false, (e) => {
     if (!isObj(e) || !isInt(e.tick) || e.tick < 0) return null;
     const iv = sanitizeIntervention(e.intervention, refs, r);
@@ -1431,15 +1647,10 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
       if (isInt(e.repeat) && e.repeat > 0) out.repeat = e.repeat;
       else r.fix('scheduled.repeat');
     }
+    copyExtras(r, 'scheduled', e, out, KNOWN.record);
     return out;
   });
-  const interventionLog = list(r, 'interventionLog', raw.interventionLog, LIMITS.interventionLog, true, (e) => {
-    if (!isObj(e) || !isInt(e.tick) || e.tick < 0) return null;
-    const iv = sanitizeIntervention(e.intervention, refs, r);
-    return iv ? { tick: e.tick, intervention: iv } : null;
-  });
-
-  for (const k of Object.keys(raw)) if (!STATE_KEYS.has(k)) r.note(`Ignored unknown save field "state.${k}".`);
+  const interventionLog = sanitizeRecords(raw.interventionLog, 'interventionLog', LIMITS.interventionLog, refs, r);
 
   const state: SimState = {
     version: SAVE_VERSION,
@@ -1460,9 +1671,15 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     events: events as unknown as SimState['events'],
     disasters: disasters as unknown as SimState['disasters'],
     scheduled: scheduled as unknown as SimState['scheduled'],
-    interventionLog: interventionLog as unknown as SimState['interventionLog'],
-    stats: sanitizeStats(raw.stats, r),
+    interventionLog,
+    stats: sanitizeStats(raw.stats, tick, r),
   };
+  if (openStroke) state.openStroke = openStroke;
+  // optional: the version that started this run, when it was an older one than this
+  if (raw.startVersion !== undefined) {
+    if (isInt(raw.startVersion) && raw.startVersion >= 1 && raw.startVersion < SAVE_VERSION) state.startVersion = raw.startVersion;
+    else r.fix('startVersion');
+  }
   // optional: the settings this run was started with, checked like the settings in force
   if (isObj(raw.startConfig)) {
     const own = Object.keys(raw.startConfig).filter((k) => k in config);
@@ -1476,11 +1693,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
   if (trimmed > 0) state.interventionLogDropped = (state.interventionLogDropped ?? 0) + trimmed;
   // optional: a "restart & replay" in progress and interventions enqueued but not yet applied
   if (raw.pendingReplay !== undefined) {
-    const pr = list(r, 'pendingReplay', raw.pendingReplay, LIMITS.interventionLog, true, (e) => {
-      if (!isObj(e) || !isFiniteNum(e.tick) || e.tick < 0) return null;
-      const iv = sanitizeIntervention(e.intervention, refs, r);
-      return iv ? { tick: Math.floor(e.tick), intervention: iv } : null;
-    }) as unknown as InterventionRecord[];
+    const pr = sanitizeRecords(raw.pendingReplay, 'pendingReplay', MAX_PENDING, refs, r);
     pr.sort((p, q) => p.tick - q.tick);
     if (pr.length) state.pendingReplay = pr;
   }
@@ -1563,7 +1776,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     else if (refs.tribeIds.has(raw.myTribe)) state.myTribe = raw.myTribe;
   }
   if (raw.pendingQueue !== undefined) {
-    const pq = list(r, 'pendingQueue', raw.pendingQueue, 1000, true, (e) => sanitizeIntervention(e, refs, r)) as unknown as Intervention[];
+    const pq = list(r, 'pendingQueue', raw.pendingQueue, MAX_PENDING, true, (e) => sanitizeIntervention(e, refs, r)) as unknown as Intervention[];
     if (pq.length) state.pendingQueue = pq;
   }
   // optional: the user's favorites, each once and still on record, and the records set aside for them (lifelog.ts)

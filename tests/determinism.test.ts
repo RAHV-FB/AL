@@ -109,7 +109,7 @@ describe('determinism', () => {
     drive(b, interventionPlan(b), END);
 
     expect(a.hash(), 'original diverged from a fresh uninterrupted run').toBe(b.hash());
-    // the full fingerprint, event log included: what the log remembers of epidemics, wars and alliances is saved too
+    // the event log included: a save carries the epidemic's and the wars' counts that its later entries name
     expect(loaded.hash(), 'loaded save diverged after continuing: some state lives outside SimState?').toBe(b.hash());
     // A second round-trip of the continued run must also be lossless
     expect(Simulation.fromState(deserializeState(serializeSim(loaded))).hash()).toBe(loaded.hash());
