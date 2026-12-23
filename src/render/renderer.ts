@@ -261,13 +261,13 @@ export class Renderer {
 
   /**
    * Whether the next frame would look different from the last one. It compares the tick, the moment between
-   * ticks, the camera, the canvas size and every value of `view`, and goes on while something moves with time
+   * ticks, the favorites, the camera, the canvas size and every value of `view`, and goes on while something moves with time
    * alone. A new kind of animation has to be named here; whoever changes the world without a tick calls
    * invalidate().
    */
   private due(sim: Simulation, view: ViewOptions, time: number, moving: boolean): boolean {
     const cam = this.camera;
-    const now: unknown[] = [sim, sim.state.tick, this.motion.moment, cam.x, cam.y, cam.zoom, cam.viewW, cam.viewH, this.canvas.width, this.canvas.height];
+    const now: unknown[] = [sim, sim.state.tick, sim.state.favorites, this.motion.moment, cam.x, cam.y, cam.zoom, cam.viewW, cam.viewH, this.canvas.width, this.canvas.height];
     for (const v of Object.values(view)) {
       if (v !== null && typeof v === 'object') now.push(...Object.values(v));
       else now.push(v);
@@ -326,7 +326,7 @@ export class Renderer {
     const WH = sim.worldH;
 
     // ---- caches
-    this.terrain.syncTerrain(world);
+    this.terrain.syncTerrain(world, env, state.config?.foodCapacity);
     if (this.frame % 8 === 0 || this.terrain.vegTick < 0) this.terrain.updateVegetation(world, env, state.config?.foodCapacity ?? 1, state.tick);
     // the gene layer colours the creatures, not the ground: no tile overlay under it
     const geneOn = view.overlay === 'gene';
