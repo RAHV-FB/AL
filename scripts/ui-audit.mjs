@@ -2681,7 +2681,7 @@ try {
       await sleep(320);
       assert(!(await page.locator('.ev-end').isVisible()), 'still said in a new world');
     });
-    await check('clicking an event moves the camera to its place', async () => {
+    await check('clicking an event moves the camera to its place and marks it with a gold ring for about two seconds', async () => {
       const e = await ev(() => {
         const ids = new Set([...document.querySelectorAll('.ev-row > button')].map((r) => Number(r.parentElement.dataset.id)));
         return [...window.app.sim.state.events].reverse().find((x) => ids.has(x.id) && Number.isFinite(x.x) && Number.isFinite(x.y) && x.x > 30 && x.y > 30);
@@ -2693,7 +2693,19 @@ try {
       const cam = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y }));
       approx(cam.x, e.x, 3, 'camera x');
       approx(cam.y, e.y, 3, 'camera y');
-      return e.message.slice(0, 70);
+      const gold = () =>
+        ev(([x, y]) => {
+          const { ctx, camera } = window.app.renderer;
+          const k = ctx.canvas.width / ctx.canvas.clientWidth;
+          const p = camera.worldToScreen(x, y);
+          const at = Array.from({ length: 48 }, (_, i) => ctx.getImageData(Math.round((p.x + 12 * Math.cos((i * Math.PI) / 24)) * k), Math.round((p.y + 12 * Math.sin((i * Math.PI) / 24)) * k), 1, 1).data);
+          return at.filter((d) => Math.abs(d[0] - 240) + Math.abs(d[1] - 195) + Math.abs(d[2] - 100) < 90).length;
+        }, [e.x, e.y]);
+      const ring = await gold();
+      await sleep(2400);
+      const after = await gold();
+      assert(ring >= 30 && after < 10, `${ring} of 48 points of the ring are gold after the click, ${after} three seconds later`);
+      return `${e.message.slice(0, 70)} (ring ${ring}/48, then ${after}/48)`;
     });
   });
 

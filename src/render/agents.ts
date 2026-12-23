@@ -2,9 +2,10 @@
 /**
  * Batched agent drawing. Visible agents are counting-sorted into colour buckets (one per tribe,
  * then hue buckets for agents without a tribe), so at far zoom the whole population costs two
- * fills per bucket: a darker outline disc and the body. From DETAIL_ZOOM on, every agent gets its
- * own outline (so a crowd stays a pile of distinct bodies) and a few marks: a heading notch in the
- * outline colour, a dot while carrying food and a thin health arc while clearly hurt. The screen
+ * fills per bucket: an outline disc and the body. From DETAIL_ZOOM on, every agent gets its
+ * own outline (so a crowd stays a pile of distinct bodies) and a few marks: a small snout in the
+ * outline colour, a bundle behind it while carrying food and a thin health arc while clearly hurt.
+ * From EYE_ZOOM on two plain eyes look where it is heading; asleep, they are closed. The screen
  * pass adds an action glyph and outlined labels placed where they do not collide.
  * No glows, gradients or additive blending.
  */
@@ -19,6 +20,8 @@ const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 /** CSS px per world unit from which agents get detail marks, action glyphs and labels. */
 export const DETAIL_ZOOM = 2.5;
+/** CSS px per world unit from which agents have eyes. */
+export const EYE_ZOOM = 4;
 /** CSS px per world unit from which names are written (while fewer than LABEL_MAX_AGENTS are on screen). */
 export const NAME_ZOOM = 3.5;
 /** CSS px per world unit from which the action is written under each name (names then show in any crowd). */
@@ -83,6 +86,10 @@ export class AgentPainter {
   /** Indices (into sim.state.agents) of visible agents, and their radii (world units). */
   vis = new Int32Array(1024);
   rad = new Float32Array(1024);
+  /** Drawn place (world units) and heading of each visible agent: never use a.x, a.y to draw. */
+  xs = new Float64Array(1024);
+  ys = new Float64Array(1024);
+  hs = new Float64Array(1024);
   visN = 0;
   /** Visible agents inside the viewport itself (`vis` also holds a margin around it). */
   onScreen = 0;
@@ -97,9 +104,9 @@ export class AgentPainter {
   private lines: string[] = [];
   private slot = new Map<number, number>();
   private readonly lonerFill = bucketPalette(0.2, 0.68);
-  private readonly lonerLine = bucketPalette(0.12, 0.27);
+  private readonly lonerLine = bucketPalette(0.12, 0.06);
   private readonly geneFill = bucketPalette(0.45, 0.58);
-  private readonly geneLine = bucketPalette(0.4, 0.26);
+  private readonly geneLine = bucketPalette(0.4, 0.06);
   // label layout (reused)
   private boxes: number[] = [];
   private lx: number[] = [];
@@ -126,6 +133,9 @@ export class AgentPainter {
     const m = Math.max(n, this.vis.length * 2);
     this.vis = new Int32Array(m);
     this.rad = new Float32Array(m);
+    this.xs = new Float64Array(m);
+    this.ys = new Float64Array(m);
+    this.hs = new Float64Array(m);
     this.bucketOf = new Int16Array(m);
     this.order = new Int32Array(m);
   }
@@ -186,6 +196,9 @@ export class AgentPainter {
       if (r < minR) r = minR;
       this.vis[n] = i;
       this.rad[n] = r;
+      this.xs[n] = x;
+      this.ys[n] = y;
+      this.hs[n] = Number.isFinite(a.heading) ? a.heading : 0;
       let b = -1;
       if (!genes && a.tribeId >= 0) {
         const s = slot.get(a.tribeId);
@@ -236,6 +249,9 @@ export class AgentPainter {
       const r = agentRadius(a);
       this.vis[n] = i;
       this.rad[n] = r < minR ? minR : r;
+      this.xs[n] = x;
+      this.ys[n] = y;
+      this.hs[n] = Number.isFinite(a.heading) ? a.heading : 0;
       const b = geneStep(a.genes ? a.genes[gene] : 0.5, lo, hi);
       this.bucketOf[n] = b;
       counts[b + 1]++;
@@ -254,10 +270,7 @@ export class AgentPainter {
     const n = this.visN;
     if (!n) return;
     const agents = sim.state.agents;
-    const vis = this.vis;
-    const rad = this.rad;
-    const order = this.order;
-    const counts = this.counts;
+    const { vis, rad, xs, ys, hs, order, counts } = this;
     const px = 1 / zoom;
     const detail = zoom >= DETAIL_ZOOM;
     ctx.globalAlpha = 1;
@@ -274,82 +287,59 @@ export class AgentPainter {
         ctx.beginPath();
         for (let j = s; j < e; j++) {
           const k = order[j];
-          const a = agents[vis[k]];
           const r = rad[k] + Math.max(ow, rad[k] * 0.12);
-          ctx.moveTo(a.x + r, a.y);
-          ctx.arc(a.x, a.y, r, 0, TAU);
+          ctx.moveTo(xs[k] + r, ys[k]);
+          ctx.arc(xs[k], ys[k], r, 0, TAU);
         }
         ctx.fill();
         ctx.fillStyle = this.fills[b];
         ctx.beginPath();
         for (let j = s; j < e; j++) {
           const k = order[j];
-          const a = agents[vis[k]];
           const r = rad[k];
-          ctx.moveTo(a.x + r, a.y);
-          ctx.arc(a.x, a.y, r, 0, TAU);
+          ctx.moveTo(xs[k] + r, ys[k]);
+          ctx.arc(xs[k], ys[k], r, 0, TAU);
         }
         ctx.fill();
       }
     } else {
+      this.drawLoads(ctx, agents, px);
+      const eyes = zoom >= EYE_ZOOM;
       for (let b = 0; b < this.nb; b++) {
         const s = counts[b];
         const e = counts[b + 1];
         if (e <= s) continue;
-        // heading notches in the outline colour, under the bodies so only the tip shows
-        ctx.fillStyle = this.lines[b];
+        // One creature after the other, so that overlapping ones stay distinct, with two fills each: the
+        // outline with the snout (and the eyes of the one before, which have the same colour), then the body.
+        const fill = this.fills[b];
+        const line = this.lines[b];
         ctx.beginPath();
         for (let j = s; j < e; j++) {
           const k = order[j];
-          const a = agents[vis[k]];
+          const x = xs[k];
+          const y = ys[k];
           const r = rad[k];
-          const hd = Number.isFinite(a.heading) ? a.heading : 0;
-          const c = Math.cos(hd);
-          const sn = Math.sin(hd);
-          const bx = a.x + c * r * 0.7;
-          const by = a.y + sn * r * 0.7;
-          const w = r * 0.42;
-          ctx.moveTo(a.x + c * r * 1.46, a.y + sn * r * 1.46);
-          ctx.lineTo(bx - sn * w, by + c * w);
-          ctx.lineTo(bx + sn * w, by - c * w);
+          const half = Math.min(px, Math.max(0.6 * px, r * 0.08));
+          const c = Math.cos(hs[k]);
+          const sn = Math.sin(hs[k]);
+          const w = r * 0.34;
+          ctx.moveTo(x + c * r * 1.38, y + sn * r * 1.38);
+          ctx.lineTo(x + c * r * 0.7 - sn * w, y + sn * r * 0.7 + c * w);
+          ctx.lineTo(x + c * r * 0.7 + sn * w, y + sn * r * 0.7 - c * w);
           ctx.closePath();
-        }
-        ctx.fill();
-        // bodies one by one so overlapping agents stay distinct
-        ctx.fillStyle = this.fills[b];
-        ctx.strokeStyle = this.lines[b];
-        for (let j = s; j < e; j++) {
-          const k = order[j];
-          const a = agents[vis[k]];
-          const r = rad[k];
-          ctx.lineWidth = Math.min(2 * px, Math.max(1.2 * px, r * 0.16));
-          ctx.beginPath();
-          ctx.arc(a.x, a.y, r, 0, TAU);
+          ctx.moveTo(x + r + half, y);
+          ctx.arc(x, y, r + half, 0, TAU);
+          ctx.fillStyle = line;
           ctx.fill();
-          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(x, y, r - half, 0, TAU);
+          ctx.fillStyle = fill;
+          ctx.fill();
+          ctx.beginPath();
+          if (eyes) addEyes(ctx, x, y, c, sn, r, px, agents[vis[k]].action === 'rest');
         }
-      }
-      // carried food: a small ochre dot at the back
-      ctx.beginPath();
-      let carry = false;
-      for (let k = 0; k < n; k++) {
-        const a = agents[vis[k]];
-        if (!(a.carried > 0.5)) continue;
-        carry = true;
-        const r = rad[k];
-        const hd = Number.isFinite(a.heading) ? a.heading : 0;
-        const cx = a.x - Math.cos(hd) * r * 0.42;
-        const cy = a.y - Math.sin(hd) * r * 0.42;
-        const cr = Math.max(1.3 * px, r * 0.3);
-        ctx.moveTo(cx + cr, cy);
-        ctx.arc(cx, cy, cr, 0, TAU);
-      }
-      if (carry) {
-        ctx.fillStyle = PAL.ochre;
+        ctx.fillStyle = line;
         ctx.fill();
-        ctx.strokeStyle = PAL.ink;
-        ctx.lineWidth = px;
-        ctx.stroke();
       }
       // health arcs while clearly hurt: dark track, then the remaining health (light, ochre below half, rust below a quarter)
       this.healthArcs(ctx, agents, zoom);
@@ -364,8 +354,8 @@ export class AgentPainter {
       if (!(a.infection > 0)) continue;
       sick = true;
       const r = rad[k] * (detail ? 1 : 1.12) + gap;
-      ctx.moveTo(a.x + r, a.y);
-      ctx.arc(a.x, a.y, r, 0, TAU);
+      ctx.moveTo(xs[k] + r, ys[k]);
+      ctx.arc(xs[k], ys[k], r, 0, TAU);
     }
     if (sick) {
       ctx.strokeStyle = INFECTED_COLOR;
@@ -374,11 +364,38 @@ export class AgentPainter {
     }
   }
 
+  /**
+   * Carried food: a small bundle at the creature's back, outside its body (so it never reads as an eye),
+   * bigger with a bigger load. Drawn before the bodies: it peeks out from behind them.
+   */
+  private drawLoads(ctx: CanvasRenderingContext2D, agents: Agent[], px: number): void {
+    const { vis, rad, xs, ys, hs } = this;
+    let any = false;
+    ctx.beginPath();
+    for (let k = 0; k < this.visN; k++) {
+      const load = agents[vis[k]].carried;
+      if (!(load > 0.5)) continue;
+      any = true;
+      const r = rad[k];
+      const cr = Math.max(1.8 * px, r * (0.24 + 0.14 * Math.min(1, load / 10)));
+      const d = r + cr * 0.5;
+      const cx = xs[k] - Math.cos(hs[k]) * d;
+      const cy = ys[k] - Math.sin(hs[k]) * d;
+      ctx.moveTo(cx + cr, cy);
+      ctx.arc(cx, cy, cr, 0, TAU);
+    }
+    if (!any) return;
+    ctx.fillStyle = PAL.ochre;
+    ctx.fill();
+    ctx.strokeStyle = PAL.ink;
+    ctx.lineWidth = 1.2 * px;
+    ctx.stroke();
+  }
+
   private healthArcs(ctx: CanvasRenderingContext2D, agents: Agent[], zoom: number): void {
     const px = 1 / zoom;
     const n = this.visN;
-    const vis = this.vis;
-    const rad = this.rad;
+    const { vis, rad, xs, ys } = this;
     let any = false;
     ctx.beginPath();
     for (let k = 0; k < n; k++) {
@@ -387,8 +404,8 @@ export class AgentPainter {
       if (!(a.health < mh * HURT)) continue;
       any = true;
       const r = rad[k] * 1.08 + 2.2 * px;
-      ctx.moveTo(a.x + r, a.y);
-      ctx.arc(a.x, a.y, r, 0, TAU);
+      ctx.moveTo(xs[k] + r, ys[k]);
+      ctx.arc(xs[k], ys[k], r, 0, TAU);
     }
     if (!any) return;
     ctx.lineCap = 'butt';
@@ -411,8 +428,8 @@ export class AgentPainter {
         drew = true;
         const r = rad[k] * 1.08 + 2.2 * px;
         const a0 = -Math.PI / 2;
-        ctx.moveTo(a.x + Math.cos(a0) * r, a.y + Math.sin(a0) * r);
-        ctx.arc(a.x, a.y, r, a0, a0 + fr * TAU);
+        ctx.moveTo(xs[k] + Math.cos(a0) * r, ys[k] + Math.sin(a0) * r);
+        ctx.arc(xs[k], ys[k], r, a0, a0 + fr * TAU);
       }
       if (!drew) continue;
       ctx.strokeStyle = level === 0 ? PAL.text : level === 1 ? PAL.ochre : PAL.rust;
@@ -460,8 +477,8 @@ export class AgentPainter {
     for (let k = 0; k < n && m < MAX_LABELS; k++) {
       const a = agents[this.vis[k]];
       if (a.id === selId) continue;
-      const sx = (a.x - camX) * zoom + hx;
-      const sy = (a.y - camY) * zoom + hy;
+      const sx = (this.xs[k] - camX) * zoom + hx;
+      const sy = (this.ys[k] - camY) * zoom + hy;
       if (sx < -40 || sx > vw + 40 || sy < -20 || sy > vh + 20) continue;
       const name = a.name || `Creature ${a.id}`;
       let w = this.widths.get(name);
@@ -563,8 +580,8 @@ export class AgentPainter {
       const a = agents[this.vis[k]];
       const act = a.action;
       if (act !== 'eat' && act !== 'attack' && act !== 'flee' && act !== 'mate' && !(act === 'rest' && restMarks)) continue;
-      const sx = (a.x - camX) * zoom + hx;
-      const sy = (a.y - camY) * zoom + hy;
+      const sx = (this.xs[k] - camX) * zoom + hx;
+      const sy = (this.ys[k] - camY) * zoom + hy;
       if (sx < -20 || sx > vw + 20 || sy < -20 || sy > vh + 20) continue;
       const rs = this.rad[k] * zoom;
       // glyph half-size grows a little with the body, within 4.6 to 11 px
@@ -603,9 +620,8 @@ export class AgentPainter {
         case 'flee': {
           // speed lines trailing behind the body
           const p = (flee ??= new Path2D());
-          const hd = Number.isFinite(a.heading) ? a.heading : 0;
-          const c = Math.cos(hd);
-          const sn = Math.sin(hd);
+          const c = Math.cos(this.hs[k]);
+          const sn = Math.sin(this.hs[k]);
           for (let i = -1; i <= 1; i += 2) {
             const off = i * Math.max(2.2, rs * 0.32);
             const bx = sx - c * (rs + 3) - sn * off;
@@ -657,6 +673,34 @@ export class AgentPainter {
       ctx.strokeStyle = PAL.sand;
       ctx.stroke(mate);
     }
+  }
+}
+
+/**
+ * Add a creature's eyes to the current path (its place, the cosine and sine of its heading, its radius):
+ * two plain dots near the front, or two lashes while it sleeps. Wound like an arc from 0 to TAU, so that
+ * shapes of one colour can share a fill.
+ */
+function addEyes(ctx: CanvasRenderingContext2D, x: number, y: number, c: number, sn: number, r: number, px: number, asleep: boolean): void {
+  // straight ahead and to the side of the middle of the body, in radii
+  const ahead = r * 0.53;
+  const aside = r * 0.325;
+  for (let side = -1; side <= 1; side += 2) {
+    const ex = x + c * ahead - sn * aside * side;
+    const ey = y + sn * ahead + c * aside * side;
+    if (!asleep) {
+      const er = Math.max(0.9 * px, r * 0.125);
+      ctx.moveTo(ex + er, ey);
+      ctx.arc(ex, ey, er, 0, TAU);
+      continue;
+    }
+    // a thin crescent across the heading, bulging forward
+    const w = r * 0.18;
+    const out = r * 0.17;
+    const back = out - 2 * Math.max(0.8 * px, r * 0.065);
+    ctx.moveTo(ex + sn * w, ey - c * w);
+    ctx.quadraticCurveTo(ex + c * out, ey + sn * out, ex - sn * w, ey + c * w);
+    ctx.quadraticCurveTo(ex + c * back, ey + sn * back, ex + sn * w, ey - c * w);
   }
 }
 

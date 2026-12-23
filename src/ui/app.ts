@@ -310,15 +310,12 @@ export class App {
       onBoost: (id: number) => this.enqueue({ kind: 'boostAgent', id }),
       onShowOnMap: (id: number) => this.showAgent(id, true),
     };
-    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.flyTo(x, y, true), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m) });
+    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.showPlace(x, y), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m) });
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
     this.panes.get('stats')!.firstElementChild?.after(this.twin.el);
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
-    this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => {
-      this.flyTo(x, y, true);
-      this.ripple(x, y, 30, 'rgba(214,166,72,0.9)');
-    });
+    this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => this.showPlace(x, y));
 
     // ---------------------------------------------------------- input
     this.bindCanvas();
@@ -1216,7 +1213,7 @@ export class App {
       ...(this.sim.population === 0 && this.history.points.length ? { timeout: 20000, action: { label: 'Go back in time', run: () => this.toggleBackMenu(true) } } : { timeout: 5500 }),
       onClick: () => {
         if (ev.agentId !== undefined && this.sim.getAgent(ev.agentId)) this.showAgent(ev.agentId, true);
-        else if (ev.x !== undefined && ev.y !== undefined) this.flyTo(ev.x, ev.y, true);
+        else if (ev.x !== undefined && ev.y !== undefined) this.showPlace(ev.x, ev.y);
         else {
           this.showSide(true);
           this.setTab('events');
@@ -1552,6 +1549,12 @@ export class App {
     this.stopFollow();
     this.flight = { fx: this.camera.x, fy: this.camera.y, tx: x, ty: y, t0: this.reduceMotion ? -Infinity : performance.now() };
     if (zoomIn && this.camera.zoom < 1.2) this.camera.setZoom(1.6);
+  }
+
+  /** Move the camera to a place somebody asked to see and mark it there for about two seconds. */
+  private showPlace(x: number, y: number): void {
+    this.flyTo(x, y, true);
+    this.renderer.marks.ping(x, y);
   }
 
   /** World point under a screen point when it lies on the renderer's minimap (if the renderer has one). */

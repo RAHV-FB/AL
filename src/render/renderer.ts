@@ -19,6 +19,7 @@ import { LEGEND_WIDTH, OverlayLayer } from './overlays';
 import { DisasterFx } from './effects';
 import { AgentPainter, DETAIL_ZOOM, MIN_DOT_PX, agentRadius, type AgentColorMode } from './agents';
 import { CampLabels, spotAt } from './campLabels';
+import { LifeMarks } from './marks';
 import { Minimap } from './minimap';
 import { GENE_LEGEND_WIDTH, drawGeneLegend, drawGeneWash, geneLayerIndex, geneScale } from './geneLayer';
 import { GENE_WORDS } from '../ui/evolution';
@@ -106,6 +107,8 @@ export class Renderer {
   private overlays = new OverlayLayer();
   private fx = new DisasterFx();
   private painter = new AgentPainter();
+  /** Births, deaths and fights as they happen, and the ring on a place the user asked to see. */
+  readonly marks = new LifeMarks();
   private minimap = new Minimap();
   private frame = 0;
   private lastTime = -1;
@@ -257,6 +260,7 @@ export class Renderer {
     const gene = geneLayerIndex(view.geneLayer);
     this.overlays.update(sim, ground, this.frame);
     this.fx.sync(sim, time);
+    this.marks.sync(sim, time);
 
     // ---- background: flat, no pattern
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -311,6 +315,7 @@ export class Renderer {
     this.stats.connections = lines;
     if (sel && this.tieAgents.length) this.drawPartnerRings(ctx, z);
     if (view.showCamps && !campsUnder) this.drawCamps(ctx, sim, z);
+    this.marks.draw(ctx, time, z);
     if (view.brush) this.drawBrush(ctx, view.brush, z);
 
     // ---- screen space (CSS px)
@@ -328,6 +333,7 @@ export class Renderer {
     this.painter.drawScreen(ctx, sim, z, cam.x, cam.y, vw, vh, view.showLabels, sel ? sel.id : -1, night);
     this.stats.labels = this.painter.labelsDrawn;
     if (sel && this.tieAgents.length) this.drawTieMarkers(ctx, sel, vw, vh, ins);
+    this.marks.drawPing(ctx, time, this.toSX, this.toSY);
     this.fx.drawScreen(ctx, time, vw, vh, ins);
 
     const lr = this.legendRect;

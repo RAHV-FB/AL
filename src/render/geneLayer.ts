@@ -17,8 +17,8 @@ export const GENE_STEPS = 7;
 
 /** Viridis samples at t = 0.2 … 1 (the darkest purples are left out: they vanish on the dark map). */
 export const GENE_RAMP: readonly string[] = ['#414487', '#33638d', '#27808e', '#22a884', '#4ec36b', '#a2da37', '#fde725'];
-/** Outline of each step: one light ring for all, so the dark low end still stands out on the dimmed map. */
-export const GENE_RAMP_LINE: readonly string[] = GENE_RAMP.map(() => 'rgba(232,227,216,0.9)');
+/** Outline (and eyes) of each step: light around the dark low end, so it stands out on the dimmed map, dark around the rest. */
+export const GENE_RAMP_LINE: readonly string[] = GENE_RAMP.map((_, i) => (i < 3 ? 'rgb(232,227,216)' : 'rgb(12,12,10)'));
 
 /** Smallest half-width of the scale (gene units), so a population with almost no variety is not all extremes. */
 const MIN_HALF = 0.12;
