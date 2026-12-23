@@ -85,29 +85,45 @@ describe('every experiment does what its description says', () => {
       w.run(5);
       const tribes = w.sim.state.tribes.length;
       w.run(5);
-      const label = told(`fittest, seed ${seed}: ${w.pop.join(' ')}, deaths ${JSON.stringify(w.deaths)}, blows a day ${w.fights.join(' ')}, tribes ${tribes}`);
+      // the text gives evolution two weeks: it shows after ten days
+      const faster = mean(w.sim.state.agents, 'speed') - speed;
+      const moreFertile = mean(w.sim.state.agents, 'fertility') - fertility;
+      const label = told(`fittest, seed ${seed}: ${w.pop.join(' ')}, deaths ${JSON.stringify(w.deaths)}, blows a day ${w.fights.join(' ')}, tribes ${tribes}, speed +${faster.toFixed(3)}, fertility +${moreFertile.toFixed(3)}`);
       const peak = Math.max(...w.pop);
       expect(peak, label).toBeGreaterThan(w.pop[0] * 1.1);
       expect(w.pop[10], label).toBeLessThan(peak * 0.6);
       expect(w.pop[10], label).toBeGreaterThan(25);
       expect(w.deaths.old_age, label).toBeGreaterThan((w.deaths.starvation ?? 0) * 0.7);
-      expect(mean(w.sim.state.agents, 'speed') - speed, label).toBeGreaterThan(0.04);
-      expect(mean(w.sim.state.agents, 'fertility') - fertility, label).toBeGreaterThan(0.03);
-      expect(Math.min(...w.fights.slice(0, 5)), label).toBeGreaterThan(5);
+      expect(faster, label).toBeGreaterThan(0.04);
+      expect(moreFertile, label).toBeGreaterThan(0.03);
+      expect(Math.min(...w.fights.slice(0, 7)), label).toBeGreaterThan(5); // on every day of the first week
       expect(tribes, label).toBeGreaterThan(0);
     }
   }, 600_000);
 
-  it('Two Civilizations: raiders plunder the foragers within days, and the drought empties the raiders\u2019 land', () => {
+  it('Two Civilizations: raiders plunder the foragers within days and carry the loot home, and the drought empties the raiders\u2019 land', () => {
+    let home = 0; // raiders back at their own camp with what they took, in both worlds
     for (const seed of SEEDS) {
       const sc = getScenario('two-civs');
       sc.scheduled[1].tick = 3 * DAY; // the drought of day 10, a week early
       const w = watch(sc, seed);
-      w.run(3);
+      const load = new Map<AgentId, number>(); // what a raider carried when last seen on the way out
+      const back = new Set<AgentId>(); // who came near its own camp again, on the way home, with at least 5 more
+      const follow = (): void => {
+        for (const a of w.sim.state.agents) {
+          if (a.trek?.kind !== 'raid') continue;
+          if (a.trek.tribe !== a.tribeId) load.set(a.id, a.carried);
+          else {
+            const camp = w.sim.getTribe(a.tribeId);
+            if (camp && a.carried >= (load.get(a.id) ?? Infinity) + 5 && Math.hypot(a.x - camp.homeX, a.y - camp.homeY) < 80) back.add(a.id);
+          }
+        }
+      };
+      w.run(3, follow);
       const there = whoIsIn(w.sim, sc, 1);
-      w.run(3);
+      w.run(3, follow);
       const still = w.sim.state.agents.filter((a) => there.has(a.id) && inside(sc.scheduled[1].intervention as { x: number; y: number; radius: number }, a)).length;
-      const label = told(`two-civs, seed ${seed}: ${w.pop.join(' ')}, deaths ${JSON.stringify(w.deaths)}, in the drought ${there.size} then ${still}`);
+      const label = told(`two-civs, seed ${seed}: ${w.pop.join(' ')}, deaths ${JSON.stringify(w.deaths)}, in the drought ${there.size} then ${still}, came home with loot ${back.size}`);
       // the foragers, or a tribe that split off from them
       const foragers = w.sim.state.tribes.filter((t) => origin(w.sim, t) === 'Verdant Foragers').map((t) => t.name);
       const robbed = said(w.sim, /^The Crimson Raiders plundered the store of /).filter((m) => foragers.some((n) => m.includes(n)));
@@ -115,18 +131,25 @@ describe('every experiment does what its description says', () => {
       expect(w.deaths.combat ?? 0, label).toBeGreaterThan(0);
       expect(there.size, label).toBeGreaterThan(40);
       expect(still, label).toBeLessThan(there.size * 0.5);
+      home += back.size;
     }
+    expect(home, 'raiders who came home with loot in both worlds').toBeGreaterThan(0);
   }, 600_000);
 
-  it('Evolution Laboratory: four unlike peoples hardly mix, and a drought stops the births in its corner', () => {
+  it('Evolution Laboratory: four unlike peoples hardly mix, and a drought and a cold snap stop the births in their corners', () => {
+    let before = 0; // births inside the circle of the cold snap on the day before it, and on its second day, in both worlds
+    let during = 0;
     for (const seed of SEEDS) {
       const sc = getScenario('evolab');
+      sc.scheduled[1].tick = sc.scheduled[0].tick; // the cold snap of day 5 comes with the drought of day 3, in another corner
       const w = watch(sc, seed);
       const dry = sc.scheduled[0].intervention as { x: number; y: number; radius: number };
+      const cold = sc.scheduled[1].intervention as { x: number; y: number; radius: number };
       const kind = new Map<AgentId, number>(w.sim.state.agents.map((a) => [a.id, a.tribeId]));
       let born = 0;
       let mixed = 0;
       const corner = [0, 0, 0, 0]; // births inside the circle of the drought (days 3 and 4) on each day
+      const frost = [0, 0, 0, 0]; // the same for the cold snap
       const add = w.sim.addAgent.bind(w.sim);
       w.sim.addAgent = (a) => {
         add(a);
@@ -135,6 +158,7 @@ describe('every experiment does what its description says', () => {
         if (m !== f || m === undefined) mixed++;
         kind.set(a.id, m === f && m !== undefined ? m : -1);
         if (inside(dry, a)) corner[Math.floor((w.sim.tick - 1) / DAY)]++;
+        if (inside(cold, a)) frost[Math.floor((w.sim.tick - 1) / DAY)]++;
       };
       w.run(2);
       const there = whoIsIn(w.sim, sc, 0);
@@ -146,13 +170,17 @@ describe('every experiment does what its description says', () => {
       const size = w.sim.state.agents.map((a) => a.genes[GENES.indexOf('size')]);
       const small = size.filter((v) => v < 0.35).length / size.length;
       const big = size.filter((v) => v > 0.7).length / size.length;
-      const label = told(`evolab, seed ${seed}: ${w.pop.join(' ')}, born ${born}, of two peoples ${mixed}, in the drought ${crowd} then ${now}, of them alive ${alive.length}, left ${left}, born there each day ${corner.join(' ')}, small ${small.toFixed(2)}, big ${big.toFixed(2)}`);
+      const label = told(`evolab, seed ${seed}: ${w.pop.join(' ')}, born ${born}, of two peoples ${mixed}, in the drought ${crowd} then ${now}, of them alive ${alive.length}, left ${left}, born there each day ${corner.join(' ')}, in the cold snap ${frost.join(' ')}, small ${small.toFixed(2)}, big ${big.toFixed(2)}`);
       expect(born, label).toBeGreaterThan(100);
       expect(mixed / born, label).toBeLessThan(0.1);
       expect(corner[3], label).toBeLessThan(corner[1] * 0.4);
+      expect(left, label).toBeGreaterThan(5);
       expect(small, label).toBeGreaterThan(0.1);
       expect(big, label).toBeGreaterThan(0.1);
+      before += frost[1];
+      during += frost[3];
     }
+    expect(during, `born in the cold snap ${during}, on the day before it ${before}`).toBeLessThan(before * 0.6);
   }, 600_000);
 
   it('Plague Island: every tribe is reached, some of the ill die and most recover, and immunity rises', () => {
@@ -171,8 +199,8 @@ describe('every experiment does what its description says', () => {
       const now = mean(w.sim.state.agents, 'immunity');
       const label = told(`plague-island, seed ${seed}: ${w.pop.join(' ')}, ill per tribe ${reached.join(' ')}, died ${died.toFixed(2)}, immunity ${immunity.toFixed(2)} to ${now.toFixed(2)}`);
       expect(Math.min(...reached), label).toBeGreaterThan(15);
-      expect(died, label).toBeGreaterThan(0.08);
-      expect(died, label).toBeLessThan(0.5);
+      expect(died, label).toBeGreaterThan(0.15); // about one in four
+      expect(died, label).toBeLessThan(0.35);
       expect(now - immunity, label).toBeGreaterThan(0.04);
     }
   }, 600_000);
