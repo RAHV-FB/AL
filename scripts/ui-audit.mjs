@@ -558,7 +558,7 @@ const TOOL_SLIDERS = {
   removeFood: ['Brush size'],
   fertilize: ['Fertility added', 'Brush size'],
   terrain: ['Brush size'],
-  disaster: ['Intensity', 'Duration', 'Brush size'],
+  disaster: ['Intensity', 'Brush size'], // it starts with the meteor, which has no duration
   bless: [],
 };
 
@@ -625,10 +625,10 @@ try {
         const then = look();
         let moved = 0;
         for (let i = 0; i < first.length; i += 4) if (Math.abs(first[i] - then[i]) + Math.abs(first[i + 1] - then[i + 1]) + Math.abs(first[i + 2] - then[i + 2]) > 40) moved++;
-        return { moved, shown: a.shownSim.tick, mine: a.sim.tick, own: a.living.sim !== a.shownSim && a.living.sim !== a.sim, running: a.running, notices: document.querySelectorAll('.toasts .toast').length };
+        return { moved, shown: a.shownSim.tick, mine: a.sim.tick, own: a.living.sim !== a.shownSim && a.living.sim !== a.sim, running: a.running, notices: document.querySelectorAll('.toasts .toast').length, rings: ['birth', 'death', 'fight'].reduce((n, k) => n + a.renderer.marks.count(k), 0) };
       });
       assert(r.moved > 30, `only ${r.moved} points of the map changed within 30 ticks`);
-      assert(r.own && r.shown === 0 && r.mine === 0 && !r.running && r.notices === 0, JSON.stringify(r));
+      assert(r.own && r.shown === 0 && r.mine === 0 && !r.running && r.notices === 0 && r.rings === 0, JSON.stringify(r));
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await frames(3);
       const t = await ev(() => window.app.living.sim?.tick);
@@ -641,7 +641,11 @@ try {
     await check('lists every experiment with its name and one short line that is never cut off', async () => {
       const items = await ev(() => [...document.querySelectorAll('.st-item')].map((b) => {
         const t = b.querySelector('.st-item-tag');
-        return { name: b.querySelector('.st-item-name')?.textContent, tag: t?.textContent ?? '', cut: t.scrollWidth > t.clientWidth + 1 || t.getClientRects().length > 1 || t.offsetHeight > 24 };
+        // the goal of an experiment, where it has one, stands on a line of its own under it
+        const goal = t.querySelector('.st-item-goal');
+        const line = (n) => { const r = document.createRange(); r.selectNodeContents(n); return new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size; };
+        const cut = t.scrollWidth > t.clientWidth + 1 || line(t.firstChild) > 1 || (goal ? goal.scrollWidth > goal.clientWidth + 1 || line(goal.firstChild) > 1 || goal.offsetTop <= t.offsetTop : false);
+        return { name: b.querySelector('.st-item-name')?.textContent, tag: t.firstChild?.textContent ?? '', cut };
       }));
       assert(items.length === scenarios.length && scenarios.length >= 7, `${items.length} items for ${scenarios.length} experiments`);
       for (let i = 0; i < items.length; i++) {
@@ -1301,7 +1305,7 @@ try {
         assert([...st.sliders].sort().join('|') === [...TOOL_SLIDERS[id]].sort().join('|'), `sliders ${st.sliders.join(', ')} (want ${TOOL_SLIDERS[id].join(', ')})`);
         assert(st.designer === (id === 'spawn'), `population designer shown: ${st.designer}`);
         if (id === 'terrain') assert(st.choices.length === 8, `${st.choices.length} terrains`);
-        else if (id === 'disaster') assert(st.choices.length === 6 && st.whole.length === 1, `${st.choices.length} types, whole map ${st.whole}`);
+        else if (id === 'disaster') assert(st.choices.length === 6 && !st.whole.length, `${st.choices.length} types, whole map ${st.whole}`); // a meteor strikes one spot
         else assert(!st.choices.length && !st.whole.length, `other choices shown: ${st.choices} ${st.whole}`);
         return [...st.sliders, ...(st.choices.length ? [`${st.choices.length} choices`] : []), ...st.whole].join(', ') || 'no settings';
       });
@@ -1465,6 +1469,7 @@ try {
     }
     await check('add agents: a click adds the group size (default 20) as a new tribe, in the color that the dot showed', async () => {
       await page.keyboard.press('2');
+      await openTool();
       assert(grass, 'no grass');
       const n0 = await pop();
       assert((await dot()) === '' && (await page.locator(`${designer} select`).inputValue()) === 'fit', 'a color promised while the place decides which tribe they join');
@@ -1566,7 +1571,7 @@ try {
       await setRange(slider(designer, 'Speed'), 0.95);
       await setRange(slider(designer, 'Color marker'), 0.33);
       const b = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.backgroundColor, keys: [...document.querySelectorAll('.designer-preview .pv-k')].map((k) => k.textContent) }));
-      assert(a.t !== b.t && b.keys.join(',') === 'Speed,Eyesight,Health,Lifespan' && /Lifespan\d+\.\d days$/.test(b.t), `preview "${a.t}" then "${b.t}"`);
+      assert(a.t !== b.t && b.keys.join(',') === 'Speed,Eyesight,Health,Lifespan' && /Lifespan\d+(\.\d)? days$/.test(b.t), `preview "${a.t}" then "${b.t}"`);
       assert(a.c !== b.c && b.c.startsWith('rgb'), `swatch ${a.c} then ${b.c}`);
     });
     await check('add agents: "No tribe" spawns loners', async () => {
@@ -1799,6 +1804,8 @@ try {
 
     // ---------------- disasters
     await page.keyboard.press('8');
+    await openTool();
+    await chip('.tool-panel .rows.two', 'Drought').click(); // it starts with the meteor, which has a size of its own
     await setRange(slider('.tool-panel', 'Brush size'), 60);
     const KINDS = [
       ['Drought', 'drought'],
@@ -2088,6 +2095,8 @@ try {
   await section('whole map', async () => {
     await fresh('eden', 12345, 60);
     await page.keyboard.press('8');
+    await openTool();
+    await chip('.tool-panel .rows.two', 'Drought').click(); // a meteor has no duration
     await setRange(slider('.tool-panel', 'Intensity'), 0.55);
     await setRange(slider('.tool-panel', 'Duration'), 1.25);
     for (const [label, kind] of [
@@ -2167,7 +2176,7 @@ try {
       // a walk of up to 240 ticks: counted in ticks, because on a busy machine the same walk takes longer
       let extent = 0;
       const from = await ev(() => window.app.sim.tick);
-      for (let i = 0; i < 120 && extent < 20 && (await ev(() => window.app.sim.tick)) < from + 240; i++) {
+      for (let i = 0; i < 120 && extent < 32 && (await ev(() => window.app.sim.tick)) < from + 240; i++) {
         await sleep(250);
         extent = await ev(() => {
           const r = window.app.renderer;
@@ -2189,7 +2198,7 @@ try {
         window.app.setPaused(true);
         window.app.setSpeed(2);
       });
-      if (extent >= 20) break;
+      if (extent >= 32) break;
     }
     // so the disease and climate layers have content
     await ev(() => {
@@ -2677,6 +2686,41 @@ try {
       assert(r.left === 0, `${r.left} creatures are drawn away from their place while paused`);
       return `${r.glided} moves between ticks`;
     });
+    await check('zooming out stops when the whole world fits, with a small margin', async () => {
+      await ev(() => window.__ui.centre(40, 40, 2)); // from a corner, where most of the world is out of view
+      await page.mouse.move(640, 400);
+      for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 400);
+      await waitFor(() => window.app.camera.zoom < 1 && !window.app.camera.animating, null, 5000);
+      const r = await ev(() => {
+        const { sim, camera: c } = window.app;
+        const a = c.worldToScreen(0, 0);
+        const b = c.worldToScreen(sim.worldW, sim.worldH);
+        return { part: Math.max((b.x - a.x) / c.viewW, (b.y - a.y) / c.viewH), margin: Math.round(Math.min(a.x, a.y, c.viewW - b.x, c.viewH - b.y)) };
+      });
+      assert(r.part > 0.85 && r.part < 0.95 && r.margin >= 0, `the world takes ${Math.round(r.part * 100)}% of the map, its nearest edge is ${r.margin} px inside`);
+      return `${Math.round(r.part * 100)}% of the map`;
+    });
+    await check('going to a place at the edge of the world leaves no wide empty strip beside the world', async () => {
+      const r = await ev(async () => {
+        const { app } = window;
+        const { sim, camera: c } = app;
+        const out = [];
+        for (const [x, y] of [[6, 6], [sim.worldW - 6, sim.worldH - 6]]) {
+          app.showPlace(x, y);
+          c.setZoom(2, false);
+          for (let t = performance.now(); app.flight && performance.now() - t < 5000; ) await window.__ui.frames(1);
+          await window.__ui.frames(2);
+          const a = c.worldToScreen(0, 0);
+          const b = c.worldToScreen(sim.worldW, sim.worldH);
+          const p = c.worldToScreen(x, y);
+          out.push({ empty: Math.round(Math.max(a.x, a.y, c.viewW - b.x, c.viewH - b.y)), inside: Math.round(Math.min(p.x, p.y, c.viewW - p.x, c.viewH - p.y)) });
+        }
+        app.fitWorld();
+        return out;
+      });
+      assert(r.every((q) => q.empty <= 60 && q.inside >= 40), JSON.stringify(r));
+      return r.map((q) => `${q.empty} px`).join(', ');
+    });
     await check('the Fit button shows the whole map', async () => {
       await ev(() => window.__ui.centre(50, 50, 5));
       await page.getByRole('button', { name: 'Show the whole map' }).click();
@@ -3024,7 +3068,7 @@ try {
     });
     await check('shortcuts work after typing a seed and clicking Restart', async () => {
       await openDrawer();
-      await page.locator('.drawer .seed-input').fill('31337');
+      await page.locator('.drawer .seed-input:not(.link-day)').fill('31337');
       await toolBtn('.drawer', 'Restart').click();
       await page.keyboard.press('2');
       const st = await ev(() => ({ tool: window.app.tool.id, box: document.querySelector('.drawer .seed-input').value, seed: window.app.sim.config.seed }));
@@ -3573,7 +3617,7 @@ try {
       await ev(() => window.app.toggleBackMenu(true));
       await frames(2);
       await go('.tl-range');
-      await once(['Home', 'Enter'], /^You are on day 1 again, \d\d:\d\d\. What you do now starts a new branch; Back to my run returns to day 1, \d\d:\d\d\.$/);
+      await once(['Home', 'Enter'], /^You are on day 1 again, \d\d:\d\d\. What you do now starts a new branch; Back to my world returns to day 1, \d\d:\d\d\.$/);
       const map = await ev(() => {
         const c = document.querySelector('canvas.world');
         return [c.getAttribute('role'), c.getAttribute('aria-roledescription'), c.getAttribute('aria-label'), document.getElementById(c.getAttribute('aria-describedby')).textContent.length > 40].join();
@@ -4847,10 +4891,10 @@ try {
       'Difference between mates': 'mateCompatibility',
       'Population limit': 'maxAgents',
     };
-    await check('the drawer: world rules, this run, save and load, notices, performance', async () => {
+    await check('the drawer: world rules, this world, save and load, notices, performance', async () => {
       const st = await ev(() => ({ heads: [...document.querySelectorAll('.drawer .dsec h3')].map((x) => x.textContent), title: document.querySelector('.drawer h2').textContent, fold: document.querySelector('.drawer details.fold summary').textContent, letters: document.querySelector('.drawer .letters').textContent }));
       assert(/^Letters too small\? .*press plus/.test(st.letters), 'no word on how to make the letters larger');
-      assert(st.title === 'Settings' && st.heads.join('|') === 'World rules|This run|Save and load|Notices|Performance' && st.fold === 'More settings', JSON.stringify(st));
+      assert(st.title === 'Settings' && st.heads.join('|') === 'World rules|This world|Save and load|Notices|Performance' && st.fold === 'More settings', JSON.stringify(st));
     });
     await check('"Stop time at big moments" offers never, your own and everybody, says what each means, and is remembered', async () => {
       const pick = (name) => page.locator('.drawer').getByRole('radio', { name, exact: true });
@@ -4957,7 +5001,7 @@ try {
     let hashA = '';
     await check('Restart with the seed in the box reproduces the same hash', async () => {
       await openDrawer();
-      await page.locator('.drawer .seed-input').fill('4242');
+      await page.locator('.drawer .seed-input:not(.link-day)').fill('4242');
       await toolBtn('.drawer', 'Restart').click();
       assert((await ev(() => window.app.sim.config.seed)) === 4242, 'seed not applied');
       const t = await page.locator('.toasts .toast').textContent();
@@ -4981,14 +5025,14 @@ try {
     });
     await check('Enter in the seed box restarts with that seed', async () => {
       await openDrawer();
-      await page.locator('.drawer .seed-input').fill('5150');
-      await page.locator('.drawer .seed-input').press('Enter');
+      await page.locator('.drawer .seed-input:not(.link-day)').fill('5150');
+      await page.locator('.drawer .seed-input:not(.link-day)').press('Enter');
       const st = await ev(() => ({ seed: window.app.sim.config.seed, tick: window.app.sim.tick }));
       assert(st.seed === 5150 && st.tick === 0, JSON.stringify(st));
     });
     await check('Replay my actions reproduces the run', async () => {
       await openDrawer();
-      await page.locator('.drawer .seed-input').fill('777');
+      await page.locator('.drawer .seed-input:not(.link-day)').fill('777');
       await toolBtn('.drawer', 'Restart').click();
       const step = page.getByRole('button', { name: 'Step one tick' });
       for (let i = 0; i < 5; i++) await step.click();
@@ -5188,7 +5232,7 @@ try {
       const back = await look();
       assert(back.tick === 520 && back.hash === want.early && !(await ev(() => window.app.running)), `arrived at tick ${back.tick}, another world or not paused`);
       const line = await page.locator('.tl-again p').first().textContent();
-      assert(/^You are on day 2 again, \d\d:\d\d\. What you do now starts a new branch; Back to my run returns to day 2, \d\d:\d\d\.$/.test(line), `line "${line}"`);
+      assert(/^You are on day 2 again, \d\d:\d\d\. What you do now starts a new branch; Back to my world returns to day 2, \d\d:\d\d\.$/.test(line), `line "${line}"`);
       const on = await ev(() => {
         const a = window.app;
         while (a.sim.tick < 1000) {
@@ -5201,19 +5245,19 @@ try {
       return says;
     });
 
-    await check('what is done at an earlier moment is a new branch; Back to my run brings the old one back to the tick', async () => {
+    await check('what is done at an earlier moment is a new branch; Back to my world brings the old one back to the tick', async () => {
       const want = await meteorRun();
       await goByKeys(520);
       await page.keyboard.press('Escape'); // closes the panel: the label on the map says the same
       const label = page.locator('.stop-box');
-      assert(/^You are on day 2 again, \d\d:\d\d\. What you do now starts a new branch\.Back to my run$/.test(await label.textContent()), `label "${await label.textContent()}"`);
+      assert(/^You are on day 2 again, \d\d:\d\d\. What you do now starts a new branch\.Back to my world$/.test(await label.textContent()), `label "${await label.textContent()}"`);
       await ev(() => window.app.enqueue({ kind: 'addFood', x: 600, y: 450, radius: 60, amount: 8 }));
       await frames(3);
       assert((await label.textContent()) === 'Paused', `after the change: "${await label.textContent()}"`);
       await setTab('Overview');
-      await page.locator('.twin-go', { hasText: 'Compare with my run as it was' }).waitFor({ timeout: 15_000 });
+      await page.locator('.twin-go', { hasText: 'Compare with my world as it was' }).waitFor({ timeout: 15_000 });
       await clockBtn.click();
-      await page.locator('.back-menu.show .menu-item', { hasText: 'Back to my run' }).click();
+      await page.locator('.back-menu.show .menu-item', { hasText: 'Back to my world' }).click();
       await frames(3);
       const end = await look();
       assert(end.tick === 1000 && end.hash === want.end, `returned to tick ${end.tick}`);
@@ -5229,7 +5273,8 @@ try {
           window.__steps = [];
           window.__stepEar?.disconnect();
           window.__stepEar = new MutationObserver((list) => {
-            for (const m of list) window.__steps.push((m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('[aria-live="polite"], [role=status]')?.textContent.trim());
+            // (what is taken away is not read out: old notices that go must not count)
+            for (const m of list) if (m.type === 'characterData' || m.addedNodes.length) window.__steps.push((m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('[aria-live="polite"], [role=status]')?.textContent.trim());
           });
           window.__stepEar.observe(document.body, { subtree: true, childList: true, characterData: true });
         });
@@ -5310,9 +5355,9 @@ try {
       const label = await page.locator('.stop-box').textContent();
       assert(at.tick === 625 && /just before you dropped a meteor/.test(label), `tick ${at.tick}, label "${label}"`);
       assert(!(await page.locator('.back-menu').isVisible()), 'the panel hides the place');
-      await page.locator('.pill-go', { hasText: 'Back to my run' }).click();
+      await page.locator('.pill-go', { hasText: 'Back to my world' }).click();
       await frames(3);
-      assert((await tick()) === 1000, 'Back to my run in the label did not return');
+      assert((await tick()) === 1000, 'Back to my world in the label did not return');
       await clockBtn.click();
       await page.locator('.back-menu.show summary', { hasText: 'Take back what you did' }).click();
       await page.locator('.back-menu.show .menu-item', { hasText: /^Before: Meteor/ }).click();
@@ -5552,35 +5597,35 @@ try {
       return says;
     });
 
-    await check('Restart keeps the run: "Back to my run" in the notice brings it back', async () => {
+    await check('Restart keeps the run: "Back to my world" in the notice brings it back', async () => {
       await fresh('two-civs', 12345, 200);
       const mine = await look();
-      await holdNotice('Back to my run');
+      await holdNotice('Back to my world');
       await ev(() => window.app.restart());
       await frames(3);
       assert((await tick()) === 0, 'the world did not restart');
-      await clickNotice('Back to my run');
+      await clickNotice('Back to my world');
       await waitFor((t) => window.app.sim.tick === t, mine.tick, 10_000);
       assert((await look()).hash === mine.hash, 'another world came back');
     });
 
-    await check('Restart from an earlier moment keeps the whole run: "Back to my run" leads to its end', async () => {
+    await check('Restart from an earlier moment keeps the whole run: "Back to my world" leads to its end', async () => {
       await fresh('two-civs', 12345, 0);
       await ev(() => window.app.safeStep(200));
       const mine = await look();
       await ev(() => window.app.jumpTo(60));
       await waitFor(() => !window.app.trip && window.app.sim.tick === 60, null, 30_000);
-      await holdNotice('Back to my run');
+      await holdNotice('Back to my world');
       await ev(() => {
         window.app.restart();
         window.app.setPaused(true);
       });
-      await clickNotice('Back to my run');
+      await clickNotice('Back to my world');
       await waitFor((t) => window.app.sim.tick === t, mine.tick, 10_000);
       assert((await look()).hash === mine.hash, 'another world came back');
     });
 
-    await check('"Continue" pressed twice opens the world once: "Back to my run" leads to the one that was left', async () => {
+    await check('"Continue" pressed twice opens the world once: "Back to my world" leads to the one that was left', async () => {
       await fresh('eden', 12345, 0);
       const first = await ev(() => {
         window.app.safeStep(200);
@@ -5593,10 +5638,10 @@ try {
       });
       const left = await look();
       await waitFor(async (id) => (await window.app.keeping) && window.app.runId !== id, first);
-      await holdNotice('Back to my run');
+      await holdNotice('Back to my world');
       await ev((id) => Promise.all([window.app.continueKept(id), window.app.continueKept(id)]).then(() => window.app.setPaused(true)), first);
       assert((await ev(() => window.app.runId)) === first, 'the kept world did not open');
-      await clickNotice('Back to my run');
+      await clickNotice('Back to my world');
       await waitFor((id) => window.app.runId !== id, first, 10_000);
       const back = await look();
       assert(back.tick === left.tick && back.hash === left.hash, `came back to tick ${back.tick}, left at ${left.tick}`);
@@ -5626,7 +5671,7 @@ try {
       assert(paused, 'Restart set a world going that the user had paused');
     });
 
-    await check('where the browser keeps nothing (storage full, or blocked) "Back to my run" and "Read its story" still work', async () => {
+    await check('where the browser keeps nothing (storage full, or blocked) "Back to my world" and "Read its story" still work', async () => {
       const { ctx, p } = await openPage(1280, 800, 'keeps nothing', '#run=eden&seed=12345');
       try {
         for (const how of ['full', 'blocked']) {
@@ -5667,7 +5712,7 @@ try {
               if (!b) throw new Error(`no "${label}" in "${document.querySelector('.toasts').textContent}"`);
               b.click();
             }, label);
-          await leaveAndPress('Back to my run');
+          await leaveAndPress('Back to my world');
           await p.waitForFunction((t) => window.app.sim.tick >= t, left.tick, { timeout: 10_000 });
           const back = await p.evaluate(() => {
             window.app.setPaused(true);
@@ -5800,13 +5845,13 @@ try {
       // the run that was on screen is kept on the device, so there is nothing to ask
       assert(!asked, 'a question before the load, although the replaced run is kept');
       await waitFor((t) => window.app.sim.tick === t, saved.tick);
-      assert((await page.locator('.toasts .toast-act').first().textContent()) === 'Back to my run', 'the notice offers no way back to the run that was replaced');
+      assert((await page.locator('.toasts .toast-act').first().textContent()) === 'Back to my world', 'the notice offers no way back to the run that was replaced');
       const st = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash() }));
       assert(st.tick === saved.tick && st.hash === saved.hash, `loaded tick ${st.tick} hash ${st.hash}, saved ${saved.tick} ${saved.hash}`);
       const after = await stepN(40);
       assert(after === contHash, 'continuing after the load diverges from the original run');
       const t = await page.locator('.toasts .toast').textContent();
-      assert(t.startsWith(`Loaded ${saved.name}: day `) && t.includes('Back to my run'), `confirmation "${t}"`);
+      assert(t.startsWith(`Loaded ${saved.name}: day `) && t.includes('Back to my world'), `confirmation "${t}"`);
       return `tick ${st.tick}, hash ${st.hash}`;
     });
     await check('Replay after loading reproduces the saved state', async () => {
@@ -5828,7 +5873,7 @@ try {
       await loadThroughChooser(() => toolBtn('.drawer', 'Load a saved world').click(), bad);
       await page.locator('.toasts .toast-error').waitFor({ timeout: 15_000 });
       const msg = await page.locator('.toasts .toast-error').textContent();
-      assert(/^broken\.json is damaged and cannot be loaded\..*not valid JSON.*Your current run was not changed\./.test(msg), `error "${msg}"`);
+      assert(/^broken\.json is damaged and cannot be loaded\..*not valid JSON.*Your current world was not changed\./.test(msg), `error "${msg}"`);
       await ev(() => window.app.setPaused(false));
       await waitFor((t) => window.app.sim.tick > t + 3, t0); // the run goes on
       await ev(() => window.app.setPaused(true));
@@ -5931,7 +5976,7 @@ try {
     await check('a save of a newer version is refused with a clear message', async () => {
       const before = await ev(() => window.app.sim.hash());
       const t = await loadChanged('newer.json', (f) => (f.version = 99));
-      assert(/^newer\.json was made by a newer version\..*Your current run was not changed\.$/.test(t), `notice "${t}"`);
+      assert(/^newer\.json was made by a newer version\..*Your current world was not changed\.$/.test(t), `notice "${t}"`);
       assert((await ev(() => window.app.sim.hash())) === before, 'the run changed');
       return t;
     });
@@ -5949,7 +5994,7 @@ try {
       await stepN(20);
       assert((await tick()) === at + 20, 'the world does not go on');
     });
-    await check('where the browser cannot keep a run, loading asks: Keep my run, and Save mine first', async () => {
+    await check('where the browser cannot keep a run, loading asks: Keep my world, and Save mine first', async () => {
       await fresh('two-civs', 777, 200);
       await ev(() => {
         window.app.keepNowReal = window.app.keepNow;
@@ -5964,7 +6009,7 @@ try {
           await page.locator('.modal.confirm').waitFor({ state: 'visible', timeout: 5000 });
         };
         await ask();
-        await page.locator('.modal.confirm button', { hasText: 'Keep my run' }).click();
+        await page.locator('.modal.confirm button', { hasText: 'Keep my world' }).click();
         await sleep(300);
         assert((await ev(() => window.app.sim.hash())) === mine && /Nothing was loaded/.test(await notice()), `notice "${await notice()}"`);
         await ask();
@@ -5973,7 +6018,7 @@ try {
         const file = JSON.parse(readFileSync(await dl.path(), 'utf8'));
         assert(file.state.scenarioId === 'two-civs' && file.tick === 200, `saved ${file.state.scenarioId} at tick ${file.tick}`);
         const t = await notice();
-        assert(/^Loaded .*The run you had before is in your Downloads folder\.$/.test(t), `notice "${t}"`);
+        assert(/^Loaded .*The world you had before is in your Downloads folder\.$/.test(t), `notice "${t}"`);
         return dl.suggestedFilename();
       } finally {
         await ev(() => (window.app.keepNow = window.app.keepNowReal));
@@ -6283,6 +6328,7 @@ try {
         const room = (q) => Math.min(...all.map((o) => (o === q ? Infinity : Math.hypot(o.x - q.x, o.y - q.y))));
         const g = all.filter((q) => q.x > 130 && q.y > 130 && q.x < a.sim.worldW - 130 && q.y < a.sim.worldH - 130).sort((u, v) => room(v) - room(u))[0];
         const r = a.canvas.getBoundingClientRect();
+        a.flight = null; // the map may still be on its way to the creature tapped before, and would carry this one off
         a.camera.x = g.x - (x - r.left - r.width / 2) / 4;
         a.camera.y = g.y - (y - r.top - r.height / 2) / 4;
         await window.__ui.frames(2);
@@ -6324,9 +6370,10 @@ try {
       const id = await bring(q.x, q.y);
       if (id === -1) return false;
       await tap(q.x, q.y);
-      await waitFor((id) => window.app.view.selectedId === id, id, 3000);
+      const picked = await waitFor((id) => window.app.view.selectedId === id, id, 3000).then(() => true, () => false);
       await sleep(420); // the browser's late click, and no double-tap with the next one
       const st = await seen();
+      assert(picked, `a tap where ${q.name} appears (${q.x},${q.y}) did not pick creature ${id}: ${JSON.stringify(st)}`);
       assert(st.panel && !st.edits.length && !st.pressed.length && !st.running, `a tap where ${q.name} appears: ${JSON.stringify(st)}`);
       return true;
     };
@@ -7353,6 +7400,24 @@ try {
         const a = await state();
         tidy(a, 'asked');
         const need = await ev(() => ({ food: window.app.sim.getAgent(window.app.view.selectedId).food, id: window.app.view.selectedId }));
+        // a click beside it is answered each time
+        const beside = await ev(() => {
+          const c = window.__ui.canvasRect();
+          for (let y = 70; y < c.height - 60; y += 14)
+            for (let x = 90; x < c.width - 90; x += 14)
+              if (document.elementFromPoint(c.x + x, c.y + y) === window.app.canvas && !window.app.renderer.pickAgents(window.app.sim, x, y, 34).length) return { x: c.x + x, y: c.y + y };
+          return null;
+        });
+        if (beside) {
+          await press(beside);
+          await sleep(400);
+          const one = (await state()).text;
+          await sleep(500); // (not a double-click)
+          await press(beside);
+          await sleep(400);
+          const two = (await state()).text;
+          assert(one.startsWith(`You missed. ${verb} inside the ring to `) && two.startsWith('You missed again. '), `after a miss: "${one}", after the next: "${two}"`);
+        }
         assert(a.sel && a.text.includes(a.sel) && new RegExp(`${verb} it to (feed|heal|help) it\\.$`).test(a.text), a.text);
         await press((await mark())[0]);
         await sleep(400);
@@ -7366,7 +7431,7 @@ try {
       await check(`${where}: Drop a meteor, and Undo brings everybody back`, async () => {
         // what every tool does when it is taken next (`radius` is only the size of the one in hand, and here that is none)
         const tools = () => ev(() => JSON.stringify({ ...window.app.settings, radius: 0 }));
-        const own = await tools();
+        const own = JSON.parse(await tools());
         await pick(2);
         const a = await state();
         tidy(a, 'asked');
@@ -7377,13 +7442,35 @@ try {
         tidy(b, 'struck');
         const dead = Number(/^The meteor killed (\d+) /.exec(b.text)?.[1] ?? 0);
         assert(b.done === a.done + 1 && dead > 0 && a.pop - b.pop === dead && b.act === 'Undo' && b.tool === 'inspect', `${a.pop} then ${b.pop}: ${JSON.stringify(b)}`);
-        assert((await tools()) === own, "the user's own tool settings were changed");
+        // the Disaster tool goes on with this meteor, so that its button drops another one; nothing else may change
+        const size = await ev(() => window.app.sim.state.interventionLog.filter((q) => q.intervention.disaster === 'meteor').at(-1).intervention.radius);
+        const want = JSON.stringify({ ...own, disaster: 'meteor', sizes: { ...own.sizes, meteor: size } });
+        assert((await tools()) === want, `the user's own tool settings: ${await tools()}, expected ${want}`);
         await page.locator('.wl-act').click();
         await frames(3);
         const c = await state();
         tidy(c, 'undone');
         assert(c.pop === a.pop && c.text.startsWith('Undone: ') && !c.act, JSON.stringify(c));
         return `${b.text} ${c.text}`;
+      });
+      await check(`${where}: the box and the legend of a data layer make room for each other`, async () => {
+        const seen = [];
+        for (const layer of ['territory', 'disease', 'none']) {
+          await ev((k) => window.app.setOverlay(k), layer);
+          await sleep(400);
+          await frames(4);
+          const m = await ev(() => {
+            const c = window.__ui.canvasRect();
+            const l = window.app.renderer.legendRect;
+            const b = document.querySelector('.hint-box').getBoundingClientRect();
+            const box = b.width > 0;
+            return { box, legend: l.visible, apart: !box || !l.visible || c.x + l.x >= b.right || c.y + l.y + l.h <= b.top, top: Math.round(l.y) };
+          });
+          seen.push(`${layer}: ${m.box ? 'box' : 'no box'}`);
+          assert(m.legend === (layer !== 'none') && m.apart && (m.box || touch) && (!m.legend || m.top >= 52), `${layer}: ${JSON.stringify(m)}`);
+        }
+        assert((await state()).shown, 'the box does not come back when the layer is off');
+        return seen.join(', ');
       });
       await check(`${where}: Build a wall`, async () => {
         const walls = () => ev(() => window.app.sim.state.world.terrain.reduce((n, t) => n + (t === 7 ? 1 : 0), 0));
@@ -7410,25 +7497,6 @@ try {
         const n1 = await walls();
         assert(b.done === a.done + 1 && /^Your wall (went up between|shut|is \d+ tiles long)/.test(b.text) && b.act === 'Undo' && b.tool === 'inspect' && n1 > n0, JSON.stringify(b));
         return b.text;
-      });
-      await check(`${where}: the box and the legend of a data layer make room for each other`, async () => {
-        const seen = [];
-        for (const layer of ['territory', 'disease', 'none']) {
-          await ev((k) => window.app.setOverlay(k), layer);
-          await sleep(400);
-          await frames(4);
-          const m = await ev(() => {
-            const c = window.__ui.canvasRect();
-            const l = window.app.renderer.legendRect;
-            const b = document.querySelector('.hint-box').getBoundingClientRect();
-            const box = b.width > 0;
-            return { box, legend: l.visible, apart: !box || !l.visible || c.x + l.x >= b.right || c.y + l.y + l.h <= b.top, top: Math.round(l.y) };
-          });
-          seen.push(`${layer}: ${m.box ? 'box' : 'no box'}`);
-          assert(m.legend === (layer !== 'none') && m.apart && (m.box || touch) && (!m.legend || m.top >= 52), `${layer}: ${JSON.stringify(m)}`);
-        }
-        assert((await state()).shown, 'the box does not come back when the layer is off');
-        return seen.join(', ');
       });
       return ctx;
     };
@@ -7503,7 +7571,43 @@ try {
     });
     await ctx.close();
     await (await walk('1366x768 at 150% zoom', 911, 512, {}, false)).close();
-    await (await walk('phone', 390, 664, { hasTouch: true, isMobile: true }, true)).close();
+    const phone = await walk('phone', 390, 664, { hasTouch: true, isMobile: true }, true);
+    await check('phone: while the panel is open one line is left of the box, and it brings it back', async () => {
+      const line = () => ev(() => ({ line: window.__ui.visible(document.querySelector('.wl-line')), steps: window.__ui.visible(document.querySelector('.wl-steps')), high: Math.round(document.querySelector('.hint-box').getBoundingClientRect().height), panel: !document.querySelector('.al').classList.contains('no-side') }));
+      await ev(() => window.app.showSide(true));
+      await sleep(400);
+      const a = await line();
+      await page.locator('.wl-line').tap();
+      await sleep(400);
+      const b = await line();
+      assert(a.line && !a.steps && a.high <= 50 && a.panel && !b.line && b.steps && !b.panel, JSON.stringify([a, b]));
+    });
+    await phone.close();
+    await check('phone: a short tap counts while another finger rests on the map, and on day 3 the box goes for good', async () => {
+      const { ctx, p } = await openPage(390, 664, 'first minutes thumb', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
+      page = p;
+      const cdp = await ctx.newCDPSession(p);
+      await ev(() => window.app.setPaused(true));
+      await page.locator('.wl-step').nth(1).tap();
+      await waitFor(() => !window.app.camera.animating, null, 8000);
+      await sleep(1300);
+      const [ring] = await mark();
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 12, y: ring.y + 60, id: 1 }] });
+      await sleep(700);
+      await page.touchscreen.tap(ring.x, ring.y);
+      await sleep(400);
+      const fed = await state();
+      await ev(() => {
+        const { app } = window;
+        app.stopFollow();
+        while (app.sim.tick < 4.2 * app.sim.config.dayLength) app.sim.step();
+      });
+      const gone = await waitFor(() => !document.querySelector('.hint-box').classList.contains('show'), null, 30_000).then(() => true, () => false);
+      const kept = await ev(() => localStorage.getItem('al:hint'));
+      await ctx.close();
+      assert(fed.act === 'Undo' && fed.done >= 1, `the tap: ${JSON.stringify(fed)}`);
+      assert(gone && kept === 'done', `gone ${gone}, stored "${kept}"`);
+    });
     await (await walk('phone on its side', 750, 342, { hasTouch: true, isMobile: true }, true)).close();
 
     await check('the start screen has one line for newcomers, until a world has been started here', async () => {

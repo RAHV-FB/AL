@@ -1323,11 +1323,11 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const nd = flows ? flows.deaths : sum.totalDeaths;
     setText(kBirths.value, young ? `${fmtInt(nb)} so far` : fmtInt(nb));
     kBirths.root.dataset.tip = young
-      ? 'Births since the start (the run is less than a day old). The trend line shows the births over the last day at each moment.'
+      ? 'Births since the start (the world is less than a day old). The trend line shows the births over the last day at each moment.'
       : `Births over the last day, ${fmtInt(sum.totalBirths)} since the start. The trend line shows this count at each moment.`;
     setText(kDeaths.value, young ? `${fmtInt(nd)} so far` : fmtInt(nd));
     kDeaths.root.dataset.tip = young
-      ? 'Deaths since the start (the run is less than a day old). The trend line shows the deaths over the last day at each moment.'
+      ? 'Deaths since the start (the world is less than a day old). The trend line shows the deaths over the last day at each moment.'
       : `Deaths over the last day, ${fmtInt(sum.totalDeaths)} since the start. The trend line shows this count at each moment.`;
     setText(kTribes.value, fmtInt(sum.tribes));
     // with nobody alive: how far the family tree got
@@ -1362,7 +1362,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     renderLegend(
       tribeLegend,
       tribeRows.map(({ id, name, color }) => ({ name: name + (id >= 0 && !count(id) ? ' (died out)' : ''), color, value: fmtInt(count(id)) })),
-      !sim?.config.tribesEnabled ? 'Tribes are turned off in this run.' : sim.state.tribes.length ? 'Nobody was in a tribe in this time range.' : 'No tribes have formed yet.',
+      !sim?.config.tribesEnabled ? 'Tribes are turned off in this world.' : sim.state.tribes.length ? 'Nobody was in a tribe in this time range.' : 'No tribes have formed yet.',
     );
   }
 
@@ -1370,7 +1370,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const list = tribeSummaries(s);
     setText(triCount, list.length ? String(list.length) : '');
     triEmpty.hidden = list.length > 0;
-    triEmpty.textContent = !s.config.tribesEnabled ? 'Tribes are turned off in this run.' : s.state.tribes.length ? 'No tribes are left.' : 'No tribes yet.';
+    triEmpty.textContent = !s.config.tribesEnabled ? 'Tribes are turned off in this world.' : s.state.tribes.length ? 'No tribes are left.' : 'No tribes yet.';
     const now = census(s);
     const { loners } = now;
     updateTribeLegend(now);

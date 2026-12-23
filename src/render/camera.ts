@@ -57,7 +57,7 @@ export class Camera {
     this.worldH = worldH;
     if (worldW > 0 && worldH > 0) {
       const fitZoom = Math.min(this.viewW / worldW, this.viewH / worldH);
-      this.minZoom = Math.max(0.05, Math.min(1, fitZoom * 0.45));
+      this.minZoom = Math.max(0.05, Math.min(1, fitZoom * 0.9)); // the whole world with a small margin, and no smaller
     }
   }
 
@@ -149,6 +149,20 @@ export class Camera {
     if (!Number.isFinite(this.y)) this.y = this.worldH / 2;
   }
 
+  /**
+   * Where the centre belongs to show (x,y): right there, or as near as the view gets without showing more than
+   * `margin` px of the nothing beside the world. A world that fits along an axis stands in its middle.
+   */
+  near(x: number, y: number, margin = 56): Vec2 {
+    const along = (v: number, view: number, world: number): number => {
+      if (!(world > 0)) return v;
+      if (world * this.targetZoom <= view) return world / 2;
+      const reach = Math.max(0, view / 2 - margin) / this.targetZoom;
+      return Math.max(reach, Math.min(world - reach, v));
+    };
+    return { x: along(x, this.viewW, this.worldW), y: along(y, this.viewH, this.worldH) };
+  }
+
   /** Visible world rectangle (with optional margin in world units). */
   visibleBounds(margin = 0, out = { x0: 0, y0: 0, x1: 0, y1: 0 }): { x0: number; y0: number; x1: number; y1: number } {
     const hw = this.viewW / 2 / this.zoom + margin;
@@ -166,10 +180,27 @@ export class Camera {
     const ay = this.anchorY - this.viewH / 2;
     const bx = ax / this.zoom + this.x;
     const by = ay / this.zoom + this.y;
+    const out = z < this.zoom;
     this.zoom = z;
     this.x = bx - ax / z;
     this.y = by - ay / z;
     this.appliedZoom = z;
+    if (out && !this.free) this.gather();
+  }
+
+  /** Zooming out draws a world that hangs out of the view back into it, little by little, so that all of it is there at the end. */
+  private gather(): void {
+    const { viewW, viewH, worldW, worldH, zoom } = this;
+    if (!(worldW > 0 && worldH > 0)) return;
+    // 0 where the whole world fits, 1 (only the centre has to stay inside the world) from 1.5 times that zoom on
+    const k = Math.max(0, Math.min(1, (2 * zoom) / Math.min(viewW / worldW, viewH / worldH) - 2));
+    const within = (v: number, view: number, world: number): number => {
+      const whole = Math.max(0, Math.min(world / 2, ((view / zoom) * 0.9 - world) / 2));
+      const off = whole + (world / 2 - whole) * k;
+      return Math.max(world / 2 - off, Math.min(world / 2 + off, v));
+    };
+    this.x = within(this.x, viewW, worldW);
+    this.y = within(this.y, viewH, worldH);
   }
 
   /** If someone wrote `zoom` directly, adopt it and cancel the animation. */

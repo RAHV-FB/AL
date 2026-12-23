@@ -45,19 +45,19 @@ export async function copyRunLink(app: Pick<App, 'sim' | 'toaster'> & { save?: A
   const copied = copyText(made.then((l) => l?.url ?? ''));
   const link = await made;
   const save = app.save ? { label: 'Save this world', run: () => void app.save?.() } : undefined;
-  const file = save ? 'save this world and send the file' : 'go back to that run, save it and send the file';
+  const file = save ? 'save this world and send the file' : 'go back to that world, save it and send the file';
   if (!link) {
     app.toaster.show(`This world comes from an experiment this version does not have, so no link can start it again. To pass it on, ${file}.`, { kind: 'bad', title: 'There is no link to this world.', timeout: 9000, action: save });
     return;
   }
   if (!(await copied)) {
     // the link itself, so that it can be copied by hand
-    app.toaster.show(link.url.length > 200 ? `This browser does not let the page copy. To pass the run on, ${file}.` : `This browser does not let the page copy. The link is ${link.url}`, { kind: 'bad', title: 'The link could not be copied.', timeout: 15000, action: save });
+    app.toaster.show(link.url.length > 200 ? `This browser does not let the page copy. To pass this world on, ${file}.` : `This browser does not let the page copy. The link is ${link.url}`, { kind: 'bad', title: 'The link could not be copied.', timeout: 15000, action: save });
     return;
   }
   if (link.short) {
-    const why = link.short === 'too-long' ? 'You did more in this world than fits into a link.' : 'This run is so long that its first changes are no longer on record.';
-    app.toaster.show(`${why} The link starts the same world without your changes. To pass on the whole run, ${file}.`, { kind: 'bad', title: 'Link copied, without your changes.', timeout: 12000, action: save });
+    const why = link.short === 'too-long' ? 'You did more in this world than fits into a link.' : 'You did so much in this world that your first changes are no longer on record.';
+    app.toaster.show(`${why} The link starts the same world without your changes. To pass on the world as it is now, ${file}.`, { kind: 'bad', title: 'Link copied, without your changes.', timeout: 12000, action: save });
     return;
   }
   const older = olderRules(app.sim.state);

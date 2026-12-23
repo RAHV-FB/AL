@@ -128,7 +128,7 @@ export function createTribePage(root: HTMLElement, o: TribePageOptions): TribePa
     shown = tribesToShow([...now.keys()], Infinity, undefined, inUse(living) ? shown.filter((id) => sim.getTribe(id)) : undefined);
     const old = sim.state.tribes.filter((t) => t.extinctTick !== -1).sort((a, b) => b.extinctTick - a.extinctTick || b.id - a.id);
     const past = (t: Tribe) => item(sim, t, `Day ${dayOfTick(sim, t.foundedTick)} to day ${dayOfTick(sim, t.extinctTick)}, ${plural(t.peakMembers, 'member')} at most. ${endText(sim, t)}`.trim());
-    setText(indexNote, now.size || old.length ? 'Choose a tribe to read about it.' : sim.config.tribesEnabled ? 'There are no tribes yet.' : 'Tribes are turned off in this run.');
+    setText(indexNote, now.size || old.length ? 'Choose a tribe to read about it.' : sim.config.tribesEnabled ? 'There are no tribes yet.' : 'Tribes are turned off in this world.');
     place(
       living,
       shown.map((id) => {

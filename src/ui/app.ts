@@ -39,6 +39,7 @@ import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope, nearDe
 import { againText, createTimePanel, momentWords, type TimePanel } from './timeline';
 import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept } from './keep';
 import { LivingPreview } from './preview';
+import { ownDeeds } from './sender';
 import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
 import { openedWords } from './loadnote';
 import { StepBudget } from './budget';
@@ -304,7 +305,7 @@ export class App {
   /** Map size (CSS px) at the last layout, to keep a whole-map view whole when it changes. */
   private viewSize = { w: 0, h: 0 };
   private keys = new Set<string>();
-  private flight: { fx: number; fy: number; tx: number; ty: number; t0: number } | null = null;
+  private flight: { fx: number; fy: number; tx: number; ty: number; t0: number; exact: boolean } | null = null;
   /** On the way from the whole island to the view a world opens with: `zoom` is what it was set to last. */
   private arrival: { from: View; to: View; t0: number; zoom: number } | null = null;
 
@@ -427,7 +428,7 @@ export class App {
     view.insets = { top: 0, right: ZOOM_COL, bottom: 0, left: 0 };
     this.view = view as unknown as ViewOptions;
     applyConnections(this.view, view.showConnections !== false);
-    this.startView = { ...this.view, overlay: 'none', selectedId: -1, hoverId: -1, brush: null, showMinimap: false, showLegend: false, insets: { top: 0, right: 0, bottom: 0, left: 0 } };
+    this.startView = { ...this.view, overlay: 'none', selectedId: -1, hoverId: -1, brush: null, showMinimap: false, showLegend: false, quiet: true, insets: { top: 0, right: 0, bottom: 0, left: 0 } };
     this.supportsMinimap = detectMinimap(this.renderer);
 
     this.painter = new Painter((x, y, stroke) => {
@@ -651,7 +652,7 @@ export class App {
     const said: string[] = [];
     if (hash.run && !SCENARIOS.some((s) => s.id === hash.run)) said.push(`This version has no experiment ${quoteShort(hash.run)}, so ${sc.name} was opened instead.`);
     if (badHashSeed(hash)) said.push(`${quoteShort(hash.seedText ?? '')} is not a seed (${SEED_RULE.replace(/^A seed is /, 'it must be ').replace(/\.$/, '')}), so the experiment's own seed ${this.sim.config.seed} was used.`);
-    if (said.length && hash.log !== null) said.push('The changes in the link belong to that run, so they were left out.');
+    if (said.length && hash.log !== null) said.push('The changes in the link belong to that world, so they were left out.');
     if (said.length) this.toaster.show(said.join(' '), { kind: 'bad', title: 'Part of the link was not understood.', timeout: 12000 });
   }
 
@@ -661,11 +662,11 @@ export class App {
     if (!hash.run) return; // no experiment named (#run alone only matters when the page opens)
     const sc = SCENARIOS.find((s) => s.id === hash.run);
     if (!sc) {
-      this.toaster.show(`This version has no experiment ${quoteShort(hash.run)}. Your current run goes on.`, { kind: 'bad', title: 'The link was not understood.', timeout: 9000 });
+      this.toaster.show(`This version has no experiment ${quoteShort(hash.run)}. Your current world goes on.`, { kind: 'bad', title: 'The link was not understood.', timeout: 9000 });
       return;
     }
     if (badHashSeed(hash)) {
-      this.toaster.show(`${quoteShort(hash.seedText ?? '')} is not a seed. ${SEED_RULE} Your current run goes on.`, { kind: 'bad', title: 'The link was not understood.', timeout: 9000 });
+      this.toaster.show(`${quoteShort(hash.seedText ?? '')} is not a seed. ${SEED_RULE} Your current world goes on.`, { kind: 'bad', title: 'The link was not understood.', timeout: 9000 });
       return;
     }
     const seed = hash.seed ?? defaultSeedOf(sc);
@@ -686,7 +687,7 @@ export class App {
     try {
       recipe = await readRecipe(packed, sc);
     } catch (err) {
-      this.toaster.show(`${errMsg(err)} ${opening ? `${sc.name} starts without them.` : 'Your current run goes on.'}`, { kind: 'bad', title: 'The link was not understood.', timeout: 12000 });
+      this.toaster.show(`${errMsg(err)} ${opening ? `${sc.name} starts without them.` : 'Your current world goes on.'}`, { kind: 'bad', title: 'The link was not understood.', timeout: 12000 });
       if (opening) this.beginLinked(wishes);
       return;
     }
@@ -778,10 +779,10 @@ export class App {
     if (!this.hasRun || (this.sim.tick === 0 && !touched(this.sim.state)) || (await this.keepNow())) return true;
     const choice = await askConfirm({
       title: question,
-      message: `This replaces your current run (${this.scenario.name}, day ${fmtInt(Math.floor(this.sim.state.env.day) + 1)}). Anything you have not saved is lost.`,
+      message: `This replaces your current world (${this.scenario.name}, day ${fmtInt(Math.floor(this.sim.state.env.day) + 1)}). Anything you have not saved is lost.`,
       ok: okLabel,
       alt: 'Save mine first',
-      cancel: 'Keep my run',
+      cancel: 'Keep my world',
     });
     if (choice === 'cancel') return false;
     if (choice !== 'alt') return true;
@@ -794,7 +795,7 @@ export class App {
 
   /** `words`, and where to find the run that was saved first. */
   private withSaved(words: string): string {
-    const also = this.savedFirst ? 'The run you had before is in your Downloads folder.' : '';
+    const also = this.savedFirst ? 'The world you had before is in your Downloads folder.' : '';
     this.savedFirst = false;
     return [words, also].filter(Boolean).join(' ');
   }
@@ -842,7 +843,7 @@ export class App {
       el.speedMenu,
     );
     el.undo = h('button', { type: 'button', class: 'btn icon ghost undo-btn', 'aria-label': 'Undo', tip: 'Undo what you did last (Ctrl+Z)', disabled: true, onclick: () => this.undo() }, icon('undo', 17));
-    el.backBtn = h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Go back in time', 'aria-expanded': 'false', tip: 'Go back in time: to any moment of this run, or to before something you did', onclick: () => this.toggleBackMenu() }, icon('history', 17));
+    el.backBtn = h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Go back in time', 'aria-expanded': 'false', tip: 'Go back in time: to any moment of this world, or to before something you did', onclick: () => this.toggleBackMenu() }, icon('history', 17));
     this.timePanel = createTimePanel(this);
     el.backMenu = this.timePanel.el;
     closeOnLeave(el.backMenu, () => this.toggleBackMenu(false));
@@ -1262,7 +1263,7 @@ export class App {
     if (!this.startScenario(this.scenario, { seed, replay: log, quiet: true })) return;
     const action = this.backToLeftRun();
     if (incomplete) {
-      this.toaster.show('You did more than the app can remember, so your first actions are missing and this replay will differ from your run.', { kind: 'bad', title: 'Replay is incomplete.', timeout: 9000, action, also: this.storyOfLeftRun() });
+      this.toaster.show('You did more than the app can remember, so your first actions are missing and this replay will differ from your world.', { kind: 'bad', title: 'Replay is incomplete.', timeout: 9000, action, also: this.storyOfLeftRun() });
       return;
     }
     const n = countActions(log);
@@ -1403,7 +1404,7 @@ export class App {
     let msg = why === 'newer-version' ? 'Open it with the version that made it, or get the newest version of the app first.' : errMsg(err).replace(/^Cannot load: /, '');
     msg = msg.charAt(0).toUpperCase() + msg.slice(1);
     console.info('Rejected save file:', errMsg(err));
-    this.toaster.show(this.hasRun ? `${msg} Your current run was not changed.` : msg, { kind: 'error', title, timeout: 10000 });
+    this.toaster.show(this.hasRun ? `${msg} Your current world was not changed.` : msg, { kind: 'error', title, timeout: 10000 });
   }
 
   private async loadFileNow(file: File): Promise<void> {
@@ -1429,7 +1430,7 @@ export class App {
     }
     const savedDay = Math.floor(sim.state.env.day) + 1;
     if (!(await this.confirmReplace(`Load ${file.name} (day ${fmtInt(savedDay)}, ${plural(sim.state.agents.length, 'creature')})?`, 'Load it'))) {
-      this.confirm('Nothing was loaded. Your run goes on.');
+      this.confirm('Nothing was loaded. Your world goes on.');
       return;
     }
     this.showLoaded(sim);
@@ -1467,7 +1468,7 @@ export class App {
     const p = this.history.undoPoint;
     if (this.startOpen) return;
     if (!p) {
-      this.confirm('Nothing to undo: you have not changed this world yet.', { timeout: 2600 });
+      this.confirm(ownDeeds(this.sim) ? 'The moment before your last change is no longer kept, so it cannot be undone.' : 'Nothing to undo: you have not changed this world yet.', { timeout: 4000 });
       return;
     }
     const left = this.sim;
@@ -1615,7 +1616,7 @@ export class App {
 
   /** An earlier moment of a run is on screen (again): the "Paused" label says so, and what is possible now. */
   private sayAgain(end: RestorePoint, mark: ChartMark | null = null): void {
-    this.stopped = { text: againText(this.sim, end, mark, true), go: { label: 'Back to my run', run: () => this.goBackTo(end.id) } };
+    this.stopped = { text: againText(this.sim, end, mark, true), go: { label: 'Back to my world', run: () => this.goBackTo(end.id) } };
     this.updateTransport();
   }
 
@@ -1710,7 +1711,7 @@ export class App {
   private updateUndo(): void {
     const p = this.history.undoPoint;
     this.offerTwin();
-    const label = p ? `Undo: ${inSentence(p.label)} (Ctrl+Z)` : 'Nothing to undo yet';
+    const label = p ? `Undo: ${inSentence(p.label)} (Ctrl+Z)` : ownDeeds(this.sim) ? 'Nothing left to undo' : 'Nothing to undo yet';
     if (this.text.undo === label) return;
     this.text.undo = label;
     const b = this.el.undo as HTMLButtonElement;
@@ -1769,10 +1770,10 @@ export class App {
     return this.keeping;
   }
 
-  /** A "Back to my run" button for the notice about a world that just replaced it (none: there was no run worth keeping). */
+  /** A "Back to my world" button for the notice about a world that just replaced it (none: there was no run worth keeping). */
   private backToLeftRun(): ToastOpts['action'] {
     const left = this.leftRun;
-    return left ? { label: 'Back to my run', run: () => void this.continueKept(left.id, left.world) } : undefined;
+    return left ? { label: 'Back to my world', run: () => void this.continueKept(left.id, left.world) } : undefined;
   }
 
   /** The other button of that notice: read what happened in the run that was left. */
@@ -2370,7 +2371,7 @@ export class App {
     this.simError = true;
     this.running = false;
     this.updateTransport();
-    this.toaster.show(`${sentence(errMsg(err))} The run is paused: press play to try again, or restart.`, { kind: 'error', title: 'Something went wrong in this world.', timeout: 12000 });
+    this.toaster.show(`${sentence(errMsg(err))} The world is paused: press play to try again, or restart.`, { kind: 'error', title: 'Something went wrong in this world.', timeout: 12000 });
   }
 
   // ============================================================== selection & camera
@@ -2540,10 +2541,10 @@ export class App {
     cam.zoomAt(cam.viewW / 2, cam.viewH / 2, factor);
   }
 
-  /** Smoothly move the camera centre to a world point. */
-  flyTo(x: number, y: number, zoomIn = true): void {
+  /** Smoothly bring a world point into the middle of the map; near the edge of the world only as far as the map goes, unless `exact`. */
+  flyTo(x: number, y: number, zoomIn = true, exact = false): void {
     this.stopFollow();
-    this.flight = { fx: this.camera.x, fy: this.camera.y, tx: x, ty: y, t0: this.reduceMotion ? -Infinity : performance.now() };
+    this.flight = { fx: this.camera.x, fy: this.camera.y, tx: x, ty: y, t0: this.reduceMotion ? -Infinity : performance.now(), exact };
     if (zoomIn && this.camera.zoom < 1.2) this.camera.setZoom(1.6);
   }
 
@@ -2895,7 +2896,7 @@ export class App {
     if (whole && !this.startOpen && (nw !== ow || nh !== oh)) {
       const newFit = Math.min(nw / sim.worldW, nh / sim.worldH);
       cam.setZoom((cam.targetZoom * newFit) / oldFit, false);
-    }
+    } else if (!this.startOpen && cam.targetZoom < cam.minZoom) cam.setZoom(cam.minZoom, false); // the window has grown past the view
     this.placeToolPanel();
   }
 
@@ -3576,7 +3577,7 @@ export class App {
     // with a brush in hand, N aims it: the creature comes to the middle of the map, under the circle
     const aims = this.keyAim && this.tool.brush;
     if (aims) this.toolPanel.fold(true); // as with the arrow keys: nothing may cover the circle
-    if (aims || s.x < ins.left + m || s.y < ins.top + m || s.x > cam.viewW - ins.right - m || s.y > cam.viewH - ins.bottom - m) this.flyTo(a.x, a.y, false);
+    if (aims || s.x < ins.left + m || s.y < ins.top + m || s.x > cam.viewW - ins.right - m || s.y > cam.viewH - ins.bottom - m) this.flyTo(a.x, a.y, false, true);
     // what the keys do with it is said once: whoever goes on from creature to creature knows it
     const keys = this.tool.id === 'bless' ? 'Enter feeds and heals it, Shift and Enter kills it.' : 'Press Enter to open it, F to follow, N for the next creature.';
     const next = aims ? 'The circle is on it.' : this.hinted.has(keys) ? '' : keys;
@@ -3957,8 +3958,9 @@ export class App {
       // (a frame's own time can lie before the click that started the flight: it must not set off backwards)
       const t = Math.max(0, Math.min(1, (now - f.t0) / 420));
       const e = 1 - Math.pow(1 - t, 3);
-      cam.x = f.fx + (f.tx - f.fx) * e;
-      cam.y = f.fy + (f.ty - f.fy) * e;
+      const to = f.exact ? { x: f.tx, y: f.ty } : cam.near(f.tx, f.ty);
+      cam.x = f.fx + (to.x - f.fx) * e;
+      cam.y = f.fy + (to.y - f.fy) * e;
       if (t >= 1) this.flight = null;
     }
     if (this.followId !== -1 && !this.startOpen) {
@@ -4305,11 +4307,14 @@ export class App {
     // short words on its buttons where the full ones do not fit; on a low map with some width (a phone on its side)
     // the buttons stand beside the sentence, not under it
     const flat = vh < 360 && hintW >= 420;
-    // a map too small for it (a phone with the side panel open) goes without: it would cover whom it talks about
-    this.el.hint.classList.toggle('squeezed', hintW < 220 || (vh < 360 && !flat) || waits);
-    this.el.hint.classList.toggle('flat', flat);
-    this.el.hint.classList.toggle('narrow', flat || hintW < 500);
-    this.el.hint.classList.toggle('stack', flat || (hintW < 500 && (hintW < 370 || isCoarsePointer())));
+    // with the side panel open on a phone or a tablet one line is left of it; a map too small for it goes without: it
+    // would cover whom it talks about
+    const fold = mediaMatches(COMPACT_QUERY) && !this.root.classList.contains('no-side');
+    this.el.hint.classList.toggle('fold', fold);
+    this.el.hint.classList.toggle('squeezed', hintW < 220 || (!fold && ((vh < 360 && !flat) || waits)));
+    this.el.hint.classList.toggle('flat', !fold && flat);
+    this.el.hint.classList.toggle('narrow', !fold && (flat || hintW < 500));
+    this.el.hint.classList.toggle('stack', !fold && (flat || (hintW < 500 && (hintW < 370 || isCoarsePointer()))));
     const high = this.el.hint.offsetHeight; // in the form it has now
     this.hintArea = { x0: left, x1: high > 0 ? left + this.el.hint.offsetWidth : 0, y: vh - bottom - high };
     // (it does not come down again with a shorter sentence: that would be a constant up and down)

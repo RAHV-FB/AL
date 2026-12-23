@@ -111,19 +111,19 @@ export function runCsv(sim: Simulation, link: Pick<RunLink, 'url' | 'short'> | n
   const start: SimConfig = { ...ownSettings(sim), ...sim.state.startConfig };
   const keys = (Object.keys(DEFAULT_CONFIG) as (keyof SimConfig)[]).filter((k): k is Setting => k !== 'seed');
   const rows: unknown[][] = [
-    ['run', ...none, 'experiment', experimentName(sim), '', '', '', sim.state.scenarioId],
-    ['run', ...none, 'seed', sim.config.seed, '', '', '', sim.config.seed],
-    ['run', ...when(sim.tick), 'this file was saved', '', '', '', '', ''],
+    ['world', ...none, 'experiment', experimentName(sim), '', '', '', sim.state.scenarioId],
+    ['world', ...none, 'seed', sim.config.seed, '', '', '', sim.config.seed],
+    ['world', ...when(sim.tick), 'this file was saved', '', '', '', '', ''],
   ];
-  if (link) rows.push(['run', ...none, 'link that starts it', link.url, '', '', '', '']);
+  if (link) rows.push(['world', ...none, 'link that starts it', link.url, '', '', '', '']);
   const gone = sim.state.interventionLogDropped ?? 0;
   const notes: string[] = [];
-  if (link?.short) notes.push(`This link starts the run without your actions.${link.short === 'too-long' ? ' They do not fit into a link.' : ''}${gone ? '' : ' The rows below hold all of them.'}`);
-  if (gone) notes.push(`The ${gone === 1 ? 'oldest entry' : `${gone} oldest entries`} of what you did ${gone === 1 ? 'is' : 'are'} no longer on record, so this run cannot be made again from this file.`);
+  if (link?.short) notes.push(`This link starts the world without your actions.${link.short === 'too-long' ? ' They do not fit into a link.' : ''}${gone ? '' : ' The rows below hold all of them.'}`);
+  if (gone) notes.push(`The ${gone === 1 ? 'oldest entry' : `${gone} oldest entries`} of what you did ${gone === 1 ? 'is' : 'are'} no longer on record, so this world cannot be made again from this file.`);
   const all = changesOf(sim);
   const done = sim.state.interventionLog.length;
-  if (all.length > done) notes.push('This run repeats an earlier one. What happened there after the moment this file was saved is still to come: the rows say so, and a link holds it as well.');
-  for (const note of notes) rows.push(['run', ...none, 'note', note, '', '', '', '']);
+  if (all.length > done) notes.push('This world repeats an earlier one. What happened there after the moment this file was saved is still to come: the rows say so, and a link holds it as well.');
+  for (const note of notes) rows.push(['world', ...none, 'note', note, '', '', '', '']);
   for (const k of keys) {
     const v = start[k];
     rows.push(['setting at the start', ...when(0), nameOf(k), typeof v === 'boolean' ? valueText(v) : v, '', '', '', JSON.stringify({ [k]: v })]);

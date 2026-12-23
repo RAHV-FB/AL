@@ -187,11 +187,11 @@ export function whenYouDid(log: readonly InterventionRecord[], dayOf: (tick: num
 export function verdict(c: Comparison, what: string): string {
   const d = c.with.population - c.without.population;
   const run = !what; // the other world is the user's own run, before it was branched
-  if (!c.with.population && c.without.population) return run ? `Nobody is left here. In your run as it was, ${plural(c.without.population, 'creature')} ${c.without.population === 1 ? 'is' : 'are'} alive at this moment.` : `Nobody is left here. Without ${what}, ${plural(c.without.population, 'creature')} would be alive.`;
-  if (c.with.population && !c.without.population) return `${run ? 'In your run as it was, nobody is left at this moment' : `Without ${what}, nobody would be left`}. Here ${plural(c.with.population, 'creature')} ${c.with.population === 1 ? 'is' : 'are'} alive.`;
+  if (!c.with.population && c.without.population) return run ? `Nobody is left here. In your world as it was, ${plural(c.without.population, 'creature')} ${c.without.population === 1 ? 'is' : 'are'} alive at this moment.` : `Nobody is left here. Without ${what}, ${plural(c.without.population, 'creature')} would be alive.`;
+  if (c.with.population && !c.without.population) return `${run ? 'In your world as it was, nobody is left at this moment' : `Without ${what}, nobody would be left`}. Here ${plural(c.with.population, 'creature')} ${c.with.population === 1 ? 'is' : 'are'} alive.`;
   // a handful of creatures either way is chance, not an effect
   const small = Math.max(3, Math.round(0.03 * Math.max(c.with.population, c.without.population)));
-  const other = run ? 'in your run as it was' : `would without ${what}`;
+  const other = run ? 'in your world as it was' : `would without ${what}`;
   if (Math.abs(d) <= small) return `About as many creatures live here as ${other}.`;
   return `${fmtInt(Math.abs(d))} ${d < 0 ? 'fewer' : 'more'} creatures live here than ${other}.`;
 }

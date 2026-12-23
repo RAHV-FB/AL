@@ -3,6 +3,7 @@
  * the glide after a flick, and the mouse wording rewritten for fingers.
  */
 import { describe, expect, it } from 'vitest';
+import { Camera } from '../src/render/camera';
 import { pinchStep } from '../src/ui/pinch';
 import { clipToMap, Glide, isSecondTap, isTapBeside, TapGuard, wheelZoom } from '../src/ui/gesture';
 import { forPointer, mediaMatches, touchWording } from '../src/ui/dom';
@@ -178,5 +179,75 @@ describe('touch wording', () => {
   it('is a no-op without a window (tests, node)', () => {
     expect(mediaMatches('(pointer: coarse)')).toBe(false);
     expect(forPointer('Click here')).toBe('Click here');
+  });
+});
+
+describe('how far the map goes', () => {
+  const camera = (viewW: number, viewH: number): Camera => {
+    const c = new Camera();
+    c.viewW = viewW;
+    c.viewH = viewH;
+    c.setWorld(1600, 1000);
+    return c;
+  };
+
+  it('zooming out ends when the whole world fits, with a small margin', () => {
+    for (const [w, h] of [[390, 664], [844, 390], [1366, 768]]) {
+      const c = camera(w, h);
+      c.setZoom(0.001, false);
+      const part = Math.max((1600 * c.zoom) / w, (1000 * c.zoom) / h);
+      expect(part).toBeCloseTo(0.9, 5);
+      c.fit(1600, 1000);
+      expect(c.zoom).toBeGreaterThan(c.minZoom); // the button for the whole map never asks for less
+    }
+  });
+
+  it('zooming out from a corner ends with the whole world in view, and gets there without a jump', () => {
+    for (const [w, h] of [[390, 664], [844, 390], [1366, 768]]) {
+      const c = camera(w, h);
+      c.setZoom(3, false);
+      c.centerOn(20, 980);
+      let jump = 0;
+      while (c.zoom > c.minZoom) {
+        const was = { x: c.x, y: c.y };
+        c.zoomAt(w * 0.2, h * 0.9, 0.97, false);
+        jump = Math.max(jump, Math.hypot(c.x - was.x, c.y - was.y) * c.zoom);
+      }
+      const a = c.worldToScreen(0, 0);
+      const b = c.worldToScreen(1600, 1000);
+      expect(Math.min(a.x, a.y, w - b.x, h - b.y)).toBeGreaterThan(0);
+      expect(jump).toBeLessThan(0.1 * Math.max(w, h));
+    }
+  });
+
+  it('zooming out far from that leaves the point under the fingers where it is', () => {
+    const c = camera(1366, 768);
+    c.setZoom(4, false);
+    c.centerOn(100, 100);
+    const p = c.screenToWorld(300, 200);
+    c.zoomAt(300, 200, 0.5, false);
+    const q = c.screenToWorld(300, 200);
+    expect(Math.hypot(q.x - p.x, q.y - p.y)).toBeLessThan(1e-6);
+  });
+
+  it('a place at the edge is shown with the world still filling the view', () => {
+    const c = camera(400, 600);
+    c.setZoom(2, false);
+    const middle = c.near(800, 500);
+    expect(middle).toEqual({ x: 800, y: 500 });
+    for (const [x, y] of [[0, 0], [1600, 1000], [10, 990]]) {
+      Object.assign(c, c.near(x, y));
+      const a = c.worldToScreen(0, 0);
+      const b = c.worldToScreen(1600, 1000);
+      const p = c.worldToScreen(x, y);
+      expect(Math.max(a.x, a.y, 400 - b.x, 600 - b.y)).toBeLessThanOrEqual(56.001); // px of nothing beside the world
+      expect(Math.min(p.x, p.y, 400 - p.x, 600 - p.y)).toBeGreaterThanOrEqual(55.999); // and the place is well inside
+    }
+  });
+
+  it('a world that fits stands in the middle', () => {
+    const c = camera(1366, 768);
+    c.setZoom(0.5, false);
+    expect(c.near(0, 0)).toEqual({ x: 800, y: 500 });
   });
 });

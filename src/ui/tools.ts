@@ -89,7 +89,7 @@ export const DEFAULT_SETTINGS: ToolSettings = {
   foodAmount: 6,
   fertilizeAmount: 0.3,
   terrain: TERRAIN.Wall,
-  disaster: 'drought',
+  disaster: 'meteor', // until another kind has been used: the one most people look for
   intensity: 0.7,
   durationDays: 2,
 };

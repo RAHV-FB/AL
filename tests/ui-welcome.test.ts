@@ -149,6 +149,20 @@ describe('help someone', () => {
     expect(needText(sim, n)).toBe(''); // it needs nothing now: the box looks for somebody else
   });
 
+  it('never picks somebody worn out by age, and claims nothing about the others that is not true', () => {
+    const [old, a] = all(sim);
+    old.age = 0.9 * old.traits.longevity;
+    old.health = 0.02 * old.traits.maxHealth;
+    old.food = 0.05 * old.traits.maxFood;
+    const n = pickNeedy(sim)!;
+    expect(n.id).not.toBe(old.id);
+    expect(needText(sim, n)).not.toMatch(/Nobody is ill|hungriest of all/);
+    starve(a);
+    expect(pickNeedy(sim)).toEqual({ id: a.id, need: 'hungry' });
+    for (const o of all(sim)) o.age = 0.9 * o.traits.longevity;
+    expect(pickNeedy(sim)).toBeNull();
+  });
+
   it('puts illness and wounds in words, and does not promise a cure', () => {
     const a = all(sim)[5];
     a.infection = 50;
@@ -232,6 +246,16 @@ describe('drop a meteor', () => {
       expect(said).toContain(`killed ${dead.length} `);
       expect(said).toContain(`hurt ${hurt.length} more`);
     }
+  });
+
+  it("aims at the biggest crowd that is not the user's tribe", () => {
+    const mine = all(sim).find((a) => a.id === all(sim)[0].id)!.tribeId;
+    const c = pickCrowd(sim, 75, mine)!;
+    const inside = (own: boolean): number => all(sim).filter((a) => (a.tribeId === mine) === own && Math.hypot(a.x - c.x, a.y - c.y) <= 75).length;
+    expect(inside(false)).toBeGreaterThan(5);
+    expect(inside(true)).toBe(0);
+    for (const a of all(sim)) a.tribeId = mine;
+    expect(pickCrowd(sim, 75, mine)).toEqual(pickCrowd(sim, 75)); // nobody else is there
   });
 
   it('speaks of a crowd only while there is one', () => {

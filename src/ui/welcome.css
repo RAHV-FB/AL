@@ -92,6 +92,30 @@
 .hint-box.flat .wl-steps { grid-template-columns: repeat(4, 46px); }
 .hint-box.flat .wl-x { top: calc(50% - 22px); }
 
+/* the side panel is open on a small screen: one line is left of it, and that line brings it back */
+.wl-line, .hint-box.fold > .wl-say, .hint-box.fold > .wl-act, .hint-box.fold > .wl-steps { display: none; }
+.hint-box.fold { grid-template: 'line x' auto / minmax(0, 1fr) auto; align-items: center; gap: 0; width: auto; padding: 0; }
+.hint-box.fold .wl-x { position: static; }
+.hint-box.fold > .wl-line {
+  grid-area: line;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: max(36px, 2.25rem);
+  padding: 0 4px 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wl-line:focus-visible { outline: 2px solid var(--ochre); outline-offset: -2px; }
+.wl-count { color: var(--muted); }
+@media (pointer: coarse) { .hint-box.fold > .wl-line { height: max(44px, 2.75rem); } }
+
 /* its line in Help reads like the text around it, underlined; the finger's room reaches over the lines above and below */
 .help-list .help-four { font-size: inherit; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 @media (pointer: coarse) {

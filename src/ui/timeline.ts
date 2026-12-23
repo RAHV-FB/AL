@@ -83,14 +83,14 @@ export function spacedOut(labels: readonly { left: number; right: number; rank: 
 
 /**
  * What is possible at an earlier moment of the run that ends at `end`. `mark`: the event that is about to happen.
- * `button`: a button that says "Back to my run" follows right after the words.
+ * `button`: a button that says "Back to my world" follows right after the words.
  */
 export function againText(sim: Simulation, end: RestorePoint, mark: ChartMark | null = null, button = false): string {
   const at = momentWords(sim, sim.tick);
   const last = momentWords(sim, end.tick);
   const [day, clock] = at.split(', ');
   const back = last.startsWith(`${day},`) ? last : last.split(',')[0];
-  return `You are on ${day} again, ${mark ? justBefore(mark.text, 120) : clock}. What you do now starts a new branch${button ? '' : `; Back to my run returns to ${back}`}.`;
+  return `You are on ${day} again, ${mark ? justBefore(mark.text, 120) : clock}. What you do now starts a new branch${button ? '' : `; Back to my world returns to ${back}`}.`;
 }
 
 /**
@@ -146,7 +146,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
   land.append(ahead, past);
   const kept = h('div', { class: 'tl-kept', 'aria-hidden': 'true' });
   const here = h('div', { class: 'tl-here', 'aria-hidden': 'true' });
-  const range = h('input', { type: 'range', class: 'tl-range', step: 1, 'aria-label': 'Moment of this run' });
+  const range = h('input', { type: 'range', class: 'tl-range', step: 1, 'aria-label': 'Moment of this world' });
   const shapes = h('div', { class: 'tl-marks' });
   const axis = h('div', { class: 'tl-axis', 'aria-hidden': 'true' });
   const line = h('div', { class: 'tl-line' }, shapes, h('div', { class: 'tl-box' }, h('div', { class: 'tl-in' }, land, kept, here), range), axis);
@@ -414,8 +414,8 @@ export function createTimePanel(host: TimeHost): TimePanel {
     listed = id;
     fill(
       runs,
-      left.length ? h('div', { class: 'menu-title' }, left.length > 1 ? 'Runs you left' : 'The run you left') : null,
-      ...left.map((p, i) => row(p, i ? 'Back to another run' : 'Back to my run', `${momentWords(sim, p.tick)}, ${plural(p.population, 'creature')}`, 'back-left')),
+      left.length ? h('div', { class: 'menu-title' }, left.length > 1 ? 'Worlds you left' : 'The world you left') : null,
+      ...left.map((p, i) => row(p, i ? 'Back to another world' : 'Back to my world', `${momentWords(sim, p.tick)}, ${plural(p.population, 'creature')}`, 'back-left')),
     );
     undo.el.style.display = acts.length ? '' : 'none';
     fill(
@@ -425,7 +425,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
     );
     const end = history.end;
     again.style.display = end ? '' : 'none';
-    if (end) fill(again, h('div', null, h('p', null, againText(sim, end)), h('p', { class: 'back-note' }, `Until you do something, everything happens as it did${repeats(sim, end) ? ', also what you did later' : ''}.`)), h('button', { type: 'button', class: 'btn', onclick: () => host.goBackTo(end.id) }, icon('undo', 15), 'Back to my run'));
+    if (end) fill(again, h('div', null, h('p', null, againText(sim, end)), h('p', { class: 'back-note' }, `Until you do something, everything happens as it did${repeats(sim, end) ? ', also what you did later' : ''}.`)), h('button', { type: 'button', class: 'btn', onclick: () => host.goBackTo(end.id) }, icon('undo', 15), 'Back to my world'));
   };
 
   const paintStop = () => {

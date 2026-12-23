@@ -15,3 +15,9 @@ export function markSent(sim: Simulation, ticks: ReadonlySet<number>): void {
 export function whoDid(sim: Simulation, ev: Pick<SimEvent, 'tick'>, text: string): string {
   return /^You (?!have\b)/.test(text) && sent.get(sim)?.has(ev.tick) ? `The sender ${text.slice(4)}` : text;
 }
+
+/** Did whoever watches this world do something in it (and not only the maker of its link)? */
+export function ownDeeds(sim: Simulation): boolean {
+  const { interventionLog, interventionLogDropped } = sim.state;
+  return Boolean(interventionLogDropped) || interventionLog.some((r) => !sent.get(sim)?.has(r.tick));
+}

@@ -149,7 +149,7 @@ describe('replay & recorded interventions', () => {
     sim.step();
     expect(sim.state.interventionLog).toHaveLength(LIMITS.interventionLog);
     expect(sim.state.interventionLogDropped).toBe(3);
-    expect(sim.state.events.filter((e) => e.message.includes('a replay of this run is no longer exact'))).toHaveLength(1);
+    expect(sim.state.events.filter((e) => e.message.includes('a replay of this world is no longer exact'))).toHaveLength(1);
     const st = deserializeState(serializeSim(sim));
     expect(st.interventionLogDropped).toBe(3);
     expect(st.interventionLog).toEqual(sim.state.interventionLog);

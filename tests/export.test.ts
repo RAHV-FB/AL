@@ -173,7 +173,7 @@ describe('what the files say about births, deaths, changes and an empty world', 
     const get = (r: string[], name: string) => r[header.indexOf(name)];
     const of = (...kinds: string[]) => body.filter((r) => kinds.includes(get(r, 'row')));
     const exact = (r: string[]) => JSON.parse(get(r, 'exact'));
-    const run = Object.fromEntries(of('run').map((r) => [get(r, 'name'), r]));
+    const run = Object.fromEntries(of('world').map((r) => [get(r, 'name'), r]));
     expect(get(run['link that starts it'], 'value')).toBe('https://example.org/#run=eden');
     const again = Simulation.create({
       scenario: getScenario(get(run.experiment, 'exact')),
@@ -191,11 +191,11 @@ describe('what the files say about births, deaths, changes and an empty world', 
   it('says truly why its link leaves out your actions, and when the rows do not hold them all either', () => {
     const notes = (s: Simulation, short: 'too-long' | 'incomplete' | null) => parseCsv(runCsv(s, { url: 'x', short })).filter((r) => r[5] === 'note').map((r) => r[6]).join(' ');
     expect(notes(sim, null)).toBe('');
-    expect(notes(sim, 'too-long')).toBe('This link starts the run without your actions. They do not fit into a link. The rows below hold all of them.');
+    expect(notes(sim, 'too-long')).toBe('This link starts the world without your actions. They do not fit into a link. The rows below hold all of them.');
     const long = make();
     long.run(35);
     long.state.interventionLogDropped = 3; // the log keeps the newest 5,000
-    expect(notes(long, 'incomplete')).toBe('This link starts the run without your actions. The 3 oldest entries of what you did are no longer on record, so this run cannot be made again from this file.');
+    expect(notes(long, 'incomplete')).toBe('This link starts the world without your actions. The 3 oldest entries of what you did are no longer on record, so this world cannot be made again from this file.');
   });
 
   it('lists what is still to come in a run that is repeated, as its link does', () => {

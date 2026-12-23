@@ -339,7 +339,7 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
     {
       label: 'Settings and actions (CSV)',
       short: 'Settings and actions CSV',
-      tip: 'Download what makes this run what it is: the experiment, the seed, every setting at the start, everything you did with its place and time, and a link that runs it again.',
+      tip: 'Download what makes this world what it is: the experiment, the seed, every setting at the start, everything you did with its place and time, and a link that starts it again.',
       run() {
         const sim = o.getSim();
         if (!sim) return;

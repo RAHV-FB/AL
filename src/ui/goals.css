@@ -6,7 +6,7 @@
 .st-goal .st-note { margin: 0; }
 .st-goal .st-goal-go { margin-top: 8px; }
 .st-goal .st-note b { font-weight: 600; color: var(--text); }
-.st-actions .st-goal-go { width: 100%; margin-top: 8px; }
+.st-actions .st-goal-go { width: 100%; min-height: max(36px, 2.25rem); margin-top: 8px; } /* as tall as Start */
 .st-goal[hidden], .st-goal-go[hidden], .gl-again[hidden], .gl-map[hidden], .al.start-open .gl-map { display: none; }
 
 /* on the map (the app sets where) */
