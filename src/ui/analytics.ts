@@ -569,8 +569,8 @@ export function nowSentences(sim: Simulation): NowSentence[] {
       /* informational only */
     }
     if (Number.isFinite(feed)) {
-      if (feed < 1) text += '; its regrowth could not feed a single creature right now';
-      else text += `; its regrowth could feed at most about ${fmtInt(roundAbout(feed))} creatures${pop > feed ? ', fewer than are alive now' : ''}`;
+      if (feed < 1) text += '. What grows back now could not feed a single creature';
+      else text += `. What grows back could feed about ${fmtInt(roundAbout(feed))} creatures at most${pop > feed ? ', fewer than are alive now' : ''}`;
     }
     add(2, 5, `${text}.`);
   }

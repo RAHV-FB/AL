@@ -172,7 +172,7 @@ describe('describeNow', () => {
     for (let i = 0; i < food.length; i++) food[i] *= 2;
     const lines = describeNow(sim);
     checkSentences(lines);
-    expect(lines.find((l) => /food/i.test(l))).toMatch(/^There is more food on the map than the land can hold, and the surplus is rotting away; its regrowth/);
+    expect(lines.find((l) => /food/i.test(l))).toMatch(/^There is more food on the map than the land can hold, and the surplus is rotting away\. What grows back/);
     expect(lines.join(' ')).not.toMatch(/\d{3}%/);
   });
 

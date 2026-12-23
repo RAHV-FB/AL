@@ -47,6 +47,8 @@
 .modal-note { margin: 12px 0 0; color: var(--muted); font-size: 0.78125rem; }
 
 @media (max-width: 43.75em) {
+  .help-words { grid-template-columns: 1fr; gap: 0; }
+  .help-words dd { margin-bottom: 8px; }
   .help-cols, .key-grid { grid-template-columns: minmax(0, 1fr); }
 }
 /* touch screens: text to read at arm's length */
