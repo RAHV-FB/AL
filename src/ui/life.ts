@@ -11,8 +11,8 @@ import { linkNames, type Line } from './namelinks';
 import { childrenOf, creatureStory, storyPerson, type CreatureStory, type StoryEntry, type StoryPerson } from './story';
 import { listOf } from './story-base';
 import { madeWith, scenarioName } from './story-data';
-import { mapPicture, PAPER, tallPicture } from './story-draw';
-import { bareAddress, closing, entry, heading, openerOn, openPaper, sentence, small, TYPE, type Doc, type Host } from './story-page';
+import { mapPicture, PAPER, tallPicture, type Sheet } from './story-draw';
+import { bareAddress, closing, entry, heading, openerOn, openPaper, sentence, small, TYPE, widthFor, type Doc, type Host } from './story-page';
 
 /** Who it is, in a few plain sentences. */
 export function lifeLead(st: CreatureStory): string {
@@ -90,10 +90,8 @@ export function openLife(app: Host, id: AgentId): void {
     ),
     text: async () => [title, '', lead, '', TITLES.days, ...st.entries.map((e, i) => `Day ${fmtInt(e.day)}: ${days[i].text}`), ...(st.complete ? [] : [GAP]), ...(family.length ? ['', TITLES.family, ...family.map(([who, names]) => `${who}: ${names}`)] : []), '', told.trimEnd(), link].join('\n'),
     picture: () => {
-      const W = 1240;
       const M = 72;
-      const map = portrait(W, 620);
-      return tallPicture(W, M, (p) => {
+      const write = (p: Sheet, map: HTMLCanvasElement | { height: number } | null): void => {
         p.y = 64;
         const y = p.y;
         p.text(scenarioName(sim), 30, { color: PAPER.soft });
@@ -101,7 +99,7 @@ export function openLife(app: Host, id: AgentId): void {
         p.text(clock, 30, { color: PAPER.soft, align: 'right', after: 14 });
         p.text([{ text: title, bold: true }], 74, { lead: 1.12, after: 22 });
         p.text(lead, 38, { lead: 1.4, after: 40 });
-        if (map) p.block(map.height, (ctx, at) => ctx.drawImage(map, 0, at), 30);
+        if (map) p.block(map.height, (ctx, at) => ctx.drawImage(map as HTMLCanvasElement, 0, at), 30);
         heading(p, TITLES.days);
         for (const [i, d] of days.entries()) entry(p, [...(d.day ? [{ text: `${d.day}. `, bold: true }] : []), { text: d.text, bold: d.you }], i && !d.day ? () => undefined : (ctx, x, at) => {
           ctx.fillStyle = PAPER.green;
@@ -113,7 +111,10 @@ export function openLife(app: Host, id: AgentId): void {
         if (family.length) heading(p, TITLES.family);
         for (const [who, names] of family) p.text([{ text: `${who}: `, color: PAPER.soft }, { text: names }], TYPE, { after: 16 });
         closing(p, told, link);
-      });
+      };
+      const W = widthFor(1240, M, (p) => write(p, a ? { height: Math.round(p.w * 0.36) } : null));
+      const map = portrait(W, W / 2);
+      return tallPicture(W, M, (p) => write(p, map));
     },
     next: null,
     layout: () => undefined,

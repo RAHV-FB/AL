@@ -5,7 +5,9 @@
 import { simFromClone } from '../sim/persistence';
 import { Simulation } from '../sim/simulation';
 import type { SimState, StatsSample } from '../sim/types';
+import type { TribeWho } from './compare';
 import { type LabJob, type LabPoint, pointCollector } from './lab-run';
+import { samplesNow } from './samples';
 
 export type TwinRequest = { kind: 'start'; state: SimState } | { kind: 'until'; tick: number };
 /** `points` comes with the last report of a run. */
@@ -19,7 +21,9 @@ export interface TwinReport {
   tick: number;
   /** Samples taken since the last report (the first one also carries those of the copied state). */
   samples: StatsSample[];
-  tribes: [number, string][];
+  /** The other world at this very tick, between two samples; it comes when that world has caught up. */
+  now?: StatsSample;
+  tribes: TribeWho[];
 }
 
 /**
@@ -41,10 +45,11 @@ function report(): void {
   if (!sim) return;
   const st = sim.state;
   const samples = st.stats.samples.filter((s) => s.tick > sentTick);
-  if (!samples.length && sentTick !== -1) return;
+  const there = sim.tick >= until;
+  if (!samples.length && sentTick !== -1 && !there) return;
   if (samples.length) sentTick = samples[samples.length - 1].tick;
   lastReport = performance.now();
-  ctx.postMessage({ tick: sim.tick, samples, tribes: st.tribes.map((t) => [t.id, t.name]) });
+  ctx.postMessage({ tick: sim.tick, samples, ...(there ? { now: samplesNow(sim).pop() } : {}), tribes: st.tribes.map(({ id, name, foundedTick, founderId }) => ({ id, name, foundedTick, founderId })) });
 }
 
 function work(): void {

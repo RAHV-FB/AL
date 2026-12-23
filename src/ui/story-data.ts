@@ -213,7 +213,9 @@ function yourActs(r: Reading): string[] {
     const text =
       rec.deathTick === -1
         ? `On ${day(tick)} you ${did}, who is still alive${since ? ` and has had ${since} since` : ''}.`
-        : `On ${day(tick)} you ${did}, who lived for another ${spanText(sim, span).replace(/^an? /, '')}${since ? `, had ${since} in that time` : ''} and ${rec.deathCause ? DIED[rec.deathCause] : 'died'} on ${day(rec.deathTick)}.`;
+        : spanText(sim, span).startsWith('less')
+          ? `On ${day(tick)} you ${did}, who ${rec.deathCause ? DIED[rec.deathCause] : 'died'} less than an hour later.`
+          : `On ${day(tick)} you ${did}, who lived for another ${spanText(sim, span).replace(/^an? /, '')}${since ? `, had ${since} in that time` : ''} and ${rec.deathCause ? DIED[rec.deathCause] : 'died'} on ${day(rec.deathTick)}.`;
     acts.push({ tick, weight: 24 + Math.min(14, 4 * kids), text });
   }
   if (healed.length > 3) {
@@ -711,7 +713,7 @@ export function linkNote(s: WorldStory, link: RunLink | null): string {
   const did = s.you.some((t) => !/^(You changed nothing|Your goal was to)\b/.test(t));
   const own = s.startedWith !== null;
   if (link && !link.short) {
-    const what = [...(own ? ['its settings'] : []), ...(link.changes ? [`your ${plural(link.changes, 'change')}`] : [])];
+    const what = [...(own ? ['its settings'] : []), ...(link.changes ? [link.changes === 1 ? 'your change' : `your ${fmtInt(link.changes)} changes`] : [])];
     return what.length ? `, with ${listOf(what)}` : '';
   }
   const without = [...(own ? ['its settings'] : []), ...(did ? ['what you did'] : [])];

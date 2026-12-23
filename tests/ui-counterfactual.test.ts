@@ -115,12 +115,12 @@ describe('worlds that did not happen', () => {
     return { mine, history };
   }
 
-  it('"without it" is the same world up to the latest action and goes on without exactly that one, and the table counts since then', async () => {
+  it('"without it" is the same world up to the moment something was done last and goes on without exactly what was done then, and the table counts since then', async () => {
     const { mine, history } = run();
-    const without = played(SEED, MINE.slice(0, 2));
+    const without = played(SEED, MINE.slice(0, 1)); // (one pause is one moment)
     const c = createTwinCard(fail);
     c.update(mine.sim);
-    c.offer(history.undoPoint, history.branchPoint);
+    c.offer(history.momentOf(history.undoPoint!, mine.sim), history.branchPoint, mine.sim);
     card(c).press('Compare with a world without it');
     await until(() => (thread.got.at(-1) as { tick: number } | undefined)?.tick === END);
     expect(samplesOf()).toEqual(rows(without.sim.state.stats.samples));
@@ -152,7 +152,7 @@ describe('worlds that did not happen', () => {
     here.to(END);
     const c = createTwinCard(fail);
     c.update(here.sim);
-    c.offer(history.undoPoint, history.branchPoint);
+    c.offer(history.momentOf(history.undoPoint!, here.sim), history.branchPoint, here.sim);
     card(c).press('Compare with my run as it was');
     await until(() => (thread.got.at(-1) as { tick: number } | undefined)?.tick === END);
     expect(samplesOf()).toEqual(rows(mine.sim.state.stats.samples));
