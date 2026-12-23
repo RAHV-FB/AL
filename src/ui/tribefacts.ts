@@ -88,13 +88,14 @@ function sorted(d: Deaths): { cause: DeathCause; n: number }[] {
 
 const sum = (list: { n: number }[]): number => list.reduce((s, c) => s + c.n, 0);
 
-/** Members in the latest sample at least `ago` ticks old, or null when the tribe was not there yet. */
-function membersBefore(sim: Simulation, t: Tribe, ago: number): number | null {
+/** Members in the latest sample at least `ago` ticks old, and when that was, or null when the tribe was not there yet. */
+function membersBefore(sim: Simulation, t: Tribe, ago: number): { n: number; tick: number } | null {
   const s = sim.state.stats.samples;
   let i = s.length - 1;
   while (i >= 0 && s[i].tick > sim.tick - ago) i--;
   if (i < 0 || s[i].tick < t.foundedTick) return null;
-  return s[i].tribePops.find((p) => p[0] === t.id)?.[1] ?? null;
+  const n = s[i].tribePops.find((p) => p[0] === t.id)?.[1];
+  return n === undefined ? null : { n, tick: s[i].tick };
 }
 
 const membersOf = (sim: Simulation, id: TribeId): Agent[] => sim.state.agents.filter((a) => a.alive && a.tribeId === id);
@@ -280,11 +281,16 @@ function sizeLines(sim: Simulation, t: Tribe, own: readonly Agent[]): Line[] {
     return out;
   }
   const n = own.length;
-  const then = membersBefore(sim, t, dl);
+  const before = membersBefore(sim, t, dl);
+  const then = before ? before.n : null;
   const most = Math.max(t.peakMembers, n);
   const change = then === null ? '' : n === then ? ', as many as a day ago' : `, ${fmt(Math.abs(n - then))} ${n > then ? 'more' : 'fewer'} than a day ago`;
   const peak = n < most ? ` At their largest they were ${fmt(most)}.` : then === null ? '' : ' They were never more.';
-  const out = [say`${count(n, 'member')}${change}.${peak}`];
+  // births and deaths cannot explain it when a new tribe took members along: say how many, and which tribe
+  const off = before && b ? b.splits.filter((s) => s.tick > before.tick) : [];
+  const which = off.length > 3 ? '' : say`, ${listed(off.map((s) => tribeName(sim, s.id, s.name)))}`;
+  const went = off.length ? say`${n < before!.n ? ':' : ', although'} ${fmt(sum(off))} left with ${off.length === 1 ? 'a new tribe' : `${off.length} new tribes`}${which}` : '';
+  const out = [say`${count(n, 'member')}${change}${went}.${peak}`];
   // births and deaths by calendar day, as the chart shows them
   if (b && b.flow.span === dl) {
     const i = Math.floor((sim.tick - b.flow.from) / b.flow.span);
