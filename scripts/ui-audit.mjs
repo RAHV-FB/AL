@@ -3257,6 +3257,86 @@ try {
       assert(!bad.length, `behind Settings: ${bad.join(', ')}`);
     });
 
+    await check('nothing stays switched off: after every way of closing Settings, a page, a menu or a question, the tabs answer the mouse', async () => {
+      const { ctx, p } = await openPage(1366, 768, 'let-go', '#run=eden&seed=12345');
+      const main = page;
+      page = p;
+      const button = (name) => page.getByRole('button', { name, exact: true });
+      const esc = () => page.keyboard.press('Escape');
+      const settings = () => button('Settings').click();
+      const x = () => button('Close settings').click();
+      const story = () => ev(() => window.app.openStory());
+      const away = () => page.locator('.story-x').click();
+      const size = async (width, height) => {
+        await page.setViewportSize({ width, height });
+        await frames(3);
+      };
+      const print = () => ev(() => ['beforeprint', 'afterprint'].forEach((t) => window.dispatchEvent(new Event(t))));
+      const drought = () => ev(() => window.app.enqueue({ kind: 'disaster', disaster: 'drought', x: 300, y: 300, radius: 60, intensity: 0.5, duration: 60 }));
+      const ways = [
+        ['Settings, closed with its own button', settings, settings],
+        ['Settings, closed with the x', settings, x],
+        ['Settings, closed with Escape', settings, esc],
+        ['Settings, closed by the key of a tab', settings, () => page.keyboard.press('v')],
+        ['Settings, closed by the start screen', settings, () => ev(() => window.app.openStart()), esc],
+        ['Settings, closed after a step back in time', drought, settings, () => page.keyboard.press('Control+z'), x],
+        ['Settings, closed after a new world came', settings, () => ev(() => window.app.startScenario(window.app.scenarios[1], { seed: 5, quiet: true })), x],
+        ['Settings, closed in a smaller window', settings, () => size(820, 700), x, () => size(1366, 768)],
+        ['Settings, closed in a larger window', () => size(820, 700), settings, () => size(1366, 768), esc],
+        ['Settings, closed after printing', settings, print, x],
+        ['a page opened from Settings', settings, story, esc, x],
+        ['the story, closed with the x', story, away],
+        ['the story, closed with Escape after printing', story, print, esc],
+        ['the story, closed in a smaller window', story, () => size(820, 700), away, () => size(1366, 768)],
+        ['the story, closed after a new world came', story, () => ev(() => window.app.startScenario(window.app.scenarios[0], { seed: 6, quiet: true })), away],
+        ['the picture of this moment', () => button('Take a picture of this moment').click(), away],
+        ['the life of a creature', () => ev(() => (window.app.select(window.app.sim.state.agents[0].id), window.app.setTab('inspector'))), () => page.locator('.insp-more', { hasText: 'Its life on one page' }).click(), esc],
+        ['a chart, enlarged', () => ev(() => window.app.setTab('stats')), () => button('Enlarge: Population').click(), esc],
+        ['Help, closed with the x', () => page.keyboard.press('h'), () => page.getByRole('dialog', { name: 'Help' }).getByRole('button', { name: 'Close', exact: true }).click()],
+        ['Help, closed with Escape', () => page.keyboard.press('h'), esc],
+        ['the start screen', () => ev(() => window.app.openStart()), esc],
+        ['Layers', () => page.locator('.layers-btn').click(), esc],
+        ['the speeds', () => page.locator('.speed-label').click(), esc],
+        ['the way back in time', () => button('Go back in time').click(), esc],
+        ['Settings, closed after the button of a notice went back to the world before', drought, () => ev(async () => {
+          for (let i = 0; i < 60; i++) window.app.sim.step();
+          await window.app.keepNow();
+          window.app.startScenario(window.app.scenarios[1], { seed: 5 });
+        }), settings, () => page.locator('.toasts .toast-act').first().click(), x],
+        ['a question', () => ev(() => {
+          window.app.sim.step();
+          window.app.keepNow = () => Promise.resolve(false); // as in a private window: then it asks first
+          void window.app.confirmReplace('Load this world?', 'Load it');
+        }), () => page.locator('.modal.confirm button').first().click()],
+      ];
+      const bad = [];
+      let n = 0;
+      try {
+        for (const [what, ...steps] of ways) {
+          try {
+            for (const step of steps) {
+              await step();
+              await frames(2);
+            }
+            const off = await ev(() => [...document.querySelectorAll('[inert]')].map((e) => e.id || e.className));
+            const tab = page.locator('.side [role=tab][aria-selected=false]').nth(n++ % 3);
+            const id = await tab.getAttribute('id');
+            const b = await tab.boundingBox();
+            await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+            const on = await ev((id) => document.getElementById(id).getAttribute('aria-selected') === 'true', id);
+            if (off.length || !on) bad.push(`${what}: switched off "${off.join('", "')}", ${id} ${on ? 'answers' : 'is dead'}`);
+          } catch (e) {
+            bad.push(`${what}: ${String(e.message).split('\n')[0]}`);
+          }
+        }
+      } finally {
+        page = main;
+        await ctx.close();
+      }
+      assert(!bad.length, bad.join(' | '));
+      return `${ways.length} ways`;
+    });
+
     await check('the focus ring belongs to the keyboard: none at load, none for a mouse user who presses Space, and Enter then presses no hidden control', async () => {
       const { ctx, p } = await openPage(1280, 800, 'ring');
       const ring = (sel) => p.evaluate((sel) => document.activeElement.matches(sel) && getComputedStyle(document.activeElement).outlineStyle !== 'none', sel);
