@@ -192,7 +192,8 @@ export function createLabCard(onError: (message: string) => void): LabCard {
         next(w);
       }
     } catch (err) {
-      return fail(err instanceof Error ? err.message : String(err));
+      console.info('No background thread:', err);
+      return fail(NO_THREAD);
     }
     fill(body, h('div', { class: 'lab-run' }, state, stopBtn), bar, line, row('Compare', outcomeSel), chartBox, key, evo, table, note, after, said);
     chart = new LineChart(chartBox, { height: 130, xFormat: dayTickLabel, xHoverFormat: clockOfDayPos, ariaLabel: 'This world and the other worlds' });
