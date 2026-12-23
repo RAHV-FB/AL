@@ -59,6 +59,14 @@ const stepFor = (iv: Intervention): StepId | null =>
 /** What the user should find on the map now. */
 type Mark = { id: AgentId } | { x: number; y: number; r: number } | WallLine;
 
+/** The one button beside the sentence. */
+interface Offer {
+  label: string;
+  short: string;
+  icon: string;
+  run: () => void;
+}
+
 /** What the box needs from the app beyond its public parts. */
 export interface WelcomeHost {
   stage: HTMLElement;
@@ -104,7 +112,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   // what the box says: the sentence, what to look at next (it follows the world), and one button beside it
   let said: () => string = () => forPointer(IDLE);
   let next: () => string = nothing;
-  let offer: () => { label: string; run: () => void } | null = () => null;
+  let offer: () => Offer | null = () => null;
   let mark: Mark | null = null;
   /** When the step was chosen (the map is still on its way there for a moment). */
   let since = 0;
@@ -125,6 +133,8 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   /** The action whose result is told: how to see that it was undone, and what to say then. */
   let deed: { actions: number; undone: () => string } | null = null;
   let undoSaid = false;
+
+  const panel = (): HTMLElement | null => stage.querySelector('.tool-panel');
 
   // ------------------------------------------------------------------ the box
   const sentence = h('span');
@@ -187,7 +197,10 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     const o = offer();
     if (!o && act.style.display !== 'none' && document.activeElement === act) (buttons.get(step ?? 'meet') ?? canvas).focus({ preventScroll: true });
     act.style.display = o ? '' : 'none';
-    if (o && act.textContent !== o.label) act.textContent = o.label;
+    if (o && act.getAttribute('aria-label') !== o.label) {
+      act.setAttribute('aria-label', o.label);
+      act.replaceChildren(icon(o.icon, 16), h('span', { class: 'wl-long' }, o.label), h('span', { class: 'wl-short' }, o.short));
+    }
   };
 
   const say = (first: () => string, second: () => string = nothing, button: typeof offer = () => null): void => {
@@ -205,30 +218,29 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   };
 
   // ------------------------------------------------------------------ a step begins and ends
-  /** Let go of the step: its mark, its tool and the borrowed settings. */
-  const letGo = (): void => {
+  /** Let go of the step: its mark, the borrowed settings and its tool (`keep`: the user has taken that up, with its options). */
+  const letGo = (keep = false): void => {
     if (!step) return;
     const { tool } = stepOf(step);
     step = null;
     mark = null;
     if (lent) Object.assign(app.settings, lent);
     lent = null;
-    stage.classList.remove('guided');
-    if (tool !== 'inspect' && app.tool.id === tool) app.setTool('inspect');
+    if (tool !== 'inspect' && app.tool.id === tool) app.setTool(keep ? tool : 'inspect');
     paintSteps();
   };
 
-  const idle = (): void => {
-    letGo();
+  const idle = (keep = false): void => {
+    letGo(keep);
     deed = null;
     mark = null;
     say(() => forPointer(IDLE));
   };
 
   /** Give up the step chosen: the map is the user's again. */
-  const cancel = (): void => {
+  const cancel = (keep = false): void => {
     if (app.followId !== -1 && app.followId === aim.id) app.stopFollow();
-    idle();
+    idle(keep);
   };
 
   const begin = (id: StepId, words: () => string, where: Mark | null, keys: boolean): void => {
@@ -237,14 +249,31 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     deed = null;
     beside = false;
     since = performance.now();
-    stage.classList.add('guided');
+    // the box says how, so the tool's options stay off the map
+    panel()?.classList.remove('show');
+    app.toolPanelMoved();
     paintSteps();
     // the keys act on the map: hand them over
     if (keys) canvas.focus({ preventScroll: true });
     say(words);
   };
 
+  // The click that does the step puts its tool away. When it was the first of a double-click, the second one would
+  // land with another tool: pick somebody else, or zoom. It does nothing.
+  let doneAt = -Infinity;
+  let extra = false;
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      extra = e.target === canvas && performance.now() - doneAt < 500;
+      if (extra) e.stopPropagation();
+    },
+    true,
+  );
+  window.addEventListener('dblclick', (e) => extra && e.stopPropagation(), true);
+
   const finish = (words: string | (() => string), second: () => string, watch: AgentId = NONE, button: typeof offer = () => null): void => {
+    if (step) doneAt = performance.now();
     letGo();
     mark = watch === NONE ? null : { id: watch };
     say(typeof words === 'string' ? () => words : words, second, button);
@@ -374,13 +403,13 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     if (step !== 'meet' && (step || deed)) return;
     if (step === 'meet' && app.followId !== id) app.follow(id);
     // on a small screen the panel with its story stays closed until it is asked for
-    const more = { label: 'Its story', run: () => (app.showSide(true), app.setTab('inspector')) };
+    const more: Offer = { label: 'Its story', short: 'Story', icon: 'person', run: () => (app.showSide(true), app.setTab('inspector')) };
     finish(metText(app.sim, a), () => doing(id), NONE, () => (mediaMatches(COMPACT_QUERY) && !app.el.sideBtn.classList.contains('on') && app.view.selectedId === id ? more : null));
   };
 
   const undoButton = (): typeof offer => {
     const id = host.undoId();
-    const b = { label: 'Undo', run: () => app.undo() };
+    const b: Offer = { label: 'Undo', short: 'Undo', icon: 'undo', run: () => app.undo() };
     return () => (host.undoId() === id ? b : null);
   };
 
@@ -436,7 +465,8 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       const q = cam.worldToScreen(mark.x1, mark.y1);
       set(lines, { x1: p.x, y1: p.y, x2: q.x, y2: q.y });
     } else if (a) {
-      const p = cam.worldToScreen(a.x, a.y);
+      const { motion } = app.renderer;
+      const p = cam.worldToScreen(motion.x(a), motion.y(a));
       set(circles, { cx: p.x, cy: p.y, r: Math.max(16, agentRadius(a) * cam.zoom + 11) });
     } else if ('r' in mark) {
       const p = cam.worldToScreen(mark.x, mark.y);
@@ -444,17 +474,16 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     }
   };
 
-  /** A tool's options that need the box's place go first (a small window). */
+  /** The options of a tool that need the box's place go first (a phone, a small window). */
+  let place = el.getBoundingClientRect();
   const makeWay = (): void => {
-    const t = stage.querySelector('.tool-panel');
-    const p = t?.getBoundingClientRect();
-    if (!p || !p.width) return void el.classList.remove('away');
-    if (el.classList.contains('away')) return;
-    const b = el.getBoundingClientRect();
-    if (b.width && b.left < p.right && b.right > p.left && b.top < p.bottom && b.bottom > p.top) {
-      el.classList.add('away');
-      host.relayout();
-    }
+    const away = el.classList.contains('away');
+    if (!away) place = el.getBoundingClientRect();
+    const p = panel()?.getBoundingClientRect();
+    const hit = !!p && p.width > 0 && place.width > 0 && place.left < p.right && place.right > p.left && place.top < p.bottom && place.bottom > p.top;
+    if (hit === away) return;
+    el.classList.toggle('away', hit);
+    host.relayout();
   };
 
   return {
@@ -564,6 +593,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         if (lastSelected !== NONE) meet(lastSelected);
       }
       if (step && app.tool.id !== stepOf(step).tool) cancel();
+      else if (step && panel()?.classList.contains('show')) cancel(true);
       if (now - polled >= 250) {
         polled = now;
         // whom the step is about has died, or needs no help any more: find somebody else
