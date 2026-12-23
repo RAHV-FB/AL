@@ -4311,7 +4311,7 @@ try {
       return text;
     });
     await check('reached: the same, with what was reached', async () => {
-      await ev(() => window.app.toaster.clear());
+      await ev(() => { window.app.restart(); window.app.setPaused(true); window.app.toaster.clear(); }); // for the same goal, whatever became of the check before
       await eve(13);
       await waitFor(() => /^Goal reached/.test(window.__ui.text('.toasts .toast')), null, 15_000);
       const st = await goal();
@@ -4322,11 +4322,24 @@ try {
       assert(after.id === undefined && after.line === '', JSON.stringify(after));
       return st.line;
     });
-    await check('free play shows nothing about goals', async () => {
+    await check('free play shows nothing about goals, also for a user who had one a moment ago', async () => {
+      const start = async (on) => {
+        await ev(() => window.app.openStart());
+        await frames(3);
+        await ev(() => document.querySelector('.start').classList.add('st-more'));
+        await page.locator('.st-item', { hasText: 'Survival of the Fittest' }).first().click();
+        const box = page.locator('.st-goal input');
+        if ((await box.isChecked()) !== on) await page.locator('.st-goal label').click();
+        await page.locator('.st-start').click();
+        await waitFor(() => !window.app.startOpen, null, 15_000);
+        await ev(() => { window.app.setPaused(true); window.app.updatePanels(true); });
+        return goal();
+      };
+      const had = await start(true);
+      const st = await start(false);
+      assert(had.id === 'winter' && had.line !== '' && st.id === undefined && st.line === '', JSON.stringify({ had, st }));
       await fresh('fittest', 12345, 5);
-      await ev(() => window.app.updatePanels(true));
-      const st = await goal();
-      assert(st.id === undefined && st.line === '', JSON.stringify(st));
+      assert((await goal()).id === undefined, 'a world started again has a goal that nobody chose');
     });
   });
 
