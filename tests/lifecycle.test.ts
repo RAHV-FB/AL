@@ -215,7 +215,7 @@ describe('updateVitals', () => {
     expect(burnOnce(sim, sheltered) - basalBurn(sheltered.traits)).toBeCloseTo((cold - basalBurn(avg.traits)) / 2, 6);
   });
 
-  it('stamina drains with movement, in a chase as in flight, and recovers with rest (faster at night and with metabolism)', () => {
+  it('stamina drains with movement and fighting, recovers with rest (faster at night and with metabolism)', () => {
     const sim = makeSim();
     const a = spawnAdult(sim);
     a.action = 'flee';
@@ -225,9 +225,8 @@ describe('updateVitals', () => {
     expect(afterRun).toBeLessThan(0.8);
     const f = spawnAdult(sim);
     f.action = 'attack';
-    f.vx = f.traits.speed;
-    for (let i = 0; i < 100; i++) updateVitals(sim, f);
-    expect(f.energy, 'whoever chases tires no faster than whoever flees').toBeCloseTo(afterRun, 6);
+    updateVitals(sim, f);
+    expect(f.energy).toBeLessThan(1 - VITALS.energyFight);
 
     const recover = (genes: number[], daylight: number) => {
       sim.state.env.daylight = daylight;

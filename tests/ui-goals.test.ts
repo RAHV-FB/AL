@@ -156,6 +156,26 @@ describe('goals and the world', () => {
     expect(later.state.goal).toEqual({ id: 'own-tribe', first: 12, tribe: id, end });
     expect(judge(later)).toBeUndefined();
   });
+
+  it('is decided at a later moment of a run that is watched again, as in the run that was kept', () => {
+    const sim = world('two-civs');
+    group(sim, 5, 100, 100);
+    startGoal(sim, 'own-tribe');
+    const before = Simulation.fromState(copyState(sim)); // gone back to: nobody was placed yet, the goal is open
+    const after = Simulation.fromState(copyState(sim)); // and from there on to a moment after the end of the tribe
+    for (const w of [sim, after]) people(w, 6, 300, 300, 'Wolf Pack');
+    const end = { won: false, tick: 40, why: 'The Wolf Pack are gone.' };
+    sim.state.goal = { id: 'own-tribe', first: 12, tribe: sim.state.tribes.at(-1)!.id, end };
+    after.state.tick = 45;
+    // the app asks the end of the kept run first, then the moment that is left
+    carryGoal({ state: sim.state }, after, true);
+    carryGoal(before, after, false);
+    expect(after.state.goal).toEqual(sim.state.goal);
+    startGoal(before, undefined); // left there: it stays left
+    carryGoal({ state: sim.state }, after, true);
+    carryGoal(before, after, false);
+    expect(after.state.goal).toBeUndefined();
+  });
 });
 
 describe('the winter goal', () => {

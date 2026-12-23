@@ -46,3 +46,10 @@ export function daysText(ticks: number, dayLength: number): string {
   const n = d >= 10 ? Math.round(d) : Math.round(d * 10) / 10;
   return `${n} ${n === 1 ? 'day' : 'days'}`;
 }
+
+/** An age, the same wherever one is given and always rounded down: "less than a day", "1 day", "4.9 days", "11 days". */
+export function ageDays(ticks: number, dayLength: number): string {
+  const tenths = Math.floor((ticks * 10) / Math.max(1, dayLength));
+  const n = tenths < 100 ? tenths / 10 : Math.floor(tenths / 10);
+  return n < 1 ? 'less than a day' : `${n.toLocaleString('en-US')} ${n === 1 ? 'day' : 'days'}`;
+}

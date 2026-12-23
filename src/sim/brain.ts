@@ -542,12 +542,12 @@ function pace(a: Agent): number {
  * before it is out of breath. Whoever sleeps or eats starts to run late.
  */
 function canCatch(a: Agent, b: Agent, d: number): number {
-  const gap = d - 8; // an arm's reach
+  const gap = d - (3 * a.traits.size * growthFactor(a) + 3 * b.traits.size * growthFactor(b) + 2); // to where a can strike (actAttack)
   if (!(gap > 0)) return 1;
   const late = b.action === 'rest' ? 0.4 : b.action === 'eat' ? 0.8 : 1;
   const closing = a.traits.speed * growthFactor(a) * (0.35 + 0.65 * clamp01(a.energy)) - late * b.traits.speed * growthFactor(b) * (0.35 + 0.65 * clamp01(b.energy));
   if (!(closing > 0)) return 0;
-  const breath = Math.max(1, (a.energy - 0.15) / (VITALS.energyBase + VITALS.energyMove)); // ticks at full stride
+  const breath = Math.max(1, (a.energy - 0.15) / (VITALS.energyBase + VITALS.energyMove + VITALS.energyFight)); // ticks at full stride
   return clamp01(1.25 - gap / closing / breath);
 }
 

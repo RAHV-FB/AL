@@ -31,7 +31,7 @@ export const VIEW_TOGGLES: { key: string; label: string; tip: string }[] = [
   { key: 'showLabels', label: 'Names', tip: 'Creature names and what they are doing, when you zoom in close.' },
   { key: 'showConnections', label: 'Connections', tip: "Lines between creatures with strong ties when you zoom in: family, friends and enemies. The selected creature's ties always show." },
   { key: 'showTrails', label: 'Trails and routes', tip: 'The path behind the selected creature, and the route it plans around rivers, lakes and walls.' },
-  { key: 'showVision', label: 'Vision radius', tip: 'How far the selected creature can see.' },
+  { key: 'showVision', label: 'How far it can see', tip: 'A dashed circle around the selected creature: it sees what is inside.' },
   { key: 'showMinimap', label: 'Minimap', tip: 'The whole world in a corner of the map. Click or drag on it to move the view.' },
 ];
 
