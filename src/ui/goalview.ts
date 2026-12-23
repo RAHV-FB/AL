@@ -1,0 +1,129 @@
+// OWNER: goals. What is shown of the goal a run is played for (what it asks and how it is judged: goals.ts): a switch
+// in the experiment's description, one line above the Overview's "Now", and one notice when it is decided. A run
+// without a goal shows none of this.
+import './goals.css';
+import type { Simulation } from '../sim/simulation';
+import { h, icon, toggle, type ToastOpts } from './dom';
+import { goalIn, goalOf, judge, startGoal } from './goals';
+
+export interface GoalHost {
+  /** The world on screen. */
+  sim(): Simulation;
+  /** Time stops on this very tick; the map says why. */
+  stop(why: string): void;
+  /** Time goes on. */
+  goOn(): void;
+  /** The same world again from its first day, for the same goal. */
+  again(): void;
+  /** The run is no longer played for a goal, or it is again: draw the panel and keep the world as it is now. */
+  changed(): void;
+  say(message: string, opts: ToastOpts): void;
+}
+
+/** "With a goal": the switch in an experiment's description, with what the goal asks for. */
+export interface GoalSwitch {
+  el: HTMLElement;
+  /** Show the experiment's goal (nothing when it has none), switched on or off; left out: off for another experiment, else as it is. */
+  show(scenarioId: string, on?: boolean): void;
+  /** The goal to play for (undefined: none). */
+  readonly chosen: string | undefined;
+}
+
+export function goalSwitch(): GoalSwitch {
+  let shown = '';
+  const note = h('p', { class: 'st-note' });
+  const paint = () => {
+    const g = goalIn(shown);
+    el.hidden = !g;
+    if (g) note.replaceChildren(h('b', null, `${g.title}.`), ` ${g.rules} Every tool is allowed, and nothing in the world helps you.`);
+    note.hidden = !sw.input.checked;
+  };
+  const sw = toggle({ label: 'With a goal', value: false, onChange: () => paint() });
+  const el = h('div', { class: 'st-goal' }, sw.el, note);
+  return {
+    el,
+    show(id, on) {
+      if (on !== undefined || id !== shown) sw.set(on ?? false);
+      shown = id;
+      paint();
+    },
+    get chosen() {
+      return sw.input.checked ? goalIn(shown)?.id : undefined;
+    },
+  };
+}
+
+export class Goals {
+  /** Goes above the Overview's "Now". */
+  readonly line: HTMLElement;
+  private readonly text = h('span', { class: 'mt-text' });
+  private readonly retry: HTMLButtonElement;
+  private readonly leave: HTMLButtonElement;
+  private drawn = '';
+
+  constructor(private readonly host: GoalHost) {
+    this.retry = h('button', { type: 'button', class: 'btn gl-again', onclick: () => host.again() }, 'Try again');
+    this.leave = h('button', { type: 'button', class: 'mt-x', onclick: () => this.drop() }, icon('x', 14));
+    this.line = h('div', { class: 'mt-line gl-line', role: 'group', 'aria-label': 'Goal', hidden: true }, this.text, this.retry, this.leave);
+  }
+
+  /** A run begins: play it for this goal (undefined: for none). */
+  begin(sim: Simulation, id: string | undefined): void {
+    startGoal(sim, id);
+  }
+
+  /** Draw the line. */
+  refresh(sim: Simulation): void {
+    const goal = goalOf(sim);
+    const g = sim.state.goal;
+    const end = g?.end;
+    const text = !goal || !g ? '' : end ? end.why : goal.look(sim, g).text;
+    const key = `${text}|${end ? end.won : ''}`;
+    if (key === this.drawn) return;
+    this.drawn = key;
+    this.line.hidden = !text;
+    if (!text) return;
+    this.line.classList.toggle('done', !!end);
+    this.text.replaceChildren(h('span', { class: 'mt-label' }, end ? (end.won ? 'Goal reached: ' : 'Goal missed: ') : 'Goal: '), text);
+    this.retry.hidden = !end;
+    const name = end ? 'Close: go on without a goal' : 'Leave the goal: the world goes on without it';
+    this.leave.setAttribute('aria-label', name);
+    this.leave.dataset.tip = name;
+  }
+
+  /** After every tick: once the goal is decided, time stops and the notice says why. */
+  tick(sim: Simulation): void {
+    const end = judge(sim);
+    if (!end) return;
+    this.host.stop(end.won ? 'the goal is reached' : 'the goal is missed');
+    this.host.say(end.why, {
+      kind: end.won ? 'good' : 'bad',
+      title: end.won ? 'Goal reached.' : 'Goal missed.',
+      timeout: 10 * 60_000, // time stands still: it stays until it is answered
+      action: { label: 'Try again', run: () => this.host.again() },
+      other: { label: 'Go on', run: () => this.host.goOn() },
+    });
+  }
+
+  /** One click: the world goes on without the goal. */
+  private drop(): void {
+    const sim = this.host.sim();
+    const g = sim.state.goal;
+    if (!g) return;
+    this.line.closest<HTMLElement>('.pane')?.focus(); // the line goes away with its button
+    delete sim.state.goal;
+    this.host.changed();
+    if (g.end) return;
+    this.host.say('You left the goal. The world goes on.', {
+      timeout: 6000,
+      action: {
+        label: 'Take it back',
+        run: () => {
+          if (this.host.sim() !== sim || sim.state.goal) return;
+          sim.state.goal = g;
+          this.host.changed();
+        },
+      },
+    });
+  }
+}

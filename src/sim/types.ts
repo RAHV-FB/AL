@@ -626,7 +626,7 @@ export interface StatsState {
 /** A goal the user plays for in this run (what it asks for: ui/goals.ts). */
 export interface GoalState {
   id: string;
-  /** Creatures with an id from this one on were not there when the run began. */
+  /** Creatures with an id from this one on came later than those that count (born, or added by the user). */
   first: AgentId;
   /** The tribe it is about, when that is one the user places. */
   tribe?: TribeId;

@@ -31,6 +31,8 @@ import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, type RestorePoint } from './history';
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
 import { carryFavorites } from './favorites';
+import { carryGoal } from './goals';
+import { Goals } from './goalview';
 import { carryMyTribe } from './mytribe';
 import { MyTribe, tribeMarkEl } from './mytribeview';
 import { createTwinCard, type TwinCard } from './twin';
@@ -202,6 +204,8 @@ export class App {
   private lab: LabCard | null = null;
   /** The user's own tribe: how it stands, the news about it, and the buttons that choose it. */
   readonly mine: MyTribe;
+  /** The goal this run is played for, if any. */
+  readonly goals: Goals;
   private readonly inspector: Inspector;
   private readonly eventlog: EventLogPanel;
   private readonly painter: Painter;
@@ -355,12 +359,20 @@ export class App {
     this.mine = new MyTribe({
       sim: () => this.sim,
       show: (t) => this.showTribe(t),
-      changed: () => {
-        this.keptTick = -1; // part of the world that is kept, though the clock stands still
-        this.updatePanels(true);
-      },
+      changed: () => this.markChanged(),
       say: (m, o) => this.confirm(m, o),
       notices: () => this.notices,
+    });
+    this.goals = new Goals({
+      sim: () => this.sim,
+      stop: () => {
+        this.setPaused(true);
+        this.mine.news.clear(); // the goal's own notice says it
+      },
+      goOn: () => this.setPaused(false),
+      again: () => this.restart(),
+      changed: () => this.markChanged(),
+      say: (m, o) => this.confirm(m, o),
     });
 
     // ---------------------------------------------------------- layout
@@ -398,6 +410,7 @@ export class App {
     };
     this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => { this.flyTo(x, y, true); this.ripple(x, y, 30, 'rgba(214,166,72,0.9)'); }, onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m), mineButton: () => this.mine.button(false) });
     this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.prepend(this.mine.line);
+    this.panes.get('stats')!.querySelector('.an-now')?.before(this.goals.line);
     this.panes.get('stats')!.querySelector('.an-tribes')?.parentElement?.append(this.mine.hint);
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
@@ -915,6 +928,12 @@ export class App {
     cam.y = sim.worldH / 2;
   }
 
+  /** Something that is kept with the world has changed, though the clock may stand still: keep it, and draw it. */
+  private markChanged(): void {
+    this.keptTick = -1;
+    this.updatePanels(true);
+  }
+
   // ============================================================== experiment lifecycle
   /** Start a scenario from tick 0 (optionally with a seed and interventions to replay). */
   startScenario(sc: ScenarioDef, opts: { seed?: number; replay?: InterventionRecord[]; quiet?: boolean; config?: Partial<SimConfig>; keepLink?: boolean } = {}): boolean {
@@ -937,6 +956,7 @@ export class App {
       this.root.classList.remove('start-open');
       this.relayout();
     }
+    this.goals.begin(sim, opts.config ? undefined : this.sim.state.goal?.id); // started again: for the same goal
     this.setSim(sim, sc);
     this.runConfig = cfg;
     this.hasRun = true;
@@ -1195,6 +1215,7 @@ export class App {
     const back = this.history.goTo(p, this.sim);
     carryFavorites(this.sim, back, p.kind === 'left');
     carryMyTribe(this.sim, back, p.kind === 'left');
+    carryGoal(this.sim, back, p.kind === 'left');
     this.setSim(back, this.scenario, true);
     this.unknownScenario = unknown;
     cam.setZoom(targetZoom, false);
@@ -1666,6 +1687,7 @@ export class App {
         this.renderer.motion.capture(this.sim);
         this.sim.step();
         this.mine.tick(this.sim);
+        this.goals.tick(this.sim);
       }
     } catch (err) {
       this.onSimError(err);
@@ -2820,7 +2842,7 @@ export class App {
     // Another tick is run only if it is expected to finish inside the budget. Checking only
     // "budget not yet exceeded" overshoots by up to one tick (several ms at ~1000 agents), which
     // pushes busy frames past the display refresh.
-    const fits = () => performance.now() - t0 + this.tickCost <= STEP_BUDGET_MS;
+    const fits = () => this.running && performance.now() - t0 + this.tickCost <= STEP_BUDGET_MS; // (a goal that is decided stops time)
     try {
       if (this.running) {
         const sp = SPEEDS[this.speedIdx];
@@ -2849,6 +2871,7 @@ export class App {
           // the edit takes effect now, and the clock stays where it is
           this.sim.applyPending();
           this.mine.tick(this.sim);
+          this.goals.tick(this.sim);
           this.renderer.invalidate();
           // the panels refresh on tick changes, and the tick did not change: refresh them for the edit
           this.panelsStale = true;
@@ -2868,6 +2891,7 @@ export class App {
     const t = performance.now();
     this.sim.step();
     this.mine.tick(this.sim);
+    this.goals.tick(this.sim);
     const ms = performance.now() - t;
     this.tickCost += (Math.min(ms, 50) - this.tickCost) * 0.1;
   }
@@ -3282,6 +3306,7 @@ export class App {
     for (const a of this.sim.state.agents) if (a.alive) alive++;
     this.setText('pop', plural(alive, 'creature'));
     this.mine.refresh(this.sim);
+    this.goals.refresh(this.sim);
     if (force) for (const t of this.panes.keys()) this.updatePanel(t, true);
     else if (!this.startOpen && !this.root.classList.contains('no-side')) this.updatePanel(this.tab, false);
     this.checkEvents();

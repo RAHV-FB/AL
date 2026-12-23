@@ -2989,7 +2989,7 @@ try {
       await ev(() => window.app.showSide(true));
       assert(d < 3, `camera ${d.toFixed(1)} units from its camp`);
     });
-    await check('undo, going back and a saved file keep it', async () => {
+    await check('undo keeps it', async () => {
       const id = (await mine()).id;
       const r = await ev(async () => {
         const a = window.app;
@@ -3056,6 +3056,117 @@ try {
       await ev(() => window.app.updatePanels(true));
       const st = await mine();
       assert(st.id === undefined && !st.line && !st.chip, JSON.stringify(st));
+    });
+  });
+
+  await section('goals', async () => {
+    const goal = () =>
+      ev(() => {
+        const line = document.querySelector('.gl-line');
+        const vis = window.__ui.visible;
+        return {
+          id: window.app.sim.state.goal?.id,
+          won: window.app.sim.state.goal?.end?.won,
+          line: vis(line) ? window.__ui.text('.gl-line .mt-text') : '',
+          retry: vis(line.querySelector('.gl-again')),
+          leave: line.querySelector('.mt-x').getAttribute('aria-label'),
+          running: window.app.running,
+          tick: window.app.sim.tick,
+          seed: window.app.sim.config.seed,
+        };
+      });
+    const toast = () => ev(() => window.__ui.text('.toasts .toast'));
+    /** Move the clock to the last tick before a day begins, then let time run in the app. */
+    const eve = (day) =>
+      ev((day) => {
+        window.app.sim.state.tick = (day - 1) * 600 - 181;
+        window.app.setPaused(false);
+      }, day);
+    await check('the start screen offers one in an experiment that has a goal, switched off, and none elsewhere', async () => {
+      await ev(() => window.app.openStart());
+      await frames(3);
+      const sw = page.locator('.st-goal');
+      const seen = {};
+      for (const sc of scenarios) {
+        await page.locator('.st-item', { hasText: sc.name }).first().click();
+        await ev(() => document.querySelector('.start').classList.add('st-more'));
+        await frames(2);
+        const shown = await sw.isVisible();
+        if (shown) assert(!(await sw.locator('input').isChecked()), `${sc.name}: the goal is on by itself`);
+        seen[sc.name] = shown;
+      }
+      const n = Object.values(seen).filter(Boolean).length;
+      assert(n >= 3 && n < scenarios.length && (await page.locator('.st-item').count()) === scenarios.length, JSON.stringify(seen));
+      await page.locator('.st-item', { hasText: 'Survival of the Fittest' }).first().click();
+      await sw.locator('label').click();
+      const text = await sw.innerText();
+      assert(/Bring them through the first winter\. At least \d+ creatures/.test(text), text);
+      return text.replace(/\s+/g, ' ');
+    });
+    await check('started with it, one line above Now says what to reach and how it stands', async () => {
+      await page.locator('.st-start').click();
+      await waitFor(() => !window.app.startOpen, null, 15_000);
+      await ev(() => window.app.setPaused(true));
+      await setTab('Overview');
+      await frames(3);
+      const st = await goal();
+      assert(st.id === 'winter' && /^Goal: \d+ creatures alive when spring comes on day 13\. Now there are \d+, 12 days to go\.$/.test(st.line), JSON.stringify(st));
+      const above = await ev(() => document.querySelector('.gl-line').getBoundingClientRect().bottom <= document.querySelector('.an-now').getBoundingClientRect().top + 1);
+      assert(above, 'the line is not above Now');
+      return st.line;
+    });
+    await check('one press leaves it, one press takes it back', async () => {
+      const x = page.locator('.gl-line .mt-x');
+      assert((await x.getAttribute('aria-label')).startsWith('Leave the goal'), await x.getAttribute('aria-label'));
+      await x.focus();
+      await page.keyboard.press('Enter');
+      await frames(3);
+      const left = await goal();
+      assert(left.id === undefined && left.line === '', JSON.stringify(left));
+      await page.locator('.toasts .toast button', { hasText: 'Take it back' }).click();
+      await frames(3);
+      const back = await goal();
+      assert(back.id === 'winter' && back.line.startsWith('Goal: '), JSON.stringify(back));
+    });
+    await check('missed: time stops on that tick, and one notice says why and offers both ways on', async () => {
+      await ev(() => window.app.toaster.clear());
+      const { seed } = await goal();
+      await ev(() => {
+        for (const a of window.app.sim.state.agents.slice(30)) window.app.sim.enqueue({ kind: 'killAgent', id: a.id });
+      });
+      await eve(13);
+      await waitFor(() => /^Goal missed/.test(window.__ui.text('.toasts .toast')), null, 15_000);
+      const st = await goal();
+      assert(st.won === false && !st.running && st.tick === 12 * 600 - 180, JSON.stringify(st));
+      const text = await toast();
+      assert(/Spring has come, but only \d+ of the \d+ it takes are alive\. .*killed by you/.test(text) && /Try again/.test(text) && /Go on/.test(text), text);
+      assert(/^Goal missed: Spring has come/.test(st.line) && st.retry, JSON.stringify(st));
+      await page.locator('.toasts .toast button', { hasText: 'Go on' }).click();
+      await waitFor((t) => window.app.sim.tick > t, st.tick, 8000);
+      await ev(() => window.app.setPaused(true));
+      await page.locator('.gl-again').click();
+      await frames(3);
+      const again = await goal();
+      assert(again.id === 'winter' && again.won === undefined && again.tick < 30 && again.seed === seed, `after "Try again": ${JSON.stringify(again)}`);
+      return text;
+    });
+    await check('reached: the same, with what was reached', async () => {
+      await ev(() => window.app.toaster.clear());
+      await eve(13);
+      await waitFor(() => /^Goal reached/.test(window.__ui.text('.toasts .toast')), null, 15_000);
+      const st = await goal();
+      assert(st.won === true && !st.running, JSON.stringify(st));
+      await page.locator('.gl-line .mt-x').click();
+      await frames(3);
+      const after = await goal();
+      assert(after.id === undefined && after.line === '', JSON.stringify(after));
+      return st.line;
+    });
+    await check('free play shows nothing about goals', async () => {
+      await fresh('fittest', 12345, 5);
+      await ev(() => window.app.updatePanels(true));
+      const st = await goal();
+      assert(st.id === undefined && st.line === '', JSON.stringify(st));
     });
   });
 
