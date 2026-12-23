@@ -167,6 +167,29 @@ export function liveRegion(parent: HTMLElement): HTMLElement {
 }
 
 /**
+ * Short messages for screen readers, each said once. The words are put in place a moment later: of several
+ * quick messages only the last is said (a held ">" names the speed it ends at), and the same words are said
+ * again when they are true again. They are taken away later, so that nobody finds an old message in the page.
+ */
+export class Speaker {
+  private readonly el: HTMLElement;
+  private timer = 0;
+
+  constructor(parent: HTMLElement) {
+    this.el = liveRegion(parent);
+  }
+
+  say(text: string, waitMs = 80): void {
+    window.clearTimeout(this.timer);
+    this.el.textContent = '';
+    this.timer = window.setTimeout(() => {
+      this.el.textContent = text;
+      this.timer = window.setTimeout(() => (this.el.textContent = ''), 12_000);
+    }, waitMs);
+  }
+}
+
+/**
  * Throttled announcements: `push` collects messages; at most one announcement is made per `gapMs`,
  * summarising what came in since the last one. `now` is injected so tests can drive it.
  */

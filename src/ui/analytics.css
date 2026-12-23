@@ -215,8 +215,7 @@ button.an-ml-r:hover,
 .an-seg,
 .an-chip,
 .an-link,
-.insp-btn,
-.ev-chip {
+.insp-btn {
   font: inherit;
   font-size: 0.75rem;
   color: var(--_muted);
@@ -229,8 +228,7 @@ button.an-ml-r:hover,
 }
 .an-seg:hover,
 .an-chip:hover,
-.insp-btn:hover:not(:disabled),
-.ev-chip:hover {
+.insp-btn:hover:not(:disabled) {
   color: var(--_text);
   border-color: var(--_muted);
 }
@@ -273,9 +271,7 @@ button.an-ml-r:hover,
 .an-more-title:focus-visible,
 .insp-btn:focus-visible,
 .insp-person:focus-visible,
-.insp-sec-title:focus-visible,
-.ev-chip:focus-visible,
-.ev-row:focus-visible {
+.insp-sec-title:focus-visible {
   outline: 2px solid var(--_ochre);
   outline-offset: 1px;
 }
@@ -958,81 +954,90 @@ span.insp-person {
 .ev-root {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-height: 0;
 }
-.ev-chips {
+.ev-find {
   display: flex;
-  gap: 3px;
-  padding-bottom: 4px;
+  gap: 6px;
 }
-.ev-chip {
-  flex: 1 1 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  height: 26px;
-  padding: 0 2px;
-  color: var(--_faint);
+.ev-search {
+  flex: 1 1 auto;
+  width: 0;
 }
-.ev-chip-all {
-  flex: 1.3 1 0;
+/* the kinds are always in view on a large screen; .ev-kinds-btn folds them away on a small one (below) */
+.ev-kinds-btn {
+  display: none;
 }
-.ev-chip[aria-pressed='true'] {
-  color: var(--_text);
-  background: var(--_raised);
-  border-color: var(--_border2);
-}
-.ev-chip[aria-pressed='false'] {
-  border-style: dashed;
-}
-.ev-chip-all[aria-pressed='true'] {
+.ev-kinds-btn.on {
   border-color: var(--_accent);
 }
-.ev-ic {
-  display: block;
-  flex: none;
+.ev-kinds.choice {
+  margin: 0;
+  gap: 5px;
 }
-.ev-filter-note {
+.ev-kinds .chip {
+  gap: 5px;
+  padding: 0 8px;
+}
+.ev-n {
+  color: var(--_faint);
+}
+.ev-kinds .chip.on .ev-n {
+  color: var(--_text);
+}
+.ev-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
   margin: 0;
   color: var(--_muted);
-  font-size: 0.75rem;
 }
-.ev-filter-note[hidden] {
+.ev-note[hidden],
+.ev-empty[hidden],
+.ev-end[hidden],
+.ev-row[hidden] {
   display: none;
 }
 .ev-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  flex: 1;
 }
-.ev-empty {
+.ev-empty,
+.ev-end {
   color: var(--_muted);
   margin: 0;
-  padding: 10px 0;
-}
-.ev-empty[hidden] {
-  display: none;
+  padding: 6px 0;
 }
 .ev-row {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  gap: 8px;
-  align-items: start;
-  padding: 6px 4px 6px 0;
   border-top: 1px solid color-mix(in srgb, var(--_border) 70%, transparent);
 }
 .ev-row:first-child {
   border-top: 0;
 }
-.ev-icon {
+.ev-line {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 14px;
+  gap: 8px;
+  align-items: start;
+  width: 100%;
+  margin: 0;
+  padding: 6px 4px 6px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.ev-icon,
+.ev-where {
   color: var(--_faint);
-  padding-top: 2px;
+  margin-top: 2px;
+}
+.ev-ic {
+  display: block;
 }
 .ev-body {
   display: flex;
@@ -1047,11 +1052,18 @@ span.insp-person {
   font-size: 0.71875rem;
   white-space: nowrap;
 }
-.ev-jump {
+.ev-jump .ev-line {
   cursor: pointer;
 }
-.ev-jump:hover {
+.ev-jump .ev-line:hover {
   background: var(--_panel2);
+}
+.ev-jump .ev-line:hover .ev-where {
+  color: var(--_accent);
+}
+.ev-jump .ev-line:focus-visible {
+  outline: 2px solid var(--_ochre);
+  outline-offset: -1px;
 }
 .ev-s-good .ev-icon {
   color: var(--_good);
@@ -1065,17 +1077,14 @@ span.insp-person {
 .ev-s-major .ev-msg {
   font-weight: 600;
 }
-.ev-hide-population .ev-c-population,
-.ev-hide-tribe .ev-c-tribe,
-.ev-hide-conflict .ev-c-conflict,
-.ev-hide-disaster .ev-c-disaster,
-.ev-hide-disease .ev-c-disease,
-.ev-hide-evolution .ev-c-evolution,
-.ev-hide-environment .ev-c-environment,
-.ev-hide-intervention .ev-c-intervention,
-.ev-hide-scenario .ev-c-scenario,
-.ev-hide-record .ev-c-record {
-  display: none;
+/* phones and small windows (COMPACT_QUERY) */
+@media (max-width: 43.75em), (max-height: 31.25em) {
+  .ev-kinds-btn {
+    display: inline-flex;
+  }
+  .ev-root:not(.ev-open) .ev-kinds {
+    display: none;
+  }
 }
 
 /* ------------------------------------------------------------------ evolution headline */
@@ -1111,10 +1120,16 @@ span.insp-person {
   .insp-btn,
   .an-seg,
   .an-chip,
-  .ev-chip,
   .an-ml .an-link,
   button.an-ml-r {
     min-height: 44px;
     min-width: 44px;
+  }
+  .ev-note .link {
+    min-height: 44px;
+  }
+  /* iOS zooms the page into a text box with smaller text */
+  .ev-search {
+    font-size: 1rem;
   }
 }

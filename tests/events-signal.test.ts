@@ -137,9 +137,11 @@ describe('disasters: one start entry and one end entry', () => {
     sim.run(120);
     const evs = since(sim, before).filter((e) => /drought/i.test(e.message));
     expect(evs).toHaveLength(2);
-    expect(evs[0].message).toMatch(/^You started a drought in the [a-z-]+ \(radius 90 units\)\. Plant regrowth is down 63%\.$/);
+    // its width in tiles and its length in days, as the tool gives them (radius 90 units, 100 ticks)
+    expect(evs[0].message).toMatch(/^You started a drought in the [a-z-]+ \(23 tiles wide, for 0\.17 days\)\. Plant regrowth is down 63%\.$/);
     expect(evs[0].category).toBe('disaster');
-    expect(evs[1].message).toMatch(/^The drought in the [a-z-]+ is over\. Plant regrowth is back to normal\. (No one starved|\d+ creatures? starved) in the area while it lasted\.$/);
+    // the user's own disaster is answered with what came of it (here: nobody lives in this world)
+    expect(evs[1].message).toMatch(/^Your drought in the [a-z-]+ is over\. Plant regrowth is back to normal\. No creature was there when it began, and no one starved\.$/);
     expect(since(sim, before).some((e) => /triggered/.test(e.message))).toBe(false);
   });
 
@@ -152,14 +154,14 @@ describe('disasters: one start entry and one end entry', () => {
     sim.run(80);
     const evs = sim.state.events.filter((e) => /rain|drought/i.test(e.message));
     expect(evs.map((e) => e.message)).toEqual([
-      'Day 1: the rain fails. Plant regrowth is down 45%.',
+      'Day 1: the rain fails. Drought: plant regrowth is down 45%.', // the note's own words, then the name the end entry uses
       'The drought is over. Plant regrowth is back to normal. No one starved while it lasted.',
     ]);
     expect(evs[0].severity).toBe('major');
     expect(sim.state.events.some((e) => e.category === 'intervention')).toBe(false);
   });
 
-  it('a local plague counts the disease deaths in its area for its end entry', () => {
+  it('a local plague counts the disease deaths in its area; the toll is told once, when nobody is ill any more', () => {
     const sim = makeSim();
     const p = landPoint(sim);
     applyIntervention(sim, { kind: 'spawn', x: p.x, y: p.y, count: 10, radius: 30 });
@@ -173,9 +175,13 @@ describe('disasters: one start entry and one end entry', () => {
     sim.killAgent(sim.state.agents.find((a) => a.alive)!, 'old_age'); // not the plague's doing
     expect(d.deaths).toBe(1);
     sim.run(40);
-    const end = sim.state.events.filter((e) => e.message.startsWith('The plague area'));
+    // the area is no longer contagious, but the sick are: the entry about it says so and gives no toll yet
+    const area = sim.state.events.filter((e) => /plague area/.test(e.message));
+    expect(area).toHaveLength(1);
+    expect(area[0].message).toMatch(/^Your plague area in the [a-z-]+ is no longer contagious, but \d+ creatures? (is|are) still ill and can pass it on\.$/);
+    for (let k = 0; k < 2000 && sim.state.agents.some((a) => a.infection > 0); k++) sim.step();
+    const end = sim.state.events.filter((e) => /^Your plague in the [a-z-]+ is over\. There were \d+ cases: /.test(e.message));
     expect(end).toHaveLength(1);
-    expect(end[0].message).toMatch(/^The plague area in the [a-z-]+ is no longer contagious\. \d+ creatures? died of disease in the area while it lasted\.$/);
   });
 });
 
