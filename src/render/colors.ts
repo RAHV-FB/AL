@@ -66,6 +66,9 @@ export function bucketPalette(s: number, l: number, a = 1): string[] {
   return out;
 }
 
+/** Bodies in the colour each creature was born with (the hue gene), per hue bucket. */
+export const MARKER_FILL: readonly string[] = bucketPalette(0.45, 0.58);
+
 const strCache = new Map<number, string>();
 /** Cached `hsla()` string for an arbitrary hue (rounded to 1°) and a style slot (s,l,a combos). */
 export function hueColor(h: number, s: number, l: number, a = 1): string {

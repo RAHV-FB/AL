@@ -121,7 +121,7 @@ Creatures move in steps, one per tick, and the map draws them gliding from each 
 
 On a phone or a small window (narrower than 700 px or shorter than 500 px at the default text size, which includes a desktop at 200% zoom), the side panel starts closed so the map gets the screen. On a narrow screen the top bar takes two rows and the side panel opens as a sheet under the map, with its own close button; picking a tool closes the sheet. Hiding or showing the panel, or turning the phone, keeps a whole-map view showing the whole map. When the map is too short for every tool, the tool rail wraps into more columns. Text, controls and these breakpoints follow the browser's text-size setting, so large text gets the same small-screen layout instead of an overflowing top bar.
 
-On the map, Layers (top right) picks the data shown over the terrain (food, fertility, density, territory, disease or climate), or Color by gene, which colors every creature by one trait (speed, body size, eyesight and so on) on a color-blind-safe scale from dark blue (low) to yellow (high), with a legend that marks the average at the start and now. It also toggles tribe camps, names, connections, trails and routes, the vision radius and the minimap. The buttons at the bottom right zoom in, zoom out and show the whole map; zooming in heads for the selected creature, else the nearest group of creatures, never empty ground. Map key (top right) explains the dots, rings, camps, territory and lines. Hovering over a creature shows a short card about it.
+On the map, Layers (top right) picks the data shown over the terrain (food, fertility, density, territory, disease or climate), or Color by gene, which colors every creature by one trait (speed, body size, eyesight and so on) on a color-blind-safe scale from dark blue (low) to yellow (high), with a legend that marks the average at the start and now. The last trait of that list, Color marker, shows every creature in the color it was born with, whatever its tribe. It also toggles tribe camps, names, connections, trails and routes, the vision radius and the minimap. The buttons at the bottom right zoom in, zoom out and show the whole map; zooming in heads for the selected creature, else the nearest group of creatures, never empty ground. Map key (top right) explains the dots, rings, camps, territory and lines. Hovering over a creature shows a short card about it.
 
 The side panel has three tabs:
 
@@ -213,7 +213,7 @@ There are 12 genes, each in [0, 1], and `genetics.expressTraits` turns them into
 | aggression | fighting and stealing | injuries |
 | sociability | company and tribe affinity | crowding |
 | altruism | sharing and helping | food given away |
-| hue | none (neutral marker) | drifts by mutation, so lineages show up as colors |
+| hue | none (neutral marker) | drifts by mutation, so family lines keep a color of their own. Creatures in a tribe are drawn in the tribe's color: Layers, Color by gene, Color marker shows this one instead |
 
 ### Reproduction
 

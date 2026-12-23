@@ -30,7 +30,7 @@ Summary: 75 requirements traced. 73 are Done, 2 are Partial and none are Missing
 
 | # | Requirement | Status | Where | Notes |
 | --- | --- | --- | --- | --- |
-| A1 | Unique identity and visible appearance | Done | `simulation.ts` (`newAgentId`); `names.ts` (`agentName`); `render/agents.ts` (`AgentPainter`) | Id and generated name. The body color comes from the hue gene, with a tribe-colored ring. Body size and heading are drawn. |
+| A1 | Unique identity and visible appearance | Done | `simulation.ts` (`newAgentId`); `names.ts` (`agentName`); `render/agents.ts` (`AgentPainter`) | Id and generated name. The body has the tribe's color, or a pale one from the hue gene without a tribe; the Color marker of the Layers menu shows the hue gene of every creature. Body size and heading are drawn. |
 | A2 | Age, health, energy, hunger, reproductive status | Done | `types.ts` (`Agent`); `genetics.ts` (`isFertile`, `canMate`); `ui/inspector.ts` (Condition section) | The inspector shows health, hunger, energy, carried food, infection or immunity, and reproductive status: juvenile, on cooldown, past breeding age, which fertility condition is unmet, or a grazed-down home range. |
 | A3 | Inheritable speed, perception, metabolism, aggression, sociability, resource efficiency | Done | `types.ts` (`GENES`); `genetics.ts` (`expressTraits`) | 12 genes in total, including size, altruism, fertility, longevity, immunity and hue. |
 | A4 | Decisions from needs, nearby resources, threats and memory | Done | `brain.ts` (`think`; food and danger memory: `rememberFood`, `rememberDanger`, `dangerAt`) | Utility AI over 14 actions. Utilities and a readable "thought" are stored for the inspector. |

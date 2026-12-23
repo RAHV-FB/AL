@@ -8,7 +8,7 @@ import { deserializeState, loadFailure, MAX_SAVE_CHARS, saveFileName, serializeS
 import type { Agent, DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType, Tribe } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
-import { geneLayerIndex } from '../render/geneLayer';
+import { geneLayerIndex, isColorMarker } from '../render/geneLayer';
 import { GENE_WORDS } from './evolution';
 import { GENES, type GeneName } from '../sim/types';
 import { PICK_PX, pickAgents, screenGapPx, zoomAnchor } from '../render/pick';
@@ -2740,7 +2740,7 @@ export class App {
       const thought = said.length > 80 ? `${said.slice(0, 78).trimEnd()}...` : said;
       // while the creatures are colored by a gene, the hovered one's value of it
       const gi = this.view.overlay === 'gene' ? geneLayerIndex(this.view.geneLayer) : -1;
-      const geneLine = gi >= 0 && a.genes ? `${GENE_WORDS[GENES[gi]].name}: ${Math.round((a.genes[gi] ?? 0) * 100)} out of 100` : '';
+      const geneLine = gi >= 0 && !isColorMarker(gi) && a.genes ? `${GENE_WORDS[GENES[gi]].name}: ${Math.round((a.genes[gi] ?? 0) * 100)} out of 100` : '';
       key = `a|${a.id}|${doing}|${thought}|${age}|${tribe?.id ?? -1}|${geneLine}`;
       build = () =>
         fill(

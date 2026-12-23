@@ -1889,6 +1889,42 @@ try {
         return `${((n / total) * 100).toFixed(1)}% of pixels changed, legend ${lg.w}x${lg.h}`;
       });
     }
+    await check('Color by gene, Color marker: two of one tribe show the colors they were born with, with a legend', async () => {
+      await openLayers();
+      await chip('.layers-menu .rows.radio', 'Color by gene').click();
+      await chip('.layers-gene', 'Color marker').click();
+      await closeLayers();
+      /** The colors at the middle of two members of one tribe, born red and blue. */
+      const pair = () =>
+        ev(async () => {
+          const app = window.app;
+          const cv = app.renderer.canvas;
+          const k = cv.width / cv.clientWidth;
+          const a = app.sim.state.agents.find((g) => g.alive && g.tribeId >= 0 && app.sim.state.agents.some((o) => o !== g && o.alive && o.tribeId === g.tribeId));
+          const b = app.sim.state.agents.find((g) => g !== a && g.alive && g.tribeId === a.tribeId);
+          const born = [a.traits.hue, b.traits.hue];
+          [a.traits.hue, b.traits.hue] = [15, 215];
+          const out = [];
+          for (const c of [a, b]) {
+            window.__ui.centre(c.x, c.y, 8);
+            await window.__ui.frames(3);
+            const p = window.__ui.screenOf(c.x, c.y);
+            const box = cv.getBoundingClientRect();
+            out.push([...cv.getContext('2d').getImageData(Math.round((p.x - box.left) * k), Math.round((p.y - box.top) * k), 1, 1).data].slice(0, 3));
+          }
+          [a.traits.hue, b.traits.hue] = born;
+          return { out, gene: app.view.geneLayer, stored: localStorage.getItem('al:geneLayer'), legend: { ...app.renderer.legendRect } };
+        });
+      const on = await pair();
+      assert(on.stored === 'hue' && on.legend.visible, JSON.stringify(on));
+      const [red, blue] = on.out;
+      assert(red[0] > red[2] + 40 && blue[2] > blue[0] + 40, `colors ${red.join()} and ${blue.join()}`);
+      await openLayers();
+      await chip('.layers-menu .rows.radio', 'None').click();
+      const off = await pair();
+      assert(off.out[0].join() === off.out[1].join(), `without the layer one tribe has two colors: ${off.out.map((c) => c.join()).join(' and ')}`);
+      return `rgb(${red.join()}) and rgb(${blue.join()}), both rgb(${off.out[0].join()}) by tribe`;
+    });
     await check('O key cycles the data layers (Shift+O backwards) and the menu follows', async () => {
       await page.keyboard.press('Escape');
       await page.locator('canvas.world').focus();
