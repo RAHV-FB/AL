@@ -197,6 +197,20 @@ describe('a world that stands still', () => {
     expect(drawn(60)).toBeLessThanOrEqual(2);
   });
 
+  it('is drawn while food falls and while a healed creature glows', () => {
+    const { renderer, sim, frames, drawn } = still();
+    // times on the clock of the frames, which setup() starts at 1,000 ms
+    const now = (renderer as unknown as { lastTime: number }).lastTime;
+    renderer.care.food(sim.worldW / 2, sim.worldH / 2, 60, now);
+    expect(drawn(140)).toBe(140); // 2.3 seconds
+    frames(80);
+    expect(drawn(50)).toBeLessThanOrEqual(1);
+    renderer.care.heal(sim.state.agents[3].id, (renderer as unknown as { lastTime: number }).lastTime);
+    expect(drawn(88)).toBe(88); // 1.5 seconds
+    frames(80);
+    expect(drawn(50)).toBeLessThanOrEqual(1);
+  });
+
   it('is drawn at once when the page comes back after a while', () => {
     const { renderer, sim, view, drawn } = still();
     drawn(1);

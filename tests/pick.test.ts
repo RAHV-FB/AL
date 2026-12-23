@@ -70,6 +70,27 @@ describe('pickAgents', () => {
   });
 });
 
+describe('the size of dots', () => {
+  const size = (zoom: number, population: number, density = false) => {
+    const p = new AgentPainter(new Motion());
+    p.sizeDots(zoom, population, density);
+    return { r: p.minDot, line: p.dotLine, area: Math.PI * (p.minDot + p.dotLine) ** 2 };
+  };
+  it('is the full one on a computer, and for a few creatures anywhere', () => {
+    for (const [z, n] of [[0.4, 1000], [1.5, 1000], [0.24, 60]]) expect(size(z, n)).toMatchObject({ r: MIN_DOT_PX, line: 1.1 });
+  });
+  it('shrinks with the outline where a crowd shares the small map of a phone, so that it does not become one blob', () => {
+    const phone = size(0.24, 1000);
+    // a creature in a dense camp has about 18 square px to itself there
+    expect(phone.area).toBeLessThan(10);
+    expect(phone.r).toBeGreaterThan(3 * phone.line); // its color counts, not the outline
+    expect(size(0.24, 400).area).toBeGreaterThan(phone.area);
+    expect(size(0.3, 1000).area).toBeGreaterThan(phone.area);
+    // the density layer never gets bigger dots than the plain map
+    expect(size(0.24, 1000, true).area).toBeLessThan(phone.area);
+  });
+});
+
 describe('zoomAnchor', () => {
   const rect = { x0: 0, y0: 0, x1: 800, y1: 600 };
   it('uses the selected creature when it is on screen', () => {
