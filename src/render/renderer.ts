@@ -275,7 +275,7 @@ export class Renderer {
     const was = this.shown;
     this.shown = now;
     const same = now.length === was.length && now.every((v, i) => Object.is(v, was[i]));
-    if (!same || moving || this.outdated || this.terrain.busy || this.fx.moving(time) || this.marks.moving(time)) this.settle = SETTLE_FRAMES;
+    if (!same || moving || this.outdated || this.terrain.busy || this.fx.moving(time) || this.marks.moving(time) || this.care.moving()) this.settle = SETTLE_FRAMES;
     else if (this.settle > 0) this.settle--;
     this.outdated = false;
     return this.settle > 0 || !(time >= this.lastDrawn && time - this.lastDrawn < STILL_MS);
