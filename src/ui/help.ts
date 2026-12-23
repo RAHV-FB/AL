@@ -75,6 +75,12 @@ function keyList(lines: KeyEntry[][], more: boolean): HTMLElement {
   );
 }
 
+/** For whoever finds the text hard to read: on top of Settings and Help. Every browser has this, so the app needs no setting of its own. */
+export const lettersText = (): string =>
+  isCoarsePointer()
+    ? 'Letters too small? Your browser can make everything larger: look for "Zoom" or "Text size" in its menu.'
+    : 'Letters too small? Hold Ctrl (Cmd on a Mac) and press plus: everything grows.';
+
 /** Help sections shown above the list of controls. `onFour`: show the four first things to try again (welcome.ts); when they have to wait it returns what to say here. */
 export function helpGuide(onFour: () => string): HTMLElement {
   const wait = h('b', { class: 'help-wait', role: 'status' });
@@ -85,6 +91,7 @@ export function helpGuide(onFour: () => string): HTMLElement {
   return h(
     'div',
     { class: 'help-guide' },
+    p(lettersText()),
     h(
       'div',
       { class: 'help-cols' },
@@ -140,8 +147,8 @@ export function helpGuide(onFour: () => string): HTMLElement {
         h('dd', null, 'The first creatures are generation 0, their children generation 1, and so on.'),
         h('dt', null, 'On bad terms, at war'),
         h('dd', null, "Two tribes are on bad terms when their members treat each other as enemies. If it gets worse they go to war: they fight and raid each other's camps. Allies help each other."),
-        h('dt', null, 'Heal, kill'),
-        h('dd', null, isCoarsePointer() ? 'The hand tool heals and feeds a creature. To kill one, tap it with Inspect and press Kill in the Creature tab.' : 'The hand tool (key 9) heals and feeds a creature you click, or kills it when you hold Shift.'),
+        h('dt', null, 'Feed and heal'),
+        h('dd', null, isCoarsePointer() ? 'The hand tool feeds and heals a creature. To kill one, tap it with Inspect: the button for it is at the end of the Creature tab.' : 'The hand tool (key 9) feeds and heals a creature you click, or kills it when you hold Shift.'),
         h('dt', null, 'Tick'),
         h('dd', null, 'The smallest step of time. A day has 600 of them.'),
       ),

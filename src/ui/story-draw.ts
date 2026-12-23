@@ -223,6 +223,13 @@ export class Sheet {
     return height;
   }
 
+  /** A column of this sheet, from the present height down: a sheet of its own, `width` wide from `x` on. */
+  column(x: number, width: number): Sheet {
+    const c = new Sheet(this.ctx, 2 * x + width, x, this.draw);
+    c.y = this.y;
+    return c;
+  }
+
   rule(after = 0): void {
     if (this.draw) {
       this.ctx.fillStyle = PAPER.line;
@@ -256,6 +263,13 @@ export function tallPicture(width: number, margin: number, write: (s: Sheet) => 
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   write(new Sheet(ctx, width, margin, true));
   return canvas;
+}
+
+/** How tall it will be, without painting anything. */
+export function tallHeight(width: number, margin: number, write: (s: Sheet) => void): number {
+  const probe = new Sheet(document.createElement('canvas').getContext('2d')!, width, margin, false);
+  write(probe);
+  return Math.ceil(probe.y);
 }
 
 /** A tribe's mark on paper: its shape and color with a dark edge. */

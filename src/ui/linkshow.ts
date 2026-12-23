@@ -17,7 +17,7 @@ import { settingName, settingValue } from './story-data';
 const LISTED = 6;
 
 /** One change, to follow its time: "dropped a meteor in the west", "set plant regrowth to 0.6". `here`: the place in other words. */
-function sayChange(iv: Intervention, sim: Simulation, here?: string): string {
+function sayChange(iv: Intervention, tick: number, sim: Simulation, here?: string): string {
   if (iv.kind === 'spawn') return `added ${plural(iv.count, 'creature')}${iv.tribe === 'new' ? ` as a new tribe${iv.tribeName ? ` called ${iv.tribeName}` : ''}` : ''}`;
   if (iv.kind === 'disaster') {
     const where = iv.radius > 0 ? ` ${here ?? `in the ${placeName(sim, iv.x, iv.y)}`}` : ' on the whole map';
@@ -28,13 +28,13 @@ function sayChange(iv: Intervention, sim: Simulation, here?: string): string {
     const said = all.slice(0, 3).map(([k, v]) => (typeof v === 'boolean' ? `switched ${settingName(k)} ${v ? 'on' : 'off'}` : `set ${settingName(k)} to ${settingValue(v)}`));
     return listOf(all.length > 3 ? [...said, `changed ${all.length - 3} more settings`] : said);
   }
-  return inSentence(actionLabel(iv, sim));
+  return inSentence(actionLabel(iv, sim, tick));
 }
 
 /** The changes in a link, one line each: "Day 1, 19:20: added 14 creatures". `sim`: the world it starts, for its clock and its map. */
 export function changeLines(replay: readonly InterventionRecord[], sim: Simulation): string[] {
   const made = changesMade(replay);
-  const lines = made.slice(0, made.length > LISTED + 1 ? LISTED : made.length).map((x) => `${clockOfTick(sim, x.tick)}: ${sayChange(x.intervention, sim)}`);
+  const lines = made.slice(0, made.length > LISTED + 1 ? LISTED : made.length).map((x) => `${clockOfTick(sim, x.tick)}: ${sayChange(x.intervention, x.tick, sim)}`);
   const more = made.length - lines.length;
   if (more > 0) lines.push(`and ${fmtInt(more)} more until ${clockOfTick(sim, made[made.length - 1].tick).replace(/^Day/, 'day').split(',')[0]}`);
   return lines;
@@ -44,7 +44,7 @@ export function changeLines(replay: readonly InterventionRecord[], sim: Simulati
 export function letterText(replay: readonly InterventionRecord[], sim: Simulation, wishes: LinkWishes): string {
   const made = changesMade(replay);
   const day = (r: InterventionRecord): string => `on day ${fmtInt(dayOfTick(sim, r.tick))}`;
-  const did = (r: InterventionRecord): string => `${sayChange(r.intervention, sim, 'on it')} ${day(r)}`;
+  const did = (r: InterventionRecord): string => `${sayChange(r.intervention, r.tick, sim, 'on it')} ${day(r)}`;
   const [first, second] = made;
   const meteors = made.every((r) => r.intervention.kind === 'disaster' && r.intervention.disaster === 'meteor');
   const what =
@@ -105,7 +105,7 @@ export function placeOf(s: Scene, sim: Simulation): Place | null {
 export function sceneText(s: Scene, sim: Simulation, here: boolean): string {
   const { iv, at } = s;
   const where = at ? (here ? 'here' : `in the ${placeName(sim, at.x, at.y)}`) : '';
-  const said = `The sender ${sayChange(iv, sim, where || undefined)}${at && iv.kind !== 'disaster' ? ` ${where}` : ''}`;
+  const said = `The sender ${sayChange(iv, s.tick, sim, where || undefined)}${at && iv.kind !== 'disaster' ? ` ${where}` : ''}`;
   if (iv.kind !== 'disaster') return `${said}.`;
   const d = sim.state.disasters.find((x) => x.startTick === s.tick && x.kind === iv.disaster && x.x === iv.x && x.y === iv.y);
   if (iv.disaster === 'meteor' && d) return d.killed ? `${said}: ${fmtInt(d.killed)} killed.` : `${said}. Nobody was killed.`;

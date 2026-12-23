@@ -156,7 +156,7 @@ export function tribeMarks(sim: Simulation, t: Tribe): ChartMark[] {
   const b = t.books;
   if (!b) return [];
   const the = (id: TribeId, name: string): string => theTribe(sim.getTribe(id) ?? { name });
-  const out: ChartMark[] = b.splits.map((s) => ({ tick: s.tick, kind: 'split', text: `${count(s.n, 'member')} left to found ${the(s.id, s.name)}` }));
+  const out: ChartMark[] = b.splits.map((s) => ({ tick: s.tick, kind: 'split', text: `${count(s.n, 'member')} left to start ${the(s.id, s.name)}` }));
   for (const o of b.others) for (const [from] of o.wars) if (from > t.foundedTick) out.push({ tick: from, kind: 'war', text: `War with ${the(o.id, o.name)}` });
   return out.sort((a, z) => a.tick - z.tick);
 }
@@ -206,12 +206,13 @@ function leadLines(sim: Simulation, t: Tribe, own: readonly Agent[]): Line[] {
     const end = tribeEnd(t);
     // the event log's rule for the two words
     const verb = end && (end.last.how !== 'died' || end.left > end.died) ? 'broke up' : 'died out';
-    const on = dayOfTick(sim, t.extinctTick);
+    const gone = dayOfTick(sim, t.extinctTick);
+    const on = gone === day ? 'the same day' : `day ${gone}`;
     const first = from
-      ? say`They split from ${from} on day ${day}${by ? say`, led by ${by},` : ''} and ${verb} on day ${on}.`
+      ? say`They split from ${from} on day ${day}${by ? say`, led by ${by},` : ''} and ${verb} on ${on}.`
       : by
-        ? say`Founded by ${by} on day ${day}, they ${verb} on day ${on}.`
-        : say`Here since day ${day}, they ${verb} on day ${on}.`;
+        ? say`Founded by ${by} on day ${day}, they ${verb} on ${on}.`
+        : say`Here since day ${day}, they ${verb} on ${on}.`;
     const why = endLine(sim, t);
     return why.length ? [first, why] : [first];
   }
@@ -273,7 +274,8 @@ function sizeLines(sim: Simulation, t: Tribe, own: readonly Agent[]): Line[] {
         at = s.tick;
       }
     }
-    const out = [say`They lasted ${about(t.extinctTick - t.foundedTick, dl)}. At their largest they were ${fmt(Math.max(t.peakMembers, most))}${at >= 0 ? `, on day ${dayOfTick(sim, at)}` : ''}.`];
+    const largest = Math.max(t.peakMembers, most);
+    const out = [say`They lasted ${about(t.extinctTick - t.foundedTick, dl)}. ${largest > 1 ? `At their largest they were ${fmt(largest)}${at >= 0 ? `, on day ${dayOfTick(sim, at)}` : ''}` : 'They never had more than one member'}.`];
     if (b) {
       const joined = b.joined - b.founders;
       out.push(say`${cap(say`${some(b.births, 'was', 'were')}`)} born to them${joined ? `, ${fmt(joined)} joined` : ''}${b.left ? `${joined ? ' and' : ','} ${fmt(b.left)} left` : ''}.`);
@@ -404,7 +406,7 @@ function familyRows(sim: Simulation, t: Tribe): TieRow[] {
     out.push({ id, name: tribeName(sim, id, name).slice(1), hue: sim.getTribe(id)?.hue ?? null, text: `${text} ${status(id)}` });
   };
   const b = t.books;
-  if (t.parentTribeId !== NONE) add(t.parentTribeId, b?.parent ?? '', `Where they come from: ${b?.founders ? count(b.founders, 'member') : 'some'} left to found this tribe on day ${dayOfTick(sim, t.foundedTick)}.`);
+  if (t.parentTribeId !== NONE) add(t.parentTribeId, b?.parent ?? '', `Where they come from: ${b?.founders ? count(b.founders, 'member') : 'some'} left to start this tribe on day ${dayOfTick(sim, t.foundedTick)}.`);
   if (b) for (const s of b.splits) add(s.id, s.name, `Founded by ${count(s.n, 'member')} of this tribe on day ${dayOfTick(sim, s.tick)}.`);
   else for (const o of sim.state.tribes) if (o.parentTribeId === t.id) add(o.id, o.name, `Founded by members of this tribe on day ${dayOfTick(sim, o.foundedTick)}.`);
   return out;

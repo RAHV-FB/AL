@@ -132,6 +132,7 @@ try {
   const item = page.locator('.st-item', { has: page.locator('.st-item-name', { hasText: /^Two Civilizations$/ }) });
   if (!(await item.count())) throw new Error('Two Civilizations is not in the experiment list');
   await item.click();
+  await page.locator('.st-detail .fold-head').click(); // the seed is under "More options"
   await page.locator('#st-seed').fill('');
   await page.waitForFunction(() => window.app.shownSim && window.app.shownSim.state.scenarioId === 'two-civs', null, { timeout: 5000 });
   await page.locator('.st-start').click();

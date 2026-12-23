@@ -6,7 +6,8 @@ import type { App } from './app';
 import { CONFIG_TOGGLES } from './controls';
 import { exportActions } from './export';
 import { DialogFocus } from './a11y';
-import { chips, fmtInt, fold, h, icon, slider, toggle, type SliderCtl, type ToggleCtl } from './dom';
+import { chips, fmtInt, fmtNum, fold, h, icon, slider, toggle, type SliderCtl, type ToggleCtl } from './dom';
+import { lettersText } from './help';
 import { stopDayOf } from './link';
 import type { StopScope } from './moments';
 import { countActions, replayKey, replayLog } from './replay';
@@ -63,6 +64,7 @@ export function buildSettings(app: App): SettingsDrawer {
       step: spec.step,
       value: Number(app.sim.config[spec.key]),
       help: spec.help,
+      fmt: (v) => `${spec.step >= 1 ? fmtInt(v) : fmtNum(v, spec.step)}${spec.unit ?? ''}`,
       onInput: (v) => queuePatch(spec.key, v, false),
       onChange: (v) => queuePatch(spec.key, v, true),
     });
@@ -166,7 +168,7 @@ export function buildSettings(app: App): SettingsDrawer {
   const stopNote = h('p', { class: 'note', id: 'stops-note' });
   const stopNotes: Record<StopScope, string> = {
     never: 'Time runs on, whatever happens.',
-    mine: 'Time pauses when your tribe goes to war, splits, is about to die out or has died out, and when a favorite is close to death or has died. The label on the map says why. Nothing about the world changes.',
+    mine: 'Time pauses when your tribe goes to war, is about to die out or has died out, and when a favorite is close to death or has died. The label on the map says why. Nothing about the world changes.',
     all: 'Time pauses for your tribe and favorites, and also when any other large tribe is about to die out or has died out, when an epidemic spreads and when nobody is left. The label on the map says why. Nothing about the world changes.',
   };
   const setStops = (v: StopScope) => {
@@ -199,6 +201,7 @@ export function buildSettings(app: App): SettingsDrawer {
     h(
       'div',
       { class: 'drawer-body' },
+      h('p', { class: 'note letters' }, lettersText()),
       h('section', { class: 'dsec' }, h('h3', null, 'World rules'), h('p', { class: 'note' }, 'Changes apply at once and count as something you did, so a replay repeats them.'), rules, more.el),
       h(
         'section',

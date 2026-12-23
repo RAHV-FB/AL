@@ -100,7 +100,7 @@ describe('changed settings', () => {
     set({ foodRegen: 1, tribesEnabled: false });
     expect(said()).toEqual([
       'Settings changed: Plant regrowth from 1 to 2.',
-      'Settings changed: Environmental harshness from 1 to 1.5.',
+      'Settings changed: Hardship from 1 to 1.5.',
       'Settings changed: Plant regrowth from 2 to 2.5.',
       'Settings changed: Plant regrowth from 2.5 to 3.',
       'Settings changed: Plant regrowth from 3 to 1, Tribes off.',
@@ -159,7 +159,7 @@ describe('brush entries', () => {
     const moved = Number(/(\d+) creatures? had to move/.exec(e.message)![1]);
     expect(moved).toBeGreaterThan(0);
     expect(moved).toBeLessThanOrEqual(12);
-    expect(log(sim, /^Painted/)).toHaveLength(1);
+    expect(log(sim, /^You (?:built|turned)/)).toHaveLength(1);
   });
 
   it('creatures walled in with nowhere to go were killed by the user, not by a disaster', () => {
@@ -173,16 +173,16 @@ describe('brush entries', () => {
     sim.flush();
     expect(sim.population).toBe(0);
     expect(sim.state.stats.counters.deathsByCause).toMatchObject({ disaster: 0, smitten: 5 });
-    expect(last(sim).message).toMatch(/^Painted \d+ tiles of wall\. 5 creatures had nowhere to go and died\.$/);
+    expect(last(sim).message).toMatch(/^You built a wall of \d+ tiles\. 5 creatures had nowhere to go and died\.$/);
   });
 });
 
 describe('arrivals', () => {
   it('the start is one entry, with who begins the run', () => {
     const start = (id: string) => log(Simulation.create({ scenario: findScenario(id)!, seed: 42 }), /started/);
-    expect(start('fittest')).toEqual(['Experiment "Survival of the Fittest" started (seed 42) with 180 creatures.']);
-    expect(start('two-civs')).toEqual(['Experiment "Two Civilizations" started (seed 42) with 220 creatures in two tribes: the Verdant Foragers (110) and the Crimson Raiders (110).']);
-    expect(start('collapse')).toEqual(['Experiment "Civilization Collapse" started (seed 42) with 90 creatures in one tribe, the Golden Realm.']);
+    expect(start('fittest')).toEqual(['Experiment "Survival of the Fittest" started with 180 creatures.']);
+    expect(start('two-civs')).toEqual(['Experiment "Two Civilizations" started with 220 creatures in two tribes: the Verdant Foragers (110) and the Crimson Raiders (110).']);
+    expect(start('collapse')).toEqual(['Experiment "Civilization Collapse" started with 90 creatures in one tribe, the Golden Realm.']);
     const wolves = Simulation.create({ scenario: findScenario('predators')!, seed: 42 });
     expect(wolves.state.events).toHaveLength(1);
     expect(wolves.state.events[0].message).toContain('and 60 without a tribe.');

@@ -1,7 +1,7 @@
 /**
  * Creatures act sensibly in the situations people notice first: a newborn stays its parents' child, the starving take
  * the food next to them, the exhausted rest, nobody turns back and forth between fighting and fleeing, and at night
- * most sleep until morning. A wall keeps illness and blows out, a tribe's member count is right at once after an edit,
+ * most sleep until morning. No illness and no attack passes a wall, a tribe's member count is right at once after an edit,
  * and nobody stops to think every tick once an action has taken long.
  */
 import { describe, expect, it } from 'vitest';

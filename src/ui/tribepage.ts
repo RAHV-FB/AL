@@ -11,7 +11,9 @@ import { COLORS, LineChart } from './charts';
 import { fmtInt, h, icon, plural, store } from './dom';
 import { renderMarkKey, type EventMark } from './marklist';
 import { writeLine, type Line, type NameOpener } from './namelinks';
+import { isMine } from './mytribe';
 import { endText, flowSeries, sizeSeries, tribeFacts, tribeMarks, type TieRow, type TribeFacts } from './tribefacts';
+import { inUse, mineMark, tribesToShow, whenLeft } from './tribelist';
 
 export interface TribePageOptions extends NameOpener {
   /** Show a tribe's camp on the map (where it was, for a tribe that is gone). */
@@ -102,26 +104,41 @@ export function createTribePage(root: HTMLElement, o: TribePageOptions): TribePa
   const goneTitle = h('h3', { class: 'insp-h' }, 'Gone');
   const gone = h('ul', { class: 'tri-list' });
   const index = h('div', { class: 'tri-index' }, indexTitle, indexNote, living, goneTitle, gone);
-  const items = new Map<TribeId, { li: HTMLElement; sw: HTMLElement; name: HTMLElement; text: HTMLElement }>();
-  const item = (t: Tribe, text: string): HTMLElement => {
+  const items = new Map<TribeId, { li: HTMLElement; place: HTMLElement; sw: HTMLElement; name: HTMLElement; mine: HTMLElement; text: HTMLElement }>();
+  const item = (sim: Simulation, t: Tribe, text: string, rank = ''): HTMLElement => {
     let it = items.get(t.id);
     if (!it) {
-      const [sw, name, note] = [h('i', { class: 'an-sw' }), h('span', { class: 'tri-row-name' }), h('span', { class: 'tri-row-text' })];
-      const li = h('li', null, h('button', { type: 'button', class: 'tri-row', onclick: () => o.onTribe(t.id) }, sw, name, note));
-      items.set(t.id, (it = { li, sw, name, text: note }));
+      const [nr, sw, name, mine, note] = [h('span', { class: 'an-place' }), h('i', { class: 'an-sw' }), h('span', { class: 'tri-row-name' }), mineMark(), h('span')];
+      const li = h('li', null, h('button', { type: 'button', class: 'tri-row ranked', onclick: () => o.onTribe(t.id) }, nr, sw, name, h('span', { class: 'tri-row-text' }, mine, note)));
+      items.set(t.id, (it = { li, place: nr, sw, name, mine, text: note }));
     }
     paintTribeSwatch(it.sw, t.hue);
+    setText(it.place, rank);
     setText(it.name, t.name);
+    it.mine.hidden = !isMine(sim, t.id);
     setText(it.text, text);
     return it.li;
   };
+  let shown: TribeId[] = [];
+  let world: Simulation | null = null;
+  whenLeft(living, () => world && !index.hidden && drawIndex(world));
   const drawIndex = (sim: Simulation): void => {
-    const now = tribeSummaries(sim);
+    world = sim;
+    const now = new Map(tribeSummaries(sim).map((s) => [s.id, s]));
+    shown = tribesToShow([...now.keys()], Infinity, undefined, inUse(living) ? shown.filter((id) => sim.getTribe(id)) : undefined);
     const old = sim.state.tribes.filter((t) => t.extinctTick !== -1).sort((a, b) => b.extinctTick - a.extinctTick || b.id - a.id);
-    setText(indexNote, now.length || old.length ? 'Choose a tribe to read about it.' : sim.config.tribesEnabled ? 'There are no tribes yet.' : 'Tribes are turned off in this run.');
-    place(living, now.map((s) => item(sim.getTribe(s.id)!, `${plural(s.members, 'member')}, founded on day ${dayOfTick(sim, sim.getTribe(s.id)!.foundedTick)}.`)));
-    place(gone, old.map((t) => item(t, `Day ${dayOfTick(sim, t.foundedTick)} to day ${dayOfTick(sim, t.extinctTick)}, ${plural(t.peakMembers, 'member')} at most. ${endText(sim, t)}`.trim())));
-    goneTitle.hidden = gone.hidden = !old.length;
+    const past = (t: Tribe) => item(sim, t, `Day ${dayOfTick(sim, t.foundedTick)} to day ${dayOfTick(sim, t.extinctTick)}, ${plural(t.peakMembers, 'member')} at most. ${endText(sim, t)}`.trim());
+    setText(indexNote, now.size || old.length ? 'Choose a tribe to read about it.' : sim.config.tribesEnabled ? 'There are no tribes yet.' : 'Tribes are turned off in this run.');
+    place(
+      living,
+      shown.map((id) => {
+        const [t, s] = [sim.getTribe(id)!, now.get(id)];
+        return s ? item(sim, t, `${plural(s.members, 'member')}, founded on day ${dayOfTick(sim, t.foundedTick)}.`, now.size > 1 ? String(s.place) : '') : past(t);
+      }),
+    );
+    const after = old.filter((t) => !shown.includes(t.id));
+    place(gone, after.map(past));
+    goneTitle.hidden = gone.hidden = !after.length;
     for (const [id, it] of items) if (!it.li.isConnected) items.delete(id);
   };
 

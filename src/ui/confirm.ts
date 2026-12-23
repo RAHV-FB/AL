@@ -30,6 +30,7 @@ let dismiss: (() => void) | null = null;
 export function confirmOpen(): boolean {
   return dismiss !== null;
 }
+export const cancelConfirm = (): void => dismiss?.();
 
 /**
  * Ask a question in a modal dialog and resolve with the choice. Focus starts on the safe button (see `focus`), Tab

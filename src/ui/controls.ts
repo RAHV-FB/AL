@@ -40,7 +40,7 @@ export const CONFIG_TOGGLES: { key: 'overgrazing' | 'seasons' | 'dayNight' | 'tr
   { key: 'overgrazing', label: 'Overgrazing', tip: 'Land grazed bare loses fertility and slowly turns barren. When off, land always recovers.' },
   { key: 'seasons', label: 'Seasons', tip: 'Plant growth and temperature change through spring, summer, autumn and winter. When off, it is always a mild spring.' },
   { key: 'dayNight', label: 'Day / night', tip: 'At night creatures see less and tend to rest.' },
-  { key: 'tribesEnabled', label: 'Tribes', tip: 'Creatures can found, join and split tribes with camps, shared food stores, territory and wars. When off, no new tribes form, and the members of those there are act on their own.' },
+  { key: 'tribesEnabled', label: 'Tribes', tip: 'Creatures can start, join and split tribes with camps, shared food stores, territory and wars. When off, no new tribes form, and the members of those there are act on their own.' },
 ];
 
 /** View flags persisted per viewer (overlay excluded). */
@@ -85,7 +85,7 @@ export function brushText(radius: number, tileSize: number): string {
 /** What the active tool would do now, in a few words: "Meteor, 30 tiles". */
 export function toolSummary(app: Pick<App, 'tool' | 'settings' | 'designer' | 'sim'>): string {
   const { tool, settings } = app;
-  const what = tool.id === 'disaster' ? DISASTER_INFO[settings.disaster].label : tool.id === 'terrain' ? TERRAIN_INFO[settings.terrain].name : tool.id === 'spawn' ? plural(app.designer.count, 'creature') : '';
+  const what = tool.id === 'disaster' ? DISASTER_INFO[settings.disaster].label : tool.id === 'terrain' ? TERRAIN_INFO[settings.terrain].name : tool.id === 'spawn' ? (app.designer.whose() ? `${app.designer.count} ${app.designer.whose()}` : plural(app.designer.count, 'creature')) : '';
   if (tool.id === 'spawn' || !tool.brush) return what || forPointer('Click a creature');
   const size = brushText(effectiveRadius(tool.id, settings), app.sim.state.world.tileSize);
   return what ? `${what}, ${size.replace(' wide', '')}` : size;
@@ -98,6 +98,7 @@ export function toolSummary(app: Pick<App, 'tool' | 'settings' | 'designer' | 's
 export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
   const title = h('div', { class: 'tp-title' });
   const sum = h('span', { class: 'tp-sum' });
+  const move = h('span', { class: 'tp-move' }, 'Two fingers move the map'); // on touch screens, where one finger may paint
   const how = h('p', { class: 'tp-how' });
   const foldBtn = h('button', { type: 'button', class: 'btn tp-fold', 'aria-controls': 'tool-options', onclick: () => fold(!folded) });
   const close = h('button', { type: 'button', class: 'btn icon ghost tp-x', 'aria-label': 'Put the tool away and go back to Inspect', tip: 'Back to Inspect (Esc)', onclick: () => app.pickTool('inspect') }, icon('x', 16));
@@ -163,7 +164,7 @@ export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
     'rows two',
   );
   disasterPick.el.setAttribute('aria-label', 'Type of disaster');
-  const intensity = slider({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, value: app.settings.intensity, help: 'How strong the disaster is: below 50% is mild, 50 to 75% is serious and 80% or more is severe. The note above says what to expect at this strength. A plague is also deadlier the higher the disease virulence is in the settings.', fmt: (v) => `${Math.round(v * 100)}%`, onInput: (v) => { app.settings.intensity = v; refreshChoice(); refreshDisaster(); } });
+  const intensity = slider({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, value: app.settings.intensity, help: 'How strong the disaster is: below 50% is mild, 50 to 75% is serious and 80% or more is severe. The note above says what to expect at this strength. A plague is also deadlier the higher the disease strength is in the settings.', fmt: (v) => `${Math.round(v * 100)}%`, onInput: (v) => { app.settings.intensity = v; refreshChoice(); refreshDisaster(); } });
   const duration = slider({ label: 'Duration', min: 0.25, max: 12, step: 0.25, value: app.settings.durationDays, help: 'How long it lasts, in days.', fmt: fmtDays, onInput: (v) => (app.settings.durationDays = v) });
   const wholeLabel = h('span');
   const whole = h(
@@ -254,9 +255,10 @@ export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
     const show = t.id !== 'inspect';
     el.classList.toggle('show', show);
     if (!show) return app.toolPanelMoved();
-    // picked by key with the mouse already on the map: the aim comes first
-    folded = mouseOnMap && !isCoarsePointer();
-    title.replaceChildren(icon(t.icon, 18), h('span', null, t.name), h('kbd', { tip: 'Shortcut' }, t.key), sum);
+    // picked by key with the mouse already on the map: the aim comes first. So it does with a finger that adds
+    // creatures, which needs none of the options: they would lie over the place meant
+    folded = isCoarsePointer() ? t.id === 'spawn' && usingPointer() : mouseOnMap;
+    title.replaceChildren(icon(t.icon, 18), h('span', null, t.name), h('kbd', { tip: 'Shortcut' }, t.key), sum, move);
     refreshChoice();
     const block = blocks[t.id];
     body.replaceChildren();

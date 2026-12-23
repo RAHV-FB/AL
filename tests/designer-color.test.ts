@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import { applyIntervention } from '../src/sim/interventions';
 import { NONE, TERRAIN } from '../src/sim/types';
-import { freeName, groupColor } from '../src/ui/designer';
+import { fittingTribe, freeName, groupColor } from '../src/ui/designer';
+import { setMyTribe } from '../src/ui/mytribe';
 import { creatureStory } from '../src/ui/story';
 import { EMPTY } from './crowded-world';
 
@@ -34,6 +35,21 @@ describe('the color of a new group', () => {
     expect(groupColor(sim, 'new', 0.5)).toBeNull();
   });
 
+  it('goes with the tribe that fits: the user\'s own, else the one inside the circle, else a new one', () => {
+    const sim = make();
+    place(sim, 'new', 0.6, 100);
+    place(sim, 'new', 0.2, 300);
+    const [a, b] = sim.state.tribes;
+    expect(fittingTribe(sim, 300, 200, 40)).toBe(b.id);
+    expect(fittingTribe(sim, 200, 60, 40)).toBe('new'); // nobody inside
+    expect(groupColor(sim, 'fit', 0.5)).toBeNull(); // the place decides
+    setMyTribe(sim, a.id);
+    expect(fittingTribe(sim, 300, 200, 40)).toBe(a.id);
+    expect(groupColor(sim, 'fit', 0.5)).toEqual({ tribe: true, hue: a.hue });
+    a.extinctTick = sim.tick;
+    expect(fittingTribe(sim, 300, 200, 40)).toBe(b.id);
+  });
+
   it('is that of the tribe it joins, or its own without one', () => {
     const sim = make();
     place(sim, 'new', 0.6);
@@ -57,7 +73,7 @@ describe('the story of a group that founds a tribe', () => {
     for (const a of sim.state.agents) {
       const [came, ...rest] = creatureStory(sim, a.id)!.entries.map((e) => `${e.day}: ${e.text}`);
       expect(came).toMatch(/^4: Came into this world, /);
-      expect(rest).toEqual([a === founder ? '4: Founded the Testers.' : `4: Helped ${founder.name} found the Testers.`]);
+      expect(rest).toEqual([a === founder ? '4: Founded the Testers.' : `4: Helped ${founder.name} start the Testers.`]);
     }
   });
 });

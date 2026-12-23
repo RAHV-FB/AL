@@ -125,7 +125,7 @@ describe('a life told', () => {
     sim.killAgent(seix, 'old_age');
     const s = creatureStory(sim, seix.id)!;
     expect(s).toMatchObject({ alive: false, died: 8 * DAY, diedOnDay: 9, age: '11 days old', death: 'Died of old age on day 9, 11 days old.', complete: true });
-    expect(s.descendants).toEqual({ living: 2, total: 3, ids: [expect.any(Number), grandchild.id] });
+    expect(s.descendants).toEqual({ living: 2, total: 3, ids: [expect.any(Number), grandchild.id], whole: true });
     expect(lines(s).slice(-6)).toEqual([
       '4: Recovered from the illness.',
       '4: Attacked by Toa, Gym, Ver and 2 others.',

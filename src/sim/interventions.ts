@@ -9,10 +9,12 @@
 import type { Simulation } from './simulation';
 import { DEFAULT_CONFIG, PARAM_SPECS } from './config';
 import { LIMITS, TERRAIN_INFO } from './constants';
+import { landDone } from './deeds';
 import { startDisaster } from './disasters';
 import { cure } from './disease';
 import { expressTraits, randomGenes } from './genetics';
 import { addHistory, createAgent } from './lifecycle';
+import { cutText } from './logtext';
 import { foundTribe, joinTribe, theTribe } from './social';
 import { defaultFertility, findPassableNear } from './world';
 import { sq } from './math';
@@ -35,15 +37,15 @@ import {
 
 /** One-sentence explanations of every intervention (for tooltips / help panels). */
 export const INTERVENTION_HELP: Record<Intervention['kind'], string> = {
-  spawn: 'Add a group of adult creatures with the chosen genes. They can stay unaffiliated, found a new tribe or join an existing one.',
+  spawn: 'Add a group of adult creatures with the chosen genes. They can stay without a tribe, start a new one or join one that is there.',
   remove: 'Remove every creature inside the brush circle.',
   killAgent: 'Remove one chosen creature from the world.',
   addFood: "Add food to every tile under the brush, up to 1.5 times the tile's normal capacity.",
   removeFood: 'Remove all standing food from the tiles under the brush.',
-  paintTerrain: 'Paint terrain onto the map. Creatures left on impassable tiles move to the nearest open ground, or die if there is none nearby.',
+  paintTerrain: 'Build walls and change the land. Creatures left on impassable tiles move to the nearest open ground, or die if there is none nearby.',
   fertilize: 'Make the soil under the brush richer, so it holds more food and regrows faster. Negative amounts make it poorer.',
   disaster: 'Start a drought, blight, plague, meteor, cold snap or abundance around a point. Radius 0 covers the whole world, except for a meteor, which always strikes one spot.',
-  setConfig: 'Change settings such as mutation rate, plant regrowth or aggression while the simulation runs.',
+  setConfig: 'Change settings such as the chance of mutation, plant regrowth or the readiness to fight while time runs.',
   boostAgent: 'Fully heal, feed and rest one creature. If it is ill, it gets over the disease at once.',
 };
 
@@ -162,7 +164,7 @@ export function normalizeIntervention(iv: unknown, bounds: InterventionBounds): 
       if (template) out.template = template;
       if (iv.tribe === 'new' || iv.tribe === 'none' || isInt(iv.tribe)) out.tribe = iv.tribe;
       if (typeof iv.tribeName === 'string') {
-        const name = iv.tribeName.trim().slice(0, MAX_TRIBE_NAME).trim();
+        const name = cutText(iv.tribeName.trim(), MAX_TRIBE_NAME).trim();
         if (name) out.tribeName = name;
       }
       return out;
@@ -287,6 +289,7 @@ export function applyIntervention(sim: Simulation, raw: Intervention): void {
       if (a.sinceMeal !== undefined) a.sinceMeal = 0;
       const cured = cure(sim, a);
       if (!did.length && !cured) break; // it wanted for nothing: nothing to tell
+      a.thought = ''; // "Wounded (33% health), resting" is over; it thinks again when time goes on
       addHistory(sim, a, `${listed([...did, ...(cured ? ['cured'] : [])]).replace(/^./, (c) => c.toUpperCase())} by you`);
       const text = did.length ? `was ${listed(did)} by you${cured ? ' and is no longer ill' : ''}` : 'was cured by you';
       sim.log('intervention', 'good', `${fullName(sim, a)} ${text}.`, { x: a.x, y: a.y, agentId: a.id, tribeId: a.tribeId });
@@ -362,7 +365,7 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
   }
 
   if (made.length === 0) {
-    sim.log('intervention', 'bad', capped ? 'No creatures were added: the population cap is reached.' : 'No creatures were added: there is no open ground nearby.', { x: cx, y: cy });
+    sim.log('intervention', 'bad', capped ? 'No creatures were added: the population limit is reached.' : 'No creatures were added: there is no open ground nearby.', { x: cx, y: cy });
     return;
   }
 
@@ -424,7 +427,7 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
     const rec = sim.lineageById.get(a.id);
     if (rec) rec.tribeId = a.tribeId;
     // a tribe has one founder; the rest of the group helped, as in a tribe that forms by itself (social.ts)
-    const began = tribe && founded && (a === made[0] ? `Founded ${theTribe(tribe)}` : `Helped ${made[0].name} found ${theTribe(tribe)}`);
+    const began = tribe && founded && (a === made[0] ? `Founded ${theTribe(tribe)}` : `Helped ${made[0].name} start ${theTribe(tribe)}`);
     addHistory(sim, a, began || (tribe ? `Arrived to join ${theTribe(tribe)}` : 'Arrived in the world'));
   }
 
@@ -447,14 +450,14 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
     msg += founded ? `, founding ${name}` : revived ? `, reviving ${name.replace(/^the /i, 'the extinct ')}` : ` to ${name}`;
   }
   if (full) msg += ` (no new tribe: the limit of ${LIMITS.tribesKept} living tribes is reached${tribe ? ', so they joined the nearest one' : ''})`;
-  if (made.length < count) msg += capped ? ' (population cap reached)' : ` (${count - made.length} found no room)`;
+  if (made.length < count) msg += capped ? ' (population limit reached)' : ` (${count - made.length} found no room)`;
   sim.log('intervention', 'info', `${msg}.`, at);
 }
 
 // ------------------------------------------------------------------ agents
 
 /** What healing changes for a creature as it is now: healed, fed, given rest, or nothing when it wants for nothing. */
-function kindnesses(a: Agent): string[] {
+export function kindnesses(a: Agent): string[] {
   const did: string[] = [];
   if (a.health < 0.99 * a.traits.maxHealth) did.push('healed');
   if (a.food < 0.95 * a.traits.maxFood) did.push('fed');
@@ -598,7 +601,7 @@ function paintTerrain(sim: Simulation, x: number, y: number, r: number, terrain:
 
   // a creature pushed aside again by the next stamp of a drag is still one creature
   logBrush(sim, 'paintTerrain', stroke, { x, y }, [changed, doomed.length], moved, ([tiles, dead], mv) => {
-    let msg = `Painted ${plural(tiles, 'tile')} of ${info.name.toLowerCase()}.`;
+    let msg = `You ${landDone(terrain, tiles)}.`;
     if (mv) msg += ` ${plural(mv, 'creature')} had to move.`;
     if (dead) msg += ` ${plural(dead, 'creature')} had nowhere to go and died.`;
     return [dead ? 'bad' : 'info', msg];
