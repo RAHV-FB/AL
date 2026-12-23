@@ -60,6 +60,8 @@ export interface ViewOptions {
   steadyLight?: boolean;
   /** The days fly by: no mark that comes and goes with them, or it would blink. */
   daysFlyBy?: boolean;
+  /** No marks for births, deaths and fights (the look ahead behind the start screen). */
+  quiet?: boolean;
   /** Legend of the connection lines at the left edge (default true; off where the tools need the room). */
   tiesLegend?: boolean;
   /** Screen areas (CSS px) covered by UI panels; minimap & legends stay clear of them (`legend`: at the bottom, for the legend of the data layer alone). */
@@ -335,7 +337,7 @@ export class Renderer {
     const gene = geneLayerIndex(view.geneLayer);
     this.overlays.update(sim, ground, this.frame);
     this.fx.sync(sim, time);
-    this.marks.sync(sim, time);
+    this.marks.sync(sim, time, view.quiet);
 
     // ---- background: flat, no pattern
     ctx.setTransform(1, 0, 0, 1, 0, 0);

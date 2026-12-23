@@ -76,6 +76,38 @@ describe('marks for births, deaths and fights', () => {
     expect(m.count('birth')).toBe(0);
   });
 
+  it('does not mark the many first children of a world that begins, only those born later', () => {
+    const m = new LifeMarks();
+    const [a, b] = [creature(1, 10, 10), creature(2, 50, 50)];
+    const sim = world([a, b], 0);
+    m.sync(sim, 0);
+    const first = Array.from({ length: 30 }, (_, i) => creature(3 + i, 12 + i, 12, { parents: [1, 2] }));
+    next(sim, [a, b, ...first], 5);
+    m.sync(sim, 16);
+    expect(m.count('birth')).toBe(0);
+    next(sim, [a, b, ...first], 100);
+    m.sync(sim, 32); // and they are not made up for afterwards
+    expect(m.count('birth')).toBe(0);
+    next(sim, [a, b, ...first, creature(40, 20, 20, { parents: [1, 2] })]);
+    m.sync(sim, 48);
+    expect(m.count('birth')).toBe(1);
+  });
+
+  it('shows none of them in a quiet view, not even those it finds there, and starts afresh after it', () => {
+    const m = new LifeMarks();
+    const [a, b, c] = [creature(1, 10, 10), creature(2, 50, 50), creature(3, 12, 12, { parents: [1, 2] })];
+    const sim = world([a, b]);
+    m.sync(sim, 0);
+    next(sim, [a, c]);
+    m.sync(sim, 16);
+    expect([m.count('birth'), m.count('death')]).toEqual([1, 1]);
+    next(sim, [a, c, creature(4, 14, 14, { parents: [1, 2] })]);
+    m.sync(sim, 32, true);
+    expect([m.count('birth'), m.count('death')]).toEqual([0, 0]);
+    m.sync(sim, 48);
+    expect(m.count('birth')).toBe(0);
+  });
+
   it('gives a melee one mark, only while a blow can land, and leaves it to the glyphs up close', () => {
     const m = new LifeMarks();
     const foe = creature(1, 11, 10);

@@ -26,6 +26,11 @@ const PULSE_MS = 733;
 const MAX_MARKS = 60;
 /** Ticks that may pass between two drawn frames; after a longer jump there is nothing to tell. */
 const MAX_GAP = 120;
+/**
+ * Ticks before the first birth is marked. The creatures a world begins with have their first children all at once (26 to 77
+ * of them in the first second of play, over after three): that is how it begins, not dozens of events.
+ */
+const BEGIN_TICKS = 100;
 /** Fights closer together than this (world units) share a mark. */
 const FIGHT_CELL = 22;
 
@@ -79,8 +84,13 @@ export class LifeMarks {
     return this.marks.length > 0 || Number.isNaN(t) || (t >= 0 && t < PING_MS);
   }
 
-  /** Look for births, deaths and fights since the last frame. */
-  sync(sim: Simulation, time: number): void {
+  /** Look for births, deaths and fights since the last frame. `quiet`: look away, and take away what is there. */
+  sync(sim: Simulation, time: number, quiet = false): void {
+    if (quiet) {
+      this.marks.length = 0;
+      this.sim = null;
+      return;
+    }
     const agents = sim.state.agents;
     const tick = sim.state.tick;
     const follows = sim === this.sim && tick >= this.tick && tick - this.tick <= MAX_GAP;
@@ -92,7 +102,7 @@ export class LifeMarks {
       if (!a.alive || !follows) continue;
       while (i < this.n && ids[i] < a.id) this.gone(i++, time);
       if (i < this.n && ids[i] === a.id) i++;
-      else if (a.parents && a.parents[0] !== NONE) this.add('birth', a.x, a.y, agentRadius(a), time, time + BIRTH_MS);
+      else if (tick >= BEGIN_TICKS && a.parents && a.parents[0] !== NONE) this.add('birth', a.x, a.y, agentRadius(a), time, time + BIRTH_MS);
       if (a.action === 'attack' && a.targetId !== NONE) {
         const t = sim.getAgent(a.targetId);
         const reach = t ? agentRadius(a) + agentRadius(t) + 4 : 0;
