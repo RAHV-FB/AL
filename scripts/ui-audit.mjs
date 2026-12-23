@@ -1575,6 +1575,68 @@ try {
       const r1 = await ev(() => ({ r: window.app.settings.radius, z: window.app.camera.targetZoom }));
       assert(r1.r > r0.r && r1.z === r0.z, `${JSON.stringify(r0)} to ${JSON.stringify(r1)}`);
     });
+    await check('an edit while paused shows at once, on the ground, the minimap and the Food layer', async () => {
+      const was = await ev(() => {
+        const app = window.app;
+        const was = { paused: !app.running, overlay: app.view.overlay };
+        app.setPaused(true);
+        app.setOverlay('none');
+        app.settings.radius = 40;
+        return was;
+      });
+      const g = await ev(() => window.__ui.findTerrain(window.__ui.TERRAIN.Grass, 5, undefined, undefined, 50));
+      assert(g, 'no empty grass');
+      const t0 = await tick();
+      const look = () =>
+        ev(({ x, y }) => {
+          const app = window.app;
+          const mean = (c, cx, cy, r) => {
+            const d = c.getContext('2d').getImageData(Math.round(cx - r), Math.round(cy - r), 2 * r, 2 * r).data;
+            const m = [0, 0, 0];
+            for (let i = 0; i < d.length; i++) if (i % 4 < 3) m[i % 4] += (d[i] * 4) / d.length;
+            return m;
+          };
+          const at = app.camera.worldToScreen(x, y);
+          const k = app.renderer.dpr;
+          const mm = app.renderer.minimap;
+          return { map: mean(app.renderer.canvas, at.x * k, at.y * k, 6), mini: mean(mm.c, (x / app.sim.worldW) * mm.pw, (y / app.sim.worldH) * mm.ph, 1) };
+        }, g);
+      const far = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+      /** Use tool `key` on the spot, then wait (at most 3 s) until the map there looks different. */
+      const edit = async (key, from) => {
+        await page.keyboard.press(key);
+        await clickWorld(g.x, g.y, { zoom: 2 });
+        await page.mouse.move(700, 20); // the brush circle is not what is measured
+        let now = await look();
+        for (let i = 0; i < 30 && (far(now.map, from.map) < 15 || (from.mini && far(now.mini, from.mini) < 6)); i++) {
+          await sleep(100);
+          now = await look();
+        }
+        return now;
+      };
+      await ev(({ x, y }) => window.__ui.centre(x, y, 2), g);
+      await page.mouse.move(700, 20);
+      await sleep(300);
+      const grass = await look();
+      const bare = await edit('5', grass);
+      await ev(() => window.app.setOverlay('food'));
+      await sleep(300);
+      const layerBare = await look();
+      const layerFed = await edit('4', { map: layerBare.map });
+      const t1 = await tick();
+      await ev((was) => {
+        const app = window.app;
+        app.setOverlay(was.overlay);
+        app.setTool('inspect');
+        app.setPaused(was.paused);
+      }, was);
+      const d = { ground: far(grass.map, bare.map), minimap: far(grass.mini, bare.mini), layer: far(layerBare.map, layerFed.map) };
+      assert(t1 === t0, `the clock moved from ${t0} to ${t1}`);
+      assert(d.ground >= 15 && d.minimap >= 6 && d.layer >= 15, `color change after the edit: ${JSON.stringify(d)}`);
+      return Object.entries(d)
+        .map(([k, v]) => `${k} ${v.toFixed(0)}`)
+        .join(', ');
+    });
   });
 
   // =================================================================== disasters on the whole map
@@ -1919,6 +1981,39 @@ try {
       });
       assert(n > 0, 'no creature on screen after zooming in');
       return `${n} creatures in view`;
+    });
+    await check('creatures glide between two ticks, and stand where they are once paused', async () => {
+      const r = await ev(async () => {
+        const app = window.app;
+        const at = app.renderer.motion;
+        const was = { paused: !app.running, speed: app.speedIdx };
+        app.setSpeed(0);
+        app.setPaused(false);
+        const t0 = performance.now();
+        let last = null;
+        let glided = 0;
+        let ticks = 0;
+        while ((glided < 60 || ticks < 2) && performance.now() - t0 < 6000) {
+          await new Promise((done) => requestAnimationFrame(done));
+          const tick = app.sim.tick;
+          const now = new Map(app.sim.state.agents.map((a) => [a.id, [at.x(a), at.y(a)]]));
+          // moved on the map although no tick passed since the last frame
+          if (last && last.tick === tick) for (const [id, p] of now) glided += last.now.has(id) && Math.hypot(p[0] - last.now.get(id)[0], p[1] - last.now.get(id)[1]) > 0.001 ? 1 : 0;
+          else ticks++;
+          last = { tick, now };
+        }
+        app.setPaused(true);
+        const t1 = performance.now();
+        const off = () => app.sim.state.agents.filter((a) => at.x(a) !== a.x || at.y(a) !== a.y).length;
+        while (off() && performance.now() - t1 < 1500) await new Promise((done) => requestAnimationFrame(done));
+        const left = off();
+        app.setSpeed(was.speed);
+        app.setPaused(was.paused);
+        return { glided, left };
+      });
+      assert(r.glided >= 60, `only ${r.glided} moves seen between ticks`);
+      assert(r.left === 0, `${r.left} creatures are drawn away from their place while paused`);
+      return `${r.glided} moves between ticks`;
     });
     await check('the Fit button shows the whole map', async () => {
       await ev(() => window.__ui.centre(50, 50, 5));

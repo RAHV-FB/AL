@@ -2,13 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentPainter, DETAIL_ZOOM, EYE_ZOOM, agentRadius } from '../src/render/agents';
 import { PAL } from '../src/render/colors';
 import { LifeMarks } from '../src/render/marks';
+import { Motion } from '../src/render/motion';
 import { ACTIONS, NONE, type Agent } from '../src/sim/types';
 import type { Simulation } from '../src/sim/simulation';
 
 const creature = (id: number, x: number, y: number, more: Partial<Agent> = {}): Agent =>
   ({ id, x, y, alive: true, heading: 0, age: 1e6, traits: { size: 1, hue: 30, maturityAge: 100, maxHealth: 100 }, health: 100, action: 'wander', targetId: NONE, parents: [NONE, NONE], tribeId: NONE, carried: 0, infection: 0, ...more }) as Agent;
 
-const world = (agents: Agent[], tick = 100): Simulation => ({ state: { agents, tick, tribes: [] }, getAgent: (id: number) => agents.find((a) => a.id === id) }) as unknown as Simulation;
+const world = (agents: Agent[], tick = 100): Simulation => ({ state: { agents, tick, tribes: [], world: { tileSize: 8 } }, getAgent: (id: number) => agents.find((a) => a.id === id) }) as unknown as Simulation;
 
 /** The next tick of the same world, with other creatures in it. */
 function next(sim: Simulation, agents: Agent[], ticks = 1): void {
@@ -147,7 +148,7 @@ describe('the ring on a place the user asked to see', () => {
 describe('creatures up close', () => {
   const draw = (a: Agent, zoom: number) => {
     const sim = world([a]);
-    const p = new AgentPainter();
+    const p = new AgentPainter(new Motion());
     p.collect(sim, zoom, -1000, -1000, 1000, 1000, 0, 'tribe');
     const g = canvas();
     p.draw(g.ctx, sim, zoom, false);

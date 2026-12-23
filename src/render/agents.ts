@@ -13,6 +13,7 @@ import type { Simulation } from '../sim/simulation';
 import type { ActionKind, Agent } from '../sim/types';
 import { HUE_BUCKETS, PAL, bucketPalette, hueBucket, tribeColor, tribeOutline } from './colors';
 import { GENE_RAMP, GENE_RAMP_LINE, GENE_STEPS, geneStep } from './geneLayer';
+import { Motion } from './motion';
 
 const TAU = Math.PI * 2;
 const NO_DASH: number[] = [];
@@ -86,7 +87,7 @@ export class AgentPainter {
   /** Indices (into sim.state.agents) of visible agents, and their radii (world units). */
   vis = new Int32Array(1024);
   rad = new Float32Array(1024);
-  /** Drawn place (world units) and heading of each visible agent: never use a.x, a.y to draw. */
+  /** Drawn place (world units) and heading of each visible agent, between two ticks (see motion.ts): never use a.x, a.y to draw. */
   xs = new Float64Array(1024);
   ys = new Float64Array(1024);
   hs = new Float64Array(1024);
@@ -114,6 +115,8 @@ export class AgentPainter {
   private lname: string[] = [];
   private lact: (string | null)[] = [];
   private widths = new Map<string, number>();
+
+  constructor(private readonly motion = new Motion()) {}
 
   /** Start a frame of labels: forget the boxes taken last frame. */
   beginLabels(): void {
@@ -179,6 +182,7 @@ export class AgentPainter {
     const counts = this.counts;
     counts.fill(0);
     const minR = MIN_DOT_PX / zoom;
+    const at = this.motion.sync(sim);
     const ix0 = x0 + margin;
     const iy0 = y0 + margin;
     const ix1 = x1 - margin;
@@ -188,8 +192,8 @@ export class AgentPainter {
     for (let i = 0; i < agents.length; i++) {
       const a = agents[i];
       if (!a.alive) continue;
-      const x = a.x;
-      const y = a.y;
+      const x = at.xs[i];
+      const y = at.ys[i];
       if (x < x0 || x > x1 || y < y0 || y > y1) continue;
       if (x >= ix0 && x <= ix1 && y >= iy0 && y <= iy1) on++;
       let r = agentRadius(a);
@@ -198,7 +202,7 @@ export class AgentPainter {
       this.rad[n] = r;
       this.xs[n] = x;
       this.ys[n] = y;
-      this.hs[n] = Number.isFinite(a.heading) ? a.heading : 0;
+      this.hs[n] = at.hs[i];
       let b = -1;
       if (!genes && a.tribeId >= 0) {
         const s = slot.get(a.tribeId);
@@ -237,13 +241,14 @@ export class AgentPainter {
     const counts = this.counts;
     counts.fill(0);
     const minR = MIN_DOT_PX / zoom;
+    const at = this.motion.sync(sim);
     let n = 0;
     let on = 0;
     for (let i = 0; i < agents.length; i++) {
       const a = agents[i];
       if (!a.alive) continue;
-      const x = a.x;
-      const y = a.y;
+      const x = at.xs[i];
+      const y = at.ys[i];
       if (x < x0 || x > x1 || y < y0 || y > y1) continue;
       if (x >= x0 + margin && x <= x1 - margin && y >= y0 + margin && y <= y1 - margin) on++;
       const r = agentRadius(a);
@@ -251,7 +256,7 @@ export class AgentPainter {
       this.rad[n] = r < minR ? minR : r;
       this.xs[n] = x;
       this.ys[n] = y;
-      this.hs[n] = Number.isFinite(a.heading) ? a.heading : 0;
+      this.hs[n] = at.hs[i];
       const b = geneStep(a.genes ? a.genes[gene] : 0.5, lo, hi);
       this.bucketOf[n] = b;
       counts[b + 1]++;
@@ -535,8 +540,9 @@ export class AgentPainter {
   drawSelectedName(ctx: CanvasRenderingContext2D, sim: Simulation, zoom: number, camX: number, camY: number, vw: number, vh: number, showLabels: boolean, selId: number): void {
     const sel = selId >= 0 && showLabels ? sim.getAgent(selId) : undefined;
     if (!sel) return;
-    const sx = (sel.x - camX) * zoom + vw / 2;
-    const sy = (sel.y - camY) * zoom + vh / 2;
+    const at = this.motion.sync(sim);
+    const sx = (at.x(sel) - camX) * zoom + vw / 2;
+    const sy = (at.y(sel) - camY) * zoom + vh / 2;
     if (sx < -80 || sx > vw + 80 || sy < -40 || sy > vh + 40) return;
     const rs = Math.max(MIN_DOT_PX, agentRadius(sel) * zoom);
     ctx.lineJoin = 'round';

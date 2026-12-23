@@ -34,13 +34,13 @@ const RAMP = {
     [0.7, 146, 168, 82, 232],
     [0.9, 198, 218, 136, 236],
   ]),
-  // worn-out dark soil to pale gold
+  // worn-out dark soil to fresh cool green
   fertility: makeRamp([
     [0.1, 56, 44, 40, 232],
-    [0.3, 98, 76, 54, 232],
-    [0.5, 142, 114, 66, 232],
-    [0.7, 190, 160, 88, 232],
-    [0.9, 234, 212, 144, 236],
+    [0.3, 94, 76, 58, 232],
+    [0.5, 116, 114, 78, 232],
+    [0.7, 122, 154, 106, 232],
+    [0.9, 166, 206, 156, 236],
   ]),
   // on the dimmed map: rust to pale yellow
   density: makeRamp([
@@ -124,6 +124,12 @@ export class OverlayLayer {
   private territorySig = -1;
   private tribeTiles = new Map<number, number>();
   private rgb = [0, 0, 0];
+
+  /** The world changed although no tick passed (an edit while paused): rebuild at the next update. */
+  invalidate(): void {
+    this.lastTick = -1;
+    this.lastFrame = -1e9;
+  }
 
   /** Rebuild overlay pixels if due. `frame` is the renderer's frame counter. */
   update(sim: Simulation, kind: OverlayKind, frame: number): void {
