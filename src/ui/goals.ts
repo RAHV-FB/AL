@@ -72,7 +72,15 @@ function balance(sim: Simulation): string {
   const dead = DEATH_CAUSES.map((c) => ({ c, n: deathsBy(sim, c) })).filter((e) => e.n > 0);
   dead.sort((a, b) => b.n - a.n);
   const rest = dead.length > 4 ? dead.splice(3).reduce((n, e) => n + e.n, 0) : 0;
-  const text = dead.map(({ c, n }, i) => `${fmtInt(n)} ${i ? '' : c === 'removed' || c === 'smitten' ? 'were ' : 'died '}${CAUSE_WORDS[c].many}`).join(', ') + (rest ? `, ${fmtInt(rest)} of other causes` : '');
+  let verb = '';
+  const say = (n: number, words: string, v = 'died '): string => {
+    const text = `${fmtInt(n)} ${v === verb ? '' : v}${words}`; // "42 died of old age, 18 of disease, 7 were killed by you"
+    verb = v;
+    return text;
+  };
+  const parts = dead.map(({ c, n }) => say(n, CAUSE_WORDS[c].many, c === 'removed' || c === 'smitten' ? 'were ' : undefined));
+  if (rest) parts.push(say(rest, 'of other causes'));
+  const text = parts.join(', ');
   return `${births === 1 ? '1 was' : `${fmtInt(births)} were`} born since day 1${text ? `; ${text}` : ' and nobody died'}.`;
 }
 

@@ -246,6 +246,16 @@ describe('the winter goal', () => {
     expect(judge(sim)!.why).toBe(`Spring has come, but only 4 of the ${WINTER.need} it takes are alive. 0 were born since day 1; 6 died of old age, 5 of hunger, 4 in fights, 5 of other causes.`);
   });
 
+  it('says who was killed by the user and who died', () => {
+    const sim = world('fittest');
+    group(sim, 24, 100, 100);
+    startGoal(sim, 'winter');
+    (['old_age', 'smitten', 'disease', 'combat'] as const).forEach((c, i) => kill(sim, sim.state.agents.filter((a) => a.alive), 6 - i, c));
+    eve(sim, WINTER.day);
+    sim.step();
+    expect(judge(sim)!.why).toBe(`Spring has come, but only 6 of the ${WINTER.need} it takes are alive. 0 were born since day 1; 6 died of old age, 5 were killed by you, 4 died of disease, 3 in fights.`);
+  });
+
   it('is missed at once when nobody is left', () => {
     const sim = world('fittest');
     group(sim, 3, 100, 100);
