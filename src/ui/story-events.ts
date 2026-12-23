@@ -534,6 +534,8 @@ const RETELL: [RegExp, (m: RegExpExecArray) => string, number, number?][] = [
   [/^First death from disease: (.+?) died/i, (m) => `${m[1]} was the first to die of disease.`, 16, 8],
   [/^First killing between (the .+?) and (the .+?): (.+?) killed (.+?)\.$/i, (m) => `${m[3]} killed ${m[4]}, the first killing between ${m[1]} and ${m[2]}.`, 16, 11],
   [/^First blood: (.+?) of (the .+?) killed (.+?) of (the .+?)\.?$/i, (m) => `${m[1]} of ${m[2]} killed ${m[3]} of ${m[4]}, the first killing between the two tribes.`, 16, 11],
+  [/^First blood: (.+?) killed (.+?)\.$/i, (m) => `${m[1]} killed ${m[2]}, the first to die in a fight.`, 18, 9],
+  [/^First blood: (.+?) died of wounds/i, (m) => `${m[1]} died of wounds, the first to die in a fight.`, 18, 9],
   [/^Generation 2\b/i, () => "The founders' first grandchildren were born.", 20, 8],
   [/^Generation (\d+) reached with the birth of (.+?), child of (.+?)\.?$/i, (m) => `${m[2]}, child of ${m[3]}, was the first of the ${ordinal(Number(m[1]))} generation.`, 15],
   [/^Generation (\d+) reached/i, (m) => `The first of the ${ordinal(Number(m[1]))} generation was born.`, 13],
@@ -555,7 +557,7 @@ const RETELL: [RegExp, (m: RegExpExecArray) => string, number, number?][] = [
 /** Firsts that began what most creatures died of in the end. */
 const FIRST_OF: [RegExp, DeathCause][] = [
   [/^First death from hunger\b/i, 'starvation'],
-  [/^First death in a fight\b/i, 'combat'],
+  [/^First (?:death in a fight|blood)\b/i, 'combat'],
   [/^First death from disease\b/i, 'disease'],
 ];
 

@@ -9,7 +9,8 @@ import { minimapFits } from '../render/minimap';
 import { closeOnLeave, tabbables, usingPointer } from './a11y';
 import type { App } from './app';
 import { chips, forPointer, h, icon, isCoarsePointer, plural, slider, toggle, type ToggleCtl } from './dom';
-import { TERRAIN_ORDER, choiceHelp, effectiveRadius, readyText, terrainColor, type ToolId } from './tools';
+import { wholeMapOutlook } from './outlook';
+import { MAX_RADIUS, MIN_RADIUS, TERRAIN_ORDER, choiceHelp, effectiveRadius, maxRadius, readyText, takeSize, terrainColor, type ToolId } from './tools';
 import { GENES } from '../sim/types';
 import { EVOLVING_GENES, GENE_WORDS } from './evolution';
 
@@ -105,16 +106,17 @@ export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
   const more = h('div', { class: 'tp-more', id: 'tool-options' }, how, body);
   const el = h('div', { class: 'tool-panel', role: 'dialog', 'aria-label': 'Tool settings' }, head, more);
 
-  const radius = slider({
+  const sizeOpts = {
     label: 'Brush size',
-    min: 6,
-    max: 320,
+    min: MIN_RADIUS,
+    max: MAX_RADIUS, // sync() lowers it for a meteor
     step: 1,
     value: app.settings.radius,
     help: `How wide the circle is, in tiles (the small squares of the map). Exactly: its radius in world units, a tile being ${app.sim.state.world.tileSize} units. Keys [ and ], or Alt and the mouse wheel.`,
-    fmt: (v) => brushText(v, app.sim.state.world.tileSize),
-    onInput: (v) => app.setRadius(v),
-  });
+    fmt: (v: number) => brushText(v, app.sim.state.world.tileSize),
+    onInput: (v: number) => app.setRadius(v),
+  };
+  const radius = slider(sizeOpts);
 
   // one line about the current choice; each tool has its own element so blocks never share a node
   const notes: Partial<Record<ToolId, HTMLElement>> = { terrain: h('p', { class: 'tp-note' }), disaster: h('p', { class: 'tp-note' }), remove: h('p', { class: 'tp-note' }) };
@@ -153,13 +155,15 @@ export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
     app.settings.disaster,
     (k) => {
       app.settings.disaster = k;
+      takeSize('disaster', app.settings); // the meteor has a size of its own
       refreshChoice();
       refreshDisaster();
+      sync();
     },
     'rows two',
   );
   disasterPick.el.setAttribute('aria-label', 'Type of disaster');
-  const intensity = slider({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, value: app.settings.intensity, help: 'How strong the disaster is: below 50% is mild, 50 to 75% is serious and 80% or more is severe. The note above says what it does at full strength.', fmt: (v) => `${Math.round(v * 100)}%`, onInput: (v) => (app.settings.intensity = v) });
+  const intensity = slider({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, value: app.settings.intensity, help: 'How strong the disaster is: below 50% is mild, 50 to 75% is serious and 80% or more is severe. The note above says what to expect at this strength. A plague is also deadlier the higher the disease virulence is in the settings.', fmt: (v) => `${Math.round(v * 100)}%`, onInput: (v) => { app.settings.intensity = v; refreshChoice(); refreshDisaster(); } });
   const duration = slider({ label: 'Duration', min: 0.25, max: 12, step: 0.25, value: app.settings.durationDays, help: 'How long it lasts, in days.', fmt: fmtDays, onInput: (v) => (app.settings.durationDays = v) });
   const wholeLabel = h('span');
   const whole = h(
@@ -173,7 +177,7 @@ export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
     icon('globe', 15),
     wholeLabel,
   );
-  const wholeNote = h('p', { class: 'tp-note' }, 'A meteor always strikes one spot.');
+  const wholeNote = h('p', { class: 'tp-note' });
   blocks.disaster = h('div', null, h('div', { class: 'sub-title' }, 'Type'), disasterPick.el, notes.disaster, intensity.el, duration.el);
   const wholeBlock = h('div', { class: 'tp-whole' }, whole, wholeNote);
   // meteors strike at once (the simulation ignores their duration) and never cover the whole map
@@ -181,7 +185,8 @@ export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
     const meteor = app.settings.disaster === 'meteor';
     duration.el.style.display = meteor ? 'none' : '';
     whole.style.display = meteor ? 'none' : '';
-    wholeNote.style.display = meteor ? '' : 'none';
+    wholeNote.textContent = wholeMapOutlook(app.settings.disaster, app.settings.intensity);
+    wholeNote.style.display = wholeNote.textContent ? '' : 'none';
     wholeLabel.textContent = `${DISASTER_INFO[app.settings.disaster].label} on the whole map`;
   };
   refreshDisaster();
@@ -266,11 +271,10 @@ export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
 
   const sync = () => {
     showHow();
+    sizeOpts.max = maxRadius(app.tool.id, app.settings);
+    radius.input.max = String(sizeOpts.max);
     radius.set(app.settings.radius);
-    const eff = Math.round(effectiveRadius(app.tool.id, app.settings));
-    const capped = eff < Math.round(app.settings.radius);
-    const tile = app.sim.state.world.tileSize;
-    radius.el.querySelector('.ctl-val')!.textContent = capped ? `${brushText(eff, tile)} (meteor limit)` : brushText(app.settings.radius, tile);
+    if (app.tool.id === 'disaster') notes.disaster!.textContent = choiceHelp(app.tool, app.settings); // the chill of a cold snap depends on its size
     if (folded) sum.textContent = toolSummary(app);
   };
 

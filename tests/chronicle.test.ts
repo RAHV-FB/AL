@@ -6,9 +6,11 @@ import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import { getScenario } from '../src/sim/presets';
 import { CHRONICLE, fallText, logEvolution, updateChronicle } from '../src/sim/chronicle';
+import { deserializeState, serializeSim } from '../src/sim/persistence';
+import { attack } from '../src/sim/social';
 import { emptyCauses } from '../src/sim/stats';
 import { deathsText } from '../src/sim/words';
-import { G, GENE_COUNT, NONE, type DeathCause, type StatsSample } from '../src/sim/types';
+import { G, GENE_COUNT, NONE, type Agent, type DeathCause, type StatsSample } from '../src/sim/types';
 
 /** Just enough of a Simulation for the chronicle, with a log to read. */
 function fake() {
@@ -136,23 +138,40 @@ describe('firsts and lasts', () => {
     return sim;
   };
 
-  it('the first death names the first one, not the latest', () => {
+  it.each([
+    ['disease', 'First death from disease', 'died of an infection'],
+    ['starvation', 'First death from hunger', 'starved'],
+    ['combat', 'First blood', 'died of wounds from a fight'],
+  ] as const)('the first death from %s is told at its moment, with its place, and only the first', (cause, head, how) => {
     const sim = world();
-    const [a, b] = sim.state.agents;
-    sim.killAgent(a, 'disease');
+    const [, a, b, c] = sim.state.agents; // (the first one founded the tribe)
+    const { name } = sim.getTribe(a.tribeId)!;
+    /** At the end of its strength: it dies in the next tick. */
+    const fell = (x: Agent) => Object.assign(x, { health: -5, ...(cause === 'disease' ? { infection: 5 } : cause === 'combat' ? { lastAttackerId: c.id } : {}) });
+    fell(a);
     sim.run(5);
-    sim.killAgent(b, 'disease');
-    sim.run(30);
-    expect(sim.state.events.map((e) => e.message).filter((m) => m.startsWith('First death from disease'))).toEqual([`First death from disease: ${a.name} died of an infection.`]);
+    expect(a.deathCause).toBe(cause);
+    const said = sim.state.events.filter((e) => e.message.startsWith(head));
+    expect(said).toHaveLength(1);
+    expect(said[0].message).toMatch(new RegExp(`^${head}: ${a.name} of the ${name} ${how} in the [a-z-]+\\.$`));
+    expect(said[0]).toMatchObject({ tick: a.deathTick, x: a.x, y: a.y, agentId: a.id, tribeId: a.tribeId });
+    const again = Simulation.fromState(deserializeState(serializeSim(sim)));
+    for (const s of [sim, again]) {
+      fell(s.getAgent(b.id)!);
+      s.run(30);
+      expect(s.getAgent(b.id)).toBeUndefined();
+      expect(s.state.events.filter((e) => /^First (death|blood)/.test(e.message))).toHaveLength(1);
+    }
   });
 
-  it('a first death in a fight that "First blood" has told already is not told twice', () => {
+  it('a killing is told once, as "First blood" with who did it', () => {
     const sim = world();
     const [a] = sim.state.agents;
-    sim.log('conflict', 'bad', `First blood: Dre of the Bron-folk killed ${a.name} of the Raiders.`);
-    sim.killAgent(a, 'combat');
+    const b = sim.state.agents.find((o) => o.tribeId !== a.tribeId)!;
+    attack(sim, a, Object.assign(b, { health: 0.01, x: a.x + 1, y: a.y }));
     sim.run(30);
-    expect(sim.state.events.some((e) => e.message.startsWith('First death in a fight'))).toBe(false);
+    expect(b.alive).toBe(false);
+    expect(sim.state.events.map((e) => e.message).filter((m) => m.includes(b.name))).toEqual([expect.stringMatching(`^First blood: ${a.name} of the .+ killed ${b.name}, founder of the .+\\.$`)]);
   });
 
   it('extinction names the last creature and what it died of, once', () => {

@@ -7,8 +7,10 @@
  */
 import './analytics.css';
 import { keyboardIn, redrawn, usingPointer } from './a11y';
-import { forPointer, icon, isCoarsePointer } from './dom';
+import { icon } from './dom';
 import { isFavorite } from './favorites';
+import type { Query } from './find';
+import { createFinder } from './finder';
 import type { MineButton } from './mytribeview';
 import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type Relationship, type Traits } from '../sim/types';
@@ -56,6 +58,10 @@ export interface Inspector {
   update(sim: Simulation, selectedId: number, force?: boolean): void;
   /** The creature the camera follows (-1: none), for the Follow button. */
   setFollowed(id: number): void;
+  /** Show the creature that is selected, also when the list of creatures is open. */
+  showSelected(): void;
+  /** Open the list of creatures, with this asked for (finder.ts), or as it was left. */
+  openList(q?: Partial<Query>): void;
 }
 
 /** What the agent is doing, as one short sentence ("Fighting Ada Brook."). Pure; also used by the map's hover card. */
@@ -270,9 +276,32 @@ const STORY_START = 3;
 export function createInspector(container: HTMLElement, handlers: InspectorHandlers): Inspector {
   container.textContent = '';
   container.classList.add('insp-root');
-  const empty = h('div', 'insp-empty');
-  empty.append(h('p', '', forPointer(isCoarsePointer() ? 'Click a creature on the map to see what it is doing and why.' : 'Click a creature on the map, or press N, to see what it is doing and why.')));
-  container.append(empty);
+
+  // the list of creatures: open when nobody is selected, and on request
+  let selected: AgentId = NONE;
+  let listing = false;
+  let listScroll = 0;
+  const finder = createFinder({
+    open: (id) => {
+      listing = false;
+      handlers.onSelect(id);
+      if (sim?.getAgent(id)) handlers.onShowOnMap?.(id);
+    },
+    back: () => {
+      listing = false;
+      if (sim) update(sim, selected, true);
+    },
+  });
+  finder.el.hidden = true;
+  container.append(finder.el);
+  const openList = (q?: Partial<Query>): void => {
+    listing = true;
+    if (q) {
+      listScroll = 0;
+      finder.show(q);
+    }
+    if (sim) update(sim, selected, true);
+  };
 
   let sim: Simulation | null = null;
   let view: View | null = null;
@@ -361,8 +390,14 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     tribeName.addEventListener('click', () => handlers.onTribe?.(Number(tribeName.dataset.tribe)));
     const mine = handlers.mineButton?.();
     meta1.append(sw, tribeName, ...(mine ? [mine.el] : []));
-    const meta2 = h('div', 'insp-meta insp-meta-2');
-    head.append(nameLine, meta1, meta2);
+    const meta2 = h('span', 'insp-meta-2');
+    const bFind = h('button', 'insp-find', 'Find another');
+    bFind.type = 'button';
+    bFind.dataset.tip = 'The list of all creatures: search by name, filter and sort';
+    bFind.addEventListener('click', () => openList());
+    const meta2Line = h('div', 'insp-meta insp-meta-line');
+    meta2Line.append(meta2, bFind);
+    head.append(nameLine, meta1, meta2Line);
     root.append(head);
 
     const deathLine = h('p', 'insp-death');
@@ -712,7 +747,18 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
         row(famKids, 'Children', story.children, alive ? 'None yet' : 'None', lost > 0 ? `${lost} earlier ones are no longer on record` : '', 8);
         row(famGrandkids, 'Grandchildren', [...story.grandchildren].sort((x, y) => Number(y.alive) - Number(x.alive)), '');
         famDesc.hidden = total <= story.children.length;
-        if (!famDesc.hidden) nameRow(famDesc, 'Descendants', [], '', `${living} living, ${total} in all`);
+        if (!famDesc.hidden) {
+          const text = `${living} living, ${total} in all`;
+          redrawn(famDesc, () => {
+            nameRow(famDesc, 'Descendants', [], '', living ? '' : text);
+            if (!living) return;
+            const b = h('button', 'insp-person', text);
+            b.type = 'button';
+            b.dataset.tip = `List the living descendants of ${story.name}`;
+            b.addEventListener('click', () => openList({ of: id }));
+            famDesc.querySelector('.insp-names')!.append(b);
+          });
+        }
       }
 
       // friends and enemies (rebuilt only when the people or their groups change)
@@ -780,36 +826,49 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
 
   function update(s: Simulation, selectedId: number, forceNow = false): void {
     const id = selectedId ?? NONE;
-    let other = !view; // somebody else than before, not the same creature in another copy of its world
-    let entered = false; // the keyboard was at a control of the creature shown before
+    if (id !== selected && id !== NONE) listing = false; // somebody was chosen
+    selected = id;
+    // somebody else than before, or back from the list; not the same creature in another copy of its world
+    const other = view?.id !== id || !finder.el.hidden;
+    const entered = !usingPointer() && document.activeElement !== container && keyboardIn(container);
     if (s !== sim || (view && view.id !== id)) {
-      other = view?.id !== id;
-      entered = other && !usingPointer() && document.activeElement !== container && keyboardIn(container);
       sim = s;
       view?.root.remove();
       view = null;
     }
     // throttle: once per tick change, at most about 8 times a second
     const now = typeof performance !== 'undefined' ? performance.now() : 0;
-    if (view && !forceNow && (s.state.tick === lastTick || now - lastTime < 120)) return;
-    const story = id === NONE ? null : creatureStory(s, id);
-    empty.hidden = !!story;
+    if (view && !other && !listing && !forceNow && (s.state.tick === lastTick || now - lastTime < 120)) return;
+    const story = id === NONE || listing ? null : creatureStory(s, id);
     if (!story) {
-      // nobody selected, or somebody the registry no longer knows
-      view?.root.remove();
-      view = null;
+      // nobody selected, somebody the registry no longer knows, or the list was asked for
+      const opened = finder.el.hidden;
+      finder.el.hidden = false;
+      if (view) view.root.hidden = true;
+      finder.update(s, id, opened);
+      if (opened) {
+        container.scrollTop = listScroll;
+        if (entered) finder.focus(id);
+      }
       return;
     }
-    const force = forceNow || !view;
+    const force = forceNow || !view || other;
+    if (!finder.el.hidden) {
+      listScroll = container.scrollTop;
+      finder.el.hidden = true;
+    }
     if (!view) {
       view = buildView(s, id);
       container.append(view.root);
     }
+    view.root.hidden = false;
     lastTick = s.state.tick;
     lastTime = now;
     view.refresh(s, s.getAgent(id) ?? null, story, force);
-    if (other) container.scrollTop = 0; // a person is met by name, not in the middle of a life
-    if (entered) view.root.querySelector<HTMLElement>('.insp-name')?.focus({ preventScroll: true });
+    if (other) {
+      container.scrollTop = 0; // a person is met by name, not in the middle of a life
+      if (entered) view.root.querySelector<HTMLElement>('.insp-name')?.focus({ preventScroll: true });
+    }
   }
 
   return {
@@ -818,5 +877,9 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       followed = id;
       view?.showFollow();
     },
+    showSelected() {
+      listing = false;
+    },
+    openList,
   };
 }
