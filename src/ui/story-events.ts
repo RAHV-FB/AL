@@ -467,6 +467,7 @@ export function epidemicBeats(r: Reading): DisasterBeat[] {
     } else if (!end) cost = ` It is not over yet: so far ${plural(cases, 'creature')} ${cases === 1 ? 'has' : 'have'} fallen ill, and ${dead ? `${fmtInt(dead)} ${dead === 1 ? 'has' : 'have'} died of it` : 'nobody has died of it'}.`;
     else if (cases === 1) cost = ` One creature fell ill${dead ? ' and died of it' : ', and it did not die of it'}.`;
     else cost = ` ${plural(cases, 'creature')} fell ill${worst > 1 && worst < cases ? `, up to ${fmtInt(worst)} at the same time` : ''}, ${dead === cases ? `and all of them died` : dead ? `and ${fmtInt(dead)} died of it before ${until}` : 'but nobody died of it'}.`;
+    if (starts.length > 1) cost = cost.replace(/\b(of|before) it( was)?\b/g, (_, w: string, was?: string) => `${w} ${was ? 'they were' : 'them'}`).replace(/\bit is not over\b/, 'they are not over').replace(/\bIt is not over\b/, 'They are not over');
     out.push({ tick, group: 'disease', weight: (worst > 20 || dead ? 22 : you ? 12 : 8) + tollWeight(dead, pop) + Math.min(14, (40 * worst) / Math.max(1, pop ?? worst)), text: `${head}${cost}`, kind: 'plague', dead, you, times: starts.length, end: end?.tick ?? null });
   };
   let open: SimEvent[] = [];
