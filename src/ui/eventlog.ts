@@ -2,7 +2,8 @@
  * Events tab (OWNER: UI panels): what happened, newest first, in plain sentences and times ("Day 3, 14:00").
  * A click on a kind shows only that kind, a second click shows all again; a search box finds a name; a click on
  * an event moves the map to its place. The list holds exactly the events the simulation still keeps, so the
- * number on a kind is the number of rows it shows. Rows are added incrementally, by event id.
+ * number on a kind is the number of rows it shows. Rows are added incrementally, by event id. The names of tribes
+ * and creatures in a sentence open their pages (namelinks.ts).
  */
 import './analytics.css';
 import type { Simulation } from '../sim/simulation';
@@ -10,6 +11,7 @@ import type { EventCategory, SimEvent } from '../sim/types';
 import { clockOfTick, dayOfTick, plainText } from './analytics';
 import { chips, fmtInt, h, icon, plural } from './dom';
 import { Announcer, liveRegion } from './a11y';
+import { eventLine, writeLine, type NameOpener } from './namelinks';
 
 /** Screen readers hear at most one summary of new events per this many ms (the list itself is not live). */
 const ANNOUNCE_GAP_MS = 10_000;
@@ -76,8 +78,8 @@ export function noEventsText(kind: KindId, query: string, sinceDay: number | nul
   return k ? `${k.none} ${when}.` : 'No events yet. They appear here as they happen, newest first.';
 }
 
-/** onJump(x, y) moves the camera to an event's location. */
-export function createEventLog(container: HTMLElement, onJump: (x: number, y: number) => void): EventLogPanel {
+/** onJump(x, y) moves the camera to an event's location; `names` opens the page of a tribe or creature it names. */
+export function createEventLog(container: HTMLElement, onJump: (x: number, y: number) => void, names: NameOpener): EventLogPanel {
   container.textContent = '';
   container.classList.add('ev-root');
 
@@ -190,10 +192,10 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
       const ev = events[k];
       if (ev.id > lastId) continue;
       const li = list.querySelector<HTMLElement>(`li[data-id="${ev.id}"]`);
-      const msg = li?.querySelector('.ev-msg');
+      const msg = li?.querySelector<HTMLElement>('.ev-msg');
       if (!li || !msg) continue;
       const text = plainText(ev.message);
-      if (msg.textContent !== text) msg.textContent = text;
+      if (msg.textContent !== text) writeLine(msg, eventLine(s, ev, text), names);
       const sev = `ev-s-${ev.severity}`;
       if (!li.classList.contains(sev)) {
         for (const c of [...li.classList]) if (c.startsWith('ev-s-')) li.classList.remove(c);
@@ -213,11 +215,15 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
 
   function row(ev: SimEvent, s: Simulation): HTMLElement {
     const k = KIND_OF.get(ev.category);
-    const parts = [
+    const msg = h('span', { class: 'ev-msg' });
+    writeLine(msg, eventLine(s, ev, plainText(ev.message)), names);
+    const line = h(
+      'div',
+      { class: 'ev-line' },
       h('span', { class: 'ev-icon', tip: k?.label }, icon(k?.icon ?? 'info', 15, 'ev-ic')),
-      h('span', { class: 'ev-body' }, h('span', { class: 'ev-msg' }, plainText(ev.message)), h('span', { class: 'ev-time', tip: `Tick ${ev.tick}` }, clockOfTick(s, ev.tick))),
-    ];
-    const li = h('li', { class: `ev-row ev-c-${ev.category} ev-s-${ev.severity}`, 'data-id': String(ev.id), hidden: !shows(ev) });
+      h('span', { class: 'ev-body' }, msg, h('span', { class: 'ev-time', tip: `Tick ${ev.tick}` }, clockOfTick(s, ev.tick))),
+    );
+    const li = h('li', { class: `ev-row ev-c-${ev.category} ev-s-${ev.severity}`, 'data-id': String(ev.id), hidden: !shows(ev) }, line);
     const hasPos = typeof ev.x === 'number' && typeof ev.y === 'number' && Number.isFinite(ev.x) && Number.isFinite(ev.y);
     if (hasPos || ev.agentId !== undefined) {
       const go = () => {
@@ -228,8 +234,14 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
         }
       };
       li.classList.add('ev-jump');
-      li.append(h('button', { type: 'button', class: 'ev-line', tip: hasPos ? 'Show this place on the map' : 'Show this creature on the map, if it is still alive', onclick: go }, parts, icon('target', 14, 'ev-where')));
-    } else li.append(h('div', { class: 'ev-line' }, parts));
+      // a click anywhere on the row shows the place, except on a name; the button is there for the keyboard
+      const tip = hasPos ? 'Show this place on the map' : 'Show this creature on the map, if it is still alive';
+      line.dataset.tip = tip;
+      line.append(h('button', { type: 'button', class: 'ev-where', 'aria-label': tip, onclick: go }, icon('target', 14)));
+      line.addEventListener('click', (e) => {
+        if (!(e.target as Element).closest('button') && !String(getSelection())) go();
+      });
+    }
     return li;
   }
 

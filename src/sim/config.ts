@@ -41,11 +41,11 @@ export const PARAM_SPECS: ParamSpec[] = [
   { key: 'reproductionRate', label: 'Reproduction rate', min: 0.2, max: 3, step: 0.05, help: 'Multiplier on the urge to mate and on how soon parents can breed again.' },
   { key: 'foodRegen', label: 'Plant regrowth', min: 0, max: 3, step: 0.05, help: 'How fast plants regrow on every tile, which sets how many creatures the land can feed.' },
   { key: 'foodCapacity', label: 'Food capacity', min: 0.2, max: 3, step: 0.05, help: 'Multiplier on the most food each tile can hold.' },
-  { key: 'difficulty', label: 'Environmental harshness', min: 0.3, max: 3, step: 0.05, help: 'Multiplier on metabolic costs, cold stress and starvation damage.' },
+  { key: 'difficulty', label: 'Environmental harshness', min: 0.3, max: 3, step: 0.05, help: 'Multiplier on how much food bodies burn, on cold stress and on the harm done by hunger.' },
   { key: 'disasterRate', label: 'Random disasters', min: 0, max: 3, step: 0.05, help: 'How often disasters start on their own: droughts, blights, plagues, cold snaps, meteors and abundance. 0 turns them off.' },
   { key: 'diseaseVirulence', label: 'Disease virulence', min: 0, max: 2, step: 0.05, help: 'How contagious and deadly plagues are.' },
   { key: 'aggressionBias', label: 'Aggression bias', min: 0, max: 3, step: 0.05, help: 'Multiplier on every creature\'s willingness to fight and steal, on top of its aggression gene.' },
-  { key: 'cooperationBias', label: 'Cooperation bias', min: 0, max: 3, step: 0.05, help: 'Multiplier on every creature\'s willingness to share food and help others, on top of its altruism gene.' },
+  { key: 'cooperationBias', label: 'Cooperation bias', min: 0, max: 3, step: 0.05, help: 'Multiplier on every creature\'s willingness to share food and help others, on top of its generosity gene.' },
   { key: 'mateCompatibility', label: 'Mate compatibility', min: 0.05, max: 1, step: 0.01, help: 'Largest genetic distance at which two creatures can still mate. Low values isolate lineages and lead to separate species.' },
   { key: 'maxAgents', label: 'Population cap', min: 50, max: 2000, step: 50, help: 'Maximum number of living creatures, to keep the simulation fast. Nothing is born or spawned at the cap.' },
 ];

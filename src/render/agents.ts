@@ -32,6 +32,13 @@ export const LABEL_MAX_AGENTS = 120;
 const MAX_LABELS = 160;
 /** Smallest drawn body radius (CSS px): the whole-map view keeps every creature a visible dot. */
 export const MIN_DOT_PX = 2.4;
+/** Outline of a small dot (CSS px). */
+export const DOT_LINE_PX = 1.1;
+
+/** How small the whole island is on screen: 0 from the size it has on a computer (0.4 px per world unit), 1 on an upright phone (0.24). */
+export function smallMap(zoom: number): number {
+  return Math.min(1, Math.max(0, (0.4 - zoom) / 0.16));
+}
 
 /** Health fraction below which an agent gets a health arc at close zoom. */
 const HURT = 0.75;
@@ -51,7 +58,7 @@ export const ACTION_TEXT: Record<ActionKind, string> = {
   attack: 'Attacking',
   share: 'Sharing food',
   mate: 'Courting',
-  socialize: 'Socialising',
+  socialize: 'Socializing',
   gohome: 'Heading home',
   deposit: 'Storing food',
   withdraw: 'Taking from store',
@@ -94,8 +101,9 @@ export class AgentPainter {
   ys = new Float64Array(1024);
   hs = new Float64Array(1024);
   visN = 0;
-  /** Smallest drawn radius (CSS px): less while the density layer shows, or the dots would hide it. */
+  /** Smallest drawn radius and the outline of a dot (CSS px), see sizeDots. */
   minDot = MIN_DOT_PX;
+  dotLine = DOT_LINE_PX;
   /** Visible agents inside the viewport itself (`vis` also holds a margin around it). */
   onScreen = 0;
   /** Labels written last frame. */
@@ -120,6 +128,17 @@ export class AgentPainter {
   private widths = new Map<string, number>();
 
   constructor(private readonly motion = new Motion()) {}
+
+  /**
+   * Choose the size of dots. Many creatures on a small map would run together into one blob with a thick edge,
+   * so there both the dot and its outline get smaller, with the number of creatures. Under the density layer
+   * dots are small anyway, or they would hide it.
+   */
+  sizeDots(zoom: number, population: number, density: boolean): void {
+    const tight = smallMap(zoom) * Math.min(1, Math.max(0, (population - 100) / 500));
+    this.minDot = Math.min(density ? 1.2 : MIN_DOT_PX, MIN_DOT_PX - 1.05 * tight);
+    this.dotLine = Math.min(density ? 0.6 : DOT_LINE_PX, DOT_LINE_PX - 0.75 * tight);
+  }
 
   /** Take a part of the screen that lies under something else (a control, a legend), whatever is there already. */
   block(x0: number, y0: number, x1: number, y1: number): void {
@@ -300,7 +319,7 @@ export class AgentPainter {
 
     if (!detail) {
       // far and mid zoom: per bucket, an outline disc then the body
-      const ow = (this.minDot < MIN_DOT_PX ? 0.6 : 1.1) * px;
+      const ow = this.dotLine * px;
       for (let b = 0; b < this.nb; b++) {
         const s = counts[b];
         const e = counts[b + 1];

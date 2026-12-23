@@ -18,7 +18,7 @@ import { TerrainLayer, type GroundView } from './terrainLayer';
 import { LEGEND_WIDTH, OverlayLayer } from './overlays';
 import { Care } from './care';
 import { DisasterFx, reducedMotion } from './effects';
-import { AgentPainter, DETAIL_ZOOM, MIN_DOT_PX, agentRadius, type AgentColorMode } from './agents';
+import { AgentPainter, DETAIL_ZOOM, MIN_DOT_PX, agentRadius, smallMap, type AgentColorMode } from './agents';
 import { CampLabels, spotAt } from './campLabels';
 import { LifeMarks } from './marks';
 import { Minimap, minimapFits } from './minimap';
@@ -275,7 +275,7 @@ export class Renderer {
     const was = this.shown;
     this.shown = now;
     const same = now.length === was.length && now.every((v, i) => Object.is(v, was[i]));
-    if (!same || moving || this.outdated || this.terrain.busy || this.fx.moving(time) || this.marks.moving(time)) this.settle = SETTLE_FRAMES;
+    if (!same || moving || this.outdated || this.terrain.busy || this.fx.moving(time) || this.marks.moving(time) || this.care.moving()) this.settle = SETTLE_FRAMES;
     else if (this.settle > 0) this.settle--;
     this.outdated = false;
     return this.settle > 0 || !(time >= this.lastDrawn && time - this.lastDrawn < STILL_MS);
@@ -376,7 +376,7 @@ export class Renderer {
     this.updateTrail(sel);
     if (sel) this.drawSelectionWorld(ctx, sel, view, z);
 
-    this.painter.minDot = view.overlay === 'density' ? 1.2 : MIN_DOT_PX;
+    this.painter.sizeDots(z, sim.population, view.overlay === 'density');
     const marker = geneOn && isColorMarker(gene);
     if (geneOn && !marker) {
       const [glo, ghi] = geneScale(sim, gene);
@@ -468,11 +468,12 @@ export class Renderer {
 
   /**
    * Tribe whose row in the territory legend, camp or name on the map is within `reach` px of a point (CSS
-   * px), or -1. For clicks and hints: a creature under the pointer should win over a camp and a name.
+   * px), or -1. For clicks and hints: a creature under the pointer should win over a camp, but not over what is
+   * drawn on top of the creatures (`over`: names and legend rows only).
    */
-  tribeAt(sx: number, sy: number, reach = 0): number {
+  tribeAt(sx: number, sy: number, reach = 0, over = false): number {
     const row = this.legendRect.visible ? spotAt(this.overlays.rows, sx, sy) : -1;
-    return row >= 0 ? row : spotAt(this.campLabels.spots, sx, sy, reach);
+    return row >= 0 ? row : spotAt(this.campLabels.spots, sx, sy, reach, over);
   }
 
   // ------------------------------------------------------------ lighting
@@ -515,9 +516,9 @@ export class Renderer {
 
   // ------------------------------------------------------------ camps and territory
 
-  /** Half-size of a camp marker in world units (about 7 px on screen, growing with the land up close). */
+  /** Half-size of a camp marker in world units (about 7 px on screen, less on a small map, growing with the land up close). */
   private campSize(z: number): number {
-    return Math.max(7 / z, 4.5);
+    return Math.max((7 - 2.5 * smallMap(z)) / z, 4.5);
   }
 
   /** A small hut in the tribe colour at each camp (world space). */
@@ -542,7 +543,7 @@ export class Renderer {
       ctx.fillStyle = tribeColor(t.hue);
       ctx.fill();
       ctx.strokeStyle = tribeOutline(t.hue);
-      ctx.lineWidth = Math.max(1.5 * px, s * 0.13);
+      ctx.lineWidth = Math.max(Math.min(1.5 * px, s * 0.24), s * 0.13);
       ctx.stroke();
       ctx.fillStyle = tribeOutline(t.hue);
       ctx.fillRect(x - s * 0.2, y + s * 0.18, s * 0.4, s * 0.54);

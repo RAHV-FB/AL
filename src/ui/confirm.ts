@@ -1,4 +1,5 @@
 // OWNER: UI shell. In-app confirmation dialog (never window.confirm: it blocks the page and cannot be styled).
+import { scrollByKey } from './a11y';
 import { h } from './dom';
 
 export interface ConfirmOpts {
@@ -65,6 +66,7 @@ export function askConfirm(o: ConfirmOpts): Promise<ConfirmChoice> {
         const t = buttons.find((b) => b === document.activeElement) ?? cancel;
         if (!e.repeat) t.click();
       } else {
+        scrollByKey(e); // a question too long for the window
         e.preventDefault(); // nothing else acts behind the dialog (Ctrl+S and Ctrl+O included)
       }
     };
