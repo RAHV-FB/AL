@@ -37,6 +37,9 @@ import { createTwinCard, type TwinCard } from './twin';
 import { createLabCard, type LabCard } from './lab';
 import { changesMade, onGrid, readRecipe, type RunRecipe } from './link';
 import { askAboutLink, copyRunLink } from './share';
+import { openingView, type View } from './openview';
+import { ToolRail } from './toolrail';
+import { WhereMap } from './where';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
@@ -205,7 +208,8 @@ export class App {
   private readonly inspector: Inspector;
   private readonly eventlog: EventLogPanel;
   private readonly painter: Painter;
-  private readonly railBtns = new Map<ToolId, HTMLButtonElement>();
+  private readonly rail = new ToolRail((id, ready) => this.pressTool(id, ready), () => this.beforeTools());
+  private readonly where = new WhereMap();
   private readonly tabBtns = new Map<Tab, HTMLButtonElement>();
   private readonly panes = new Map<Tab, HTMLElement>();
   private tab: Tab = 'stats';
@@ -247,6 +251,8 @@ export class App {
   private viewSize = { w: 0, h: 0 };
   private keys = new Set<string>();
   private flight: { fx: number; fy: number; tx: number; ty: number; t0: number } | null = null;
+  /** On the way from the whole island to the view a world opens with: `zoom` is what it was set to last. */
+  private arrival: { from: View; to: View; t0: number; zoom: number } | null = null;
 
   /** How far the picture is into the latest tick (0 to 1): creatures are drawn that far between their last two places. */
   private tickAcc = 0;
@@ -657,12 +663,6 @@ export class App {
   private buildMapControls(): void {
     const el = this.el;
     // tool rail on the left edge, the options of the active tool next to it
-    const rail = h('div', { class: 'rail', role: 'toolbar', 'aria-label': 'Tools', 'data-tip-side': 'right' });
-    for (const t of TOOLS) {
-      const b = h('button', { type: 'button', class: 'rail-btn', tip: `${t.name} (${t.key})`, 'aria-label': `${t.name}, key ${t.key}`, onclick: () => this.pressTool(t.id) }, icon(t.icon, 20));
-      this.railBtns.set(t.id, b);
-      rail.append(b);
-    }
     // status pills at the top centre
     el.paused = h('button', { type: 'button', class: 'pill', onclick: () => this.togglePause(), tip: 'Click or press Space to continue' }, icon('pause', 13), 'Paused');
     el.follow = h('button', { type: 'button', class: 'pill', onclick: () => this.stopFollow(), tip: 'Stop following (F, or move the map)' });
@@ -676,7 +676,7 @@ export class App {
       { class: 'zoom', role: 'group', 'aria-label': 'Zoom', 'data-tip-side': 'left' },
       h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Zoom in (+)', 'aria-label': 'Zoom in', onclick: () => this.zoomBy(ZOOM_STEP) }, icon('plus', 18)),
       h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Zoom out (-)', 'aria-label': 'Zoom out', onclick: () => this.zoomBy(1 / ZOOM_STEP) }, icon('minus', 18)),
-      h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Show the whole map (0)', 'aria-label': 'Show the whole map', onclick: () => this.fitWorld() }, icon('fit', 17)),
+      h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Show the whole map (0)', 'aria-label': 'Show the whole map', onclick: () => this.fitWorld() }, icon('fit', 17, 'fit-ic'), this.where.el),
     );
     // one-time hint (bottom left)
     el.hint = h(
@@ -687,7 +687,7 @@ export class App {
     );
     // hover card near the cursor
     el.hover = h('div', { class: 'hover-card', 'aria-hidden': 'true' });
-    this.stage.append(rail, this.toolPanel.el, el.pills, layersWrap, el.zoom, el.hint, el.hover);
+    this.stage.append(this.rail.fold, this.rail.el, this.toolPanel.el, el.pills, layersWrap, el.zoom, el.hint, el.hover);
   }
 
   private buildHelp(): HTMLElement {
@@ -863,6 +863,7 @@ export class App {
         return;
       }
     }
+    const chosen = this.startOpen;
     if (this.startOpen) this.afterStartClosed();
     this.startOpen = false;
     this.preview = null;
@@ -870,7 +871,7 @@ export class App {
     this.root.classList.remove('start-open');
     this.relayout();
     if (sim !== this.sim) this.setSim(sim, sc);
-    else this.fitWorld();
+    this.openView(chosen);
     this.runConfig = cfg;
     this.hasRun = true;
     this.forgetLink();
@@ -1022,7 +1023,7 @@ export class App {
     this.mine.otherWorld();
     this.el.expName.textContent = sc.name;
     document.title = `Artificial Life: ${sc.name}`;
-    this.fitWorld();
+    this.openView();
     this.drawer.onSimChanged();
     this.designer.refreshTribes();
     this.updateFollowChip();
@@ -1729,12 +1730,47 @@ export class App {
 
   fitWorld(): void {
     this.flight = null;
+    this.arrival = null;
     this.stopFollow();
     if (this.startOpen) {
       this.fitStart(this.shownSim);
       return;
     }
     this.camera.fit(this.sim.worldW, this.sim.worldH);
+  }
+
+  /**
+   * The view a world opens with: all of it, or on a phone held upright, where that is a strip of dots, a close one
+   * of the place where most is going on. `arrive`: on the way there the whole island shows for a moment.
+   */
+  private openView(arrive = false): void {
+    this.fitWorld();
+    const cam = this.camera;
+    const to = this.startOpen ? null : openingView(this.sim, cam.viewW, cam.viewH);
+    if (!to) return;
+    const from = { x: cam.x, y: cam.y, zoom: cam.targetZoom };
+    this.arrival = { from, to, t0: arrive && !this.reduceMotion ? performance.now() : -Infinity, zoom: from.zoom };
+    if (!arrive || this.reduceMotion) this.arrive(performance.now());
+  }
+
+  /** One frame of the way to the opening view. Whatever else moves the map ends it. */
+  private arrive(now: number): void {
+    const a = this.arrival;
+    const cam = this.camera;
+    if (!a) return;
+    if (this.flight || this.followId !== -1 || this.drag?.moved || cam.targetZoom !== a.zoom) {
+      this.arrival = null;
+      return;
+    }
+    const t = Math.max(0, Math.min(1, (now - a.t0 - 250) / 1100));
+    const e = t * t * (3 - 2 * t);
+    cam.setZoom(a.from.zoom * Math.pow(a.to.zoom / a.from.zoom, e), false);
+    a.zoom = cam.targetZoom;
+    // the place comes to the middle in a straight line on the screen
+    const off = ((1 - e) * a.from.zoom) / a.zoom;
+    cam.x = a.to.x - (a.to.x - a.from.x) * off;
+    cam.y = a.to.y - (a.to.y - a.from.y) * off;
+    if (t >= 1) this.arrival = null;
   }
 
   /**
@@ -1753,7 +1789,7 @@ export class App {
     }
     const focusId = this.followId !== -1 ? this.followId : this.view.selectedId;
     const focus = focusId !== -1 ? sim.getAgent(focusId) : undefined;
-    const rect = { x0: 56, y0: 8, x1: Math.max(64, cam.viewW - ZOOM_COL), y1: Math.max(16, cam.viewH - 8) };
+    const rect = { x0: this.rail.el.offsetWidth ? 56 : 8, y0: 8, x1: Math.max(64, cam.viewW - ZOOM_COL), y1: Math.max(16, cam.viewH - 8) };
     const p = zoomAnchor(cam, sim.state.agents, focus, rect, this.renderer.motion.sync(sim));
     if (p) {
       if (factor > 1 && this.followId === -1 && Math.hypot(p.sx - cam.viewW / 2, p.sy - cam.viewH / 2) > 40) {
@@ -1823,10 +1859,7 @@ export class App {
     this.keepTool();
     this.putAway = false;
     this.tool = toolById(id);
-    for (const [tid, b] of this.railBtns) {
-      b.classList.toggle('on', tid === id);
-      b.setAttribute('aria-pressed', String(tid === id));
-    }
+    this.rail.set(id);
     this.painter.end();
     this.stage.classList.toggle('tool-open', id !== 'inspect');
     this.toolPanel.onToolChanged();
@@ -1863,13 +1896,18 @@ export class App {
     this.awayTimer = 0;
   }
 
-  /** A tool's button in the rail. The active one again: with a finger its options open and close, else it goes back to Inspect. */
-  private pressTool(id: ToolId): void {
+  /** A tool's button in the rail. The active one again: with a finger its options open and close, else it goes back to Inspect. `ready`: with its options folded. */
+  private pressTool(id: ToolId, ready = this.putAway && id === 'disaster' && isCoarsePointer()): void {
     const again = this.tool.id === id && id !== 'inspect';
-    const ready = this.putAway && id === 'disaster' && isCoarsePointer();
     if (again && isCoarsePointer() && usingPointer()) this.toolPanel.fold(!this.toolPanel.folded);
     else this.pickTool(again ? 'inspect' : id);
     if (ready) this.toolPanel.fold(true);
+  }
+
+  /** The list of a folded rail is about to open: other menus close, and the sheet of a phone makes way. */
+  private beforeTools(): void {
+    this.closeMenus();
+    if (mediaMatches(SHEET_QUERY) && !this.root.classList.contains('no-side')) this.showSide(false);
   }
 
   /** The tool options opened, folded or went away: lay the other controls of the map out around them. */
@@ -1918,20 +1956,27 @@ export class App {
   }
 
   private closeMenus(): void {
+    this.rail.open(false);
     this.layers.open(false);
     this.toggleSpeedMenu(false);
     this.toggleBackMenu(false);
   }
 
-  /** A press outside an open menu closes it. */
-  private closeMenusOutside(e: Event): void {
+  /** A press outside an open menu closes it. With a finger, which cannot rest beside a menu, that is all it does. */
+  private closeMenusOutside(e: PointerEvent): void {
     const t = e.target as Element | null;
     if (!t || !t.closest) return;
+    const open = (): number => [this.rail.isOpen, this.layers.isOpen, this.drawer.isOpen, ...[this.el.speedMenu, this.el.backMenu].map((m) => m.classList.contains('show'))].filter(Boolean).length;
+    const before = open();
+    if (this.rail.isOpen && !t.closest('.rail, .rail-fold')) this.rail.open(false);
     if (this.layers.isOpen && !t.closest('.map-tr')) this.layers.open(false);
     if (this.el.speedMenu.classList.contains('show') && !t.closest('.speed')) this.toggleSpeedMenu(false);
     if (this.el.backMenu.classList.contains('show') && !t.closest('.time-travel')) this.toggleBackMenu(false);
     if (this.drawer.isOpen && !t.closest('.drawer') && !t.closest('[aria-label="Settings"]') && t.closest('.stage')) this.showSettings(false);
+    if (e.pointerType === 'touch' && open() < before) this.shutBy = e.timeStamp;
   }
+  /** The press (its event time) of a finger that closed a menu. */
+  private shutBy = -1;
 
   /** Sizes changed (start screen, side panel): resize the canvas now and keep the view centre. */
   private relayout(): void {
@@ -1948,6 +1993,10 @@ export class App {
     const cam = this.camera;
     const cx = cam.x;
     const cy = cam.y;
+    // no room for a rail beside a narrow map, or one that the side panel makes small: its tools are behind one button
+    const fold = mediaMatches(SHEET_QUERY) || (mediaMatches(COMPACT_QUERY) && !this.root.classList.contains('no-side'));
+    this.stage.classList.toggle('tools-folded', fold);
+    if (!fold) this.rail.open(false);
     const ow = this.viewSize.w || cam.viewW;
     const oh = this.viewSize.h || cam.viewH;
     const sim = this.shownSim;
@@ -1966,11 +2015,11 @@ export class App {
     this.placeToolPanel();
   }
 
-  /** Tool options sit just right of the tool rail, which wraps into two columns on short maps. */
+  /** Tool options sit just right of the tool rail, which wraps into two columns on short maps, or at the edge where it is folded. */
   private placeToolPanel(): void {
-    const rail = this.stage.querySelector<HTMLElement>('.rail');
-    if (!rail || !rail.offsetWidth) return;
-    this.stage.style.setProperty('--rail-r', `${Math.round(rail.offsetLeft + rail.offsetWidth + 8)}px`);
+    const rail = this.rail.el;
+    if (!this.toolsFolded && !rail.offsetWidth) return;
+    this.stage.style.setProperty('--rail-r', this.toolsFolded ? '8px' : `${Math.round(rail.offsetLeft + rail.offsetWidth + 8)}px`);
   }
 
   /** Phones and small windows start with the side panel closed, and close it on turning small. */
@@ -2135,8 +2184,9 @@ export class App {
     if (this.drag) return;
     this.capture(e.pointerId);
     const finger = e.pointerType === 'touch';
-    // a finger put on a map that is still gliding stops it, and does nothing else
-    const caught = this.glide.fast;
+    // a finger put on a map that is still gliding stops it, and does nothing else; so does one that closed a menu
+    const shut = e.timeStamp === this.shutBy;
+    const caught = this.glide.fast || shut;
     this.glide.stop();
     const base = { id: e.pointerId, button: e.button, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: false, tool: this.tool.id, finger, second: this.press.second };
     const mm = e.button === 0 ? this.minimapWorld(p.x, p.y) : null;
@@ -2150,7 +2200,7 @@ export class App {
       e.preventDefault();
       this.drag = { kind: 'pan', ...base };
     } else if (e.button === 0) {
-      if (this.tool.mode === 'paint') {
+      if (this.tool.mode === 'paint' && !shut) {
         this.drag = { kind: 'paint', ...base };
         this.painted = false;
         const w = this.camera.screenToWorld(p.x, p.y);
@@ -2484,7 +2534,7 @@ export class App {
         break;
       case 'Escape':
         // close the topmost thing; otherwise deselect and go back to Inspect
-        if (this.layers.isOpen || this.el.speedMenu.classList.contains('show') || this.el.backMenu.classList.contains('show')) this.closeMenus();
+        if (this.rail.isOpen || this.layers.isOpen || this.el.speedMenu.classList.contains('show') || this.el.backMenu.classList.contains('show')) this.closeMenus();
         else if (this.drawer.isOpen) this.showSettings(false);
         else {
           this.stopFollow();
@@ -2872,6 +2922,7 @@ export class App {
 
   private updateCamera(now: number, dt = 1000 / 60): void {
     const cam = this.camera;
+    this.arrive(now);
     if (this.flight) {
       const f = this.flight;
       const t = Math.min(1, (now - f.t0) / 420);
@@ -3098,6 +3149,10 @@ export class App {
     // on a phone the legends drawn on the map stay above the folded options of a tool and the status pills
     const upright = mediaMatches(UPRIGHT_QUERY);
     this.sizeMenus();
+    // without a minimap the button that shows the whole map tells where on it the view is
+    const lost = !rect?.visible && !this.startOpen;
+    this.el.zoom.classList.toggle('locate', lost);
+    if (lost) this.where.update(this.camera, this.sim.worldW, this.sim.worldH);
     const strip = upright ? this.bottomStack() : 0;
     this.view.insets!.bottom = strip;
     this.placePills(upright);
@@ -3114,14 +3169,13 @@ export class App {
     // for a readable line (a phone, a small window); it never runs under the zoom buttons
     // the tool rail stops above a minimap on the left, wrapping into more columns instead (set
     // in px every time: a percentage max-height left a stale one-column width after a resize)
-    const rail = this.stage.querySelector<HTMLElement>('.rail');
-    if (rail) {
-      const room = onLeft ? Math.round(rect!.y - rail.offsetTop - 12) : 0;
-      rail.style.maxHeight = `${room >= 140 ? room : Math.max(48, Math.round(vh - rail.offsetTop - 10))}px`;
-      this.placeToolPanel();
-      // the legend of the connection lines stands at the left edge too: only where the tools leave room for it
-      this.view.tiesLegend = !upright && rail.offsetTop + rail.offsetHeight <= (onLeft ? rect!.y : vh) - LEGEND_ZONE + 8;
-    }
+    const rail = this.rail.el;
+    const folded = this.toolsFolded;
+    const room = onLeft ? Math.round(rect!.y - rail.offsetTop - 12) : 0;
+    rail.style.maxHeight = folded ? '' : `${room >= 140 ? room : Math.max(48, Math.round(vh - rail.offsetTop - 10))}px`;
+    this.placeToolPanel();
+    // the legend of the connection lines stands at the left edge too: only where the tools leave room for it
+    this.view.tiesLegend = !upright && !folded && rail.offsetTop + rail.offsetHeight <= (onLeft ? rect!.y : vh) - LEGEND_ZONE + 8;
     const zoomW = onRight ? 0 : this.el.zoom.offsetWidth + 22;
     let left = onLeft ? Math.round(rect!.x + rect!.w + 12) : 14;
     const above = onLeft && vw - left - zoomW < 260;
@@ -3129,7 +3183,7 @@ export class App {
     const bottom = above ? Math.round(vh - rect!.y + 12) : 14;
     // ... and right of a tool rail that reaches down to it
     const hintH = this.el.hint.offsetHeight;
-    if (rail && hintH > 0 && rail.offsetTop + rail.offsetHeight > vh - bottom - hintH - 6) left = Math.max(left, rail.offsetLeft + rail.offsetWidth + 8);
+    if (!folded && hintH > 0 && rail.offsetTop + rail.offsetHeight > vh - bottom - hintH - 6) left = Math.max(left, rail.offsetLeft + rail.offsetWidth + 8);
     this.el.hint.style.left = `${left}px`;
     this.el.hint.style.bottom = above ? `${bottom}px` : '';
     const hintW = Math.round(vw - left - zoomW - 4);
@@ -3191,8 +3245,13 @@ export class App {
   /** Right edge (px) of the tools and, while a tool other than Inspect is active, of its options. */
   private toolsRight(): number {
     const panel = this.toolPanel.el;
-    const e = panel.offsetWidth ? panel : this.stage.querySelector<HTMLElement>('.rail');
-    return e ? e.offsetLeft + e.offsetWidth : 0;
+    const e = panel.offsetWidth ? panel : this.toolsFolded ? this.rail.fold : this.rail.el;
+    return e.offsetLeft + e.offsetWidth;
+  }
+
+  /** The tools are behind one button: the map is too narrow for a rail beside it. */
+  private get toolsFolded(): boolean {
+    return this.stage.classList.contains('tools-folded');
   }
 
   /**
@@ -3203,10 +3262,10 @@ export class App {
     const { minimapRect: mini, legendRect: legend } = this.renderer;
     const vw = this.camera.viewW;
     const vh = this.camera.viewH;
-    const rail = this.stage.querySelector<HTMLElement>('.rail');
-    const railR = rail ? rail.offsetLeft + rail.offsetWidth + 8 : 14;
+    const rail = this.rail.el;
+    const railR = this.toolsFolded ? 8 : rail.offsetLeft + rail.offsetWidth + 8;
     let l = mini.visible && mini.x < vw / 2 ? mini.x + mini.w + 12 : 14;
-    if (rail && rail.offsetTop + rail.offsetHeight > vh - 90) l = Math.max(l, railR);
+    if (rail.offsetTop + rail.offsetHeight > vh - 90) l = Math.max(l, railR);
     let r = legend.visible ? vw - legend.x + 12 : ZOOM_COL + 8;
     const low = !upright && vw - l - r >= 300;
     if (low && vw - 2 * Math.max(l, r) >= 480) l = r = Math.max(l, r);

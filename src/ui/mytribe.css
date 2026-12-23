@@ -115,7 +115,7 @@
 @media (max-width: 62.5em), (pointer: coarse) and (max-width: 75em) {
   .with-mine .pop-text { display: none; }
   .topbar.with-mine .clock { margin: 0; }
-  .mt-chip { contain: inline-size; align-self: stretch; justify-content: flex-end; min-width: 8.2em; height: 1.3em; gap: 5px; margin: 0; padding: 0; border: 0; font-size: inherit; line-height: inherit; }
+  .mt-chip { contain: inline-size; align-self: stretch; justify-content: flex-end; min-width: 7.5em; height: 1.3em; overflow: hidden; gap: 5px; margin: 0; padding: 0; border: 0; font-size: inherit; line-height: inherit; }
   .mt-chip:hover { background: none; }
   .mt-chip::before { content: ''; position: absolute; inset: 0; border-radius: var(--r); }
   .mt-chip:focus-visible { outline: none; }
