@@ -41,6 +41,8 @@ import { FavoriteDesk } from './favnews';
 import type { Query } from './find';
 import { creatureStory, deathPhrase } from './story';
 import { createNeedsCard, type NeedsCard } from './needs';
+import { carryGoal, goalOf } from './goals';
+import { Goals } from './goalview';
 import { carryMyTribe } from './mytribe';
 import { MyTribe, tribeMarkEl } from './mytribeview';
 import { createTwinCard, type TwinCard } from './twin';
@@ -224,6 +226,8 @@ export class App {
   readonly favNews = new FavoriteDesk();
   /** The user's own tribe: how it stands, the news about it, and the buttons that choose it. */
   readonly mine: MyTribe;
+  /** The goal this run is played for, if any. */
+  readonly goals: Goals;
   private readonly inspector: Inspector;
   /** The four first things to try, at the bottom of the map. */
   private welcome!: Welcome;
@@ -407,10 +411,7 @@ export class App {
     this.mine = new MyTribe({
       sim: () => this.sim,
       show: (t) => this.showTribe(t),
-      changed: () => {
-        this.keptTick = -1; // part of the world that is kept, though the clock stands still
-        this.updatePanels(true);
-      },
+      changed: () => this.markChanged(),
       say: (m, o) => this.confirm(m, o),
       notices: () => this.notices,
     });
@@ -425,6 +426,21 @@ export class App {
       if (m) this.due.push(m);
       return m !== null;
     };
+    this.goals = new Goals({
+      sim: () => this.sim,
+      stop: (why) => {
+        this.halt([{ text: why }]);
+        this.mine.news.clear(); // the goal's own notice says it
+      },
+      goOn: () => this.setPaused(false),
+      again: () => {
+        this.restart();
+        this.setSpeed(2); // as after Start: at Max the first days would be over before anything can be done
+        this.setPaused(false);
+      },
+      changed: () => this.markChanged(),
+      say: (m, o) => this.toaster.show(m, o),
+    });
 
     // ---------------------------------------------------------- layout
     this.toolPanel = buildToolPanel(this, this.canvas);
@@ -439,6 +455,7 @@ export class App {
       onHelp: (part) => this.showHelp(true, part),
       onContinue: (id) => void this.continueKept(id),
       onForget: (id) => void forgetKept(id).then(() => this.refreshKept()),
+      onResize: () => this.fitStart(this.shownSim),
     });
     const top = this.buildTopbar();
     const side = this.buildSide();
@@ -473,6 +490,7 @@ export class App {
     });
     this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.prepend(this.mine.line);
     this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.append(storyButton(this));
+    this.panes.get('stats')!.querySelector('.an-now')?.before(this.goals.line);
     this.panes.get('stats')!.querySelector('.an-tribes')?.parentElement?.append(this.mine.hint);
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
@@ -901,7 +919,7 @@ export class App {
     this.root.classList.add('start-open');
     const seed = this.sim.config.seed;
     // a loaded world from an experiment this version does not have: nothing in the list matches it
-    this.start.show(this.unknownScenario ? SCENARIOS[0] : this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun, this.hasRun ? this.sim.config.disasterRate : undefined);
+    this.start.show(this.unknownScenario ? SCENARIOS[0] : this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun, this.hasRun ? this.sim.config.disasterRate : undefined, this.hasRun && !!goalOf(this.sim));
     this.keepNow();
     void this.refreshKept();
     this.canvas.tabIndex = -1; // the map behind the start screen is not part of the dialog
@@ -955,6 +973,7 @@ export class App {
       return;
     }
     const sc = this.startOpen ? this.start.selected : this.scenario;
+    const goal = this.startOpen ? this.start.goal : undefined;
     const want = this.startOpen ? (this.start.seed ?? defaultSeedOf(sc)) : this.sim.config.seed;
     // the random-disasters switch: a config override only when it differs from the experiment's own rate
     const rate = this.startOpen ? this.start.disasterRate : (this.runConfig.disasterRate ?? defaultDisasterRateOf(sc));
@@ -973,6 +992,7 @@ export class App {
         return;
       }
     }
+    this.goals.begin(sim, goal);
     const chosen = this.startOpen;
     if (this.startOpen) this.afterStartClosed();
     this.startOpen = false;
@@ -1033,6 +1053,12 @@ export class App {
     cam.y = sim.worldH / 2 + (cam.viewH - room.top - room.bottom) / 2 / cam.zoom;
   }
 
+  /** Something that is kept with the world has changed, though the clock may stand still: keep it, and draw it. */
+  private markChanged(): void {
+    this.keptTick = -1;
+    this.updatePanels(true);
+  }
+
   // ============================================================== experiment lifecycle
   /** Start a scenario from tick 0 (optionally with a seed and interventions to replay). */
   startScenario(sc: ScenarioDef, opts: { seed?: number; replay?: InterventionRecord[]; quiet?: boolean; config?: Partial<SimConfig>; keepLink?: boolean } = {}): boolean {
@@ -1055,6 +1081,7 @@ export class App {
       this.root.classList.remove('start-open');
       this.relayout();
     }
+    this.goals.begin(sim, opts.config ? undefined : this.sim.state.goal?.id); // started again: for the same goal
     this.setSim(sim, sc);
     this.runConfig = cfg;
     this.hasRun = true;
@@ -1417,6 +1444,7 @@ export class App {
     this.toaster.clear(); // it is about the moment that is left
     carryFavorites(this.sim, back, p.kind === 'left');
     carryMyTribe(this.sim, back, p.kind === 'left');
+    carryGoal(this.sim, back, p.kind === 'left');
     this.setSim(back, this.scenario, true);
     this.unknownScenario = unknown;
     cam.setZoom(targetZoom, false);
@@ -2020,6 +2048,7 @@ export class App {
         this.sim.step();
         this.mine.tick(this.sim);
         this.favNews.tick(this.sim, this.notices, performance.now());
+        this.goals.tick(this.sim);
         this.afterStep();
       }
     } catch (err) {
@@ -3403,7 +3432,7 @@ export class App {
     // Another tick is run only if it is expected to finish inside the budget. Checking only
     // "budget not yet exceeded" overshoots by up to one tick (several ms at ~1000 agents), which
     // pushes busy frames past the display refresh.
-    const fits = () => this.running && performance.now() - t0 + this.tickCost <= STEP_BUDGET_MS; // (afterStep may stop time)
+    const fits = () => this.running && performance.now() - t0 + this.tickCost <= STEP_BUDGET_MS; // (afterStep may stop time, and so does a goal that is decided)
     try {
       if (this.running) {
         const sp = SPEEDS[this.speedIdx];
@@ -3433,6 +3462,7 @@ export class App {
           this.sim.applyPending();
           this.mine.tick(this.sim);
           this.favNews.tick(this.sim, this.notices, performance.now());
+          this.goals.tick(this.sim);
           this.renderer.invalidate();
           // the panels refresh on tick changes, and the tick did not change: refresh them for the edit
           this.panelsStale = true;
@@ -3452,6 +3482,7 @@ export class App {
     this.sim.step();
     this.mine.tick(this.sim);
     this.favNews.tick(this.sim, this.notices, performance.now());
+    this.goals.tick(this.sim);
     const ms = performance.now() - t;
     this.tickCost += (Math.min(ms, 50) - this.tickCost) * 0.1;
     this.afterStep();
@@ -3965,6 +3996,7 @@ export class App {
     for (const a of this.sim.state.agents) if (a.alive) alive++;
     this.setText('pop', plural(alive, 'creature'));
     this.mine.refresh(this.sim);
+    this.goals.refresh(this.sim);
     if (force) for (const t of this.panes.keys()) this.updatePanel(t, true);
     else if (!this.startOpen && !this.root.classList.contains('no-side')) this.updatePanel(this.tab, false);
     this.checkEvents();

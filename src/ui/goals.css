@@ -1,0 +1,24 @@
+/* OWNER: goals. The switch on the start screen and the line above the Overview's "Now" (its parts are those of the
+   "My tribe" line, mytribe.css). */
+
+.st-goal { margin-top: 8px; }
+.st-goal .st-note { margin: 0 0 0 26px; }
+.st-goal .st-note b { font-weight: 600; color: var(--text); }
+.st-goal[hidden], .st-goal .st-note[hidden], .gl-again[hidden] { display: none; }
+
+.gl-line { padding: 3px 0; margin-bottom: 8px; }
+.gl-line .mt-text { flex: 1 1 auto; }
+.gl-again { flex: none; height: 26px; padding: 0 10px; }
+@media (pointer: coarse) {
+  .gl-line { align-items: center; }
+  .gl-again { height: 44px; }
+}
+
+/* a notice that asks for a choice: the buttons stand under the text, so that both fit beside the tools on a phone */
+.toast.toast-choice { position: relative; flex-wrap: wrap; gap: 8px 10px; padding: 8px 40px 10px 12px; }
+.toast-choice .toast-body { flex: 1 1 100%; align-self: auto; }
+.toast-choice .toast-x { position: absolute; top: 6px; right: 6px; }
+@media (pointer: coarse) {
+  .toast.toast-choice { padding: 10px 46px 10px 12px; }
+  .toast-choice .toast-x { top: 0; right: 0; }
+}

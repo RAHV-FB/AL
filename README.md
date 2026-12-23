@@ -126,6 +126,18 @@ The Creature tab tells a life. Under what the creature is doing now comes its st
 - The star makes a creature a favorite. It has a small gold star on the map, a notice tells what happens to it (a child, a fight, hunger, an illness, its death), and when it dies you can go on with one of its living children. Favorites belong to their world and are saved with it. They change nothing in the simulation.
 - Feeding and healing are answered: "You brought food to 23 of the Simlyiarari. 10 of them were starving.", "Kru is healed and fed. Before: health 48%, hunger 75%." The food shows on the map where it falls and a healed creature glows for a moment. Both stay in the life story, with what came of them.
 - "Who needs help", the last line of Now in the Overview, counts the starving, the ill and the badly hurt. A click goes to the one worst off.
+### Goals
+
+Two experiments can be played for a goal. The switch "With a goal" stands in their description on the start screen and is off unless you turn it on. Without it, nothing about goals appears anywhere.
+
+| Experiment | Goal | What counts |
+|---|---|---|
+| Survival of the Fittest | Bring them through the first winter | At least 85 creatures alive when spring comes on day 13; those you add, and their descendants, do not count |
+| Two Civilizations | Let a small tribe of your own last 20 days | Place at most 20 creatures as a new tribe; 20 days later it must still have members, and those you add later do not count |
+
+- One line above "Now" in the Overview says what to reach and how it stands. The x beside it leaves the goal, and the world goes on.
+- Once the goal is decided, time stops and one notice says how and why, with "Try again" (the same world from its first day) and "Go on".
+- Every tool is allowed. The simulation knows nothing of the goal and never helps: a run with a goal goes exactly like the same run without one. The goal is saved with the world, going back in time opens a decided one again, and a link to a run leaves it out.
 
 ### Undo, going back and continuing
 

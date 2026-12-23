@@ -8,6 +8,7 @@ import type { DisasterKind, ScenarioDef } from '../sim/types';
 import { fill, h, icon, isCoarsePointer, mediaMatches, plural, store, toggle } from './dom';
 import { plainText } from './analytics';
 import { rovingIndex } from './a11y';
+import { goalSwitch } from './goalview';
 import { agoText, type KeptMeta } from './keep';
 import './start.css';
 
@@ -25,15 +26,18 @@ export interface StartHandlers {
   onContinue(id: string): void;
   /** Remove a kept world from this device. */
   onForget(id: string): void;
+  /** The details took more or less room: fit the island into what is left. */
+  onResize(): void;
 }
 
 export interface StartScreen {
   el: HTMLElement;
   /**
    * Show the screen with `sc` selected and the seed box set (null = default seed); the random-disasters
-   * switch shows `disasterRate` (the current run's) or, when undefined, the experiment's own.
+   * switch shows `disasterRate` (the current run's) or, when undefined, the experiment's own. `goal`: the current
+   * run is played for the experiment's goal.
    */
-  show(sc: ScenarioDef, seed: number | null, canGoBack: boolean, disasterRate?: number): void;
+  show(sc: ScenarioDef, seed: number | null, canGoBack: boolean, disasterRate?: number, goal?: boolean): void;
   readonly selected: ScenarioDef;
   /** Seed in the box, or undefined for the experiment's default seed (or when the box holds no valid seed). */
   readonly seed: number | undefined;
@@ -47,6 +51,8 @@ export interface StartScreen {
   readonly startPaused: boolean;
   /** Random-disaster rate chosen with the "Random disasters" switch for the selected experiment. */
   readonly disasterRate: number;
+  /** The goal to play for (undefined: none, unless it is switched on). */
+  readonly goal: string | undefined;
   /** Worlds kept on this device that can be continued, newest first (none: the section is hidden). */
   setKept(worlds: readonly KeptMeta[]): void;
   /** The part of the window this screen leaves to the island, in CSS px. */
@@ -165,11 +171,13 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     onChange: (v) => store.set('startPaused', v ? '1' : '0'),
   });
   /** Settings of the experiment you are about to start: one row each, a switch with its sentence. */
+  const goal = goalSwitch(() => handlers.onResize());
   const options = h(
     'div',
     { class: 'st-options', role: 'group', 'aria-label': 'Options' },
     h('div', { class: 'st-disasters' }, disasters.el, disasterNote),
     h('div', { class: 'st-disasters' }, paused.el, h('p', { class: 'st-note st-dis-note' }, 'The world waits at its first moment until you press Play.')),
+    goal.el,
   );
   const paintDisasterNote = () => (disasterNote.textContent = disasterNoteText(selected, disasters.input.checked));
   const backBtn = h('button', { type: 'button', class: 'btn st-back', onclick: () => leave(handlers.onBack) }, 'Back to current run');
@@ -246,6 +254,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       options,
     );
     paintDisasterNote();
+    goal.show(sc.id);
   };
 
   const small = () => mediaMatches(START_SMALL);
@@ -297,6 +306,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       entries.get(id)?.classList.toggle('on', on);
     }
     disasters.set(defaultDisasterRateOf(sc) > 0);
+    goal.set(false);
     paintDetail();
     place();
     startName.textContent = `Start ${sc.name}`; // the button says which one is chosen, wherever the list is scrolled to
@@ -460,7 +470,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
 
   return {
     el,
-    show(sc, seed, canGoBack, disasterRate) {
+    show(sc, seed, canGoBack, disasterRate, withGoal = false) {
       window.clearTimeout(seedTimer);
       el.classList.remove('st-more');
       seedInput.value = seed === null ? '' : String(seed);
@@ -471,6 +481,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
         disasters.set(disasterRate > 0);
         paintDisasterNote();
       }
+      goal.set(withGoal);
       backBtn.style.display = canGoBack ? '' : 'none';
       storyBtn.style.display = canGoBack ? '' : 'none';
     },
@@ -494,6 +505,9 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     },
     get disasterRate() {
       return disasterRateFor(selected, disasters.input.checked);
+    },
+    get goal() {
+      return goal.chosen;
     },
     setKept: paintKept,
     room() {
