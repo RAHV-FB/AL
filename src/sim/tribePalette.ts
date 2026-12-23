@@ -6,14 +6,20 @@
  * (slot × 30°), so saves keep loading: any older hue reads as the nearest slot.
  *
  * When a tribe is founded the simulation picks its slot here, deterministically and without the RNG, as
- * far as possible from the colours of the living tribes (see pickTribeHue). The renderer and the panels
- * draw the slot colours (src/render/colors.ts tribeColor).
+ * far as possible from the colours of the living tribes (see pickTribeHue). With more tribes than colours
+ * a colour is shared, but never together with the marker shape: the hue then also says which other shape
+ * the tribe has (see tribeShape). The renderer and the panels draw the slot colours and the shapes
+ * (src/render/colors.ts tribeColor, tribeMark).
  */
 import type { Tribe } from './types';
 
 /** Number of colour slots. Slot i is stored as hue i × TRIBE_SLOT_STEP. */
 export const TRIBE_SLOT_COUNT = 12;
 export const TRIBE_SLOT_STEP = 360 / TRIBE_SLOT_COUNT;
+/** Number of marker shapes (their drawings are in src/render/colors.ts). */
+export const TRIBE_SHAPE_COUNT = 6;
+/** Added to the stored hue for each step from the shape a colour normally has: far too little to change the slot. */
+const SHAPE_STEP = 1 / 8;
 
 /**
  * sRGB colour of each slot, in hue order of the stored hue (0 red, 30 orange, 60 yellow ... 330 rose).
@@ -47,6 +53,13 @@ export function tribeSlot(hue: number): number {
 /** Stored hue of a palette slot. */
 export function slotHue(slot: number): number {
   return (((Math.round(slot) % TRIBE_SLOT_COUNT) + TRIBE_SLOT_COUNT) % TRIBE_SLOT_COUNT) * TRIBE_SLOT_STEP;
+}
+
+/** Marker shape (0 to 5) of a stored tribe hue: the one that goes with its colour, or another one while colours are shared. */
+export function tribeShape(hue: number): number {
+  const slot = tribeSlot(hue);
+  const k = (hue - slotHue(slot)) / SHAPE_STEP;
+  return (slot + (Number.isInteger(k) && k > 0 && k < TRIBE_SHAPE_COUNT ? k : 0)) % TRIBE_SHAPE_COUNT;
 }
 
 // ------------------------------------------------------------------ perceptual distance between slots
@@ -119,11 +132,12 @@ export const KEEP_PREFERRED_DE = 24;
  *   `preferred`, then to the lower slot.
  * - otherwise the slot of `preferred` (a scenario's chosen colour, or a random roll) is kept when it is
  *   clearly apart from every living tribe (KEEP_PREFERRED_DE, or as far as any slot gets), else the best.
+ * - when every slot is taken, one is shared with a small tribe far from (x, y), the new camp (see sharedHue).
  * Pure and deterministic: no RNG.
  */
-export function pickTribeHue(tribes: readonly Tribe[], preferred: number, distinct = false): number {
-  const used: number[] = [];
-  for (const t of tribes) if (t.extinctTick === -1) used.push(tribeSlot(t.hue));
+export function pickTribeHue(tribes: readonly Tribe[], preferred: number, distinct = false, x = 0, y = 0): number {
+  const living = tribes.filter((t) => t.extinctTick === -1);
+  const used = living.map((t) => tribeSlot(t.hue));
   const score = (s: number): number => {
     let m = Infinity;
     for (const u of used) m = Math.min(m, slotDistance(s, u));
@@ -143,9 +157,43 @@ export function pickTribeHue(tribes: readonly Tribe[], preferred: number, distin
       bestScore = sc;
     }
   }
+  if (bestScore === 0) return sharedHue(living, x, y);
   if (!distinct) {
     const ps = score(pref);
     if (ps >= Math.min(KEEP_PREFERRED_DE, bestScore)) return slotHue(pref);
   }
   return slotHue(best);
+}
+
+/**
+ * Hue for a tribe with its camp at (x, y) when every colour is taken. The colours of camps nearby are left
+ * out: only those count whose nearest camp is at least half as far away as for the farthest colour. Of these
+ * it takes the one with the fewest living members, then the farthest, then the lower slot, and the marker
+ * shape whose other owners look least like it. Two living tribes never get the same colour and the same shape
+ * (LIMITS.tribesKept is below the number of pairs).
+ */
+function sharedHue(living: readonly Tribe[], x: number, y: number): number {
+  const members = new Array<number>(TRIBE_SLOT_COUNT).fill(0);
+  const near = new Array<number>(TRIBE_SLOT_COUNT).fill(Infinity); // squared distance to the nearest camp
+  const shapes = TRIBE_PALETTE.map(() => new Set<number>());
+  for (const t of living) {
+    const s = tribeSlot(t.hue);
+    members[s] += t.members;
+    near[s] = Math.min(near[s], (t.homeX - x) ** 2 + (t.homeY - y) ** 2);
+    shapes[s].add(tribeShape(t.hue));
+  }
+  const free = near.map((_, s) => s).filter((s) => shapes[s].size < TRIBE_SHAPE_COUNT);
+  const far = Math.max(...free.map((s) => near[s]));
+  const [slot = 0] = free.filter((s) => near[s] * 4 >= far).sort((a, b) => members[a] - members[b] || near[b] - near[a] || a - b);
+  let step = 0;
+  let apart = -1;
+  for (let k = 0; k < TRIBE_SHAPE_COUNT; k++) {
+    let d = Infinity;
+    for (const t of living) if (tribeShape(t.hue) === (slot + k) % TRIBE_SHAPE_COUNT) d = Math.min(d, slotDistance(slot, tribeSlot(t.hue)));
+    if (d > apart) {
+      apart = d;
+      step = k;
+    }
+  }
+  return slotHue(slot) + step * SHAPE_STEP;
 }
