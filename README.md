@@ -268,7 +268,9 @@ Screen readers hear once, briefly, what an action did (paused, the new speed, wh
 
 On a phone or tablet, tap does what a click does and one finger drags the map, which glides on for a moment after a quick swipe (not with the system's reduce-motion setting). A tap picks a creature within 24 pixels of its dot, and a double-tap follows it up close. Right after a tap, presses on whatever has just come up under the finger do nothing.
 
-Pinch with two fingers to zoom. They may land on the buttons around the map too, and when one of them lifts the other drags the map on. A second finger cancels the first one's tap, and a painting tool waits a fifth of a second for it before it starts under a finger that holds still. In the side panel, Settings and Help a pinch zooms the page for reading, and a finger that only scrolls past a slider leaves its value alone.
+Pinch with two fingers to zoom. They may land on the buttons around the map too, and when one of them lifts the other drags the map on. A second finger cancels the first one's tap, and Add food and Fertilize wait a fifth of a second for it before they start under a finger that holds still. In the side panel, Settings and Help a pinch zooms the page for reading, and a finger that only scrolls past a slider leaves its value alone.
+
+A finger or thumb that only rests on the map does nothing when it lifts, whatever the tool; the app then says that it was a long press and what a tap does. A tap may last a second and a half, for slow and unsteady hands, but only half a second within 48 pixels of the edge of the screen, where the thumb of the hand that holds the device lies. While it rests there, another finger can tap the map and press the buttons.
 
 To kill a creature without a `Shift` key, select it and press "Kill this creature" at the end of the Creature tab. Resting a finger on a button shows its name without pressing it. Hints and tool descriptions say "tap" and "pinch" on touch screens, and buttons, tools and option controls are at least 44 px tall.
 

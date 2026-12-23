@@ -21,10 +21,10 @@ import { createInspector, describeAction, nowLines, type Inspector, type Inspect
 import type { NameOpener } from './namelinks';
 import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
-import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
+import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, touchWording, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
-import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, isTapBeside, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type FingerAt, type TapAt } from './gesture';
-import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
+import { atEdge, BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isPressBeside, isSecondTap, MOUSE_SLOP, onlyRested, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type FingerAt, type TapAt } from './gesture';
+import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, tapText, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
 import { Outcome, insideText } from './outcome';
 import { PopulationDesigner } from './designer';
 import { OVERLAYS, VIEW_TOGGLES, applyConnections, brushText, buildLayersMenu, buildToolPanel, viewPrefs, type LayersMenu, type ToolPanel } from './controls';
@@ -139,6 +139,10 @@ interface DragState {
   finger: boolean;
   /** The second press of a double-tap or double-click on the map. */
   second: boolean;
+  /** Event clock (ms) of the press. */
+  t: number;
+  /** Another finger came down while this one rested: it lifts without a tap. */
+  idle?: boolean;
 }
 
 /** A tap or click on the map that is about to act: where (map px and page px), with which tool. */
@@ -299,6 +303,9 @@ export class App {
   private readonly guard = new TapGuard();
   /** The latest press: is it the second of a double-tap, was it meant for the map, is it a mouse, has its tap acted already? */
   private press = { second: false, guarded: false, mouse: true, acted: false };
+  /** When the first finger came down (event clock, ms), and the control that another one pressed beside it. */
+  private firstDown = 0;
+  private beside: { id: number; t: number; on: HTMLElement } | null = null;
   /** The map gliding on after a flick, and the view it left (anything else moving the view ends it). */
   private readonly glide = new Glide();
   private glideView = { x: 0, y: 0, zoom: 0 };
@@ -2950,6 +2957,7 @@ export class App {
     // fingers are seen before the control under them: a pinch may start on a button
     for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const) this.root.addEventListener(t, (e) => this.onFinger(e), true);
     document.addEventListener('pointerdown', (e) => this.notePress(e), true);
+    for (const t of ['pointerup', 'pointercancel'] as const) document.addEventListener(t, (e) => this.clickBeside(e), true);
     document.addEventListener('click', (e) => this.guardClick(e), true);
     document.addEventListener('dblclick', (e) => this.onDoubleClick(e), true);
     // a finger's tap acts on its click, when what it lands on is settled: acting on the lift opened the
@@ -3006,6 +3014,36 @@ export class App {
     const mouse = e.pointerType === 'mouse';
     const second = e.button === 0 && isSecondTap(this.firstTap, e.clientX, e.clientY, e.timeStamp, !mouse);
     this.press = { second, mouse, acted: false, guarded: el !== this.canvas && (second || this.guard.blocks(e.clientX, e.clientY, e.timeStamp, Boolean(el?.closest?.('.side')))) };
+    if (e.pointerType !== 'touch') return;
+    if (e.isPrimary) this.firstDown = e.timeStamp;
+    const on = e.isPrimary || e.timeStamp - this.firstDown <= PINCH_GAP_MS || el?.matches?.('input, select, textarea') ? null : el?.closest?.<HTMLElement>('button, summary, a[href], label');
+    this.beside = on ? { id: e.pointerId, t: e.timeStamp, on } : null;
+  }
+
+  /**
+   * A control pressed while another finger rests on the glass (a thumb that holds the device): browsers make a click only
+   * from the first finger, so this one's is made here. Should one come from the browser as well, guardClick drops it.
+   */
+  private clickBeside(e: PointerEvent): void {
+    const b = this.beside;
+    if (b?.id !== e.pointerId) return;
+    this.beside = null;
+    if (e.type !== 'pointerup' || this.pinching || this.rested(e, b.t) || b.on.matches(':disabled') || !b.on.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
+    b.on.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: 1, clientX: e.clientX, clientY: e.clientY }));
+    this.press.acted = true;
+  }
+
+  /** A finger that came down at time `t` and has not moved lifts: has it only rested there? */
+  private rested(e: PointerEvent, t: number): boolean {
+    return onlyRested(e.timeStamp - t, atEdge(e.clientX, e.clientY, window.innerWidth, window.innerHeight));
+  }
+
+  /** A finger pressed the map for longer than a tap and nothing happened: say what a tap does, so that the map does not seem dead. */
+  private sayTap(id: ToolId, p: Pt): void {
+    if (this.startOpen) return;
+    // with a tool for a single creature only where one was meant: a thumb that rests beside them all is no question
+    if ((id === 'inspect' || id === 'bless') && !this.welcome.asked(p.x, p.y) && !this.renderer.pickAgents(this.sim, p.x, p.y, TOUCH_REACH).length && !(id === 'inspect' && this.tribeUnder(p.x, p.y, false))) return;
+    if (!this.welcome.pressedLong(id)) this.confirm(`That was a long press. ${touchWording(tapText(toolById(id), this.settings))}`);
   }
 
   /** Act on a finger's tap: on its click, or a moment after the lift when none comes (a long press). */
@@ -3090,7 +3128,7 @@ export class App {
     // a finger put on a map that is still gliding stops it, and does nothing else
     const caught = this.glide.fast;
     this.glide.stop();
-    const base = { id: e.pointerId, button: e.button, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: false, tool: this.tool.id, finger, second: this.press.second };
+    const base = { id: e.pointerId, button: e.button, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: false, tool: this.tool.id, finger, second: this.press.second, t: e.timeStamp };
     const mm = e.button === 0 ? this.minimapWorld(p.x, p.y) : null;
     if (this.startOpen) {
       this.drag = { kind: 'pan', ...base };
@@ -3107,9 +3145,10 @@ export class App {
         this.painted = false;
         const w = this.camera.screenToWorld(p.x, p.y);
         this.painter.press(w.x, w.y);
-        // a finger may be the first of a pinch: it paints once it moves, lifts or has stayed for a moment
-        if (finger) this.brushTimer = window.setTimeout(() => this.painter.go(performance.now()), BRUSH_WAIT_MS);
-        else this.painter.go(performance.now());
+        // a finger may be the first of a pinch, or a thumb that only rests there: it paints once it moves or has tapped.
+        // A tool that keeps adding while it is held still starts after a moment, but not where the hand holds the device
+        if (!finger) this.painter.go(performance.now());
+        else if (this.tool.fingerHold && !atEdge(e.clientX, e.clientY, window.innerWidth, window.innerHeight)) this.brushTimer = window.setTimeout(() => this.painter.go(performance.now()), BRUSH_WAIT_MS);
       } else if (caught) {
         this.drag = { kind: 'pan', ...base, moved: true };
       } else {
@@ -3171,7 +3210,11 @@ export class App {
     this.capture(e.pointerId, false);
     const p = this.local(e);
     const lifted = e.type === 'pointerup'; // not taken over by the browser
-    if (d.kind === 'paint') {
+    if (d.finger && !d.moved && !this.painter.painting && (d.idle || this.rested(e, d.t))) {
+      if (!d.idle) this.press.acted = true; // no click either, for a button close by (`press` is that of the latest finger)
+      if (d.kind === 'paint') this.endStroke();
+      if (lifted && !d.idle && d.kind !== 'minimap') this.sayTap(d.tool, p);
+    } else if (d.kind === 'paint') {
       if (lifted) {
         this.painter.go(performance.now());
         this.paintTo(d, p, true);
@@ -3283,13 +3326,14 @@ export class App {
     this.pinching = false;
     this.noFlickUntil = e.timeStamp + 150;
     const rest = [...this.touches.values()][0];
-    if (e.type === 'pointerup' && f.onMap && rest?.onMap && isTapBeside(f, rest, e.timeStamp)) {
+    if (e.type === 'pointerup' && f.onMap && rest?.onMap && isPressBeside(f, rest)) {
       // (the browser sends no click for it)
       this.press.acted = true;
-      this.actTap({ ...p, px: e.clientX, py: e.clientY, t: e.timeStamp, shift: false, tool: this.tool.id, finger: true, mouse: false, second: this.press.second });
+      if (this.rested(e, f.t)) this.sayTap(this.tool.id, p);
+      else this.actTap({ ...p, px: e.clientX, py: e.clientY, t: e.timeStamp, shift: false, tool: this.tool.id, finger: true, mouse: false, second: this.press.second });
     }
     if (this.followId !== -1) return;
-    for (const [id, q] of this.touches) this.drag = { kind: 'pan', id, button: 0, sx: q.x, sy: q.y, lx: q.x, ly: q.y, moved: true, tool: this.tool.id, finger: true, second: false };
+    for (const [id, q] of this.touches) this.drag = { kind: 'pan', id, button: 0, sx: q.x, sy: q.y, lx: q.x, ly: q.y, moved: true, tool: this.tool.id, finger: true, second: false, t: q.t };
     this.updateCursor();
   }
 
@@ -3299,7 +3343,7 @@ export class App {
       this.touches.clear();
       this.pinching = false;
       if (this.drag?.finger) this.dropDrag();
-    }
+    } else if (this.drag?.finger) this.drag.idle = true;
     const part = (e.target as Element).closest('.stage, .topbar, .side');
     if (!part) return;
     const onMap = e.target === this.canvas;
