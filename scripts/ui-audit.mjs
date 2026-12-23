@@ -3171,8 +3171,8 @@ try {
       await once(['f'], /^No longer following\.$/);
       await ev(() => window.app.toggleBackMenu(true));
       await frames(2);
-      await go('.back-menu .menu-item');
-      await once(['Enter'], /^It is day 1, \d\d:\d\d again\./);
+      await go('.tl-range');
+      await once(['Home', 'Enter'], /^You are on day 1 again, \d\d:\d\d\. What you do now starts a new branch; Back to my run returns to day 1, \d\d:\d\d\.$/);
       const map = await ev(() => {
         const c = document.querySelector('canvas.world');
         return [c.getAttribute('role'), c.getAttribute('aria-roledescription'), c.getAttribute('aria-label'), document.getElementById(c.getAttribute('aria-describedby')).textContent.length > 40].join();
@@ -3526,8 +3526,12 @@ try {
     });
     await check('key numbers: a label, a value and a trend line each', async () => {
       const st = await ev(() => [...document.querySelectorAll('.pane-stats .an-key')].map((k) => ({ l: k.querySelector('.an-key-label').textContent, v: k.querySelector('.an-key-value').textContent, spark: window.__ui.canvasStats(k.querySelector('canvas.an-spark')).opaque })));
+      const rows = await ev(() => [...document.querySelectorAll('.pane-stats .an-key')].filter((k) => window.__ui.visible(k)).map((k) => k.querySelector('.an-key-label').textContent));
       const want = ['Population', 'Births, last day', 'Deaths, last day', 'Tribes', 'Highest generation', 'Infected', 'Food'];
       assert(st.map((k) => k.l).join('|') === want.join('|'), `labels ${st.map((k) => k.l).join(', ')}`);
+      // "Infected" is there while someone is ill or was in the days the trend line covers
+      const ill = await ev(() => window.app.sim.state.agents.some((a) => a.alive && a.infection) || window.app.sim.state.stats.samples.slice(-300).some((x) => x.infected > 0));
+      assert(rows.join('|') === want.filter((l) => ill || l !== 'Infected').join('|'), `shown ${rows.join(', ')}, illness ${ill}`);
       const n = await pop();
       const popRow = st[0];
       assert(Number(popRow.v.replace(/,/g, '')) === n, `population ${popRow.v} vs ${n}`);
@@ -3535,7 +3539,7 @@ try {
       assert(Number(st[3].v) === tribes, `tribes ${st[3].v} vs ${tribes}`);
       assert(/^(\d{1,2}%|100%|over 100%)$/.test(st[6].v), `food "${st[6].v}"`);
       const drawn = st.filter((k) => k.spark > 0.003).length;
-      assert(drawn >= 5, `${drawn} of 7 trend lines drawn`);
+      assert(drawn >= 5, `${drawn} of ${rows.length} trend lines drawn`);
       return st.map((k) => `${k.l} ${k.v}`).join(', ');
     });
     await check('one population chart', async () => {
@@ -3594,10 +3598,80 @@ try {
         const b = page.locator('.pane-stats .an-toolbar .an-seg', { hasText: exact(label) });
         await b.click();
         await frames(2);
-        const st = await ev(() => [...document.querySelectorAll('.pane-stats .an-seg')].map((x) => x.getAttribute('aria-pressed')));
-        assert((await b.getAttribute('aria-pressed')) === 'true' && st.filter((x) => x === 'true').length === 1, JSON.stringify(st));
+        // the choice stands above the population chart, too, and every copy shows the same one
+        const st = await ev(() => [...document.querySelectorAll('.pane-stats .an-segs')].map((g) => [...g.querySelectorAll('.an-seg[aria-pressed=true]')].map((x) => x.textContent).join('+')));
+        assert(st.length === 2 && st.every((x) => x === label), JSON.stringify(st));
       });
     }
+    await check('every chart over time names its first and last day and at least three moments', async () => {
+      const charts = await ev(async () => {
+        // the labels are drawn on a canvas: note what is written there while the charts draw anew
+        const P = CanvasRenderingContext2D.prototype;
+        const { fillText } = P;
+        const got = new Map();
+        P.fillText = function (t, ...at) {
+          got.set(this.canvas, [...(got.get(this.canvas) ?? []), String(t)]);
+          return fillText.call(this, t, ...at);
+        };
+        const pane = document.querySelector('.pane-stats');
+        try {
+          for (const w of ['99.5%', '']) {
+            got.clear();
+            pane.style.width = w;
+            await new Promise((r) => setTimeout(r, 150));
+          }
+        } finally {
+          P.fillText = fillText;
+        }
+        return [...got].filter(([c]) => c.isConnected && c.classList.contains('an-chart-base')).map(([c, t]) => ({ name: c.parentElement.getAttribute('aria-label').split('.')[0], t: t.filter((x) => /^(Day [\d,]+|\d\d:\d\d)$/.test(x)) }));
+      });
+      const last = (await page.locator('.clock-text').textContent()).match(/^Day \d+(,\d{3})*/)[0];
+      const timed = charts.filter((c) => c.t.length);
+      assert(timed.length >= 8, `labels found on ${timed.length} of ${charts.length} charts`);
+      for (const c of timed) assert(c.t.length >= 3 && c.t.includes('Day 1') && c.t.some((x) => x === last), `${c.name}: ${c.t.join(', ')} (now ${last})`);
+      return `${timed.length} charts: ${timed[0].t.join(', ')}`;
+    });
+    await check('Enlarge: one chart large over the map with its marks, readout and time range; Escape leads back', async () => {
+      const fig = page.locator('.pane-stats .an-fig').first();
+      const small = await fig.locator('.an-chart').boundingBox();
+      const btn = fig.getByRole('button', { name: 'Enlarge: Population' });
+      await btn.focus();
+      await page.keyboard.press('Enter');
+      await sleep(250);
+      const dialog = page.getByRole('dialog', { name: 'Population' });
+      const chart = dialog.locator('.an-chart');
+      let tip = '';
+      let large;
+      try {
+        large = await chart.boundingBox();
+        assert(large.width > small.width * 3 && large.height > small.height * 3, `${small.width}x${small.height} became ${large.width}x${large.height}`);
+        assert(await ev(() => document.activeElement.classList.contains('an-chart')), 'the chart does not have the focus');
+        await page.keyboard.press('ArrowLeft');
+        tip = await dialog.locator('.an-tip').innerText();
+        assert(/^Day \d+, \d\d:\d\d\s+Population\s+\d+/.test(tip), `readout "${tip}"`);
+        assert(await dialog.locator('.an-mkey').isVisible(), 'the key to the marks is missing');
+        const label = await chart.getAttribute('aria-label');
+        await dialog.getByRole('button', { name: '1 day' }).click();
+        await sleep(150);
+        assert((await chart.getAttribute('aria-label')) !== label, 'the time range changes nothing');
+        // the focus stays inside, and no shortcut of the map acts behind the view
+        for (let i = 0; i < 9; i++) {
+          await page.keyboard.press('Tab');
+          assert(await ev(() => !!document.activeElement.closest('.an-big')), `Tab ${i + 1} leaves the view`);
+        }
+        const tool = await ev(() => window.app.tool.id);
+        await page.keyboard.press('5');
+        assert((await ev(() => window.app.tool.id)) === tool, 'a number key picked a tool behind the view');
+        await dialog.getByRole('button', { name: 'All' }).click();
+      } finally {
+        await page.keyboard.press('Escape');
+      }
+      await sleep(150);
+      const back = await fig.locator('.an-chart').boundingBox();
+      assert((await dialog.count()) === 0 && Math.round(back.width) === Math.round(small.width) && Math.round(back.height) === Math.round(small.height), `back at ${back.width}x${back.height}`);
+      assert(await btn.evaluate((b) => document.activeElement === b), 'the focus does not go back to Enlarge');
+      return `${Math.round(small.width)}x${Math.round(small.height)} to ${Math.round(large.width)}x${Math.round(large.height)}, "${tip.replace(/\s+/g, ' ')}"`;
+    });
     await check('every gene chip and gene cell selects its gene', async () => {
       const names = await page.locator('.pane-stats .an-chips .an-chip').allTextContents();
       assert(names.length === 12, `${names.length} gene chips`);
@@ -4285,30 +4359,127 @@ try {
       return `${fed.acts} stamps, one Undo`;
     });
 
-    await check('the go-back list holds each day and each action; the world that was left can be returned to', async () => {
+    /** A run of 1,000 ticks with a meteor in the middle of it, through the hook the app calls after every tick; its fingerprints at tick 520 and at the end. */
+    const meteorRun = async () => {
       await fresh('eden', 12345, 0);
+      return ev(() => {
+        const a = window.app;
+        const until = (t) => {
+          while (a.sim.tick < t) {
+            a.sim.step();
+            a.afterStep();
+          }
+          return a.sim.hash();
+        };
+        const early = until(520);
+        until(700);
+        const t = a.sim.state.tribes[0];
+        a.enqueue({ kind: 'disaster', disaster: 'meteor', x: t.homeX, y: t.homeY, radius: 120, intensity: 1, duration: 60 });
+        return { early, end: until(1000) };
+      });
+    };
+    const clockBtn = page.getByRole('button', { name: 'Go back in time', exact: true });
+    const arrived = () => waitFor(() => !window.app.trip && window.app.history.end !== null, null, 30_000);
+    /** Move the slider to a tick with the keyboard alone and go there. */
+    const goByKeys = async (tick) => {
+      await clockBtn.focus();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Home');
+      for (let i = 0; i < Math.floor(tick / 25); i++) await page.keyboard.press('ArrowRight');
+      for (let i = 0; i < tick % 25; i++) await page.keyboard.press('Shift+ArrowRight');
+      const says = await page.locator('.tl-range').getAttribute('aria-valuetext');
+      await page.keyboard.press('Enter');
+      await arrived();
+      return says;
+    };
+
+    await check('the timeline goes to exactly the chosen moment by keyboard, and the run goes on there as it did', async () => {
+      const want = await meteorRun();
+      const says = await goByKeys(520);
+      assert(/^Day 2, \d\d:\d\d\. \d+ creatures/.test(says), `the slider says "${says}"`);
+      const back = await look();
+      assert(back.tick === 520 && back.hash === want.early && !(await ev(() => window.app.running)), `arrived at tick ${back.tick}, another world or not paused`);
+      const line = await page.locator('.tl-again p').first().textContent();
+      assert(/^You are on day 2 again, \d\d:\d\d\. What you do now starts a new branch; Back to my run returns to day 2, \d\d:\d\d\.$/.test(line), `line "${line}"`);
+      const on = await ev(() => {
+        const a = window.app;
+        while (a.sim.tick < 1000) {
+          a.sim.step();
+          a.afterStep();
+        }
+        return a.sim.hash();
+      });
+      assert(on === want.end, 'the run went another way, or the meteor did not strike again');
+      return says;
+    });
+
+    await check('what is done at an earlier moment is a new branch; Back to my run brings the old one back to the tick', async () => {
+      const want = await meteorRun();
+      await goByKeys(520);
+      await page.keyboard.press('Escape'); // closes the panel: the label on the map says the same
+      const label = page.locator('.stop-box');
+      assert(/^You are on day 2 again, \d\d:\d\d\. What you do now starts a new branch\.Back to my run$/.test(await label.textContent()), `label "${await label.textContent()}"`);
+      await ev(() => window.app.enqueue({ kind: 'addFood', x: 600, y: 450, radius: 60, amount: 8 }));
+      await frames(3);
+      assert((await label.textContent()) === 'Paused', `after the change: "${await label.textContent()}"`);
+      await setTab('Overview');
+      await page.locator('.twin-go', { hasText: 'Compare with my run as it was' }).waitFor({ timeout: 3000 });
+      await clockBtn.click();
+      await page.locator('.back-menu.show .menu-item', { hasText: 'Back to my run' }).click();
+      await frames(3);
+      const end = await look();
+      assert(end.tick === 1000 && end.hash === want.end, `returned to tick ${end.tick}`);
+    });
+
+    await check('a mark on the timeline leads to shortly before what happened; an action can be taken back from the panel', async () => {
+      await meteorRun();
+      await clockBtn.click();
+      const mark = page.locator('.tl-mark[aria-label*="You dropped a meteor"]');
+      const name = await mark.getAttribute('aria-label');
+      await mark.click();
+      await arrived();
+      const at = await look();
+      const label = await page.locator('.stop-box').textContent();
+      assert(at.tick === 625 && /shortly before this: You dropped a meteor/.test(label), `tick ${at.tick}, label "${label}"`);
+      assert(!(await page.locator('.back-menu').isVisible()), 'the panel hides the place');
+      await page.locator('.pill-go', { hasText: 'Back to my run' }).click();
+      await frames(3);
+      assert((await tick()) === 1000, 'Back to my run in the label did not return');
+      await clockBtn.click();
+      await page.locator('.back-menu.show summary', { hasText: 'Take back what you did' }).click();
+      await page.locator('.back-menu.show .menu-item', { hasText: /^Before: Meteor/ }).click();
+      await frames(3);
+      const undone = await look();
+      assert(undone.tick === 700 && undone.acts === 0, `tick ${undone.tick}, ${undone.acts} actions`);
+      return name;
+    });
+
+    await check('"Pause on day" stops at the first tick of that day at the highest speed, says so, and can be cancelled', async () => {
+      await fresh('eden', 12345, 0);
+      await clockBtn.click();
+      const day = page.getByRole('spinbutton', { name: 'Pause on day' });
+      const set = page.locator('.back-menu.show').getByRole('button', { name: 'Set', exact: true });
+      await day.fill('1');
+      await set.click();
+      assert(/^Day 1 has already begun/.test(await page.locator('.tl-stop-note').textContent()), 'no word about a day that has begun');
+      await day.fill('3');
+      await day.press('Enter');
+      const says = page.locator('.tl-stop', { hasText: 'Time stops at the start of day 3.' });
+      await says.getByRole('button', { name: 'Cancel' }).click();
+      assert((await ev(() => window.app.stopDay)) === 0, 'Cancel did not cancel');
+      await day.fill('2');
+      await day.press('Enter');
+      await page.keyboard.press('Escape');
       await ev(() => {
         const a = window.app;
-        while (a.sim.state.env.day < 2.1) {
-          a.sim.step();
-          a.history.tick(a.sim); // the app does this after every frame that ran the world
-        }
+        a.setSpeed(9);
+        a.setPaused(false);
       });
-      await meteor();
-      const now = await look();
-      await page.getByRole('button', { name: 'Go back in time', exact: true }).click();
-      const rows = await page.locator('.back-menu.show .menu-item').allTextContents();
-      assert(rows.some((r) => /^Before: Meteor/.test(r)) && rows.some((r) => /^Start of day 3/.test(r)) && rows.some((r) => /^Start of day 2/.test(r)), `rows: ${rows.join(' | ')}`);
-      await page.locator('.back-menu.show .menu-item', { hasText: 'Start of day 2' }).click();
-      await frames(3);
-      const back = await look();
-      assert(back.tick < now.tick && (await ev(() => Math.floor(window.app.sim.state.env.day) + 1)) === 2, `went to tick ${back.tick}`);
-      await page.getByRole('button', { name: 'Go back in time', exact: true }).click();
-      await page.locator('.back-menu.show .menu-item', { hasText: /^Return to/ }).click();
-      await frames(3);
-      const again = await look();
-      assert(again.hash === now.hash && again.tick === now.tick, `returned to tick ${again.tick}, left at ${now.tick}`);
-      return `${rows.length} moments to choose from`;
+      await waitFor(() => !window.app.running, null, 40_000);
+      const st = await ev(() => ({ tick: window.app.sim.tick, day: window.app.sim.state.env.day, label: document.querySelector('.stop-box').textContent }));
+      await ev(() => window.app.setSpeed(2));
+      assert(st.day >= 1 && st.day < 1 + 1 / 600 && st.label === 'Paused: day 2 begins.', `tick ${st.tick}, ${st.day.toFixed(4)} days, label "${st.label}"`);
+      return `stopped at tick ${st.tick}`;
     });
 
     await check('"Compare with a world without it" shows what a meteor changed, against a copy that never had it', async () => {

@@ -51,12 +51,23 @@ describe('collectMarks', () => {
     expect(logFrom).toBeNull();
     const t = history.state.tribes;
     const at = (k: string) => marks.filter((m) => m.kind === k).map((m) => m.tick).sort((a, b) => a - b);
-    expect(at('split')).toEqual(t.filter((x) => x.parentTribeId !== -1).map((x) => x.foundedTick).sort((a, b) => a - b));
+    expect(at('split')).toEqual(t.filter((x) => x.foundedTick > 0).map((x) => x.foundedTick).sort((a, b) => a - b));
     expect(at('gone')).toEqual(t.filter((x) => x.extinctTick !== -1).map((x) => x.extinctTick).sort((a, b) => a - b));
     expect([at('split').length, at('gone').length]).toEqual([2, 1]);
     expect(at('war').length).toBe(history.state.events.filter((e) => e.category === 'conflict' && /\bat war\b/.test(e.message)).length);
     expect(at('war').length).toBeGreaterThan(0);
     for (let i = 1; i < marks.length; i++) expect(marks[i].tick).toBeGreaterThanOrEqual(marks[i - 1].tick);
+  });
+
+  it('a tribe founded by wanderers is marked too, also when its entry is gone', () => {
+    const sim = make('eden', 7, 200);
+    const n = kinds(sim).length;
+    const t = sim.createTribe(null, 300, 300);
+    sim.log('tribe', 'good', `Ona founded the ${t.name} with 3 others.`, { x: 300, y: 300, tribeId: t.id });
+    expect(kinds(sim).slice(n)).toEqual(['split']);
+    sim.log('evolution', 'info', 'A quiet day.');
+    sim.state.events.splice(0, sim.state.events.length - 1);
+    expect(collectMarks(sim).marks.pop()).toMatchObject({ tick: 200, kind: 'split', x: 300, y: 300 });
   });
 
   it('an outbreak and the entry that says it is spreading are one mark', () => {
@@ -101,6 +112,7 @@ describe('collectMarks', () => {
     const sim = again();
     sim.enqueue({ kind: 'addFood', x: 300, y: 300, radius: 40, amount: 20 });
     sim.run(120);
+    sim.log('evolution', 'info', 'A quiet day.'); // whatever this seed does, the newest entry is not yours
     const before = collectMarks(sim).marks.filter((m) => m.kind !== 'war' && m.kind !== 'disaster' && m.kind !== 'illness');
     expect(before.length).toBeGreaterThan(2);
     // the log forgets everything but its newest entry, one that is about none of this
