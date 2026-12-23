@@ -19,6 +19,7 @@ import {
   HIST_BINS,
   NONE,
   type ActionKind,
+  type AgentId,
   type DeathCause,
   type Disaster,
   type DisasterKind,
@@ -26,9 +27,11 @@ import {
   type Role,
   type SimEvent,
   type StatsSample,
+  type TerrainType,
   type Tribe,
   type TribeId,
 } from '../sim/types';
+import { TERRAIN_INFO } from '../sim/constants';
 import { ROLES, currentSummary, emptyCauses } from '../sim/stats';
 import { DAY_START, estimateCarryingCapacity, tileCapacity } from '../sim/ecology';
 import { SOCIAL_TUNING } from '../sim/social';
@@ -43,6 +46,7 @@ import { collectMarks, shortText } from './marks';
 import { isMine } from './mytribe';
 import type { MineButton } from './mytribeview';
 import { chartsPicture, type LegendItem } from './picture';
+import { eventLine, linkNames, writeLine, type NameOpener } from './namelinks';
 import { samplesNow } from './samples';
 
 export interface AnalyticsPanel {
@@ -51,8 +55,12 @@ export interface AnalyticsPanel {
 }
 
 export interface AnalyticsPanelOptions {
-  /** Move the camera to a world position (a tribe row calls it with the tribe's camp position). */
+  /** Move the camera to a world position. */
   onJump?(x: number, y: number): void;
+  /** Open the page of a tribe, or the list of all tribes, also those that are gone (NONE). */
+  onTribe?(id: TribeId): void;
+  /** Open the record of a creature named in a sentence. */
+  onAgent?(id: AgentId): void;
   /** Colour the creatures on the map by a gene (index into GENES), or stop (-1): the evolution headline's button. */
   onShowGene?(gene: number): void;
   /** The gene the creatures on the map are coloured by now, -1 for none. */
@@ -311,6 +319,58 @@ function meanRelation(a: Tribe, b: Tribe): number {
   return Number.isFinite(v) ? v : 0;
 }
 
+/** How a tribe stands with the other living tribes: ids, the largest tribes first. `others`: how many there are. */
+export interface TribeRelations {
+  war: TribeId[];
+  /** Hostile without a declared war: members of the two tribes treat each other as enemies. */
+  hostile: TribeId[];
+  allied: TribeId[];
+  others: number;
+}
+
+/** Relations of every living tribe. */
+export function tribeRelations(sim: Simulation): Map<TribeId, TribeRelations> {
+  const { members } = census(sim);
+  const living = sim.state.tribes.filter((t) => t.extinctTick === -1 && (members.get(t.id) ?? 0) > 0);
+  const out = new Map(living.map((t): [TribeId, TribeRelations] => [t.id, { war: [], hostile: [], allied: [], others: living.length - 1 }]));
+  const { wars, alliances } = tribePairs(sim, new Set(out.keys()));
+  for (const [a, b] of wars) {
+    out.get(a)!.war.push(b);
+    out.get(b)!.war.push(a);
+  }
+  for (const [a, b] of alliances) {
+    out.get(a)!.allied.push(b);
+    out.get(b)!.allied.push(a);
+  }
+  const bySize = (a: TribeId, b: TribeId) => (members.get(b) ?? 0) - (members.get(a) ?? 0) || a - b;
+  for (const t of living) {
+    const r = out.get(t.id)!;
+    for (const o of living) if (o.id !== t.id && !r.war.includes(o.id) && !r.allied.includes(o.id) && meanRelation(t, o) <= SOCIAL_TUNING.warHostile) r.hostile.push(o.id);
+    for (const l of [r.war, r.hostile, r.allied]) l.sort(bySize);
+  }
+  return out;
+}
+
+const landTiles = new WeakMap<Simulation, { terrain: Uint8Array; version: number; n: number }>();
+
+/** The land a tribe holds: tiles, and their share of all tiles that creatures can walk on. */
+export function landShare(sim: Simulation, t: Tribe): { tiles: number; share: number; of: number } {
+  const w = sim.state.world;
+  let c = landTiles.get(sim);
+  if (!c || c.terrain !== w.terrain || c.version !== (w.navVersion ?? 0)) {
+    let n = 0;
+    for (let i = 0; i < w.terrain.length; i++) if (TERRAIN_INFO[w.terrain[i] as TerrainType]?.passable) n++;
+    landTiles.set(sim, (c = { terrain: w.terrain, version: w.navVersion ?? 0, n }));
+  }
+  const tiles = t.extinctTick === -1 && Number.isFinite(t.territory) ? Math.max(0, t.territory) : 0;
+  return { tiles, share: c.n ? Math.min(1, tiles / c.n) : 0, of: c.n };
+}
+
+/** "8%", "under 1%", "none". */
+export function shareText(share: number): string {
+  return share <= 0 ? 'none' : share < 0.01 ? 'under 1%' : `${Math.round(share * 100)}%`;
+}
+
 export interface TribeSummary {
   id: TribeId;
   name: string;
@@ -322,6 +382,9 @@ export interface TribeSummary {
   /** Camp position (world units). */
   x: number;
   y: number;
+  /** Tiles held, and their share of all land (0 to 1). */
+  tiles: number;
+  share: number;
   /** Relations to the other living tribes in words, e.g. "At war with Crimson Raiders". */
   relations: string;
 }
@@ -329,44 +392,21 @@ export interface TribeSummary {
 /** Living tribes, largest first, with their relations in words. */
 export function tribeSummaries(sim: Simulation): TribeSummary[] {
   const { members } = census(sim);
-  const living = sim.state.tribes.filter((t) => t.extinctTick === -1 && (members.get(t.id) ?? 0) > 0);
-  const ids = new Set(living.map((t) => t.id));
-  const { wars, alliances } = tribePairs(sim, ids);
-  const warWith = new Map<TribeId, TribeId[]>();
-  const allyWith = new Map<TribeId, TribeId[]>();
-  const note = (map: Map<TribeId, TribeId[]>, a: TribeId, b: TribeId) => {
-    let arr = map.get(a);
-    if (!arr) map.set(a, (arr = []));
-    arr.push(b);
-  };
-  for (const [a, b] of wars) {
-    note(warWith, a, b);
-    note(warWith, b, a);
-  }
-  for (const [a, b] of alliances) {
-    note(allyWith, a, b);
-    note(allyWith, b, a);
-  }
-  const bySize = (a: TribeId, b: TribeId) => (members.get(b) ?? 0) - (members.get(a) ?? 0) || a - b;
   const nameOf = (id: TribeId) => sim.getTribe(id)?.name ?? `Tribe ${id}`;
-  const out: TribeSummary[] = living.map((t) => {
-    const atWar = (warWith.get(t.id) ?? []).sort(bySize);
-    const allied = (allyWith.get(t.id) ?? []).sort(bySize);
-    // hostile without a declared war: members of the two tribes treat each other as enemies
-    const hostile = living
-      .filter((o) => o.id !== t.id && !atWar.includes(o.id) && !allied.includes(o.id) && meanRelation(t, o) <= SOCIAL_TUNING.warHostile)
-      .map((o) => o.id)
-      .sort(bySize);
+  const out: TribeSummary[] = [];
+  for (const [id, r] of tribeRelations(sim)) {
+    const t = sim.getTribe(id)!;
     const parts: string[] = [];
-    if (atWar.length) parts.push(`at war with ${listNames(atWar.map(nameOf))}`);
-    if (hostile.length) parts.push(`on bad terms with ${listNames(hostile.map(nameOf))}`);
-    if (allied.length) parts.push(`allied with ${listNames(allied.map(nameOf))}`);
+    if (r.war.length) parts.push(`at war with ${listNames(r.war.map(nameOf))}`);
+    if (r.hostile.length) parts.push(`on bad terms with ${listNames(r.hostile.map(nameOf))}`);
+    if (r.allied.length) parts.push(`allied with ${listNames(r.allied.map(nameOf))}`);
     let relations = parts.join('; ');
-    if (!relations) relations = living.length > 1 ? 'at peace' : 'the only tribe';
+    if (!relations) relations = r.others > 0 ? 'at peace' : 'the only tribe';
     relations = relations[0].toUpperCase() + relations.slice(1);
     const stored = Number.isFinite(t.stockpile) ? Math.max(0, t.stockpile) : 0;
-    return { id: t.id, name: t.name, hue: t.hue, members: members.get(t.id) ?? 0, stored, x: t.homeX, y: t.homeY, relations };
-  });
+    const { tiles, share } = landShare(sim, t);
+    out.push({ id, name: t.name, hue: t.hue, members: members.get(id) ?? 0, stored, x: t.homeX, y: t.homeY, tiles, share, relations });
+  }
   out.sort((a, b) => b.members - a.members || a.id - b.id);
   return out;
 }
@@ -459,23 +499,36 @@ function endText(sim: Simulation): string[] {
   return [`${who}.`, 'Add creatures to start again, or go back in time.'];
 }
 
+/** A sentence about now: with the tribes and creatures it names, or the event it retells, for links to their pages. */
+export interface NowSentence {
+  text: string;
+  tribes?: TribeId[];
+  agents?: AgentId[];
+  event?: SimEvent;
+}
+
+/** The sentences of nowSentences(), as plain text. */
+export function describeNow(sim: Simulation): string[] {
+  return nowSentences(sim).map((l) => l.text);
+}
+
 /**
  * Three to six short plain sentences about what is happening now, from the simulation's real state only:
  * the population and its tribes, the change over the last day, food against what the land can hold and
  * feed, wars, disease, disasters under way and the latest major event. A sentence is left out when its
  * data is missing (no samples yet, a single tribe, nobody sick, ...).
  */
-export function describeNow(sim: Simulation): string[] {
+export function nowSentences(sim: Simulation): NowSentence[] {
   const s = sim.state;
   const tick = s.tick;
   const dl = dayLenOf(sim);
-  const lines: { order: number; prio: number; text: string }[] = [];
-  const add = (order: number, prio: number, text: string) => lines.push({ order, prio, text });
+  const lines: ({ order: number; prio: number } & NowSentence)[] = [];
+  const add = (order: number, prio: number, text: string, who: Omit<NowSentence, 'text'> = {}) => lines.push({ order, prio, text, ...who });
   const { pop, loners, infected, members } = census(sim);
   const tribes = members.size;
 
   // 1. who is alive
-  if (pop === 0) ['No creatures are alive.', ...endText(sim)].forEach((t, i) => add(i / 10, i / 10, t));
+  if (pop === 0) ['No creatures are alive.', ...endText(sim)].forEach((t, i) => add(i / 10, i / 10, t, { agents: lastDeaths(sim).slice(0, 1).map((l) => l.id) }));
   else if (pop === 1) add(0, 0, `Only one creature is alive${loners === 0 ? ', the last of its tribe' : ''}.`);
   else if (tribes === 0) add(0, 0, `${plural(pop, 'creature')} are alive${s.config.tribesEnabled ? ', none of them in a tribe' : ''}.`);
   else if (loners === 0) add(0, 0, `${plural(pop, 'creature')} live in ${plural(tribes, 'tribe')}.`);
@@ -532,11 +585,11 @@ export function describeNow(sim: Simulation): string[] {
     const pair = (p: [TribeId, TribeId]) => `${name(p[0])} and ${name(p[1])}`;
     wars.sort((a, b) => size(b) - size(a));
     alliances.sort((a, b) => size(b) - size(a));
-    if (wars.length === 1) add(3, 2, `${pair(wars[0])} are at war.`);
-    else if (wars.length === 2) add(3, 2, `${pair(wars[0])} are at war, and so are ${pair(wars[1])}.`);
-    else if (wars.length > 2) add(3, 2, `${wars.length} pairs of tribes are at war, among them ${pair(wars[0])}.`);
-    else if (alliances.length === 1) add(3, 7, `No tribes are at war; ${pair(alliances[0])} are allies.`);
-    else if (alliances.length > 1) add(3, 7, `No tribes are at war; ${alliances.length} pairs are allies, among them ${pair(alliances[0])}.`);
+    if (wars.length === 1) add(3, 2, `${pair(wars[0])} are at war.`, { tribes: wars[0] });
+    else if (wars.length === 2) add(3, 2, `${pair(wars[0])} are at war, and so are ${pair(wars[1])}.`, { tribes: [...wars[0], ...wars[1]] });
+    else if (wars.length > 2) add(3, 2, `${wars.length} pairs of tribes are at war, among them ${pair(wars[0])}.`, { tribes: wars[0] });
+    else if (alliances.length === 1) add(3, 7, `No tribes are at war; ${pair(alliances[0])} are allies.`, { tribes: alliances[0] });
+    else if (alliances.length > 1) add(3, 7, `No tribes are at war; ${alliances.length} pairs are allies, among them ${pair(alliances[0])}.`, { tribes: alliances[0] });
     else add(3, 7, 'No tribes are at war.');
   }
 
@@ -599,12 +652,12 @@ export function describeNow(sim: Simulation): string[] {
   if (latest && latest.message) {
     // a scripted note already starts with its day ("Day 4: a dry season ..."): say the day once, from the clock
     const msg = plainText(latest.message.trim()).replace(/^Day \d+\s*[:,.]\s*/i, '');
-    add(6, 6, `Day ${dayOfTick(sim, latest.tick)}: ${/[.!?]$/.test(msg) ? msg : `${msg}.`}`);
+    add(6, 6, `Day ${dayOfTick(sim, latest.tick)}: ${/[.!?]$/.test(msg) ? msg : `${msg}.`}`, { event: latest });
   }
 
   // at most six: drop the least important first, keep the reading order
   const keep = [...lines].sort((a, b) => a.prio - b.prio).slice(0, 6);
-  return keep.sort((a, b) => a.order - b.order).map((l) => l.text);
+  return keep.sort((a, b) => a.order - b.order);
 }
 
 // ------------------------------------------------------------------ DOM helpers
@@ -698,10 +751,9 @@ interface TribeRow {
   name: HTMLElement;
   count: HTMLElement;
   rel: HTMLElement;
-  /** The row's own button and, beside it, the one that makes this tribe the user's. */
+  /** The row: the button that opens the tribe's page and, beside it, the one that makes this tribe the user's. */
   box: HTMLElement;
   mine?: MineButton;
-  pos: { x: number; y: number };
 }
 
 // ------------------------------------------------------------------ evolution headline
@@ -843,7 +895,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const nowB = block('Now', 'an-now');
   const nowText = h('div', 'an-now-text');
   nowB.body.append(nowText);
-  let nowKey = '';
+  const names: NameOpener = { onTribe: (id) => opts.onTribe?.(id), onAgent: (id) => opts.onAgent?.(id) };
 
   // --- how they're changing (evolution headline; each changed trait opens its Genes chart)
   const evoB = block("How they're changing", 'an-evo');
@@ -924,7 +976,11 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   // the agents in no tribe, so the members listed add up to the population shown above
   const triLoners = h('p', 'an-empty an-tribe-loners', '');
   triLoners.hidden = true;
-  triB.body.append(triList, triEmpty, triMore, triLoners);
+  const triGone = h('button', 'an-link', '');
+  triGone.type = 'button';
+  triGone.hidden = true;
+  triGone.addEventListener('click', () => opts.onTribe?.(NONE));
+  triB.body.append(triList, triEmpty, triMore, triLoners, triGone);
   const TRIBES_SHOWN = 8;
   let showAllTribes = false;
   triMore.addEventListener('click', () => {
@@ -932,7 +988,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     if (sim) updateTribes(sim);
   });
   const triRows = new Map<TribeId, TribeRow>();
-  const makeTribeRow = (): TribeRow => {
+  const makeTribeRow = (id: TribeId): TribeRow => {
     const el = h('button', 'an-tribe');
     el.type = 'button';
     const sw = h('i', 'an-sw');
@@ -945,11 +1001,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const mine = opts.mineButton?.();
     const box = h('div', 'an-tribe-row');
     box.append(el, ...(mine ? [mine.el] : []));
-    const row: TribeRow = { el, sw, name, count, rel, box, mine, pos: { x: NaN, y: NaN } };
-    el.addEventListener('click', () => {
-      if (opts.onJump && Number.isFinite(row.pos.x) && Number.isFinite(row.pos.y)) opts.onJump(row.pos.x, row.pos.y);
-    });
-    return row;
+    el.addEventListener('click', () => opts.onTribe?.(id));
+    return { el, sw, name, count, rel, box, mine };
   };
 
   // --- more charts (folded)
@@ -1167,18 +1220,19 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   let landShare = '';
   let landTitle = '';
 
+  /** The sentences are patched in place, so a name in one of them keeps its button while it is pressed. */
   function updateNow(s: Simulation): void {
-    let lines: string[] = [];
+    let lines: NowSentence[] = [];
     try {
-      lines = describeNow(s);
+      lines = nowSentences(s);
     } catch {
       lines = [];
     }
-    const key = lines.join('\n');
-    if (key === nowKey) return;
-    nowKey = key;
-    nowText.textContent = '';
-    for (const l of lines) nowText.append(h('p', '', l));
+    lines.forEach((l, i) => {
+      const p = (nowText.children[i] as HTMLElement | undefined) ?? nowText.appendChild(h('p'));
+      writeLine(p, l.event ? eventLine(s, l.event, l.text) : linkNames(s, l.text, l.agents ?? [], l.tribes ?? []), names);
+    });
+    while (nowText.childElementCount > lines.length) nowText.lastElementChild!.remove();
   }
 
   function updateKeys(s: Simulation): void {
@@ -1253,15 +1307,13 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     shown.forEach((t, i) => {
       seen.add(t.id);
       let row = triRows.get(t.id);
-      if (!row) triRows.set(t.id, (row = makeTribeRow()));
-      row.pos.x = t.x;
-      row.pos.y = t.y;
+      if (!row) triRows.set(t.id, (row = makeTribeRow(t.id)));
       paintTribeSwatch(row.sw, t.hue);
       setText(row.name, t.name);
       setText(row.count, `${plural(t.members, 'member')}, ${fmtInt(t.stored)} food`);
-      setText(row.rel, `${isMine(s, t.id) ? 'My tribe. ' : ''}${t.relations}`);
+      setText(row.rel, `${isMine(s, t.id) ? 'My tribe. ' : ''}${t.tiles ? `Holds ${shareText(t.share)} of the land` : 'Holds no land yet'}. ${t.relations}`);
       row.mine?.update(s.getTribe(t.id));
-      row.el.dataset.tip = `${t.name}: ${plural(t.members, 'member')}, ${fmtInt(t.stored)} food stored at the camp.${opts.onJump ? ' Click to show the camp on the map.' : ''}`;
+      row.el.dataset.tip = `${t.name}: ${plural(t.members, 'member')}, ${fmtInt(t.stored)} food stored at the camp, ${plural(t.tiles, 'tile')} of land.${opts.onTribe ? ' Click to read about them.' : ''}`;
       if (triList.children[i] !== row.box) triList.insertBefore(row.box, triList.children[i] ?? null);
     });
     for (const [id, row] of triRows) {
@@ -1270,6 +1322,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
         triRows.delete(id);
       }
     }
+    let gone = 0;
+    for (const t of s.state.tribes) if (t.extinctTick !== -1) gone++;
+    triGone.hidden = !gone || !opts.onTribe;
+    setText(triGone, `${gone === 1 ? 'One tribe is' : `${gone} tribes are`} gone. See what became of ${gone === 1 ? 'it' : 'them'}`);
   }
 
   function renderGenetics(samples: StatsSample[], x: Float64Array, key: string): void {

@@ -517,6 +517,7 @@ async function openLayers() {
 async function closeLayers() {
   if (await ev(() => document.querySelector('.layers-menu').classList.contains('show'))) await page.locator('.layers-btn').click();
 }
+const tribePage = () => ev(() => ({ tab: document.querySelector('.tab[aria-selected="true"]').textContent, name: document.querySelector('.tri-page:not([hidden]) .tri-name')?.textContent }));
 async function setTab(label) {
   await page.locator('.tab', { hasText: exact(label) }).click();
   await frames(2);
@@ -1420,7 +1421,7 @@ try {
       await setRange(slider(designer, 'Speed'), 0.95);
       await setRange(slider(designer, 'Color'), 0.33);
       const b = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.background, keys: [...document.querySelectorAll('.designer-preview .pv-k')].map((k) => k.textContent) }));
-      assert(a.t !== b.t && b.keys.join(',') === 'Speed,Eyesight,Health,Lifespan', `preview "${a.t}" then "${b.t}"`);
+      assert(a.t !== b.t && b.keys.join(',') === 'Speed,Eyesight,Health,Lifespan' && /Lifespan\d+\.\d days$/.test(b.t), `preview "${a.t}" then "${b.t}"`);
       assert(a.c !== b.c && b.c.startsWith('rgb'), `swatch ${a.c} then ${b.c}`);
     });
     await check('add agents: "No tribe" spawns loners', async () => {
@@ -1435,10 +1436,16 @@ try {
       await openTool();
       await page.locator(`${designer} select`).selectOption('new');
       await page.locator(`${designer} input[type=text]`).fill('Audit Clan');
+      const dot = () => ev(() => document.querySelector('.designer-swatch').style.background);
+      const promised = await dot();
       const r = await spawnAt(grass.x + 40, grass.y - 30);
       assert(r.newTribes.length === 1 && r.newTribes[0].name === 'Audit Clan', `new tribes ${JSON.stringify(r.newTribes)}`);
       assert(r.tribeIds.length === 1 && r.tribeIds[0] === r.newTribes[0].id, 'members not in the new tribe');
       await openTool();
+      await ev(() => window.app.designer.refreshTribes());
+      await page.locator(`${designer} select`).selectOption(String(r.newTribes[0].id));
+      assert(promised.startsWith('rgb') && (await dot()) === promised, `the dot showed ${promised}, the new tribe is ${await dot()}`);
+      await page.locator(`${designer} select`).selectOption('new');
       await page.locator(`${designer} input[type=text]`).fill('');
     });
     await check('add agents: "Join <tribe>" reinforces a living tribe', async () => {
@@ -3656,13 +3663,13 @@ try {
       assert(st.rows.length === Math.min(8, st.living) && st.rows.length >= 2, `${st.rows.length} rows for ${st.living} tribes`);
       for (const r of st.rows) {
         assert(/^[\d,]+ members?, [\d,]+ food$/.test(r.n), `"${r.n}"`);
-        assert(/^(At war with|On bad terms with|Allied with|At peace|The only tribe)/.test(r.rel), `relations "${r.rel}"`);
+        assert(/^(My tribe\. )?Holds (\d+%|under 1%|none) of the land\. (At war with|On bad terms with|Allied with|At peace|The only tribe)/.test(r.rel), `land and relations "${r.rel}"`);
         assert(r.sw.startsWith('rgb'), `swatch ${r.sw}`);
       }
       assert(st.rows.some((r) => /At war with/.test(r.rel)), 'no tribe is at war in Two Civilizations');
       return st.rows.map((r) => `${r.name}: ${r.rel}`).join('; ');
     });
-    await check('clicking a tribe moves the camera to its camp', async () => {
+    await check('clicking a tribe opens its page and moves the camera to its camp', async () => {
       const name = await page.locator('.pane-stats .an-tribe .an-tribe-name').nth(1).textContent();
       await ev(() => window.__ui.centre(10, 10, 1));
       await page.locator('.pane-stats .an-tribe').nth(1).click();
@@ -3672,6 +3679,9 @@ try {
         return { d: Math.hypot(t.homeX - window.app.camera.x, t.homeY - window.app.camera.y), z: window.app.camera.zoom };
       }, name);
       assert(st.d < 3, `camera ${st.d.toFixed(1)} units from the camp of ${name}`);
+      const page1 = await tribePage();
+      assert(page1.tab === 'Tribe' && page1.name === name, `page of ${page1.name} under ${page1.tab}`);
+      await setTab('Overview');
       return name;
     });
     await check('More charts unfolds the detailed charts, all drawn', async () => {
@@ -3920,6 +3930,87 @@ try {
       assert(st.now[0] === 'No creatures are alive.' && /^The last [\d,]+ were removed by you on day \d+\.$/.test(st.now[1]), st.now.join(' '));
       assert(/^Everyone has died/.test(st.evo) && st.page.includes('No tribes are left.') && !/NaN|undefined/.test(st.page), st.evo);
       return st.now.join(' ');
+    });
+  });
+
+  // =================================================================== tribe page
+  await section('tribe page', async () => {
+    await fresh('two-civs', 12345, 1300);
+    await check('names in the event log open the page of a tribe or a creature, and the row still shows the place', async () => {
+      await setTab('Events');
+      await sleep(320);
+      const name = await page.locator('.ev-msg .name-link[data-who^="t"]').first().textContent();
+      await page.locator('.ev-msg .name-link[data-who^="t"]').first().click();
+      const a = await tribePage();
+      assert(a.tab === 'Tribe' && a.name === name, `clicked ${name}, page of ${a.name} under ${a.tab}`);
+      await setTab('Events');
+      const who = await ev(() => {
+        const b = document.querySelector('.ev-msg .name-link[data-who^="a"]');
+        b?.click();
+        return b ? { id: Number(b.dataset.who.slice(1)), name: b.textContent } : null;
+      });
+      assert(who && (await ev(() => window.app.view.selectedId)) === who.id, `no creature opened (${JSON.stringify(who)})`);
+      assert((await page.locator('.pane-inspector .insp-name').textContent()) === who.name, 'the Creature tab shows somebody else');
+      await setTab('Events');
+      await ev(() => window.__ui.centre(5, 5, 2));
+      await page.locator('.ev-jump .ev-time').first().click();
+      await sleep(600);
+      assert(await ev(() => Math.hypot(window.app.camera.x - 5, window.app.camera.y - 5) > 20), 'a click on the row does not move the map');
+      return `${name}, ${who.name}`;
+    });
+    await check('by keyboard: Enter on a name opens the page and goes to its heading', async () => {
+      await page.locator('.ev-msg .name-link[data-who^="t"]').first().focus();
+      await page.keyboard.press('Enter');
+      await sleep(150);
+      const st = await ev(() => ({ on: document.activeElement.classList.contains('tri-name'), name: document.activeElement.textContent }));
+      assert(st.on, `focus on "${st.name}"`);
+      return st.name;
+    });
+    await check('the page: whole sentences, numbers that match the world, and every part has its heading', async () => {
+      const st = await ev(() => {
+        const s = window.app.sim;
+        const root = document.querySelector('.tri-page');
+        const t = s.state.tribes.find((x) => x.name === root.querySelector('.tri-name').textContent);
+        return { n: s.state.agents.filter((a) => a.alive && a.tribeId === t.id).length, text: [...root.querySelectorAll('.tri-text p')].map((p) => p.textContent), heads: [...root.querySelectorAll('.insp-h')].filter((h) => window.__ui.visible(h)).map((h) => h.textContent) };
+      });
+      for (const l of st.text) assert(/^[A-Z0-9].*\.$/.test(l) && !/[\u2012-\u2015!]|NaN|undefined/.test(l), `sentence "${l}"`);
+      assert(st.text[0].startsWith(`A tribe of ${st.n}`), `"${st.text[0]}" but ${st.n} members`);
+      assert(st.heads[0] === 'How they are doing' && st.heads.includes('What they die of') && st.heads.includes('Friends and enemies') && st.heads.includes('Notable members'), st.heads.join(', '));
+      return st.text[0];
+    });
+    await check('a click on a tribe\'s name on the map opens its page', async () => {
+      const spot = await ev(() => {
+        window.app.fitWorld();
+        return new Promise((r) => setTimeout(() => {
+          const s = window.app.renderer.campLabels.spots.filter((x) => x.over).pop();
+          const box = window.app.canvas.getBoundingClientRect();
+          r(s && { id: s.id, x: box.left + (s.x0 + s.x1) / 2, y: box.top + (s.y0 + s.y1) / 2 });
+        }, 700));
+      });
+      assert(spot, 'no name on the map');
+      await page.mouse.click(spot.x, spot.y);
+      await sleep(200);
+      const a = await tribePage();
+      const want = await ev((id) => window.app.sim.getTribe(id).name, spot.id);
+      assert(a.name === want, `clicked ${want}, page of ${a.name}`);
+      return want;
+    });
+    await check('All tribes lists every tribe on record, and a tribe that is gone keeps its page', async () => {
+      await ev(() => {
+        const s = window.app.sim;
+        const t = s.state.tribes[1];
+        for (const a of s.state.agents.filter((x) => x.alive && x.tribeId === t.id)) s.killAgent(a, 'disease');
+        for (let i = 0; i < 60; i++) s.step();
+      });
+      await page.locator('.tri-back').click();
+      await sleep(320);
+      const st = await ev(() => ({ rows: document.querySelectorAll('.tri-index button.tri-row').length, all: window.app.sim.state.tribes.length, name: window.app.sim.state.tribes[1].name }));
+      assert(st.rows === st.all, `${st.rows} rows for ${st.all} tribes`);
+      await page.locator('.tri-index button.tri-row', { hasText: st.name }).click();
+      await sleep(150);
+      const text = await page.locator('.tri-lead').textContent();
+      assert(/died out on day \d+\./.test(text) && /disease/.test(text), `"${text}"`);
+      return text;
     });
   });
 
@@ -4260,12 +4351,12 @@ try {
     });
     await check('clicking an event moves the camera to its place and marks it with a gold ring for about two seconds', async () => {
       const e = await ev(() => {
-        const ids = new Set([...document.querySelectorAll('.ev-row > button')].map((r) => Number(r.parentElement.dataset.id)));
+        const ids = new Set([...document.querySelectorAll('.ev-jump')].map((r) => Number(r.dataset.id)));
         return [...window.app.sim.state.events].reverse().find((x) => ids.has(x.id) && Number.isFinite(x.x) && Number.isFinite(x.y) && x.x > 30 && x.y > 30);
       });
       assert(e, 'no event with a place');
       await ev(() => window.__ui.centre(5, 5, 2));
-      await page.locator(`.ev-row[data-id="${e.id}"] button`).click();
+      await page.locator(`.ev-row[data-id="${e.id}"] .ev-where`).click();
       await sleep(600);
       const cam = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y }));
       approx(cam.x, e.x, 3, 'camera x');
