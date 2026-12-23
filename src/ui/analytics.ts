@@ -793,6 +793,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const range = createChoice(RANGES.map((r) => r.label), 'Time range of the charts', (i) => {
     rangeIdx = i;
     refresh(true);
+    for (const [c] of axes) c.describe(true);
   });
   const popHead = h('div', 'an-h-row');
   popB.head.before(popHead);

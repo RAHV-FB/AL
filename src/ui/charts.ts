@@ -361,10 +361,13 @@ abstract class CanvasChart<D, O extends BaseOptions> {
     this.describe();
   }
 
-  /** Text alternative: the chart's name, then its time span, how each line ran and its highest and lowest value. */
-  private describe(): void {
+  /**
+   * Text alternative: the chart's name, then its time span, how each line ran and its highest and lowest value.
+   * As time goes on it is not renamed while it is being read; `now`: after the user's own choice it is.
+   */
+  describe(now = false): void {
     const base = this.opts.ariaLabel;
-    if (!base || this.data === null || document.activeElement === this.el) return; // never renamed while it is being read
+    if (!base || this.data === null || (!now && document.activeElement === this.el)) return;
     const o = this.opts as BaseOptions & { yFormat?: (v: number) => string; valueFormat?: (v: number) => string; xFormat?: (v: number) => string; xHoverFormat?: (v: number) => string };
     const text = this.isEmpty(this.data) ? this.opts.emptyText ?? 'No data yet' : chartSummary(this.data, o.yFormat ?? o.valueFormat ?? formatValue, o.xHoverFormat ?? o.xFormat);
     const label = `${base}. ${text}${this.describeMore()}`;

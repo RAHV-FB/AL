@@ -2875,7 +2875,7 @@ try {
         }
         return [...got].filter(([c]) => c.isConnected && c.classList.contains('an-chart-base')).map(([c, t]) => ({ name: c.parentElement.getAttribute('aria-label').split('.')[0], t: t.filter((x) => /^(Day [\d,]+|\d\d:\d\d)$/.test(x)) }));
       });
-      const last = (await page.locator('.clock-text').textContent()).match(/^Day [\d,]+/)[0];
+      const last = (await page.locator('.clock-text').textContent()).match(/^Day \d+(,\d{3})*/)[0];
       const timed = charts.filter((c) => c.t.length);
       assert(timed.length >= 8, `labels found on ${timed.length} of ${charts.length} charts`);
       for (const c of timed) assert(c.t.length >= 3 && c.t.includes('Day 1') && c.t.some((x) => x === last), `${c.name}: ${c.t.join(', ')} (now ${last})`);
@@ -2890,26 +2890,32 @@ try {
       await sleep(250);
       const dialog = page.getByRole('dialog', { name: 'Population' });
       const chart = dialog.locator('.an-chart');
-      const large = await chart.boundingBox();
-      assert(large.width > small.width * 3 && large.height > small.height * 3, `${small.width}x${small.height} became ${large.width}x${large.height}`);
-      assert(await ev(() => document.activeElement.classList.contains('an-chart')), 'the chart does not have the focus');
-      await page.keyboard.press('ArrowLeft');
-      const tip = await dialog.locator('.an-tip').innerText();
-      assert(/^Day \d+, \d\d:\d\d\s+Population\s+\d+/.test(tip), `readout "${tip}"`);
-      const label = await chart.getAttribute('aria-label');
-      await dialog.getByRole('button', { name: '1 day' }).click();
-      await sleep(150);
-      assert((await chart.getAttribute('aria-label')) !== label && (await dialog.locator('.an-mkey').isVisible()), 'the time range changes nothing');
-      // the focus stays inside, and no shortcut of the map acts behind the view
-      for (let i = 0; i < 9; i++) {
-        await page.keyboard.press('Tab');
-        assert(await ev(() => !!document.activeElement.closest('.an-big')), `Tab ${i + 1} leaves the view`);
+      let tip = '';
+      let large;
+      try {
+        large = await chart.boundingBox();
+        assert(large.width > small.width * 3 && large.height > small.height * 3, `${small.width}x${small.height} became ${large.width}x${large.height}`);
+        assert(await ev(() => document.activeElement.classList.contains('an-chart')), 'the chart does not have the focus');
+        await page.keyboard.press('ArrowLeft');
+        tip = await dialog.locator('.an-tip').innerText();
+        assert(/^Day \d+, \d\d:\d\d\s+Population\s+\d+/.test(tip), `readout "${tip}"`);
+        assert(await dialog.locator('.an-mkey').isVisible(), 'the key to the marks is missing');
+        const label = await chart.getAttribute('aria-label');
+        await dialog.getByRole('button', { name: '1 day' }).click();
+        await sleep(150);
+        assert((await chart.getAttribute('aria-label')) !== label, 'the time range changes nothing');
+        // the focus stays inside, and no shortcut of the map acts behind the view
+        for (let i = 0; i < 9; i++) {
+          await page.keyboard.press('Tab');
+          assert(await ev(() => !!document.activeElement.closest('.an-big')), `Tab ${i + 1} leaves the view`);
+        }
+        const tool = await ev(() => window.app.tool.id);
+        await page.keyboard.press('5');
+        assert((await ev(() => window.app.tool.id)) === tool, 'a number key picked a tool behind the view');
+        await dialog.getByRole('button', { name: 'All' }).click();
+      } finally {
+        await page.keyboard.press('Escape');
       }
-      const tool = await ev(() => window.app.tool.id);
-      await page.keyboard.press('5');
-      assert((await ev(() => window.app.tool.id)) === tool, 'a number key picked a tool behind the view');
-      await dialog.getByRole('button', { name: 'All' }).click();
-      await page.keyboard.press('Escape');
       await sleep(150);
       const back = await fig.locator('.an-chart').boundingBox();
       assert((await dialog.count()) === 0 && Math.round(back.width) === Math.round(small.width) && Math.round(back.height) === Math.round(small.height), `back at ${back.width}x${back.height}`);
