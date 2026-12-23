@@ -1,7 +1,6 @@
 /* OWNER: goals. The switch on the start screen and the line above the Overview's "Now" (its parts are those of the
    "My tribe" line, mytribe.css). */
 
-.st-goal { margin-top: 8px; }
 .st-goal .st-note { margin: 0 0 0 26px; }
 .st-goal .st-note b { font-weight: 600; color: var(--text); }
 .st-goal[hidden], .st-goal .st-note[hidden], .gl-again[hidden] { display: none; }

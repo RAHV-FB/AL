@@ -25,10 +25,6 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.tri-name:focus,
-.tri-index .insp-h:focus {
-  outline: none;
-}
 .tri-text p {
   margin: 0 0 4px;
 }
@@ -135,8 +131,12 @@ button.tri-row:focus-visible {
 }
 
 /* a name in a sentence: the text around it, underlined, and nothing jumps when it is pressed */
+.name-word {
+  white-space: nowrap;
+}
 .name-link {
   display: inline;
+  white-space: normal;
   margin: 0;
   padding: 0;
   border: 0;

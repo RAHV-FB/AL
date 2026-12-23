@@ -135,7 +135,7 @@ Two experiments can be played for a goal. The switch "With a goal" stands in the
 
 | Experiment | Goal | What counts |
 |---|---|---|
-| Survival of the Fittest | Bring them through the first winter | At least 85 creatures alive when spring comes on day 13; those you add, and their descendants, do not count |
+| Survival of the Fittest | Bring them through the first winter | At least 120 creatures alive when spring comes on day 13; those you add, and their descendants, do not count |
 | Two Civilizations | Let a small tribe of your own last 20 days | Place at most 20 creatures as a new tribe; 20 days later it must still have members, and those you add later do not count |
 
 - One line above "Now" in the Overview says what to reach and how it stands. The x beside it leaves the goal, and the world goes on.
@@ -267,7 +267,6 @@ Agents also have:
 - a personal life log of up to 20 entries (brawls make way for milestones). When it dies, the log stays with its lineage record, together with its genes, role, skills, lifetime counts and closest friends and enemies
 
 Agents die of hunger, old age or disease, in fights or in disasters, or when you kill or remove them.
-Agents die of starvation, old age, combat, disease or disasters, or when you remove or kill them.
 
 ### Navigation and migration
 
@@ -302,9 +301,7 @@ There are 12 genes, each in [0, 1], and `genetics.expressTraits` turns them into
 | aggression | fighting and stealing | injuries |
 | sociability (Friendliness) | company and tribe affinity | crowding |
 | altruism (Generosity) | sharing and helping | food given away |
-| sociability | company and tribe affinity | crowding |
-| altruism | sharing and helping | food given away |
-| hue (Color) | none (neutral marker) | drifts by mutation, so family lines keep a color of their own. Creatures in a tribe are drawn in the tribe's color: Layers, Color by gene, Color shows this one instead |
+| hue (Color marker) | none (neutral marker) | drifts by mutation, so family lines keep a color of their own. Creatures in a tribe are drawn in the tribe's color: Layers, Color by gene, Color marker shows this one instead |
 
 ### Reproduction
 

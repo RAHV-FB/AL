@@ -25,6 +25,7 @@ import {
   needsOf,
   newWall,
   pastWallText,
+  pausedText,
   pickCrowd,
   pickNeedy,
   pickSomeone,
@@ -191,7 +192,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   /** Put the current words on screen. The second part follows the world, but not faster than it can be read. */
   const paint = (now = performance.now(), all = false): void => {
     const first = said();
-    const second = next();
+    const second = app.running ? next() : pausedText(next());
     const fresh = first !== sentence.textContent;
     if (fresh) sentence.textContent = first;
     if (second !== follow.textContent && (fresh || all || now - followedAt >= 800)) {
@@ -566,8 +567,8 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         deed = { actions, undone: () => undoneText(app.sim, b.roll, dead) };
       } else if (b.terrain) {
         const tiles = newWall(sim, b.terrain);
-        const { text, watch } = wallText(sim, tiles, b.roll);
-        finish(text, () => pastWallText(app.sim, tiles, watch), watch, undo);
+        const { text, watch, named } = wallText(sim, tiles, b.roll);
+        finish(text, () => pastWallText(app.sim, tiles, watch, named), watch, undo);
         deed = { actions, undone: () => 'Undone: your wall is gone.' };
       }
       return true;
