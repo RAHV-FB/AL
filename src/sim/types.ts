@@ -435,7 +435,7 @@ export interface Disaster {
   shared?: { n: number; kind: DisasterKind | null };
   /** Started by the user (absent: by the world itself or by the experiment). */
   origin?: 'user';
-  /** For the end entry of a disaster the user started: who was inside when it began (a circle)… */
+  /** For the end entry of a disaster the user started or the experiment announced: who was inside when it began (a circle)… */
   there?: AgentId[];
   /** …or how many were alive then (the whole map). */
   before?: number;
@@ -774,6 +774,12 @@ export interface WorldGenOptions {
   fertility?: number;
   /** 'none' | 'river' (vertical river with fords) | 'mountains' (vertical range with passes). */
   divide?: 'none' | 'river' | 'mountains';
+  /**
+   * An archipelago: one island around each of these points (world units), with deep water along every border between two
+   * of them. The first is the hub: one narrow, shallow crossing leads from it to each of the others, and there is no
+   * other way from island to island. At least two points; replaces `divide`.
+   */
+  islands?: { x: number; y: number }[];
   /** Fill the map edge with deep water (island). Default true. */
   island?: boolean;
   /** Initial food fill as fraction of capacity (0..1). Default 0.7. */

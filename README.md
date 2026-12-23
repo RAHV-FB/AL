@@ -99,11 +99,12 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 - `5` Remove food: strip all standing food from the tiles under the circle. Plants grow back over time.
 - `6` Fertilize: make the soil richer, so tiles hold more food and regrow faster. This also repairs overgrazed land.
 - `7` Paint terrain: change the land under the circle to the chosen terrain, including impassable walls and deep water.
+- `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. The options say in numbers what to expect at that strength and size. A button starts it on the whole map instead; a meteor always strikes one spot.
 - `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. A button in the options starts it on the whole map instead; a meteor always strikes one spot. Quick clicks strike again and again; three seconds after the last strike the tool goes back to Inspect, so that a click on a creature that was hit shows it and does not hit it again.
 - `9` Heal or kill: click a creature to fully heal, feed and rest it (bless), or `Shift`+click it to kill it (smite). Its death is recorded as "Smitten by you", apart from creatures taken away with Remove creatures ("Removed by you").
   - Healing also cures an illness: the creature is then immune for a while, as after a recovery of its own.
 
-Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.
+Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Each tool remembers a size of its own: the brushes start small, a disaster starts with a circle that covers a whole camp and its surroundings, and the meteor keeps a separate, smaller size. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.
 
 ### My tribe
 
@@ -186,12 +187,12 @@ Each preset is a declarative `ScenarioDef` in `src/sim/presets.ts`. It sets the 
 
 | Preset | Setup | What it explores |
 | --- | --- | --- |
-| Garden of Eden (`eden`) | Twice the plant regrowth, 1.5× food capacity, cheap metabolism and no random disasters. Three gentle tribes. A bloom on day 5 | Growth with selection relaxed: how fast the tribes fill the island, what finally limits them, and what happens when their territories meet |
+| Garden of Eden (`eden`) | Twice the plant regrowth, 1.5× food capacity, cheap metabolism and no random disasters. Three gentle tribes. A bloom on day 5, and from day 9 a dry season of five days every twelve days | Growth with selection relaxed: how fast the tribes fill the island, what finally limits them, what happens when their territories meet, and what a few lean days do to a crowd: hardly anyone is born, the crowd shrinks, and a baby boom follows the rain |
 | Survival of the Fittest (`fittest`) | Scarce food, wide deserts, 1.6× harshness, 1.5× aggression and a raised mutation rate. Four groups of very diverse loners. Drought on day 4, frost on day 8, plague on day 11 | Selection under pressure. A short boom ends in a starvation crash (seed 42: a peak of 245 on day 4, then 79 by day 12), and the survivors are faster, leaner and more fertile (speed 0.49 to 0.64, metabolism 0.50 to 0.39, fertility 0.51 to 0.60). Also whether loners still band together into tribes |
 | Two Civilizations (`two-civs`) | A river with three fords splits the island. Gentle foragers who gather food well live in the west and big, aggressive raiders in the east, and the two peoples start at war as old rivals. A western harvest on day 6 and an eastern drought on day 10 | Raids across the river, with no intervention needed: raiding parties cross the fords, sleep out on the march, plunder the foragers' stockpile and carry the loot home. Also which people grows faster, the foragers who gather food or the raiders who take it |
-| Evolution Laboratory (`evolab`) | About 3× the mutation rate, strict mate compatibility (0.2), sparse plants and a mountain range with passes. Four groups of loners. Every 2 days a drought, cold snap or bloom hits the next quadrant | Local adaptation and speciation: hue clusters separating by region, and gene histograms with two peaks |
+| Evolution Laboratory (`evolab`) | About 3× the mutation rate, strict mate compatibility (0.2), sparse plants and a mountain range with passes. Four tribes, one in each corner, each with a build of its own: small and lean, big and slow, fertile and short-lived, fast. Every 2 days a drought, cold snap or bloom hits the next corner | Local adaptation and speciation: peoples that hardly mix, gene histograms with more than one peak, and creatures driven out of their corner by the climate |
 | Civilization Collapse (`collapse`) | A lush world whose plants regrow at half speed, with one big, fast-breeding tribe, overgrazing on and a cap of 1,400. Global drought plus a heartland blight on day 9, a global cold snap on day 11, and rain returning only in the north-east on day 15 | Overshoot, soil degradation (fertility overlay), starvation collapse and recovery. The tribe lives off its stored-up plants and outgrows the land (seed 42: a peak of 1,065 on day 11), the famine after the drought kills nine in ten (108 left on day 15), and the survivors grow back once the rain returns |
-| Plague Island (`plague-island`) | An archipelago with five crowded, sociable tribes whose immunity is weak, on islands that feed only so many. 1.5× disease virulence. Plague on day 4, and a second strain on day 11 | Epidemic waves, water acting as quarantine, and immunity and virulence evolving |
+| Plague Island (`plague-island`) | Five small islands joined only by narrow crossings of shallow water, with one crowded, sociable tribe on each. Half of every tribe is born with a weak immune system and half with a strong one. Plague in the central harbor on day 4, and every 3 days on the next island | Outbreaks that race through one camp while water keeps them from the next, survivors who stay immune for days, and immunity rising from outbreak to outbreak |
 | Wolves Among Sheep (`predators`) | About 200 small, peaceful foragers and 12 giant, aggressive raiders who gather plants poorly, on land with less food than normal. A second pack arrives on day 7 | Predator-prey dynamics: raids once food runs short, and prey fleeing or banding together |
 
 ## How the simulation works
@@ -282,12 +283,14 @@ A day lasts `dayLength` ticks (default 600) and a season lasts `daysPerSeason` d
 
 Disasters happen at random (`disasterRate`, switched on or off on the start screen), on a preset's schedule or when you trigger one, and there are six kinds:
 
-- drought: regrowth collapses
-- blight: food and soil fertility are destroyed
-- abundance: food blooms
-- plague: agents are infected
-- meteor: everyone in the middle of the impact circle dies and those around it are wounded (at 100% intensity the inner four fifths of the circle is deadly, at 30% a little under half), and the land is scorched into a crater. The map shows a flash, a shockwave and a crater that cools to a scorch mark, with the number killed and injured over it
-- cold snap: the temperature plunges
+- drought: plants grow far slower, the standing ones wither, and thirsty agents need more food. Most agents leave the area within a day; the hungriest may starve
+- blight: nearly all standing plants rot at once, regrowth slows, and the soil loses part of its fertility, a little of it for good
+- abundance: the area fills with food, plants grow up to three times as fast, and the pause between two births is shorter, so a crowd gathers and grows
+- plague: a share of the agents inside falls ill at once, and the area stays contagious as long as it lasts. The weak and the old die first, and the others end up immune for a few days
+- meteor: everyone in the middle of the impact circle dies and those around it are wounded (at 100% intensity the inner four fifths of the circle is deadly, at 30% a little under half), and the land is scorched into a crater. A camp it hits loses half to all of its stored food. The map shows a flash, a shockwave and a crater that cools to a scorch mark, with the number killed and injured over it
+- cold snap: the temperature plunges, so agents burn more food to keep warm, and plants freeze
+
+Intensity decides how much. Up to 40% a drought, a blight or a cold snap only slows growth; above that it also withers the plants that stand there, and from 80% on hardly any are left after a day. On the whole map, where nobody can walk away, these three wither half as much, and a plague starts with a quarter of the share that falls ill in a circle. The world's own droughts, blights and cold snaps stay between 40% and 70%.
 
 On the map each local disaster is a tinted, outlined circle with a texture for its kind, and its label counts the deaths in the area that are credited to it ("Drought: 12 starved"; where disasters overlap, to the strongest one). The label stays for a few seconds after the disaster is over.
 
@@ -376,6 +379,8 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | --- | --- |
 | `tests/<module>.test.ts` | unit tests for brain, genetics, lifecycle, ecology, social, disease, disasters, world, interventions, stats, persistence and presets |
 | `tests/smoke.test.ts` | every preset runs 1,500 ticks without throwing or producing NaN |
+| `tests/preset-dynamics.test.ts` | the two experiments with the longest story, at full length: Civilization Collapse booms below its cap, starves after the drought of day 9 and recovers (2 seeds); Garden of Eden reaches its cap with old age as the main cause of death, its dry season stops the births, and a baby boom follows |
+| `tests/preset-promises.test.ts` | every other experiment does what its description says, with loose bounds on 2 seeds each: boom, crash and faster survivors; plundering raiders and a drought that empties their land; four peoples that hardly mix; a plague that reaches every island, kills some and leaves the rest more resistant |
 | `tests/preset-dynamics.test.ts` | experiments do what they promise: Civilization Collapse booms below its cap, starves after the drought of day 9 and recovers; Garden of Eden reaches its cap with old age as the main cause of death |
 | `tests/determinism.test.ts` | the same seed gives the same hashes and a different seed different ones; the intervention log replays; save, load and continue matches; no `Math.random` |
 | `tests/invariants.test.ts` | 3,000 ticks per preset plus an intervention barrage, checked every 25 ticks: finite numbers, vitals in range, passable positions, unique ids, consistent indexes and tribe references, pruned relationships, world food and fertility ranges, the population cap and the log caps |
@@ -457,6 +462,6 @@ The site shows `main` and nothing else. `main` is not the repository's default b
 - The intervention log keeps only the latest 5,000 interventions. Drag-painting records a stamp about every 40 ms, so after a long editing session the earliest interventions are dropped and Replay my interventions is no longer exact. The app warns when you replay a log that has lost entries.
 - Routes are planned only to places, so agents do not chase moving adults across water. Searches are capped per tick, so in a pile-up an agent may wait a few ticks for its route, walking on while the way ahead is open (one long-refused agent per tick may overdraw the budget). A very large dead-end pocket, such as a cup of walls open only on the far side, can defeat the capped search; the agent then gives up on that goal for a while instead of searching forever. Agents do not avoid each other or queue at a crowded ford.
 - Wars between neighboring warlike tribes cool only slowly, and within a 12-day run they rarely end in a formal peace.
-- Garden of Eden is limited by the population cap on purpose, since its land could feed many times the cap. Births continue at the cap, replacing deaths. The other experiments are limited by food, winters, disease and fighting, and stay below their caps (see the 2026-12-17 preset rebalance in `docs/VERIFICATION.md`).
+- Garden of Eden is limited by the population cap on purpose, since its land could feed many times the cap. Births continue at the cap, replacing deaths, except in its dry seasons, when the crowd shrinks for a few days. The other experiments are limited by food, winters, disease and fighting, and stay below their caps (see the 2026-12-17 preset rebalance in `docs/VERIFICATION.md`).
 - A save file from a newer save-format version is rejected with a readable error.
 - Replays can drift slightly across browsers (see [Determinism, replays and save files](#determinism-replays-and-save-files)).

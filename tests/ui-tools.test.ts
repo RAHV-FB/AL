@@ -4,7 +4,8 @@
  * control is covered in the browser by scripts/ui-audit.mjs.
  */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, METEOR_MAX_RADIUS, Painter, TOOLS, brushIntervention, effectiveRadius, reachesWorld, readyText, toolById, type ToolId, type ToolSettings } from '../src/ui/tools';
+import { DEFAULT_SETTINGS, METEOR_MAX_RADIUS, Painter, TOOLS, brushIntervention, choiceHelp, effectiveRadius, maxRadius, reachesWorld, readyText, setSize, takeSize, toolById, type ToolId, type ToolSettings } from '../src/ui/tools';
+import { disasterOutlook, wholeMapOutlook } from '../src/ui/outlook';
 import { toolSummary } from '../src/ui/controls';
 import { Outcome } from '../src/ui/outcome';
 import { actionLabel } from '../src/ui/history';
@@ -40,6 +41,48 @@ describe('brush tools: preview radius equals the applied radius', () => {
     // other disasters and tools keep the full brush
     expect(effectiveRadius('disaster', { ...s, disaster: 'drought' })).toBe(250);
     expect(effectiveRadius('remove', s)).toBe(250);
+  });
+
+  it('every tool keeps a size of its own, and the meteor one apart from the other disasters', () => {
+    const s: ToolSettings = { ...DEFAULT_SETTINGS, sizes: { ...DEFAULT_SETTINGS.sizes }, disaster: 'drought' };
+    const take = (tool: ToolSettings['disaster'] | 'remove' | 'inspect'): number => {
+      if (tool !== 'remove' && tool !== 'inspect') s.disaster = tool;
+      takeSize(tool === 'remove' || tool === 'inspect' ? tool : 'disaster', s);
+      return s.radius;
+    };
+    expect(take('drought')).toBe(160); // a disaster people can see, and still a small brush for the rest
+    expect(take('meteor')).toBe(100);
+    expect(take('remove')).toBe(40);
+    take('meteor');
+    setSize('disaster', s, 999); // as large as a meteor gets
+    expect([s.radius, maxRadius('disaster', s)]).toEqual([METEOR_MAX_RADIUS, METEOR_MAX_RADIUS]);
+    take('drought');
+    setSize('disaster', s, 250);
+    expect(take('remove')).toBe(40); // no huge eraser after a huge disaster
+    setSize('remove', s, 1);
+    expect(s.radius).toBe(6);
+    expect(take('plague')).toBe(250);
+    expect(take('meteor')).toBe(METEOR_MAX_RADIUS);
+    expect(take('inspect')).toBe(METEOR_MAX_RADIUS); // no circle: nothing to take up
+    expect(DEFAULT_SETTINGS.sizes.disaster).toBe(160);
+  });
+
+  it('the text of the disaster tool says what to expect at the chosen strength, in the simulation\'s own numbers', () => {
+    const tool = toolById('disaster');
+    const text = (disaster: ToolSettings['disaster'], intensity: number) => choiceHelp(tool, { ...DEFAULT_SETTINGS, disaster, intensity, radius: DEFAULT_SETTINGS.sizes.disaster });
+    expect(text('drought', 0.7)).toBe('Drought: Plants grow 90% slower and 85% of them wither each day. Thirsty creatures need 85% more food. Most creatures move away, and the hungriest may starve.');
+    expect(text('drought', 0.3)).toBe('Drought: Plants grow 25% slower. That is mild: few creatures will notice.');
+    expect(text('coldsnap', 0.7)).toContain('It gets 11°C colder');
+    expect(disasterOutlook('coldsnap', 1, 0)).toContain('It gets 20°C colder');
+    expect(text('meteor', 1)).toContain('Kills everyone in the inner 80% of the circle');
+    expect(text('plague', 1)).toContain('About 80% of the creatures there fall ill at once');
+    expect(wholeMapOutlook('plague', 1)).toContain('About 20% of all creatures fall ill at once');
+    for (const kind of DISASTER_KINDS) {
+      for (const intensity of [0.1, 0.35, 0.5, 0.7, 1]) {
+        for (const t of [disasterOutlook(kind, intensity, 160), wholeMapOutlook(kind, intensity)]) expect(t, `${kind} at ${intensity}`).not.toMatch(/NaN|undefined|[!–—]/);
+      }
+      expect(disasterOutlook(kind, 0.3, 160)).not.toBe(disasterOutlook(kind, 0.8, 160));
+    }
   });
 
   it('the disaster tool passes intensity and duration (days × day length) through', () => {

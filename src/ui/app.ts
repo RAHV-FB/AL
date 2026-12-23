@@ -19,7 +19,7 @@ import { createEventLog, type EventLogPanel } from './eventlog';
 import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
 import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type TapAt } from './gesture';
-import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
+import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
 import { Outcome } from './outcome';
 import { PopulationDesigner } from './designer';
 import { OVERLAYS, VIEW_TOGGLES, applyConnections, brushText, buildLayersMenu, buildToolPanel, viewPrefs, type LayersMenu, type ToolPanel } from './controls';
@@ -159,7 +159,7 @@ export class App {
   scenario!: ScenarioDef;
   readonly renderer: Renderer;
   readonly view: ViewOptions;
-  readonly settings: ToolSettings = { ...DEFAULT_SETTINGS };
+  readonly settings: ToolSettings = { ...DEFAULT_SETTINGS, sizes: { ...DEFAULT_SETTINGS.sizes } };
   readonly designer: PopulationDesigner;
   readonly toaster: Toaster;
   readonly supportsMinimap: boolean;
@@ -2219,6 +2219,7 @@ export class App {
     this.keepTool();
     this.putAway = false;
     this.tool = toolById(id);
+    takeSize(id, this.settings);
     this.rail.set(id);
     this.painter.end();
     this.stage.classList.toggle('tool-open', id !== 'inspect');
@@ -2877,7 +2878,7 @@ export class App {
   }
 
   setRadius(r: number): void {
-    this.settings.radius = Math.max(6, Math.min(320, Math.round(r)));
+    setSize(this.tool.id, this.settings, r);
     this.sizedAt = performance.now();
     this.toolPanel.sync();
   }

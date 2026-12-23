@@ -1654,7 +1654,40 @@ try {
       assert(shown[0] === '40%' && shown[1] === '1.5 days', `sliders show ${shown.join(', ')}`);
       return shown.join(', ');
     });
-    await check('disaster tool: a meteor previews its capped impact radius and hides Duration and the whole-map button', async () => {
+    await check('disaster tool: the note says what to expect at the chosen strength', async () => {
+      await page.keyboard.press('8');
+      await openTool();
+      await chip('.tool-panel .rows.two', 'Drought').click();
+      const note = () => page.locator('.tool-panel .tp-note').first().textContent();
+      await setRange(slider('.tool-panel', 'Intensity'), 0.3);
+      const mild = await note();
+      await setRange(slider('.tool-panel', 'Intensity'), 0.7);
+      const usual = await note();
+      assert(/grow 25% slower\. That is mild/.test(mild), `at 30%: "${mild}"`);
+      assert(/grow 90% slower and 85% of them wither each day/.test(usual), `at 70%: "${usual}"`);
+      const whole = await ev(() => [...document.querySelectorAll('.tool-panel .tp-whole .tp-note')].filter((n) => window.__ui.visible(n)).map((n) => n.textContent).join(''));
+      assert(/^Milder than in a circle/.test(whole), `whole map: "${whole}"`);
+      return usual;
+    });
+    await check('every tool keeps a size of its own', async () => {
+      await page.keyboard.press('8');
+      await openTool();
+      await setRange(slider('.tool-panel', 'Brush size'), 200);
+      const size = () => ev(() => ({ r: window.app.settings.radius, text: [...document.querySelectorAll('.tool-panel .tp-size .ctl-val')].map((v) => v.textContent).join('') }));
+      await page.keyboard.press('3');
+      const eraser = await size();
+      await page.keyboard.press('8');
+      const drought = await size();
+      await chip('.tool-panel .rows.two', 'Meteor').click();
+      const meteor = await size();
+      await chip('.tool-panel .rows.two', 'Drought').click();
+      await setRange(slider('.tool-panel', 'Brush size'), 60);
+      assert(eraser.r <= 60, `Remove creatures took over the size of the disaster: ${JSON.stringify(eraser)}`);
+      assert(drought.r === 200 && drought.text === '50 tiles wide', `back at the disaster: ${JSON.stringify(drought)}`);
+      assert(meteor.r <= 120 && meteor.text === `${Math.round(meteor.r / 4)} tiles wide`, `meteor: ${JSON.stringify(meteor)}`);
+      return `eraser ${eraser.text}, drought ${drought.text}, meteor ${meteor.text}`;
+    });
+    await check('disaster tool: a meteor has its own largest size and hides Duration and the whole-map button', async () => {
       await page.keyboard.press('8');
       await openTool();
       await chip('.tool-panel .rows.two', 'Meteor').click();
@@ -1683,12 +1716,11 @@ try {
       await page.mouse.move(p.x, p.y);
       await frames(3);
       const after = await ev(() => ({ preview: window.app.view.brush?.radius, dur: window.__ui.sliderLabels('.tool-panel').includes('Duration'), whole: [...document.querySelectorAll('.tool-panel .tp-whole .btn')].some((b) => window.__ui.visible(b)) }));
-      await setRange(slider('.tool-panel', 'Brush size'), 60);
       assert(iv.kind === 'disaster' && iv.disaster === 'meteor', JSON.stringify(iv));
       assert(preview === iv.radius, `brush preview radius ${preview} but the meteor hits radius ${iv.radius}`);
-      assert(st0.size === `${Math.max(1, Math.round((2 * iv.radius) / 8))} tiles wide (meteor limit)`, `brush size shows "${st0.size}" for an impact radius of ${iv.radius}`);
+      assert(st0.size === `${Math.max(1, Math.round((2 * iv.radius) / 8))} tiles wide` && iv.radius === 120, `brush size shows "${st0.size}" for an impact radius of ${iv.radius}`);
       assert(!st0.dur && !st0.whole && st0.note === 'A meteor always strikes one spot.', `meteor options ${JSON.stringify(st0)}`);
-      assert(after.preview === 250 && after.dur && after.whole, `after switching to Drought: ${JSON.stringify(after)}`);
+      assert(after.preview === 60 && after.dur && after.whole, `after switching to Drought: ${JSON.stringify(after)}`);
       return `preview ${preview} = impact ${iv.radius}`;
     });
     await check('disaster tool: quick clicks all strike; a few seconds later a click on a creature only shows it', async () => {
