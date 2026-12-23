@@ -7,10 +7,11 @@ import { describe, expect, it } from 'vitest';
 import { deserializeState, serializeSim, simFromClone } from '../src/sim/persistence';
 import { Simulation } from '../src/sim/simulation';
 import { findScenario } from '../src/sim/presets';
-import type { Intervention } from '../src/sim/types';
+import type { Intervention, InterventionRecord } from '../src/sim/types';
 import { actionLabel, copyState, History, inSentence, Trip } from '../src/ui/history';
 import { agoText } from '../src/ui/keep';
 import { firstMoment } from '../src/ui/replay';
+import { markSent } from '../src/ui/sender';
 
 const make = (id: string, ticks: number, seed = 7): Simulation => {
   const sim = Simulation.create({ scenario: findScenario(id)!, seed });
@@ -170,7 +171,7 @@ describe('a world that is opened again', () => {
     ]);
     expect(next.h.olderDeeds(next.w, 1)).toEqual(deeds.slice(0, 1));
     // the last one was done at the very tick the world was closed
-    const p = next.h.beforeDeed(ride(next.h, next.w, 170).sim, deeds[0].label);
+    const p = next.h.beforeDeed(ride(next.h, next.w, 170), deeds[0].label, next.w);
     const without = next.h.goTo(p, next.w);
     expect(without.hash()).toBe(between);
     expect(next.h.undoPoint).toBeNull();
@@ -181,7 +182,41 @@ describe('a world that is opened again', () => {
     expect(ride(next.h, without, 200).sim.hash()).toBe(later);
     expect(ride(next.h, without, 80).sim.hash()).toBe(before);
     // the world with the wall can be returned to
-    expect(next.h.goTo(next.h.left[0], without).hash()).toBe(closed);
+    const back = next.h.goTo(next.h.left[0], without);
+    expect(back.hash()).toBe(closed);
+    // from an earlier moment of it, which is only watched, the first wall goes as well: that is a run without it too
+    const there = next.h.arrive(ride(next.h, back, 120), back);
+    expect(next.h.olderDeeds(there, 6)).toEqual(deeds.slice(1));
+    const none = next.h.goTo(next.h.beforeDeed(ride(next.h, there, 80), deeds[1].label, there), there);
+    expect(none.hash()).toBe(before);
+    expect(next.h.end).toBeNull();
+    expect(none.state.pendingReplay ?? []).toEqual([]);
+    expect(next.h.left[0].tick).toBe(170);
+  });
+
+  it('takes back only what the user did: what the maker of its link did later still happens', () => {
+    const theirs: InterventionRecord[] = [{ tick: 100, intervention: food(9, 260) }];
+    const linked = () => {
+      const w = small();
+      w.state.pendingReplay = structuredClone(theirs);
+      markSent(w, theirs);
+      return w;
+    };
+    const w = linked();
+    const h = new History();
+    h.start(w);
+    go(h, w, 60);
+    act(h, w, wall(1, 200), 0);
+    go(h, w, 90);
+    const next = reopen(w);
+    markSent(next.w, theirs);
+    next.h.startsWith(firstMoment(next.w.state, findScenario('eden'))!);
+    expect(next.h.olderDeeds(next.w, 6)).toEqual([{ tick: 60, label: 'Built a wall' }]);
+    const without = next.h.goTo(next.h.beforeDeed(ride(next.h, next.w, 60), 'Built a wall', next.w), next.w);
+    without.run(90);
+    const never = linked();
+    never.run(150);
+    expect(without.hash()).toBe(never.hash());
   });
 
   it('leads back to the run that was left for it: that one shares its slot, and is kept beside it', () => {

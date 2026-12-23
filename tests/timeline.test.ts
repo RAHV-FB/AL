@@ -8,7 +8,7 @@ import { Simulation } from '../src/sim/simulation';
 import type { Intervention, ScenarioDef } from '../src/sim/types';
 import { History, Trip, undoneWords } from '../src/ui/history';
 import { clockOfTick, dayOfTick, seasonOfDay } from '../src/ui/analytics';
-import { justBefore, momentWords, spacedOut } from '../src/ui/timeline';
+import { justBefore, momentWords, openedNote, spacedOut } from '../src/ui/timeline';
 
 const folk = { speed: 0.5, size: 0.45, perception: 0.5, metabolism: 0.45, aggression: 0.35, sociability: 0.75, altruism: 0.5, fertility: 0.7, longevity: 0.5, immunity: 0.5, efficiency: 0.6, spread: 0.1 };
 /** A small island: a day of it takes a fraction of a second. */
@@ -267,6 +267,19 @@ describe('the words of the timeline', () => {
       expect(all).toBe(`all ${n} are alive again`);
       expect(undo(food(9, 100), 5)).toBe('added food');
     }
+  });
+
+  it('says why the way back is longer in a world that was opened again, or ends there', () => {
+    const first = Simulation.create({ scenario: ISLET, seed: 11 });
+    const sim = Simulation.create({ scenario: ISLET, seed: 11 });
+    const h = new History();
+    h.start(sim);
+    expect(openedNote(sim, h)).toBe(''); // it began here
+    sim.run(20);
+    h.start(sim);
+    expect(openedNote(sim, h)).toBe(`Earlier moments are kept only while a world is on screen. You opened this one on ${momentWords(sim, 20)}, and that is as far back as you can go.`);
+    h.startsWith(first);
+    expect(openedNote(sim, h)).toMatch(/ on day 1, \d\d:\d\d: any moment before that is worked out again from day 1, which can take a while\.$/);
   });
 
   it('has one clock: what is done now stands in the log at the time it is now, also across ten minutes and midnight', () => {

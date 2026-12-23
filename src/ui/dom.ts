@@ -289,6 +289,10 @@ export function installTooltips(): void {
 
 // ------------------------------------------------------------------ toasts
 export type ToastKind = 'info' | 'good' | 'bad' | 'major' | 'error';
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
 export interface ToastOpts {
   kind?: ToastKind;
   title?: string;
@@ -298,9 +302,16 @@ export interface ToastOpts {
   timeout?: number;
   onClick?: () => void;
   /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. `about`: a sentence on where it leads. */
-  action?: { label: string; run: () => void; about?: string };
+  action?: ToastAction & { about?: string };
   /** A second button beside it. */
-  also?: { label: string; run: () => void };
+  also?: ToastAction;
+  /** The buttons, in place of these two, where the world decides what they can offer: asked again while the notice shows. */
+  ways?: () => ToastAction[];
+  /**
+   * For a notice that the world can make untrue while it shows (somebody dies): null while it is true, then what is
+   * true instead, or '' for nothing. The notice then goes; to somebody who is just reading it it says this.
+   */
+  over?: () => string | null;
   /** Screen readers have heard it already: it is only shown. */
   quiet?: boolean;
 }
@@ -310,6 +321,8 @@ export class Toaster {
   readonly el: HTMLElement;
   private cur: HTMLElement | null = null;
   private timer = 0;
+  /** Looks at the notice on screen again. */
+  private again: (() => void) | null = null;
   /** performance.now() of the last show(). */
   lastShown = -Infinity;
 
@@ -333,33 +346,43 @@ export class Toaster {
     if (about) message = message ? `${message} ${about}` : about;
     this.clear();
     const close = h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss' }, icon('x', 14));
-    const el = h(
-      'div',
-      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}${opts.action && (opts.also || message.length > 90) ? ' toast-long' : ''}`, role: 'group', 'aria-label': 'Notice' },
-      h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
-      ...[opts.action, opts.also].map((act) =>
-        act
-          ? h(
-              'button',
-              {
-                type: 'button',
-                class: 'btn toast-act',
-                onclick: (e: Event) => {
-                  e.stopPropagation();
-                  dismiss();
-                  act.run();
-                },
-              },
-              act.label,
-            )
-          : null,
-      ),
-      close,
-    );
+    const text = h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null);
+    const el = h('div', { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}`, role: 'group', 'aria-label': 'Notice' }, text, close);
     const dismiss = () => {
       if (this.cur !== el) return;
       this.clear();
     };
+    let ways: readonly ToastAction[] = [];
+    let buttons: HTMLElement[] = [];
+    /** Its buttons: drawn anew only when they say something else, so that none moves under the pointer for nothing. */
+    const offer = (next: readonly ToastAction[]) => {
+      if (buttons.some((b) => b.matches(':active'))) return; // one is just being pressed
+      const same = next.length === ways.length && next.every((w, i) => w.label === ways[i].label);
+      ways = next;
+      if (same) return;
+      const inside = buttons.some((b) => b === document.activeElement);
+      for (const b of buttons) b.remove();
+      buttons = next.map(({ label }, i) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn toast-act',
+            onclick: (e: Event) => {
+              e.stopPropagation();
+              const { run } = ways[i];
+              dismiss();
+              run();
+            },
+          },
+          label,
+        ),
+      );
+      close.before(...buttons);
+      el.classList.toggle('toast-long', next.length > 1 || (next.length === 1 && message.length > 90));
+      if (inside) (buttons[0] ?? close).focus();
+    };
+    offer(opts.ways?.() ?? [opts.action, opts.also].filter((w) => w !== undefined));
     close.addEventListener('click', (e) => {
       e.stopPropagation();
       dismiss();
@@ -370,10 +393,9 @@ export class Toaster {
     });
     if (opts.onClick) {
       // keyboard path: the message itself is a button (Enter or Space runs its action)
-      const body = el.querySelector('.toast-body') as HTMLElement;
-      body.setAttribute('role', 'button');
-      body.tabIndex = 0;
-      body.addEventListener('keydown', (e) => {
+      text.setAttribute('role', 'button');
+      text.tabIndex = 0;
+      text.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
         e.preventDefault();
         e.stopPropagation();
@@ -383,9 +405,10 @@ export class Toaster {
     }
     // a notice being read (pointer over it or keyboard focus inside) does not time out under the reader
     const ms = (opts.timeout ?? (kind === 'error' ? 8000 : 4000)) + (about ? 3000 : 0);
+    const read = () => el.matches(':hover, :active') || el.contains(document.activeElement);
     const hold = () => window.clearTimeout(this.timer);
     const resume = () => {
-      if (ms === Infinity || this.cur !== el || el.matches(':hover') || el.contains(document.activeElement)) return;
+      if (ms === Infinity || this.cur !== el || read()) return;
       window.clearTimeout(this.timer);
       this.timer = window.setTimeout(dismiss, Math.min(ms, 2500));
     };
@@ -401,18 +424,36 @@ export class Toaster {
     });
     this.el.append(el);
     this.cur = el;
+    let said = '';
+    this.again = () => {
+      const now = opts.over?.() ?? null;
+      if (now !== null) {
+        if (!read()) return dismiss();
+        if (now && now !== said) {
+          said = now;
+          fill(text, h('span', { class: 'toast-msg' }, now));
+          this.say(now, false);
+        }
+      }
+      if (opts.ways) offer(opts.ways());
+    };
     // Undo has its key; any other button is worth a mention
-    const button = opts.action && opts.action.label !== 'Undo' ? `Button${opts.also ? 's' : ''}: ${opts.action.label}${opts.also ? `, ${opts.also.label}` : ''}.` : '';
+    const button = ways.some((w) => w.label !== 'Undo') ? `Button${ways.length > 1 ? 's' : ''}: ${ways.map((w) => w.label).join(', ')}.` : '';
     if (!opts.quiet) this.say([opts.title, message, button].filter(Boolean).join(' '), kind === 'error');
     this.lastShown = performance.now();
     if (ms < Infinity) this.timer = window.setTimeout(dismiss, ms); // (a timer takes Infinity for 0)
     return dismiss;
   }
 
+  /** Call now and then while the world goes on: a notice that is no longer true goes, and its buttons offer what is possible now. */
+  refresh(): void {
+    this.again?.();
+  }
+
   clear(): void {
     window.clearTimeout(this.timer);
     if (this.cur) this.cur.remove();
-    this.cur = null;
+    this.cur = this.again = null;
   }
 }
 
@@ -627,6 +668,39 @@ export function chips<T extends string | number>(items: ChoiceItem<T>[], value: 
 }
 
 // ------------------------------------------------------------------ touch screens and small windows
+/** The words of a link in a sentence: they lie above the areas that take a press for the links around it (styles.css, "What a press can hit"). */
+export function linkWords(text: string): HTMLElement {
+  return h('span', { class: 'link-words' }, text);
+}
+
+/**
+ * Under a finger a small link takes a press 22 px around its middle (styles.css, "What a press can hit"). In a list or a
+ * sentence two of these areas may meet, or one may lie on another control: then the press goes to the one whose words,
+ * or whose box, are nearest to it. Call once, after the handlers that may stop a click altogether.
+ */
+export function nearestPress(): void {
+  const PRESS = 'button, a[href], summary, input';
+  document.addEventListener('click', (e) => {
+    if (!e.detail || !isCoarsePointer()) return; // detail 0: a key or a screen reader means the one it is on
+    const away = (el: Element): number => Math.min(...[...el.getClientRects()].map((r) => Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom))));
+    const hit = (e.target as Element).closest?.<HTMLElement>(PRESS);
+    let least = hit ? away(hit) : 0;
+    if (!hit || !least || least > 22) return; // on its words, or in a row that is its button as a whole
+    const layer = hit.closest('[role="dialog"], .pane') ?? document.body;
+    let best = hit;
+    for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+      const other = el.closest<HTMLElement>(PRESS);
+      if (!other || !layer.contains(other) || away(other) >= least) continue;
+      best = other;
+      least = away(other);
+    }
+    if (best === hit) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    best.click();
+  }, true);
+}
+
 /** A touch-first device: the primary pointer is a finger, not a mouse. */
 export function isCoarsePointer(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;

@@ -2,7 +2,7 @@
    (.al twice: these win over the panels' own rules wherever the bundler puts this file) */
 @media (pointer: coarse) {
   .al.al .mk-btn, .al.al button.insp-person { min-width: 44px; }
-  .al.al .insp-story button.insp-person { min-width: 0; } /* within a sentence only the finger's area is 44 px wide (::after), the text has no gaps */
+  .al.al .insp-story button.insp-person { min-width: 0; } /* within a sentence only the finger's area is 44 px wide (styles.css), the text has no gaps */
   .al.al button.an-link { min-height: 44px; }
   .al.al summary:is(.an-more-title, .an-fold-title, .an-sec-title, .insp-sec-title) { min-height: 44px; }
   .al.al :is(.an-link, .an-mkey-i, .an-tech, .an-tip, .insp-chosen, .insp-trait-eff, .ev-time, .mk-more) { font-size: 0.75rem; }

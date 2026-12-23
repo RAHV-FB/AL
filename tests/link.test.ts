@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { SAVE_VERSION } from '../src/sim/constants';
-import { bytesToBase64 } from '../src/sim/persistence';
+import { bytesToBase64, deserializeState, serializeSim, simFromClone, type LoadOptions } from '../src/sim/persistence';
 import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import type { Intervention, InterventionRecord, SimConfig } from '../src/sim/types';
 import { MAX_LINK, PUBLIC_URL, changesMade, changesOf, LinkError, linkRules, NO_WISHES, onGrid, otherRules, packLog, plainLink, readRecipe, readWishes, runLink, stopDayOf, unpackLog } from '../src/ui/link';
 import type { History } from '../src/ui/history';
-import { collectMarks } from '../src/ui/marks';
-import { whoDid } from '../src/ui/sender';
+import { collectMarks, markWord } from '../src/ui/marks';
+import { markSent, ownDeeds, sentOf, whoDid } from '../src/ui/sender';
+import { creatureStory } from '../src/ui/story';
 import { wholeRun } from '../src/ui/timeline';
 import { dayOfTick } from '../src/ui/analytics';
 import { changeLines, LEAD_TICKS, letterText, LinkShow, nextText, type Stage } from '../src/ui/linkshow';
@@ -411,6 +412,72 @@ describe('a link shows what was done', () => {
     const end = { end: { state: sim.state }, path: [] } as unknown as History;
     expect(mark(wholeRun(again, end))).toMatch(/^The sender dropped a meteor/); // also while an earlier moment is watched
     expect(sim.hash()).toBe(was);
+  });
+
+  it('who did it is remembered beside the world, in a save file and with a kept world, and what is still to come is announced again', () => {
+    const sent = [meteor(200), meteor(2000)];
+    const sim = world(sent);
+    new LinkShow(sent).goTo(sim);
+    sim.run(210);
+    sim.enqueue(meteor(0, 300, 300).intervention);
+    sim.run(5);
+    const log = (s: Simulation): string[] => s.state.events.map((e) => whoDid(s, e, e.message)).filter((t) => / dropped a meteor /.test(t));
+    const said = log(sim);
+    expect(said).toEqual([expect.stringMatching(/^The sender dropped a meteor in the center/), expect.stringMatching(/^You dropped a meteor in the north-west/)]);
+    const { marks } = collectMarks(sim); // (and the key of the marks)
+    expect([marks.slice(0, 1), marks.slice(1), marks].map((m) => markWord('you', m))).toEqual(["the sender's action", 'your action', "your action or the sender's"]);
+
+    const text = serializeSim(sim, { savedAt: '', sent: sentOf(sim) });
+    const { sent: kept, ...rest } = JSON.parse(text) as { sent: unknown };
+    expect(kept).toEqual(sent);
+    expect(rest).toEqual(JSON.parse(serializeSim(sim, { savedAt: '' }))); // the world and its version are what they were
+    /** Open it again, as the app does. */
+    const opened = (from: string): Simulation => {
+      const read: LoadOptions = { warnings: [] };
+      const back = Simulation.fromState(deserializeState(from, read));
+      expect(read.warnings).toEqual([]);
+      expect(back.hash()).toBe(sim.hash());
+      if (read.sent) markSent(back, read.sent);
+      return back;
+    };
+    const back = opened(text);
+    expect(log(back)).toEqual(said);
+    const show = new LinkShow(sentOf(back)!);
+    show.goTo(back);
+    expect(nextText(show.upcoming(back)!, back)).toBe('Next change: day 4');
+
+    const read: LoadOptions = { sent: sentOf(sim) };
+    expect(simFromClone(structuredClone(sim.state), read).hash()).toBe(sim.hash());
+    expect(read.sent).toEqual(sent);
+
+    // a file from before, and one with nonsense in that place
+    for (const odd of [undefined, 7, null, {}, [], ['x', null, { tick: -1, intervention: sent[0].intervention }, { tick: 3 }, { tick: 4, intervention: { kind: 'magic' } }]]) {
+      const other = opened(JSON.stringify({ ...rest, sent: odd }));
+      expect(sentOf(other)).toBeUndefined();
+      expect(log(other)[0]).toMatch(/^You dropped a meteor/);
+    }
+  });
+
+  it('who did what is told apart at one moment too, and also in what is told later or of others', () => {
+    const drought: InterventionRecord = { tick: 0, intervention: { kind: 'disaster', disaster: 'drought', x: 900, y: 300, radius: 80, intensity: 0.5, duration: 20 } };
+    const sent: InterventionRecord[] = [drought, { tick: 0, intervention: { kind: 'killAgent', id: 3 } }, { tick: 0, intervention: { kind: 'boostAgent', id: 5 } }];
+    const sim = world(sent);
+    for (const id of [5, 6]) sim.getAgent(id)!.food = 0;
+    new LinkShow(sent).goTo(sim);
+    expect(ownDeeds(sim)).toBe(false);
+    sim.enqueue({ kind: 'disaster', disaster: 'drought', x: 200, y: 700, radius: 80, intensity: 0.5, duration: 20 }); // (while time still waits)
+    sim.enqueue({ kind: 'killAgent', id: 4 });
+    sim.enqueue({ kind: 'boostAgent', id: 6 });
+    sim.applyPending();
+    expect(ownDeeds(sim)).toBe(true);
+    sim.run(25);
+    const said = (re: RegExp): string[] => sim.state.events.filter((e) => re.test(e.message)).map((e) => whoDid(sim, e, e.message).replace(/ in the \S+/, '').split(/[.(]/)[0].replace(/^\S+ .*?(?=was)/, '').trim());
+    expect(said(/drought/)).toEqual(['The sender started a drought', 'You started a drought', "The sender's drought is over", 'Your drought is over']);
+    expect(said(/killed by you/)).toEqual(['was killed by the sender', 'was killed by you']);
+    expect([3, 4].map((id) => creatureStory(sim, id)!.how)).toEqual(['was killed by the sender', 'was killed by you']);
+    const kind = (id: number) => creatureStory(sim, id)!.entries.find((e) => e.kind === 'kindness')!;
+    expect([5, 6].map((id) => [kind(id).text.replace(/^.*(?= by)/, 'Fed'), kind(id).byYou])).toEqual([['Fed by the sender.', false], ['Fed by you.', true]]);
+    expect(whoDid(sim, { tick: 0, agentId: 7 }, 'Was starving when you brought food')).toBe('Was starving when the sender brought food');
   });
 
   it('the box speaks to a friend', () => {

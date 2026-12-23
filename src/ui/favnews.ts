@@ -47,8 +47,18 @@ interface Known {
 }
 
 const NOTHING: readonly FavoriteNews[] = Object.freeze([]);
-/** The user did it, and knows. */
-const BY_HAND = /^(smitten|removed)$/;
+
+/** The user picked this very creature and killed it: they know. Who was caught under a brush is news all the same. */
+function picked(sim: Simulation, id: AgentId): boolean {
+  const r = recordOf(sim, id);
+  if (r?.deathCause !== 'smitten') return false;
+  const log = sim.state.interventionLog;
+  for (let i = log.length - 1; i >= 0 && log[i].tick >= r.deathTick - 1; i--) {
+    const iv = log[i].intervention;
+    if (iv.kind === 'killAgent' && iv.id === id) return true;
+  }
+  return false;
+}
 
 /**
  * Watches the favorites. Call step() after every tick: it is quick (it reads a story only when something was added to
@@ -84,7 +94,7 @@ export class FavoriteWatch {
       const last = a?.history.at(-1);
       const lost = this.lost(k.parents, kids);
       const found: FavoriteNews[] = [];
-      if (!a && BY_HAND.test(recordOf(sim, id)?.deathCause ?? '')) {
+      if (!a && picked(sim, id)) {
         k.alive = false;
         continue;
       }
@@ -175,7 +185,7 @@ export class Friends {
         if (!this.alive.has(f.id) && recordOf(sim, f.id)?.birthTick === f.born) this.alive.add(f.id);
         continue;
       }
-      if (!this.alive.delete(f.id) || isFavorite(sim, f.id) || BY_HAND.test(recordOf(sim, f.id)?.deathCause ?? '')) continue;
+      if (!this.alive.delete(f.id) || isFavorite(sim, f.id) || picked(sim, f.id)) continue;
       const story = creatureStory(sim, f.id);
       const end = story?.entries.find((e) => e.kind === 'death');
       if (end && (!f.helped || story!.entries.some((e) => e.byYou))) news = [...news, { id: f.id, name: story!.name, kind: 'death', text: end.text, good: false, heir: story!.heir, bond: f.bond }];
@@ -236,7 +246,7 @@ export class FavoriteDesk {
 
   /** The next piece to tell, without taking it (null: nothing waits). */
   peek(sim: Simulation, now: number): FavoriteNews | null {
-    this.waiting = this.waiting.filter((w) => (w.n.kind === 'death' || now - w.at <= NEWS_WAIT) && this.stillTrue(sim, w.n));
+    this.waiting = this.waiting.filter((w) => (w.n.kind === 'death' || now - w.at <= NEWS_WAIT) && this.holds(sim, w.n));
     let best: FavoriteNews | null = null;
     for (const { n } of this.waiting) if (!best || this.weight(n) > this.weight(best)) best = n;
     return best && this.weight(best) < 7 && now - this.toldAt < CALM ? null : best;
@@ -263,7 +273,8 @@ export class FavoriteDesk {
     return n.bond ? 6 : WEIGHT[n.kind]!;
   }
 
-  private stillTrue(sim: Simulation, n: FavoriteNews): boolean {
+  /** Is it still true, and still news? */
+  holds(sim: Simulation, n: FavoriteNews): boolean {
     if (!n.bond && !isFavorite(sim, n.id)) return false;
     const a = sim.getAgent(n.id);
     if (n.kind === 'death') return !a;

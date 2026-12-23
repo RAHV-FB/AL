@@ -248,6 +248,28 @@ describe('what an action did, in one sentence', () => {
     expect(act(sim, { kind: 'disaster', disaster: 'meteor', x: 4, y: 4, radius: 8, intensity: 1, duration: 1 }).text(sim)).toBe('Meteor: nobody was hit.');
   });
 
+  it('knows whom it killed, over all stamps of a stroke, and whose state its sentence describes', () => {
+    const sim = world();
+    const t = sim.state.tribes[0];
+    const meteor: Intervention = { kind: 'disaster', disaster: 'meteor', x: t.homeX, y: t.homeY, radius: 60, intensity: 1, duration: 1 };
+    const alive = () => new Set(sim.state.agents.map((a) => a.id));
+    const dead = (was: Set<number>) => [...was].filter((id) => !sim.getAgent(id)).sort((a, b) => a - b);
+    let was = alive();
+    const o = act(sim, meteor);
+    expect([...o.victims].sort((a, b) => a - b)).toEqual(dead(was));
+    expect(o.victims.size).toBeGreaterThan(0);
+    was = alive();
+    const [a, b] = sim.state.agents;
+    const sweep = (x: { x: number; y: number }): Intervention => ({ kind: 'remove', x: x.x, y: x.y, radius: 4, stroke: 5 });
+    const swept = act(sim, sweep({ ...a }), sweep({ ...b }));
+    expect([...swept.victims].sort((p, q) => p - q)).toEqual(dead(was));
+    expect([swept.victims.has(a.id), swept.victims.has(b.id), swept.about]).toEqual([true, true, null]);
+    const c = sim.state.agents[0];
+    c.health /= 2;
+    const healed = act(sim, { kind: 'boostAgent', id: c.id });
+    expect([healed.about, healed.victims.size]).toEqual([c.id, 0]);
+  });
+
   it('says where and how long a slow disaster lasts, and whom it reaches', () => {
     const sim = world();
     const t = sim.state.tribes[0];

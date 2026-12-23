@@ -16,10 +16,10 @@ import { downloadBlob, exportFileName } from './export';
 import { runLink, type RunLink } from './link';
 import { lineText, linkNames, writeLine, type Line, type NameOpener } from './namelinks';
 import { copyRunLink, copyText } from './share';
-import { buildStory, linkNote, madeWith, storyLine, storyText, type WorldStory } from './story-data';
+import { buildStory, linkNote, madeWith, senderNote, storyLine, storyText, type WorldStory } from './story-data';
 import { chartShape, mapPicture, NUMBER_R, PAPER, paintChart, paintMark, paintNumber, tallHeight, tallPicture, type ChartShape, type Run, type Sheet } from './story-draw';
 
-export type Host = Pick<App, 'sim' | 'running' | 'setPaused' | 'save' | 'linked' | 'openAgent' | 'openTribe' | 'way'>;
+export type Host = Pick<App, 'sim' | 'running' | 'setPaused' | 'save' | 'openAgent' | 'openTribe' | 'way'>;
 /** Something to do next, offered at the end of the page. */
 export interface NextStep {
   label: string;
@@ -199,7 +199,7 @@ function chartFigure(sim: Simulation, s: WorldStory, listed: () => HTMLElement[]
 
 // ------------------------------------------------------------------ the story of a world
 
-const TITLES = { events: 'What happened', tribes: 'The tribes and what became of them', people: 'Worth remembering', changed: 'How they changed', you: 'What you did' } as const;
+const TITLES = { events: 'What happened', tribes: 'The tribes and what became of them', people: 'Worth remembering', changed: 'How they changed', sender: 'What the sender did', you: 'What you did' } as const;
 
 /** What the map shows, for those who cannot see it. */
 function mapWords(sim: Simulation, s: WorldStory): string {
@@ -213,13 +213,10 @@ function mapWords(sim: Simulation, s: WorldStory): string {
 const mapCaption = (s: WorldStory): string => (s.extinct ? `The empty world on ${s.clock.replace(/^Day/, 'day')}.` : `The world as it is on ${s.clock.replace(/^Day/, 'day')}.`);
 const footLine = (s: WorldStory, note = ''): string => `${madeWith(s.experiment, s.seed, s.startedWith)} The same world from its first day${note}: `;
 export const bareAddress = (url: string): string => url.replace(/^https?:\/\//, '');
-/** Said when the changes of a run came with a link: the reader did not make them. */
-const linkedNote = (sim: Simulation, linked: number): string | null => (linked > 0 && sim.state.interventionLog.length ? `This world was started from a link, and the link brought ${linked >= sim.state.interventionLog.length ? 'these changes' : 'the first of these changes'} with it.` : null);
 
-function worldDoc(app: Host, sim: Simulation, linked: number, steps: NextStep[]): Doc {
+function worldDoc(app: Host, sim: Simulation, steps: NextStep[]): Doc {
   const s = buildStory(sim, location.href);
   const link = runLink(sim, location.href);
-  const fromLink = linkedNote(sim, linked);
   const wide = Math.min(860, Math.max(300, window.innerWidth));
   const map = mapPicture(sim, wide * (wide < 500 ? 3 : 2), wide);
   const mapEl = h('img', { class: 'paper-map on-screen', alt: mapWords(sim, s), width: map.width, height: map.height, src: map.toDataURL('image/jpeg', 0.93) });
@@ -244,7 +241,8 @@ function worldDoc(app: Host, sim: Simulation, linked: number, steps: NextStep[])
     s.tribes.length || s.tribesNote ? section(TITLES.tribes, s.tribes.length ? h('ul', { class: 'paper-tribes' }, ...s.tribes.map((t) => h('li', null, tribeMarkSvg(t.hue), h('p', null, sentence(h('b', null), linkNames(sim, t.name, [], [t.id]), open), ' ', say(h('span', null), t.text, [sim.getTribe(t.id)?.founderId ?? -1]))))) : null, note(s.tribesNote)) : null,
     s.people.length ? section(TITLES.people, h('dl', { class: 'paper-people' }, ...s.people.map((p) => h('div', null, h('dt', null, p.title), h('dd', null, say(h('b', null), p.name, [p.id]), ' ', say(h('span', null), p.text, [p.id])))))) : null,
     s.changed ? section(TITLES.changed, h('p', null, s.changed)) : null,
-    section(TITLES.you, h('ul', { class: 'paper-you' }, ...s.you.map((t) => say(h('li', null), t))), note(fromLink)),
+    s.sender.length ? section(TITLES.sender, h('ul', { class: 'paper-you' }, ...s.sender.map((t) => say(h('li', null), t))), note(senderNote(s))) : null,
+    s.you.length ? section(TITLES.you, h('ul', { class: 'paper-you' }, ...s.you.map((t) => say(h('li', null), t)))) : null,
     h('footer', null, h('p', { class: 'paper-link' }, about, address)),
   );
   // the link behind the address brings the changes too, but on paper there is only the address: say what that one brings
@@ -263,7 +261,7 @@ function worldDoc(app: Host, sim: Simulation, linked: number, steps: NextStep[])
     file: exportFileName(sim, 'story', 'png'),
     body,
     text: async () => storyText(s, await link),
-    picture: (brief) => worldPicture(sim, s, fromLink, brief),
+    picture: (brief) => worldPicture(sim, s, brief),
     next: steps.length ? { text: 'This world is empty now. What would you like to do?', steps } : null,
     layout: (paper) => {
       chart?.layout(paper);
@@ -288,15 +286,15 @@ export function widthFor(W: number, M: number, write: (p: Sheet) => void): numbe
 }
 
 /** The same story as one picture. `brief`: in one column, without the tribes and the people. All of it: in two columns. */
-function worldPicture(sim: Simulation, s: WorldStory, fromLink: string | null, brief: boolean): HTMLCanvasElement {
+function worldPicture(sim: Simulation, s: WorldStory, brief: boolean): HTMLCanvasElement {
   const M = 72;
   const high = sim.worldH / sim.worldW;
-  const W = widthFor(brief ? 1240 : 1720, M, (p) => writeWorld(p, sim, s, fromLink, brief, { height: Math.round(p.w * high) }));
+  const W = widthFor(brief ? 1240 : 1720, M, (p) => writeWorld(p, sim, s, brief, { height: Math.round(p.w * high) }));
   const map = mapPicture(sim, W, Math.round(W / 2.4));
-  return tallPicture(W, M, (p) => writeWorld(p, sim, s, fromLink, brief, map));
+  return tallPicture(W, M, (p) => writeWorld(p, sim, s, brief, map));
 }
 
-function writeWorld(p: Sheet, sim: Simulation, s: WorldStory, fromLink: string | null, brief: boolean, map: HTMLCanvasElement | { height: number }): void {
+function writeWorld(p: Sheet, sim: Simulation, s: WorldStory, brief: boolean, map: HTMLCanvasElement | { height: number }): void {
   const [W, M] = [p.w, p.margin];
   {
     p.y = 64;
@@ -352,10 +350,13 @@ function writeWorld(p: Sheet, sim: Simulation, s: WorldStory, fromLink: string |
       }
     }
     if (!brief || sim.state.interventionLog.length) {
-      c = next();
-      heading(c, TITLES.you);
-      for (const t of s.you) c.text(t, TYPE, { after: 14 });
-      small(c, fromLink);
+      for (const [title, acts, about] of [[TITLES.sender, s.sender, senderNote(s)], [TITLES.you, s.you, null]] as const) {
+        if (!acts.length) continue;
+        c = next();
+        heading(c, title);
+        for (const t of acts) c.text(t, TYPE, { after: 14 });
+        small(c, about);
+      }
     }
     p.y = Math.max(...cols.map((x) => x.y));
     closing(p, footLine(s, linkNote(s, null)), s.link);
@@ -573,7 +574,7 @@ export function openPaper(app: Host, sim: Simulation, doc: Doc, goOn = false, pl
 /** Open the story of a world: of the one on screen, or of one that was just left. `steps`: what to offer at its end. */
 export function openWorldStory(app: Host, sim: Simulation, steps: NextStep[] = []): void {
   const goOn = app.way.forget(); // it is read from its beginning
-  openPaper(app, sim, worldDoc(app, sim, sim === app.sim ? app.linked : 0, steps), goOn);
+  openPaper(app, sim, worldDoc(app, sim, steps), goOn);
 }
 
 /** The browser's own print command: a page that is open prints itself, and otherwise the story of the world goes on paper, not the dark map. */

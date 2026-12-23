@@ -4,6 +4,7 @@ import { DEATH_CAUSES, NONE, type AgentId, type DeathCause, type LineageRecord, 
 import type { Simulation } from '../sim/simulation';
 import { plainText } from './analytics';
 import { fmtInt, plural } from './dom';
+import { bySender } from './sender';
 
 // ------------------------------------------------------------------ words
 
@@ -95,6 +96,22 @@ export const DIED_MANY: Record<DeathCause, string> = {
   removed: 'were removed by you',
   smitten: 'were killed by you',
 };
+
+/** Who did something with their own hands: whoever watches this world, or the maker of the link it came as. */
+export const doer = (sender = false): string => (sender ? 'the sender' : 'you');
+
+const tookIt = (sim: Simulation, x: LineageRecord): boolean => bySender(sim, { tick: x.deathTick, agentId: x.id }, x.deathCause === 'removed' ? 'remove' : undefined);
+
+/** What became of one creature, and by whose hand: "was removed by the sender". */
+export const howDied = (sim: Simulation, x: LineageRecord): string => (x.deathCause ? DIED[x.deathCause].replace(/ by you$/, () => ` by ${doer(tookIt(sim, x))}`) : 'died');
+
+/** Who took lives in these ways: "you", "the sender", "you and the sender". */
+export function hands(sim: Simulation, ...causes: DeathCause[]): string {
+  const who = new Set(sim.state.lineage.filter((x) => x.deathCause && causes.includes(x.deathCause)).map((x) => tookIt(sim, x)));
+  return who.size > 1 ? `${doer()} and ${doer(true)}` : doer(who.has(true));
+}
+/** The same for many: `words` is HAD_DIED or DIED_MANY. */
+export const howMany = (sim: Simulation, words: Record<DeathCause, string>, cause: DeathCause): string => words[cause].replace(/ by you$/, () => ` by ${hands(sim, cause)}`);
 
 // ------------------------------------------------------------------ numbers
 

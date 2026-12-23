@@ -5,7 +5,7 @@
  */
 import { liveRegion, reducedMotion } from './a11y';
 import { markSvg, type AxisMark } from './charts';
-import { MARK_KINDS, MARK_LABELS, leadMark, type ChartMark } from './marks';
+import { MARK_KINDS, leadMark, markWord, type ChartMark } from './marks';
 
 /** A mark as a chart draws it, with the event it stands for. */
 export interface EventMark extends AxisMark {
@@ -15,7 +15,7 @@ export interface EventMark extends AxisMark {
 /** One shape and word for each kind of mark on the charts; `note` says what is missing. */
 export function renderMarkKey(el: HTMLElement, marks: readonly EventMark[], note: string): void {
   const kinds = MARK_KINDS.filter((k) => marks.some((m) => m.kind === k));
-  const html = kinds.map((k) => `<span class="an-mkey-i">${markSvg(k)}${MARK_LABELS[k]}</span>`).join('');
+  const html = kinds.map((k) => `<span class="an-mkey-i">${markSvg(k)}${markWord(k, marks)}</span>`).join('');
   const key = `${html}|${note}`;
   if (el.dataset.key === key) return;
   el.dataset.key = key;
