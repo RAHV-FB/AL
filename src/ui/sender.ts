@@ -11,6 +11,12 @@ export function markSent(sim: Simulation, ticks: ReadonlySet<number>): void {
   sent.set(sim, ticks);
 }
 
+/** `to` is the same run as `from`, read in another way. */
+export function sameSender(from: Simulation, to: Simulation): void {
+  const ticks = sent.get(from);
+  if (ticks) sent.set(to, ticks);
+}
+
 /** Was it the maker of the link who did something in this world then? */
 export const bySender = (sim: Simulation, tick: number): boolean => sent.get(sim)?.has(tick) ?? false;
 

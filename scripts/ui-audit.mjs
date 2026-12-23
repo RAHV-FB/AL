@@ -5385,6 +5385,36 @@ try {
       return all;
     });
 
+    await check('Undo at an earlier moment that is only watched leads back to the end of the world that is left, too', async () => {
+      const want = await meteorRun();
+      await ev(() => window.app.jumpTo(800));
+      await arrived();
+      await page.locator('.undo-btn').click();
+      assert((await tick()) === 700, `tick ${await tick()}`);
+      await page.locator('.toast', { hasText: 'what came after is gone too' }).getByRole('button', { name: /^Back to / }).click();
+      await frames(3);
+      const end = await look();
+      assert(end.tick === 1000 && end.hash === want.end, `back at tick ${end.tick}, or in another world`);
+    });
+
+    await check('a change on the way to a later moment stops the way for good: that moment is not in the new branch', async () => {
+      await meteorRun();
+      await ev(() => window.app.jumpTo(300));
+      await arrived();
+      const r = await ev(() => {
+        const a = window.app;
+        a.toggleBackMenu(false);
+        a.jumpTo(990);
+        a.enqueue({ kind: 'paintTerrain', x: 400, y: 300, radius: 20, terrain: 4, stroke: 1 });
+        return { trip: Boolean(a.trip), text: document.querySelector('.toast')?.innerText ?? '', undo: a.history.undoPoint?.label };
+      });
+      await clockBtn.click();
+      await ev(() => { window.app.jumpTo(100); window.app.enqueue({ kind: 'paintTerrain', x: 500, y: 300, radius: 20, terrain: 4, stroke: 2 }); });
+      const back = await page.locator('.tl-halt').innerText();
+      assert(!r.trip && /^Stopped on the way to day 2, .* because you changed this world\./.test(r.text) && !/Go on/.test(r.text) && r.undo, JSON.stringify(r));
+      assert(/Go on/.test(back), `the way back to an earlier moment can go on: "${back}"`);
+    });
+
     await check('a mark on the timeline leads to just before what happened; an action can be taken back from the panel', async () => {
       await meteorRun();
       await clockBtn.click();
@@ -6776,6 +6806,25 @@ try {
       await friend.ctx.close();
       assert(/They dropped a meteor on it on day 1\. Watch what happens\./.test(box) && !/12345/.test(box), box);
       assert(/The sender dropped a meteor here(: \d+ killed|\. Nobody was killed)\./.test(got.text) && got.x > 0.2 && got.x < 0.8 && got.y > 0.2 && got.y < 0.8, JSON.stringify(got));
+    });
+    await check('on a phone, Back closes the question of a link as Esc does: with its changes; a single step on the quick way ends it', async () => {
+      const { ctx, p } = await openPage(390, 664, 'url', '#run=eden&seed=7&rules=2&log=zq1YqU7Iy1FHKUbKKjlZKUdIxNzDQMdExsTDQMTEw0DEz0DHUMYyNrQUA', { hasTouch: true, isMobile: true });
+      page = p;
+      try {
+        await waitFor(() => document.querySelector('.modal.confirm') && history.state === 'over the map');
+        await ev(() => history.back());
+        await waitFor(() => !document.querySelector('.modal.confirm') && window.app.running);
+        const now = () => ev(() => ({ waiting: window.app.sim.state.pendingReplay?.length, running: window.app.running, rush: window.app.rushTo > 0, label: document.querySelector('.next-box').textContent }));
+        await sleep(400);
+        const way = await now();
+        await ev(() => window.app.stepOnce());
+        await sleep(400);
+        const step = await now();
+        assert(way.waiting === 1 && way.rush && /Stop here$/.test(way.label), JSON.stringify(way));
+        assert(!step.running && !step.rush && /Go there$/.test(step.label), JSON.stringify(step));
+      } finally {
+        await ctx.close();
+      }
     });
     await check('until the next change of a link a label names its day and leads there, and after the last one the world is yours', async () => {
       const { ctx, p } = await openPage(390, 664, 'url', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });

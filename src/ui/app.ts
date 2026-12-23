@@ -1532,7 +1532,7 @@ export class App {
       return;
     }
     const left = this.sim;
-    const from = left.tick;
+    const from = (this.history.end ?? left).tick; // of an earlier moment watched again: the run that is left goes on to its end
     const back = this.history.goTo(p, left);
     const words = undoneWords(left, back, p.label);
     this.travel(p, back);
@@ -1596,15 +1596,17 @@ export class App {
     const { trip } = this;
     if (!trip) return;
     this.trip = null;
-    this.halted = { trip, mark: this.tripMark, from: this.sim, done: userKey(this.sim.state) };
+    // a change at an earlier moment begins a new branch: a later one lies in the world that is left, so nothing to go on to
+    const gone = why !== '' && trip.route.tick > this.sim.tick;
+    this.halted = gone ? null : { trip, mark: this.tripMark, from: this.sim, done: userKey(this.sim.state) };
     this.tripNote?.();
     this.updateTransport();
     this.timePanel.update();
     const text = `Stopped on the way to ${this.clockWords(trip.route.tick)}${why}. You are still on ${this.clockWords(this.sim.tick)}.`;
     if (this.el.backMenu.classList.contains('show')) {
-      this.timePanel.halt(text);
+      this.timePanel.halt(text, !gone);
       this.speaker.say(text);
-    } else this.confirm(text, { timeout: 20000, action: { label: 'Go on', run: () => this.goOnTrip() } });
+    } else this.confirm(text, { timeout: 20000, action: gone ? undefined : { label: 'Go on', run: () => this.goOnTrip() } });
   }
 
   goOnTrip(): void {
@@ -2293,6 +2295,7 @@ export class App {
 
   stepOnce(): void {
     if (this.startOpen || this.tripFirst()) return;
+    this.endRush();
     this.stopped = null;
     if (this.running) this.running = false;
     this.simError = false;
