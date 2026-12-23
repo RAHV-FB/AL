@@ -1,6 +1,6 @@
 /**
- * Hunting, the same rules for everybody: nobody runs after a meal that gets away, a chase costs the stamina that running
- * costs and only the blows cost more, and a kill is a meal.
+ * Hunting, the same rules for everybody: nobody runs after a meal that gets away, and a kill is a meal for the one who
+ * struck the blow.
  */
 import { describe, expect, it } from 'vitest';
 import { SOCIAL_TUNING, attack } from '../src/sim/social';
@@ -41,18 +41,24 @@ describe('hunting', () => {
     expect(close.robber.action).toBe('attack');
   });
 
-  it('a blow costs stamina, and a kill feeds the killer with the body and what was in its stomach', () => {
+  it('a kill feeds the one who struck the blow, until it is full: nothing of the body is carried away', () => {
     const { sim, robber, victim } = scene(7, 0.7, 0.45);
     victim.carried = 0;
     victim.health = 0.5;
     robber.food = 10;
-    robber.energy = 1;
     sim.spatial.rebuild(sim.state.agents);
     const meal = SOCIAL_TUNING.bodyFood * victim.traits.size + 0.75 * victim.food;
     attack(sim, robber, victim);
     expect(victim.alive).toBe(false);
-    expect(robber.energy).toBeCloseTo(1 - SOCIAL_TUNING.blowEnergy, 6);
-    expect(robber.food + robber.carried).toBeCloseTo(10 + Math.min(meal, robber.traits.maxFood - 10 + robber.carried), 5);
-    expect(robber.food).toBeLessThanOrEqual(robber.traits.maxFood);
+    expect(robber.food).toBeCloseTo(Math.min(10 + meal, robber.traits.maxFood), 5);
+    expect(robber.carried).toBe(0);
+
+    const full = scene(7, 0.7, 0.45);
+    full.victim.health = 0.5;
+    full.robber.food = full.robber.traits.maxFood;
+    full.sim.spatial.rebuild(full.sim.state.agents);
+    attack(full.sim, full.robber, full.victim);
+    expect(full.victim.alive).toBe(false);
+    expect(full.robber.food).toBe(full.robber.traits.maxFood);
   });
 });

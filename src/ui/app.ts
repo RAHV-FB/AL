@@ -2489,7 +2489,10 @@ export class App {
     if (this.rail.isOpen || this.layers.isOpen || this.el.speedMenu.classList.contains('show') || this.el.backMenu.classList.contains('show')) this.closeMenus();
     else if (keyboardIn(this.mapKey.panel)) this.mapKey.set(false);
     else if (this.drawer.isOpen) this.showSettings(false);
-    else if (keyboardIn(this.toolPanel.el)) this.toMap();
+    else if (keyboardIn(this.extinct.el)) {
+      this.extinct.close();
+      this.toMap();
+    } else if (keyboardIn(this.toolPanel.el)) this.toMap();
     else if (keyboardIn(this.el.side)) {
       this.toMap();
       if (mediaMatches(SHEET_QUERY)) this.showSide(false); // there it covers half the map

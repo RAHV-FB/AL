@@ -122,6 +122,11 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   let next: () => string = nothing;
   let offer: () => Offer | null = () => null;
   let mark: Mark | null = null;
+  /**
+   * The sentence tells how things are, not what happened ("all 11 are alive again"): it goes at this time, and at the
+   * latest when the user changes the world again. 0: it stays true and may stay.
+   */
+  let until = 0;
   /** When the step was chosen (the map is still on its way there for a moment). */
   let since = 0;
   /** The user clicked beside the creature. */
@@ -195,7 +200,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   /** Put the current words on screen. The second part follows the world, but not faster than it can be read. */
   const paint = (now = performance.now(), all = false): void => {
     const first = said();
-    const second = app.running ? next() : pausedText(next());
+    const second = app.running ? next() : pausedText(app.sim, next());
     const fresh = first !== sentence.textContent;
     if (fresh) sentence.textContent = first;
     if (second !== follow.textContent && (fresh || all || now - followedAt >= 800)) {
@@ -215,6 +220,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     said = first;
     next = second;
     offer = button;
+    until = 0;
     paint(performance.now(), true);
   };
 
@@ -401,7 +407,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
 
   const nobody = (): void => {
     idle();
-    say(() => 'Nobody is alive in this world any more.');
+    say(() => (app.sim.state.agents.some((a) => a.alive) ? forPointer(IDLE) : 'Nobody is alive in this world any more.'));
   };
 
   const doing = (id: AgentId): string => {
@@ -496,13 +502,17 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     }
   };
 
-  /** The options of a tool that need the box's place go first (a phone, a small window). */
+  /** The options of a tool, and the choices when everyone has died, go first where they need the box's place (a phone, a small window). */
   let place = el.getBoundingClientRect();
   const makeWay = (): void => {
     const away = el.classList.contains('away');
     if (!away) place = el.getBoundingClientRect();
-    const p = panel()?.getBoundingClientRect();
-    const hit = !!p && p.width > 0 && place.width > 0 && place.left < p.right && place.right > p.left && place.top < p.bottom && place.bottom > p.top;
+    const hit =
+      place.width > 0 &&
+      [...stage.querySelectorAll('.tool-panel, .extinct')].some((e) => {
+        const p = e.getBoundingClientRect();
+        return p.width > 0 && place.left < p.right && place.right > p.left && place.top < p.bottom && place.bottom > p.top;
+      });
     if (hit === away) return;
     el.classList.toggle('away', hit);
     app.toolPanelMoved();
@@ -516,6 +526,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     open,
 
     acting(iv) {
+      if (isOpen && until && iv.kind !== 'setConfig') idle();
       const id = isOpen ? stepFor(iv) : null;
       before = null;
       if (!id) return;
@@ -572,6 +583,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         const tiles = newWall(sim, b.terrain);
         const { text, watch, named } = wallText(sim, tiles, b.roll);
         finish(text, () => pastWallText(app.sim, tiles, watch, named), watch, undo);
+        until = Infinity; // (the wall may be painted over)
         deed = { actions, undone: () => 'Undone: your wall is gone.' };
       }
       return true;
@@ -608,7 +620,10 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         const words = deed.undone();
         const id = step;
         idle();
-        if (!id) say(() => words);
+        if (!id) {
+          say(() => words);
+          until = performance.now() + 12000;
+        }
         undoSaid = true;
       }
     },
@@ -629,6 +644,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       else if (step && panel()?.classList.contains('show')) cancel(true);
       if (now - polled >= 250) {
         polled = now;
+        if (until && now > until) idle();
         // whom the step is about has died, or needs no help any more: find somebody else
         if ((step === 'meet' && !app.sim.getAgent(aim.id)) || (step === 'help' && !needText(app.sim, aim as Needy))) {
           const id = step;
