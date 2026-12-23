@@ -970,7 +970,7 @@ try {
         }));
         await ev(() => window.app.setPaused(true));
         assert(st.id === sc.id && st.top === sc.name && st.seed === def && st.running, JSON.stringify(st));
-        assert(st.tick <= 8 && st.n > 0, `tick ${st.tick}, ${st.n} agents`);
+        assert(st.tick <= 30 && st.n > 0, `tick ${st.tick}, ${st.n} agents`); // a new world, a second old at most
         assert(st.title === `Artificial Life: ${sc.name}`, `title "${st.title}"`);
         return `${st.n} agents, seed ${st.seed}`;
       });
@@ -2260,7 +2260,8 @@ try {
           const cv = app.renderer.canvas;
           const k = cv.width / cv.clientWidth;
           const all = app.sim.state.agents.filter((g) => g.alive);
-          const apart = all.filter((g) => g.tribeId >= 0 && !all.some((o) => o !== g && Math.hypot(o.x - g.x, o.y - g.y) < 8));
+          // (healthy ones: the sick wear a cross over their middle)
+          const apart = all.filter((g) => g.tribeId >= 0 && !(g.infection > 0) && !all.some((o) => o !== g && Math.hypot(o.x - g.x, o.y - g.y) < 8));
           const a = apart.find((g) => apart.some((o) => o !== g && o.tribeId === g.tribeId));
           const b = apart.find((g) => g !== a && g.tribeId === a.tribeId);
           const at = app.renderer.motion; // where they are drawn, which is on the way from their last place
