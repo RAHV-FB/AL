@@ -4,8 +4,8 @@
  * run it comes from on top. The colors are the screen's, moved to steps that hold on white paper and stay apart
  * for color-blind readers (checked in pairs as they stand next to each other).
  */
-import { fontOf, markPath, type ChartTheme } from './charts';
-import { MARK_KINDS, MARK_LABELS, type MarkKind } from './marks';
+import { fontOf, markPath, type AxisMark, type ChartTheme } from './charts';
+import { MARK_KINDS, markWord } from './marks';
 
 export interface LegendItem {
   name: string;
@@ -18,7 +18,7 @@ export interface LegendItem {
 }
 
 export interface PictureChart {
-  chart: { drawInto(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, th: ChartTheme): boolean; markKinds(): MarkKind[] };
+  chart: { drawInto(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, th: ChartTheme): boolean; marksShown(): readonly AxisMark[] };
   title: string;
   /** How to read it: what is counted, and what the numbers in the legend are. */
   note?: string;
@@ -173,10 +173,10 @@ export function chartsPicture(title: string, about: string, charts: readonly Pic
       ctx.font = font(18);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      const kinds = c.chart.markKinds();
+      const marks = c.chart.marksShown();
       row(
-        MARK_KINDS.filter((k) => kinds.includes(k)).map((k) => ({
-          w: 26 + ctx.measureText(MARK_LABELS[k]).width,
+        MARK_KINDS.filter((k) => marks.some((m) => m.kind === k)).map((k) => ({
+          w: 26 + ctx.measureText(markWord(k, marks)).width,
           draw(x: number) {
             ctx.save();
             ctx.translate(x, y + 2);
@@ -185,7 +185,7 @@ export function chartsPicture(title: string, about: string, charts: readonly Pic
             ctx.fill(markPath(k), 'evenodd');
             ctx.restore();
             ctx.fillStyle = PAPER.muted;
-            ctx.fillText(MARK_LABELS[k], x + 26, y);
+            ctx.fillText(markWord(k, marks), x + 26, y);
           },
         })),
       );

@@ -9,7 +9,7 @@ import { restFocus } from './a11y';
 import { clockOfTick, dayOfTick, dayPosOfTick, dayTickLabel, dayTicks, plainText } from './analytics';
 import { fill, fmtInt, fold, h, icon, isCoarsePointer, plural } from './dom';
 import { inSentence, type History, type RestorePoint, type Trip } from './history';
-import { collectMarks, groupMarks, MARK_KINDS, MARK_LABELS, MARK_SHAPES, markWeight, shortText, type ChartMark, type MarkKind } from './marks';
+import { collectMarks, groupMarks, MARK_KINDS, MARK_SHAPES, markWeight, markWord, shortText, type ChartMark, type MarkKind } from './marks';
 import { sameSender } from './sender';
 import { scenarioName } from './story-data';
 
@@ -402,7 +402,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
     });
     fill(shapes, ...buttons.map((x) => x.b));
     const kinds = MARK_KINDS.filter((k) => marks.some((m) => m.kind === k));
-    fill(key, ...kinds.map((k) => h('span', null, markIcon(k), MARK_LABELS[k])), h('span', null, h('i', { class: 'tl-dot' }), 'a moment that opens at once'));
+    fill(key, ...kinds.map((k) => h('span', null, markIcon(k), markWord(k, marks))), h('span', null, h('i', { class: 'tl-dot' }), 'a moment that opens at once'));
   };
 
   const paintAxis = () => {

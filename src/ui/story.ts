@@ -9,6 +9,7 @@ import { ageDays } from '../sim/logtext';
 import { SOCIAL_TUNING, theTribe } from '../sim/social';
 import { CAUSE_WORDS } from '../sim/words';
 import { dayOfTick, plainText } from './analytics';
+import { isSent, whoDid } from './sender';
 
 /** What a story calls somebody the records have let go, and whose name is told nowhere else. */
 export const FORGOTTEN = 'one no longer on record';
@@ -128,16 +129,16 @@ export function deathPhrase(cause: DeathCause | null): string {
   return cause ? CAUSE_WORDS[cause].one : 'died';
 }
 
-/** Whose meteor fell at this moment: "your meteor" when the user dropped it. */
+/** Whose meteor fell at this moment: "your meteor" when the user dropped it, "the sender's meteor" when it came with a link. */
 function meteorOf(sim: Simulation, tick: number): string {
-  const yours = sim.state.interventionLog.some((r) => r.intervention.kind === 'disaster' && r.intervention.disaster === 'meteor' && Math.abs(r.tick - tick) <= 1);
-  return yours ? 'your meteor' : 'a meteor';
+  const drop = sim.state.interventionLog.find((r) => r.intervention.kind === 'disaster' && r.intervention.disaster === 'meteor' && Math.abs(r.tick - tick) <= 1);
+  return !drop ? 'a meteor' : isSent(sim, drop) ? "the sender's meteor" : 'your meteor';
 }
 
 /** deathPhrase() for a creature on record, which may know more: the meteor that hit it. */
 function howItDied(sim: Simulation, l: LineageRecord): string {
   const last = l.deathCause === 'disaster' ? l.story?.history.at(-1)?.text : undefined;
-  return last && /meteor/.test(last) ? `was killed by ${meteorOf(sim, l.deathTick)}` : deathPhrase(l.deathCause);
+  return last && /meteor/.test(last) ? `was killed by ${meteorOf(sim, l.deathTick)}` : whoDid(sim, { tick: l.deathTick, agentId: l.id }, deathPhrase(l.deathCause));
 }
 
 /** The same at the start of a sentence, without the name: "Died of old age", "Killed by a disaster". */
@@ -331,7 +332,8 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
   const log: readonly LifeEvent[] | null = a ? a.history : kept ? kept.history : null;
   const entries: StoryEntry[] = [];
   const push = (tick: number, kind: StoryKind, parts: StoryPart[], more?: Pick<StoryEntry, 'then'>): void => {
-    entries.push({ tick, day: dayOfTick(sim, tick), kind, parts, text: parts.map((p) => p.text).join(''), byYou: kind === 'kindness', ...more });
+    const text = parts.map((p) => p.text).join('');
+    entries.push({ tick, day: dayOfTick(sim, tick), kind, parts, text, byYou: kind === 'kindness' && !/ the sender\b/.test(text), ...more });
   };
 
   // the log of its own days still names parents whom the records have let go
@@ -357,6 +359,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     if (/^Born to/.test(e.text) || (e.tick <= 1 && /^Arrived in the world/.test(e.text))) continue;
     let text = e.text;
     for (const [re, to] of REWORDED) text = text.replace(re, to);
+    text = whoDid(sim, { tick: e.tick, agentId: id }, text);
     text = plainText(kind === 'disaster' ? text.replace(/a meteor(?: strike)?/, meteorOf(sim, e.tick)) : text);
     // a group that came as a new tribe has it in every log, and its page names the one who founded it
     const own = /^Founded (.+)$/.exec(text);

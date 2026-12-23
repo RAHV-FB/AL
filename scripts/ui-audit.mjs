@@ -7438,7 +7438,7 @@ try {
       assert(/Somebody sent you this island/.test(said.text) && /They did 3 things to it\. First they added 9 creatures as a new tribe called Newcomers on day 1\./.test(said.text) && said.tick === 0 && !said.running, JSON.stringify(said));
       assert(got.tick === made.tick && got.hash === made.hash, `${JSON.stringify(got)} instead of ${JSON.stringify(made)}`);
     });
-    await check('a link with a meteor in it: the map is there when it falls, and a notice says what the sender did', async () => {
+    await check('a link with a meteor in it: the map is there when it falls, and a notice says what the sender did; after a reload that world goes on, and the log and the story still say who it was', async () => {
       const { ctx, p } = await openPage(390, 664, 'url', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
       page = p;
       await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -7468,7 +7468,19 @@ try {
         const q = app.camera.worldToScreen(x, y);
         return { text: document.querySelector('.toast').innerText, x: q.x / app.camera.viewW, y: q.y / app.camera.viewH, tick: app.sim.tick };
       }, at);
+      await page.reload();
+      await waitFor(() => document.querySelector('.modal.confirm'));
+      const back = await ev(() => document.querySelector('.modal.confirm').innerText);
+      await page.locator('.modal.confirm .btn.primary').click();
+      await waitFor((tick) => window.app.sim.tick >= tick && window.app.running, got.tick);
+      const later = await ev(() => {
+        window.app.setTab('events');
+        window.app.openStory();
+        return { log: [...document.querySelectorAll('.ev-msg')].map((e) => e.textContent).filter((t) => /dropped a meteor/.test(t)), story: document.querySelector('.paper').innerText };
+      });
       await friend.ctx.close();
+      assert(/You have been here before, until day 1\./.test(back) && /Go on from day 1/.test(back) && /Watch from day 1/.test(back), back);
+      assert(later.log.length === 1 && /^The sender dropped/.test(later.log[0]) && /What the sender did\s+On day 1 the sender dropped a meteor/.test(later.story) && !/What you did/.test(later.story), JSON.stringify(later));
       assert(/They dropped a meteor on it on day 1\. Watch what happens\./.test(box) && !/12345/.test(box), box);
       assert(/The sender dropped a meteor here(: \d+ killed|\. Nobody was killed)\./.test(got.text) && got.x > 0.2 && got.x < 0.8 && got.y > 0.2 && got.y < 0.8, JSON.stringify(got));
     });

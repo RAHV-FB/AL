@@ -59,7 +59,7 @@ import { buildWelcome, type Welcome } from './welcome';
 import { createLabCard, type LabCard } from './lab';
 import { changesMade, linkRules, NO_WISHES, onGrid, OTHER_RULES, otherRules, readRecipe, readWishes, type LinkWishes, type RunRecipe } from './link';
 import { leadOf, LinkShow, nextText, type Scene, type Stage } from './linkshow';
-import { askAboutLink, copyRunLink } from './share';
+import { askAboutLink, copyRunLink, keptFromLink } from './share';
 import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
 import { WhereMap } from './where';
@@ -746,7 +746,16 @@ export class App {
     }
     const n = changesMade(recipe.replay).length;
     const sim = Simulation.create({ scenario: sc, seed, config: recipe.config });
-    const choice = n ? await askAboutLink(recipe, sc, sim, opening, other, wishes) : 'ok';
+    const mine = opening && n ? await keptFromLink(recipe, sim) : undefined;
+    const choice = n ? await askAboutLink(recipe, sc, sim, opening, other, wishes, mine) : 'ok';
+    if (choice === 'mine') {
+      const was = this.sim;
+      await this.continueKept(mine!.id);
+      if (this.sim !== was) {
+        if (!this.history.end) this.setPaused(false);
+        return;
+      }
+    }
     if (choice === 'cancel' || (!opening && !(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it')))) return;
     const all = choice !== 'without' && n > 0;
     if (!this.startScenario(sc, { seed, config: recipe.config, replay: all ? recipe.replay : [], sent: all ? recipe.replay : undefined, quiet: true, keepLink: opening })) return;
