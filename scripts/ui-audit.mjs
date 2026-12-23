@@ -6532,6 +6532,24 @@ try {
         const a = await state();
         tidy(a, 'asked');
         const need = await ev(() => ({ food: window.app.sim.getAgent(window.app.view.selectedId).food, id: window.app.view.selectedId }));
+        // a click beside it is answered each time
+        const beside = await ev(() => {
+          const c = window.__ui.canvasRect();
+          for (let y = 70; y < c.height - 60; y += 14)
+            for (let x = 90; x < c.width - 90; x += 14)
+              if (document.elementFromPoint(c.x + x, c.y + y) === window.app.canvas && !window.app.renderer.pickAgents(window.app.sim, x, y, 34).length) return { x: c.x + x, y: c.y + y };
+          return null;
+        });
+        if (beside) {
+          await press(beside);
+          await sleep(400);
+          const one = (await state()).text;
+          await sleep(500); // (not a double-click)
+          await press(beside);
+          await sleep(400);
+          const two = (await state()).text;
+          assert(one.startsWith(`You missed. ${verb} inside the ring to `) && two.startsWith('You missed again. '), `after a miss: "${one}", after the next: "${two}"`);
+        }
         assert(a.sel && a.text.includes(a.sel) && new RegExp(`${verb} it to (feed|heal|help) it\\.$`).test(a.text), a.text);
         await press((await mark())[0]);
         await sleep(400);
@@ -6564,6 +6582,25 @@ try {
         assert(c.pop === a.pop && c.text.startsWith('Undone: ') && !c.act, JSON.stringify(c));
         return `${b.text} ${c.text}`;
       });
+      await check(`${where}: the box and the legend of a data layer make room for each other`, async () => {
+        const seen = [];
+        for (const layer of ['territory', 'disease', 'none']) {
+          await ev((k) => window.app.setOverlay(k), layer);
+          await sleep(400);
+          await frames(4);
+          const m = await ev(() => {
+            const c = window.__ui.canvasRect();
+            const l = window.app.renderer.legendRect;
+            const b = document.querySelector('.hint-box').getBoundingClientRect();
+            const box = b.width > 0;
+            return { box, legend: l.visible, apart: !box || !l.visible || c.x + l.x >= b.right || c.y + l.y + l.h <= b.top, top: Math.round(l.y) };
+          });
+          seen.push(`${layer}: ${m.box ? 'box' : 'no box'}`);
+          assert(m.legend === (layer !== 'none') && m.apart && (m.box || touch) && (!m.legend || m.top >= 52), `${layer}: ${JSON.stringify(m)}`);
+        }
+        assert((await state()).shown, 'the box does not come back when the layer is off');
+        return seen.join(', ');
+      });
       await check(`${where}: Build a wall`, async () => {
         const walls = () => ev(() => window.app.sim.state.world.terrain.reduce((n, t) => n + (t === 7 ? 1 : 0), 0));
         await pick(3);
@@ -6589,25 +6626,6 @@ try {
         const n1 = await walls();
         assert(b.done === a.done + 1 && /^Your wall (went up between|shut|is \d+ tiles long)/.test(b.text) && b.act === 'Undo' && b.tool === 'inspect' && n1 > n0, JSON.stringify(b));
         return b.text;
-      });
-      await check(`${where}: the box and the legend of a data layer make room for each other`, async () => {
-        const seen = [];
-        for (const layer of ['territory', 'disease', 'none']) {
-          await ev((k) => window.app.setOverlay(k), layer);
-          await sleep(400);
-          await frames(4);
-          const m = await ev(() => {
-            const c = window.__ui.canvasRect();
-            const l = window.app.renderer.legendRect;
-            const b = document.querySelector('.hint-box').getBoundingClientRect();
-            const box = b.width > 0;
-            return { box, legend: l.visible, apart: !box || !l.visible || c.x + l.x >= b.right || c.y + l.y + l.h <= b.top, top: Math.round(l.y) };
-          });
-          seen.push(`${layer}: ${m.box ? 'box' : 'no box'}`);
-          assert(m.legend === (layer !== 'none') && m.apart && (m.box || touch) && (!m.legend || m.top >= 52), `${layer}: ${JSON.stringify(m)}`);
-        }
-        assert((await state()).shown, 'the box does not come back when the layer is off');
-        return seen.join(', ');
       });
       return ctx;
     };
@@ -6682,7 +6700,43 @@ try {
     });
     await ctx.close();
     await (await walk('1366x768 at 150% zoom', 911, 512, {}, false)).close();
-    await (await walk('phone', 390, 664, { hasTouch: true, isMobile: true }, true)).close();
+    const phone = await walk('phone', 390, 664, { hasTouch: true, isMobile: true }, true);
+    await check('phone: while the panel is open one line is left of the box, and it brings it back', async () => {
+      const line = () => ev(() => ({ line: window.__ui.visible(document.querySelector('.wl-line')), steps: window.__ui.visible(document.querySelector('.wl-steps')), high: Math.round(document.querySelector('.hint-box').getBoundingClientRect().height), panel: !document.querySelector('.al').classList.contains('no-side') }));
+      await ev(() => window.app.showSide(true));
+      await sleep(400);
+      const a = await line();
+      await page.locator('.wl-line').tap();
+      await sleep(400);
+      const b = await line();
+      assert(a.line && !a.steps && a.high <= 50 && a.panel && !b.line && b.steps && !b.panel, JSON.stringify([a, b]));
+    });
+    await phone.close();
+    await check('phone: a short tap counts while another finger rests on the map, and on day 3 the box goes for good', async () => {
+      const { ctx, p } = await openPage(390, 664, 'first minutes thumb', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
+      page = p;
+      const cdp = await ctx.newCDPSession(p);
+      await ev(() => window.app.setPaused(true));
+      await page.locator('.wl-step').nth(1).tap();
+      await waitFor(() => !window.app.camera.animating, null, 8000);
+      await sleep(1300);
+      const [ring] = await mark();
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 12, y: ring.y + 60, id: 1 }] });
+      await sleep(700);
+      await page.touchscreen.tap(ring.x, ring.y);
+      await sleep(400);
+      const fed = await state();
+      await ev(() => {
+        const { app } = window;
+        app.stopFollow();
+        while (app.sim.tick < 4.2 * app.sim.config.dayLength) app.sim.step();
+      });
+      const gone = await waitFor(() => !document.querySelector('.hint-box').classList.contains('show'), null, 30_000).then(() => true, () => false);
+      const kept = await ev(() => localStorage.getItem('al:hint'));
+      await ctx.close();
+      assert(fed.act === 'Undo' && fed.done >= 1, `the tap: ${JSON.stringify(fed)}`);
+      assert(gone && kept === 'done', `gone ${gone}, stored "${kept}"`);
+    });
     await (await walk('phone on its side', 750, 342, { hasTouch: true, isMobile: true }, true)).close();
 
     await check('the start screen has one line for newcomers, until a world has been started here', async () => {

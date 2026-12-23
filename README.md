@@ -46,7 +46,7 @@ The app opens on a start screen. It lists the [experiments](#experiments) and sh
 
 A run starts at 1× (30 ticks per second). The start screen also continues a world you ran before, loads a saved one and shows the keyboard shortcuts. The Experiments button, with the experiment's name, at the top left brings it back.
 
-A first visit begins with four things to try, in a small box at the bottom of the map: meet someone, help someone, drop a meteor and build a wall, in any order. Choosing one moves the map to a good place, takes the right tool and says in one sentence what to do. Afterwards one sentence tells what happened in this world and what to look at next, and the meteor, the wall and the help offer Undo. The cross closes the box for good; "Things to try" in Help brings it back.
+A first visit begins with four things to try, in a small box at the bottom of the map: meet someone, help someone, drop a meteor and build a wall, in any order. Choosing one moves the map to a good place, takes the right tool and says in one sentence what to do. Afterwards one sentence tells what happened in this world and what to look at next, and the meteor, the wall and the help offer Undo. The cross closes the box for good, and it goes by itself once all four are done or on day 3 (each step done in it gives it two days more); "Things to try" in Help brings it back. While the side panel is open on a small screen, one line is left of it.
 
 ### Tools
 

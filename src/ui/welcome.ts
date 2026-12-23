@@ -180,7 +180,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   }
   // the one line that is left of the box while the side panel takes most of a small screen
   const count = h('span', { class: 'wl-count' });
-  const line = h('button', { type: 'button', class: 'wl-line', tip: 'Close the panel and show them', onclick: () => (app.showSide(false), buttons.get('meet')!.focus({ preventScroll: true })) }, h('span', null, 'Four things to try'), count, icon('chevronUp', 14));
+  const line = h('button', { type: 'button', class: 'wl-line', tip: 'Close the panel and show them', onclick: () => (app.showSide(false), el.classList.remove('fold'), buttons.get('meet')!.focus({ preventScroll: true })) }, h('span', null, 'Four things to try'), count, icon('chevronUp', 14));
   const el = h(
     'div',
     { class: 'hint-box', role: 'group', 'aria-label': 'Four things to try' },
