@@ -48,6 +48,7 @@ import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
 import { WhereMap } from './where';
 import { Sheet } from './sheet';
+import { sideEdge } from './sideedge';
 import { ExtinctCard } from './extinct';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
@@ -714,6 +715,7 @@ export class App {
     this.el.side = h('aside', { class: 'side', 'data-tip-side': 'left', 'aria-label': 'What is happening' }, bar, close, panesEl);
     this.sheet = new Sheet(this.root, this.el.side, bar, () => this.showSide(false));
     close.before(this.sheet.button);
+    this.el.side.append(sideEdge(this.root, this.el.side));
     this.applyTab();
     return this.el.side;
   }
@@ -2239,6 +2241,7 @@ export class App {
   showSettings(show: boolean): void {
     if (show) this.closeMenus();
     this.drawer.open(show);
+    this.root.classList.toggle('settings-open', show);
     this.el.settingsBtn.classList.toggle('on', show);
     this.el.settingsBtn.setAttribute('aria-expanded', String(show));
     this.shutBehindSettings();
