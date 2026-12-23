@@ -21,6 +21,8 @@ let pointerLast = false;
 let pointerFocused: EventTarget | null = null;
 /** The latest key that was pressed. */
 let lastKey = '';
+/** A key was pressed at some time since the page opened. */
+let keyPressed = false;
 /**
  * The control that a menu gave the focus back to, or that took it when the one before went away. It keeps the place
  * for Tab and for screen readers, and Enter presses it; but nobody went there, so Space still starts and stops time.
@@ -35,7 +37,6 @@ function showRing(on: boolean): void {
   document.documentElement.classList.toggle('keys', on);
 }
 if (typeof document !== 'undefined') {
-  let keyPressed = false;
   document.addEventListener(
     'pointerdown',
     () => {
@@ -68,6 +69,10 @@ if (typeof document !== 'undefined') {
 }
 export function usingPointer(): boolean {
   return pointerLast;
+}
+/** A key was the last thing pressed. While nothing was pressed yet (a link opens straight into its world) nobody is known to use the keyboard. */
+export function usingKeyboard(): boolean {
+  return keyPressed && !pointerLast;
 }
 
 function isEl(t: EventTarget | null): t is HTMLElement {

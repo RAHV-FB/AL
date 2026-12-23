@@ -146,6 +146,7 @@ describe('groups and texts', () => {
     expect(shortText('Day 4: a dry season begins in the south-west (radius 234 units). Plant regrowth is down 81%.')).toBe('A dry season begins in the south-west');
     expect(shortText('A meteor strikes in the north (30 tiles wide): 12 killed, 5 injured.')).toBe('A meteor strikes in the north: 12 killed, 5 injured');
     expect(shortText('The Reeds have died out after 12.5 days (peak 31 members).')).toBe('The Reeds have died out after 12.5 days');
+    expect(shortText('The Lyouxfia-folk split from the Verdant Foragers: 31 members follow Trufe and part as friends. Both are at war.')).toBe('The Lyouxfia-folk split from the Verdant Foragers');
     expect(shortText('word '.repeat(60)).length).toBeLessThanOrEqual(91);
   });
 

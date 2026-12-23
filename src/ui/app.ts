@@ -1425,7 +1425,11 @@ export class App {
     this.drag = null;
     this.painter.end();
     this.keyStroke = this.painted = false; // (Escape would take back an older change instead of the line)
-    if (!sameRun && this.tool.id !== 'inspect') this.setTool('inspect'); // the first tap in a new world must not remove or strike anybody
+    if (!sameRun) {
+      // the first tap in a new world must not remove or strike anybody, nor the next one half of them: these tools start small again
+      if (this.tool.id !== 'inspect') this.setTool('inspect');
+      for (const t of ['remove', 'disaster', 'meteor'] as const) this.settings.sizes[t] = DEFAULT_SETTINGS.sizes[t];
+    }
     this.painter.startAfter(highestStroke(sim.state));
     const evs = sim.state.events;
     this.lastEventId = evs.length ? evs[evs.length - 1].id : 0;
