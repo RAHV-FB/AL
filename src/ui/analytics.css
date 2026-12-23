@@ -1485,7 +1485,8 @@ span.insp-person {
   text-align: left;
   white-space: normal;
 }
-.an-evo-table thead th {
+.an-evo-table thead th,
+.an-evo-weak > * {
   color: var(--_muted);
 }
 .an-tech {

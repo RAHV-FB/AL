@@ -4,9 +4,14 @@ import { Simulation } from '../src/sim/simulation';
 import { SCENARIOS } from '../src/sim/presets';
 import { LIMITS } from '../src/sim/constants';
 import { applyIntervention } from '../src/sim/interventions';
-import type { EventCategory, SimEvent } from '../src/sim/types';
+import { DISASTER_INFO, startDisaster } from '../src/sim/disasters';
+import type { DisasterKind, EventCategory, Intervention, SimEvent } from '../src/sim/types';
 import { countKinds, EVENT_KINDS, kindsOf, mentions, noEventsText } from '../src/ui/eventlog';
 import { hasIcon } from '../src/ui/dom';
+import { whatYouDid } from '../src/ui/compare';
+import { MARK_LABELS } from '../src/ui/marks';
+import { DISASTER_NOUN } from '../src/ui/story-events';
+import { DISASTER_LABEL } from '../src/render/effects';
 
 const CATEGORIES: Record<EventCategory, true> = { population: true, tribe: true, conflict: true, disaster: true, disease: true, evolution: true, environment: true, intervention: true, scenario: true, record: true };
 const ev = (category: EventCategory, message: string, id = 1): SimEvent => ({ id, tick: 0, category, severity: 'info', message });
@@ -32,6 +37,31 @@ describe('kinds of events', () => {
     expect(mine.length).toBe(6);
     for (const e of mine) expect(kindsOf(e), e.message).toEqual(['all', e.category === 'disease' ? 'disease' : 'disasters', 'you']);
     for (const e of run(true)) expect(kindsOf(e), e.message).not.toContain('you');
+  });
+
+  it('each disaster has one name: in the tools, on the map, in the log, in the charts, in stories, in comparisons and in the experiments', () => {
+    const names: Record<DisasterKind, string> = { drought: 'drought', blight: 'blight', bloom: 'abundance', plague: 'plague', meteor: 'meteor', coldsnap: 'cold snap' };
+    const others = /\bbloom|harvest|dry season|frost|rain fails|meteor strike\b|outbreak|epidemic|pandemic|times? of plenty|(?:grow|grew) in plenty|periods? of/i;
+    expect([MARK_LABELS.plenty, MARK_LABELS.illness]).toEqual([names.bloom, names.plague]);
+    for (const kind of Object.keys(names) as DisasterKind[]) {
+      const iv: Intervention = { kind: 'disaster', disaster: kind, x: 800, y: 500, radius: 160, intensity: 0.7, duration: 600 };
+      expect([DISASTER_INFO[kind].label, DISASTER_LABEL[kind], DISASTER_NOUN[kind]].map((t) => t.toLowerCase())).toEqual(Array(3).fill(names[kind]));
+      expect(whatYouDid([{ tick: 1, intervention: iv }])).toBe(`your ${names[kind]}`);
+      const sim = Simulation.create({ scenario: eden, seed: 3 });
+      const n = sim.state.events.length;
+      applyIntervention(sim, iv);
+      startDisaster(sim, kind, 800, 500, 160, 0.7, 600);
+      const said = sim.state.events.slice(n).map((e) => e.message);
+      expect(said).toHaveLength(2);
+      for (const t of said) {
+        expect(t.toLowerCase()).toContain(names[kind]);
+        expect(t).not.toMatch(others);
+      }
+    }
+    for (const s of SCENARIOS) {
+      for (const t of [s.tagline ?? '', s.description, ...(s.lookFor ?? [])]) expect(t, s.id).not.toMatch(others);
+      for (const { note, intervention: iv } of s.scheduled ?? []) if (iv.kind === 'disaster') expect(note?.toLowerCase(), s.id).toContain(names[iv.disaster]);
+    }
   });
 
   it('an edit by the user is under You once', () => {

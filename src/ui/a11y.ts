@@ -19,6 +19,13 @@ const PANELS = '.side, .drawer, .tool-panel, .map-key';
 let pointerLast = false;
 /** The element that had or took focus when the pointer was the last input (null when the keyboard moved it). */
 let pointerFocused: EventTarget | null = null;
+/** The latest key that was pressed. */
+let lastKey = '';
+/**
+ * The control that a menu gave the focus back to, or that took it when the one before went away. It keeps the place
+ * for Tab and for screen readers, and Enter presses it; but nobody went there, so Space still starts and stops time.
+ */
+let resting: EventTarget | null = null;
 /**
  * The focus ring (`html.keys` in the style sheet) shows from the moment a key moves the focus until the next
  * press of the mouse. The browser's own rule, :focus-visible, is not enough: it also draws the ring when a page
@@ -44,6 +51,7 @@ if (typeof document !== 'undefined') {
     (e) => {
       pointerLast = false;
       keyPressed = true;
+      lastKey = e.key;
       if (e.key === 'Tab') showRing(true);
     },
     true,
@@ -52,6 +60,7 @@ if (typeof document !== 'undefined') {
     'focusin',
     (e) => {
       pointerFocused = pointerLast ? e.target : null;
+      if (e.target !== resting) resting = null; // the page itself may lose the focus and get it back
       showRing(!pointerLast && keyPressed);
     },
     true,
@@ -71,11 +80,17 @@ function isEl(t: EventTarget | null): t is HTMLElement {
  * the mouse keeps focus, yet Space should still pause the run for a mouse user, as it always did.
  * (`:focus-visible` cannot tell: Chrome turns it on for the focused element as soon as a key goes down.)
  */
-export function ownsActivationKeys(t: EventTarget | null): boolean {
+export function ownsActivationKeys(t: EventTarget | null, key = 'Enter'): boolean {
   if (!isEl(t) || t === document.body || t.tagName === 'CANVAS') return false;
   const c = t.closest(ACTIVATABLE) as HTMLElement | null;
   if (!c || c !== t) return false;
-  return t !== pointerFocused;
+  return t !== pointerFocused && !(key === ' ' && t === resting);
+}
+
+/** Put the focus on `el` because the control that had it goes away: Space is not for `el` (see `resting`). */
+export function restFocus(el: HTMLElement): void {
+  el.focus({ preventScroll: true });
+  if (document.activeElement === el) resting = el;
 }
 
 /** True when `t` is inside a widget that handles the arrow keys itself, or the keyboard is in a panel that they scroll. */
@@ -169,21 +184,39 @@ export function trapTab(e: KeyboardEvent, root: HTMLElement): boolean {
 
 
 /**
- * Focus bookkeeping for one dialog: `opened` remembers what had focus and moves focus into the dialog;
- * `closed` gives focus back to the remembered element (when it can still take it).
+ * Focus bookkeeping for one dialog or menu: `opened` remembers what had focus and moves focus into it;
+ * `closed` gives focus back to the remembered element (when it can still take it): to the button when the keyboard
+ * opened it there, to the map when a click did.
  */
 export class DialogFocus {
   private opener: HTMLElement | null = null;
+  /**
+   * A click or Enter opened it: once it has closed, Space is for time again (see `resting`). Whoever opened it with
+   * Space can open it again with Space, and a letter key leaves the focus where the user had put it.
+   */
+  private rests = false;
 
-  /** Call after showing the dialog; `target` takes focus when the keyboard opened it. */
-  opened(target: HTMLElement | null | undefined): void {
+  /**
+   * Call after showing the dialog; `target` takes focus when the keyboard opened it. `button`: what opens it, for a
+   * screen reader that presses it without moving the focus there.
+   */
+  opened(target: HTMLElement | null | undefined, button: HTMLElement | null = null): void {
     const a = document.activeElement;
-    this.opener = a instanceof HTMLElement && a !== document.body ? a : null;
+    this.opener = a instanceof HTMLElement && a !== document.body ? a : pointerLast ? null : button;
+    this.rests = pointerLast || lastKey === 'Enter';
+    resting = null;
     if (target && !pointerLast) {
       // after the dialog has been laid out (it may have just become display:grid/flex)
       target.focus({ preventScroll: true });
       if (document.activeElement !== target) requestAnimationFrame(() => target.focus({ preventScroll: true }));
     }
+  }
+
+  /** A menu closes: as `closed`, but where the focus has already gone elsewhere (Tab, a click) it is left alone. */
+  menuClosed(root: HTMLElement, fallback?: HTMLElement | null): void {
+    const a = document.activeElement;
+    if (root.contains(a) || (a && a === this.opener)) this.closed(root, fallback);
+    else this.opener = null;
   }
 
   /** Call just before hiding `root`. Focus returns to the opener when it was inside `root` or got lost. */
@@ -192,14 +225,18 @@ export class DialogFocus {
     this.opener = null;
     const a = document.activeElement as HTMLElement | null;
     const lost = !a || a === document.body || !a.isConnected;
-    if (!lost && !root.contains(a)) return;
+    if (!lost && !root.contains(a)) {
+      if (a === o && this.rests && lastKey !== ' ') resting = a; // it never left the button
+      return;
+    }
     if (pointerLast) {
       // closed with the mouse: drop focus quietly rather than drawing a ring somewhere else
       if (a && root.contains(a)) a.blur();
       return;
     }
     const to = o && o.isConnected && !root.contains(o) && o.getClientRects().length ? o : fallback ?? null;
-    if (to) to.focus({ preventScroll: true });
+    if (to && (to !== o || this.rests)) restFocus(to);
+    else if (to) to.focus({ preventScroll: true });
     else if (a && root.contains(a)) a.blur();
   }
 }
