@@ -37,12 +37,16 @@ Wording: the app calls the simulated individuals **creatures** and their groups 
 
 ### Start an experiment
 
-The app opens on a start screen. It lists the [experiments](#experiments) and shows for the chosen one its island, paused, what it is about, what to watch for, and what happens by itself with random disasters on or off. On phones and in small windows the details, with the seed, open under the chosen experiment.
+The app opens on a start screen. It lists the [experiments](#experiments) and shows for the chosen one its island, what it is about, what to watch for, and what happens by itself with random disasters on or off. On phones and in small windows the details open under the chosen experiment, and the list says how many experiments are below its lower edge.
 
-- **Seed:** type a whole number from 0 to 4294967295, or leave the box empty for the experiment's own seed. The same seed gives the same world. Start refuses a seed that is not valid instead of quietly using another one, and so does the seed box in Settings.
+When there is a world to go on with, the one filled button goes on with it ("Back to my world", or "Continue: Garden of Eden, day 3"), `Enter` does the same, and Start is only outlined. Starting another experiment never costs that world: the app keeps it (see "Continue where you left off" below).
+
+- **Seed** (under More options, with the experiment in numbers): type a whole number from 0 to 4294967295, or leave the box empty for the experiment's own seed. The same seed gives the same world. Start refuses a seed that is not valid instead of quietly using another one, and so does the seed box in Settings.
 - **Random disasters:** the switch starts at the experiment's own setting. Restart and Replay keep your choice.
 - **Start paused:** the new world waits at its first moment until you press Play. The choice is remembered.
-- **With a goal:** two experiments can be played for a [goal](#goals).
+- **With a goal:** two experiments can be played for a [goal](#goals). The list says which.
+
+The island on the start screen lives: from about a second after you choose an experiment its creatures walk, eat and have children at normal speed, and the nights, when they sleep, pass quickly. That is only a look ahead. Start begins at the first moment of the world, and the numbers on the page describe that moment. The island stands still when your device is set to reduce motion, and after two minutes in which nobody touches the page.
 
 A run starts at 1× (30 ticks per second). The start screen also continues a world you ran before, loads a saved one and shows the keyboard shortcuts. The Experiments button, with the experiment's name, at the top left brings it back.
 
@@ -64,15 +68,15 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 
 Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Each tool remembers a size of its own: the brushes start small, a disaster starts with a circle that covers a whole camp and its surroundings, and the meteor keeps a separate, smaller size. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock.
 
-Every use of a tool says what it did ("Meteor: 26 killed, 64 injured."), in a notice with an Undo button and to screen readers.
+Every use of a tool says what it did ("Meteor: 50 killed (41 Sherkin and 9 Broumbumari), 117 injured.", "You built a wall of 12 tiles."), in a notice with an Undo button and to screen readers.
 
 ### Undo, going back and continuing
 
-- **Undo** (the curved arrow in the top bar, `Ctrl`+`Z`, or the button in a notice) takes back the last thing you did to the world: a disaster, a kill, a brush stroke, a changed setting. The world returns to the moment just before it, creatures and random numbers included, and goes on as if you had never done it.
-- **Go back in time** (the clock next to it) opens a timeline of the whole run: how many creatures lived, the days, and a mark for each disaster, war, outbreak, new tribe and lost tribe and for each thing you did. Drag it, or use the arrow keys (an hour; with `Shift` a single tick; `Page Up` and `Page Down` a day): it shows the day, the clock and what happened then, and "Go to" takes you to exactly that moment. A click on a mark goes to shortly before that event. While you only watch from there, everything happens as it did, your own later changes included. The first new thing you do starts a new branch. The run you left is kept to its end, and "Back to my run" returns to it.
-- **Pause on day** (in the same panel) stops time at the first moment of the day you give, at any speed.
+- **Undo** (the curved arrow in the top bar, `Ctrl`+`Z`, or the button in a notice) takes back the last thing you did to the world: a disaster, a kill, a brush stroke, a changed setting. The world returns to the moment just before it, creatures and random numbers included, and goes on as if you had never done it. What came after it goes too: when that is more than about an hour, the notice says so and offers the way back.
+- **Go back in time** (the clock next to it) opens a timeline of the whole run: how many creatures lived, the days, and a mark for each disaster, war, outbreak, new tribe and lost tribe and for each thing you did. Drag it, or use the arrow keys (an hour; with `Shift` a single tick; `Page Up` and `Page Down` a day): it shows the day, the clock and what happened then, and "Go to" takes you to exactly that moment. Four buttons go to just before the previous or the next event and an hour back or on, and each step is also said to screen readers. A click on a mark goes to just before that event. While the world is on its way you can close the panel: the label on the map shows how far it is, and a way that is stopped says so and can be gone on with. While you only watch from there, everything happens as it did, your own later changes included. The first new thing you do starts a new branch. The run you left is kept to its end, and "Back to my run" returns to it.
+- **Pause on day** (in the same panel; the speed menu leads there too) stops time at the first moment of the day you give, at any speed.
 - **Time stops at big moments**: when [your tribe](#my-tribe) goes to war, is about to die out or has died out, and when one of your favorites is close to death or has died. The "Paused" label on the map says what happened and why, with "Take me there", and Space goes on. Without a tribe of your own and without favorites nothing stops. In Settings, under Notices, you can choose "Never", or "For everybody": then time also stops when any other tribe that once had ten members is down to fewer than five or has died out, when an epidemic spreads, and when nobody is left. A stop is only a pause: the world is the same with and without it.
-- **Continue where you left off:** the app keeps your last eight worlds on your device. It stores the current one every 20 seconds while it runs, when you leave the page, and before another run replaces it. The start screen lists them with their day, creatures and age, and after Restart, New seed, Replay or loading a file a notice offers "Back to my run". A world that is open in two tabs is kept once for each of them, so that neither tab overwrites the other's. Only when the browser cannot store the world (private windows, a full disk) does the app ask before a run is replaced, and offers to save it as a file first.
+- **Continue where you left off:** the app keeps your last eight worlds on your device. It stores the current one every 20 seconds while it runs, when you leave the page, and before another run replaces it. The start screen offers the last one on its big button and the others on request, with their day, creatures and age. "Remove" takes one off your device, and Undo beside it puts it back until you leave the start screen. After Restart, New seed, Replay or loading a file a notice offers "Back to my run". A world that is open in two tabs is kept once for each of them, so that neither tab overwrites the other's. Only when the browser cannot store the world (private windows, a full disk) does the app ask before a run is replaced, and offers to save it as a file first.
 
 You can always go back as far as the first moment of the run. The app keeps an exact copy of the world at some moments, more of them close to now than long ago, and runs forward from the nearest one, which takes up to a few seconds in a large world. The copies need at most about 120 MB on a computer and 45 MB on a touch screen. The last three runs you left are kept (two on a touch screen). Only the latest 5,000 of your actions are recorded; before the oldest of these, only the kept moments themselves can be reached.
 
@@ -83,9 +87,9 @@ You can always go back as far as the first moment of the run. The app keeps an e
 
 ### My tribe
 
-One tribe can be yours. Click the flag beside it in the list of tribes, or "Make this my tribe" in the Creature tab, where it means the selected creature's tribe. A new tribe you place with Add creatures becomes yours by itself, unless you already have a living one; one you gave a name also takes over from that. A notice says so, and one click takes it back.
+One tribe can be yours. Open its page (click it in a list of tribes, on the map or in a sentence) and press "Make this my tribe". The lists of tribes give each its place by size and always show yours, also when it is 9th of 11 and the list ends at 8. A new tribe you place with Add creatures becomes yours by itself, unless you already have a living one; one you gave a name also takes over from that. A notice says so, and one click takes it back.
 
-- The Overview then begins with it: "My tribe: Wolf Pack, 31 members, 2nd of 6, growing". The place counts living members, the direction compares with a day ago. The top bar shows the same in short, also when the side panel is closed. A click on either shows the tribe's camp on the map.
+- The Overview then begins with it: "My tribe: Wolf Pack, 31 members, 2nd of 6 tribes, growing". The place counts living members, the direction compares with a day ago. The top bar shows the same in short, also when the side panel is closed. A click on either shows the tribe's camp on the map.
 - You are told when it goes to war or makes peace, splits, loses a third of its members within a day, becomes the largest tribe, is down to fewer than five, dies out, or is the last tribe left, each time with the cause: "The Wolf Pack are gone: 61 of 62 died in fights". Settings, Pop-up notices turns this off. A reason that the world has not recorded is not given. When an enemy splits, a notice says that the new tribe carries on the war; time does not stop for it. When your own tribe splits, those who keep its name and color stay yours, however few they are, and one button goes with the others instead.
 - The choice belongs to the world: it is saved with it and survives Undo and going back in time. It never affects the simulation, and another world starts without one.
 
@@ -99,15 +103,15 @@ The Creature tab tells a life. Under what the creature is doing now comes its st
 
 ### Goals
 
-Two experiments can be played for a goal. The switch "With a goal" stands in their description on the start screen, with the goal below it, and is off unless you turn it on. While it is off, nothing else about goals appears anywhere.
+Two experiments can be played for a goal. The list on the start screen says it ("Goal: 120 alive when spring comes"), and the description of the experiment has a second button for it, "Start with the goal", with what counts above it. The ordinary Start is free play, and in free play nothing about goals appears anywhere.
 
 | Experiment | Goal | What counts |
 | --- | --- | --- |
 | Survival of the Fittest | Bring them through the first winter | At least 120 creatures alive when spring comes on day 13; those you add, and their descendants, do not count |
 | Two Civilizations | Let a small tribe of your own last 20 days | Place at most 20 creatures as a new tribe; 20 days later it must have at least 40 members, and those you add later do not count |
 
-- One line above "Now" in the Overview says what to reach and how it stands. The x beside it leaves the goal, and the world goes on.
-- Once the goal is decided, time stops and one notice says how and why, with "Try again" (the same world from its first day) and "Go on".
+- One line at the top of the map says how it stands: "Goal: 227 of 120 alive, 12 days left". A click on it opens the Overview, where the goal stands in full above "Now". The x beside it there leaves the goal, and the world goes on.
+- Once the goal is decided, time stops and the same place on the map says how and why ("Goal missed. Nobody is left: you removed 227 creatures yourself."), with "Try again" (the same world from its first day) and "Go on without it". It stays until you choose or time goes on.
 - Every tool is allowed. The simulation knows nothing of the goal and never helps: a run with a goal goes exactly like the same run without one. The goal is saved with the world, going back in time opens a decided one again, and a link to a run leaves it out.
 
 ### Share a run as a link
@@ -120,13 +124,13 @@ Two experiments can be played for a goal. The switch "With a goal" stands in the
 
 ### The story of this world
 
-"Read the story of this world" in the Overview opens one page about the world on screen: a title and a headline, the map, what happened (the six to ten events that mattered most, each marked on a chart of the population), the tribes and what became of them, who is worth remembering, how the creatures changed, what you did and what came of it, and the address that starts the same world. It is also in Settings, on the start screen while a run is waiting, in the notice about a run that was just replaced, and offered when everyone has died. Every sentence comes from the world's own records; what is not on record is left out. The world stands still while the page is open.
+"Read the story of this world" in the Overview opens one page about the world on screen: a title and a headline, the map, what happened (the six to ten events that mattered most, each marked on a chart of the population), the tribes and what became of them (yours is always among them), who is worth remembering, how the creatures changed, what you did and what came of it, and in one small line at the foot the address that starts the same world. Every name on it opens that creature or tribe. It is also in Settings, on the start screen while a run is waiting, in the notice about a run that was just replaced, and offered when everyone has died. Every sentence comes from the world's own records; what is not on record is left out. The world stands still while the page is open.
 
-Print it or save it as a PDF (one or two pages of A4 or Letter), save it as a picture (PNG, 1,240 pixels wide), copy it as text, or copy the link to the run. On phones, Share hands a shorter picture to the system's share sheet.
+Print it or save it as a PDF (one or two pages of A4 or Letter; the browser's own print command on the main screen prints it, too), save it as a picture (PNG, in two columns), copy it as text, or copy the link to this world. On phones, Share hands a shorter picture to the system's share sheet.
 
 "Its life on one page" under the life story of a creature opens the same kind of page for one creature, alive or dead: who it is, a close look at it while it lives, its days in order from birth with what you did for it in bold, and its family.
 
-The camera button at the map takes a picture of this moment: the map as it is on screen, without the controls, with the latest news above it and the day below ("I dropped a meteor in the east. It killed 8 creatures and injured 32."). Save it, or on a phone share it.
+The camera button at the map takes a picture of this moment: the map as it is on screen, without the controls, by daylight, with the latest news above it and the day below ("I dropped a meteor: 67 killed."). Save it, or on a phone share it.
 
 ### Exporting data
 
@@ -185,7 +189,7 @@ A tribe or a creature named in the event log, in the sentences under Now or on a
 
 ### Settings
 
-- **World rules:** toggles for overgrazing, seasons, day/night and tribes, and under More settings the 12 sliders defined by `PARAM_SPECS` in `src/sim/config.ts` (mutation rate, mutation size, reproduction rate, plant regrowth, food capacity, environmental harshness, random disasters, disease strength, aggression, generosity, mate compatibility and population limit), with a button that resets them to the experiment's values. Each change is recorded as something you did, so it replays deterministically.
+- **World rules:** toggles for overgrazing, seasons, day/night and tribes, and under More settings the 12 sliders defined by `PARAM_SPECS` in `src/sim/config.ts` (chance of mutation, size of mutations, urge to have children, plant regrowth, food the land can hold, hardship, random disasters, disease strength, aggression, generosity, difference between mates and population limit), with a button that resets them to the experiment's values. Each change is recorded as something you did, so it replays deterministically.
 - **This run:** the seed box, Restart (from the beginning with that seed, without what you did), New seed, Replay my actions (restart and redo them at the ticks you did them; its number counts what you did in this run, a brush stroke or one drag of a slider as one), and [Copy a link to this run](#share-a-run-as-a-link).
 - **Save and load:** save the world as a JSON file in your Downloads folder (named by experiment, seed, day and tick, such as `artificial-life_eden_seed12345_day18_t6949.json`), or load one, open [the story of this world](#the-story-of-this-world), and [export](#exporting-data) the time series, the creatures or your settings and actions as CSV.
 - **Notices:** pop-up notices for wars, tribes dying out, epidemics, big disasters and population crashes, and for what happens to [your tribe](#my-tribe); and [when time stops by itself](#undo-going-back-and-continuing).
@@ -516,11 +520,12 @@ The tests run in Node with Vitest. A `*` stands for any ending; a file not named
 | `tests/story.test.ts`, `tests/lifelog.test.ts`, `tests/story-life.test.ts` | the life of one creature: its days in true sentences, what is kept about the dead, and its page |
 | `tests/favnews.test.ts`, `tests/kindness.test.ts`, `tests/find.test.ts` | every birth, fight, illness and death of a favorite is told once and nothing of anybody else; what feeding and healing really did; finding a creature and the records of a world, against a plain count |
 | `tests/story-data.test.ts` | the story of a world: over several experiments, a world that died out, one of a single day and one of sixty days, its events are chosen by weight and every number in its sentences matches the state |
-| `tests/tribe-page.test.ts`, `tests/name-links.test.ts` | the page of a tribe adds up with its books and says why it ended, and a name leads to the right creature or tribe or stays plain text |
+| `tests/tribe-page.test.ts`, `tests/tribe-list.test.ts`, `tests/name-links.test.ts` | the page of a tribe adds up with its books and says why it ended; the lists of tribes give true places, always show the user's own and hold still while somebody is in them; a name leads to the right creature or tribe or stays plain text |
 | `tests/stats-history.test.ts`, `tests/export.test.ts`, `tests/export-values.test.ts` | thinning old statistics loses no birth or death and epidemics are counted; the CSV files have named columns with units, one row per stats sample or living creature, values and names that are the ones in the state, books that balance in every row, and names that cannot run as formulas; and the same world runs again from its settings and actions file |
 | `tests/ui-*.test.ts` | the interface without a browser: the goals and how they are decided, which tribe is yours, its place and the causes in the news about it, brush previews that match applied radii, day labels that match the clock, the sentences of the Overview and the marks on the charts against the state, charts that name their first and last day at every length of a run and end at this very moment, the four things to try, touch gestures, contrast, American spelling, and the accessibility helpers (roving focus keys, throttled event announcements, chart text alternatives) |
 | **The map** | |
 | `tests/motion.test.ts` | the glide between two ticks: every creature is drawn on the way from its last place to its present one, and jumps where it should (newborns, long moves, another world, a gap in the ticks); the world and its state hash stay untouched |
+| `tests/preview.test.ts` | the living island behind the start screen: the world that Start takes over stays at its first moment and has the very history the preview showed; the preview starts over with another choice, passes the nights quickly, and stands still with reduced motion or when nobody is there |
 | `tests/redraw.test.ts` | when the map is drawn, on a counting stand-in for the canvas: an edit made while paused shows at once, a world that stands still is drawn once a second only, the light stays even when asked to, and a new season's colors appear on the whole screen together |
 | `tests/camp-labels.test.ts`, `tests/disaster-fx.test.ts`, `tests/life-marks.test.ts`, `tests/map-colors.test.ts`, `tests/pick.test.ts`, `tests/tribe-palette.test.ts`, `tests/designer-color.test.ts` | places for tribe names, marks for disasters, births, deaths and fights, colors that stay apart for color-blind viewers, which creature a click means, the color promised in the options of Add creatures is the one the new group gets, and one of that group is the founder, the others helped |
 | **Documents and CI** | |

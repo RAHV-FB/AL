@@ -176,6 +176,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('class', 'wl-mark');
   svg.setAttribute('aria-hidden', 'true');
+  svg.style.display = 'none'; // (a line of no length still shows its round ends: a dot in the corner of the map)
   const pair = (tag: 'circle' | 'line'): SVGElement[] =>
     ['wl-halo', 'wl-dash'].map((cls) => {
       const e = document.createElementNS(SVG, tag);
@@ -645,7 +646,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     },
 
     frame(now) {
-      if (!isOpen || app.startOpen) return;
+      if (!isOpen || app.startOpen) return void (svg.style.display === 'none' || (svg.style.display = 'none'));
       if (app.view.selectedId !== lastSelected) {
         lastSelected = app.view.selectedId;
         if (lastSelected !== NONE) meet(lastSelected);

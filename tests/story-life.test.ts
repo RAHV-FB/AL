@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { loadSim, serializeSim } from '../src/sim/persistence';
 import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { lifeFamily, lifeLead } from '../src/ui/life';
@@ -25,12 +26,12 @@ describe('the life of one creature on a page', () => {
     const [mother, father] = child.parents.map((p) => old.state.lineage.find((l) => l.id === p)!);
     expect(creatureStory(old, child.id)!.entries[0].text).toBe(`Born to ${mother.name} and ${father.name}.`);
     old.state.lineage = old.state.lineage.filter((l) => l !== mother && l !== father);
-    const st = creatureStory(old, child.id)!;
+    const world = loadSim(serializeSim(old));
+    const st = creatureStory(world, child.id)!;
     expect(st.entries[0].text).toBe(`Born to ${mother.name} and ${father.name}.`);
     expect(st.entries[0].parts.every((p) => !p.who)).toBe(true); // nothing to open
-    child.history.shift();
-    old.step();
-    const later = creatureStory(old, child.id)!;
+    world.getAgent(child.id)!.history.shift();
+    const later = creatureStory(world, child.id)!;
     expect(later.entries[0].text).toBe('Born to parents no longer on record.');
     expect(later.parents).toEqual([]);
     const some = { ...st, alive: false, childCount: 5, children: st.children.slice(0, 0), descendants: { living: 0, total: 3, ids: [], whole: false } };

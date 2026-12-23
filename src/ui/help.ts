@@ -75,6 +75,12 @@ function keyList(lines: KeyEntry[][], more: boolean): HTMLElement {
   );
 }
 
+/** For whoever finds the text hard to read: on top of Settings and Help. Every browser has this, so the app needs no setting of its own. */
+export const lettersText = (): string =>
+  isCoarsePointer()
+    ? 'Letters too small? Your browser can make everything larger: look for "Zoom" or "Text size" in its menu.'
+    : 'Letters too small? Hold Ctrl (Cmd on a Mac) and press plus: everything grows.';
+
 /** Help sections shown above the list of controls. `onFour`: show the four first things to try again (welcome.ts); when they have to wait it returns what to say here. */
 export function helpGuide(onFour: () => string): HTMLElement {
   const wait = h('b', { class: 'help-wait', role: 'status' });
@@ -85,6 +91,7 @@ export function helpGuide(onFour: () => string): HTMLElement {
   return h(
     'div',
     { class: 'help-guide' },
+    p(lettersText()),
     h(
       'div',
       { class: 'help-cols' },

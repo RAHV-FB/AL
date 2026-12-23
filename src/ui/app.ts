@@ -22,7 +22,7 @@ import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
 import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
-import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type TapAt } from './gesture';
+import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, isTapBeside, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type FingerAt, type TapAt } from './gesture';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
 import { Outcome } from './outcome';
 import { PopulationDesigner } from './designer';
@@ -33,11 +33,12 @@ import { BackButton } from './backbutton';
 import { askConfirm, cancelConfirm, confirmOpen } from './confirm';
 import { closeOnLeave, DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, scrollByKey, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
 import { buildMapKey, helpGestures, helpGuide } from './help';
-import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSentence, type RestorePoint } from './history';
+import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSentence, undoneWords, type RestorePoint } from './history';
 import type { ChartMark } from './marks';
 import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope, nearDeath } from './moments';
 import { againText, createTimePanel, momentWords, type TimePanel } from './timeline';
 import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept } from './keep';
+import { LivingPreview } from './preview';
 import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
 import { openedWords } from './loadnote';
 import { StepBudget } from './budget';
@@ -46,7 +47,7 @@ import { FavoriteDesk, afterName } from './favnews';
 import type { Query } from './find';
 import { creatureStory } from './story';
 import { createNeedsCard, type NeedsCard } from './needs';
-import { carryGoal, goalOf } from './goals';
+import { carryGoal } from './goals';
 import { Goals } from './goalview';
 import { carryMyTribe } from './mytribe';
 import { MyTribe, tribeMarkEl } from './mytribeview';
@@ -58,7 +59,7 @@ import { askAboutLink, copyRunLink } from './share';
 import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
 import { WhereMap } from './where';
-import { closeStory, openWorldStory, storyButton, storyOpen } from './story-page';
+import { closeStory, openWorldStory, printStory, storyButton, storyOpen } from './story-page';
 import { openMoment } from './moment';
 import { Sheet } from './sheet';
 import { sideEdge } from './sideedge';
@@ -104,6 +105,8 @@ const KEEP_EVERY_MS = 20_000;
 const KEEP_MIN_TICKS = 150;
 /** Least time between two notices about simulation events (ms). */
 const EVENT_TOAST_GAP = 8000;
+/** How long the button of the side panel keeps its word after the panel was closed for the first time. */
+const SIDE_NAME_MS = 30_000;
 /** Space on the right of the map kept for the zoom buttons (renderer legend stays clear). */
 const ZOOM_COL = 56;
 /** Room kept above the minimap for the renderer's map legend (connections and territory edges, 115 px with its gap). */
@@ -146,7 +149,7 @@ interface Tap extends Pt {
 }
 
 /** A finger on the map, its buttons or the side panel: where (map px), since when, and whether it landed on the map itself. */
-interface Finger extends TapAt {
+interface Finger extends FingerAt {
   onMap: boolean;
   side: boolean;
 }
@@ -257,13 +260,18 @@ export class App {
 
   /** World shown behind the start screen (null = the current run). */
   private preview: { sim: Simulation; sc: ScenarioDef } | null = null;
+  /** It lives on the map: a twin of it runs there, which nothing but the map is given. The world itself waits at its first moment. */
+  private readonly living = new LivingPreview(
+    (shown) => Simulation.create({ scenario: this.start.selected, seed: shown.config.seed, config: { disasterRate: this.start.disasterRate } }),
+    (twin) => this.renderer.motion.capture(twin),
+  );
   /** Settings chosen on the start screen for this run (the random-disasters switch); Restart and Replay keep them. */
   private runConfig: Partial<SimConfig> = {};
   /** The Map key is open or closed as the screen and the user want it (decided once, when the first world is shown). */
   private keySettled = false;
   /** View used while the start screen is open (no selection, brush or minimap). */
   private startView: ViewOptions;
-  /** Camera and run state to restore with "Back to current run". */
+  /** Camera and run state to restore with "Back to my world". */
   private resumeState: { x: number; y: number; zoom: number; running: boolean; followId: number } | null = null;
 
   private drag: DragState | null = null;
@@ -326,6 +334,10 @@ export class App {
   private tripMark: ChartMark | null = null;
   /** When to tell screen readers that it takes a while. */
   private tripSaid = Infinity;
+  /** The part of the way last shown by the label on the map (percent). */
+  private tripShown = -1;
+  /** A trip that was stopped on the way, and the world it set out from: to choose the same moment again goes on from there. */
+  private halted: { trip: Trip; from: Simulation; done: string } | null = null;
   /** The event the user went back to watch, until it has happened. */
   private toWatch: ChartMark | null = null;
   /** Time stops at the start of this day (0: on none). */
@@ -446,9 +458,13 @@ export class App {
     };
     this.goals = new Goals({
       sim: () => this.sim,
-      stop: (why) => {
-        if (this.sim.tick !== this.stepped) this.due.unshift({ text: why }); // (afterStep stops time; after an edit while paused it stands still already)
-        this.mine.news.clear(); // the goal's own notice says it
+      stop: (said) => {
+        this.running = false;
+        this.stopped = null; // (the line on the map says why)
+        this.updateTransport();
+        this.speaker.say(said);
+        for (let i = this.due.length - 1; i >= 0; i--) if ('kind' in this.due[i]) this.due.splice(i, 1); // the same end of the tribe
+        this.mine.news.clear();
       },
       goOn: () => this.setPaused(false),
       again: () => {
@@ -457,6 +473,10 @@ export class App {
         this.setPaused(this.start.startPaused);
       },
       changed: () => this.markChanged(),
+      open: () => {
+        this.revealSide();
+        this.setTab('stats');
+      },
       say: (m, o) => this.toaster.show(m, o),
     });
 
@@ -472,7 +492,11 @@ export class App {
       onStory: () => this.openStory(),
       onHelp: (part) => this.showHelp(true, part),
       onContinue: (id) => void this.continueKept(id),
-      onForget: (id) => void forgetKept(id).then(() => this.refreshKept()),
+      onForget: async (id) => {
+        const back = await forgetKept(id);
+        await this.refreshKept();
+        return back && (() => back().then(() => this.refreshKept()));
+      },
       onResize: () => this.startOpen && this.fitStart(this.shownSim),
     });
     const top = this.buildTopbar();
@@ -493,26 +517,29 @@ export class App {
       },
       onKill: (id: number) => this.enqueue({ kind: 'killAgent', id }),
       onBoost: (id: number) => this.enqueue({ kind: 'boostAgent', id }),
-      onShowOnMap: (id: number) => this.showAgent(id, true),
+      onShowOnMap: (id: number) => {
+        this.bareMap();
+        this.showAgent(id, true);
+      },
       onTribe: (id: number) => this.openTribe(id),
       onFavorite: (id: number, on: boolean) => this.markFavorite(id, on),
       onGoOn: (from: number, to: number) => this.goOnWith(from, to),
       onLife: (id: number) => openLife(this, id),
       onActed: () => this.toMap(),
-      mineButton: () => this.mine.button(true),
     };
     this.analytics = createAnalyticsPanel(this.panes.get('stats')!, {
-      onJump: (x, y) => this.showPlace(x, y),
+      onJump: (x, y) => {
+        this.bareMap();
+        this.showPlace(x, y);
+      },
       onTribe: (id) => this.openTribe(id),
       onAgent: (id) => this.openAgent(id),
       onShowGene: (g) => (g < 0 ? this.setOverlay('none') : this.setGeneLayer(g)),
       geneShown: () => (this.view.overlay === 'gene' ? geneLayerIndex(this.view.geneLayer) : -1),
       onNotify: (m) => this.confirm(m),
-      mineButton: () => this.mine.button(false),
     });
     this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.prepend(this.mine.line);
     this.panes.get('stats')!.querySelector('.an-now')?.before(this.goals.line);
-    this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.append(storyButton(this));
     this.panes.get('stats')!.querySelector('.an-tribes')?.parentElement?.append(this.mine.hint);
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
@@ -523,19 +550,21 @@ export class App {
     stats.querySelector('.an-evo')?.after(this.lab.el);
     // who needs help is part of how things stand now
     this.needs = createNeedsCard((id) => this.showAgent(id, true));
-    stats.querySelector('.an-now .an-block-body')?.append(this.needs.el);
+    stats.querySelector('.an-now .an-block-body')?.append(this.needs.el, storyButton(this));
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
     const show = (x: number, y: number): void => {
+      this.bareMap();
       this.showPlace(x, y);
       this.speaker.say('Shown on the map.', 'place');
     };
     const names: NameOpener = { onTribe: (id) => this.openTribe(id), onAgent: (id) => this.openAgent(id) };
-    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => show(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button(true) });
+    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => show(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button() });
     this.eventlog = createEventLog(this.panes.get('events')!, show, names);
 
     // ---------------------------------------------------------- input
     this.bindCanvas(top);
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
+    for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel']) window.addEventListener(t, () => this.living.touch(performance.now()), { capture: true, passive: true });
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
       if (e.key === 'Enter') this.endKeyStroke();
@@ -553,6 +582,7 @@ export class App {
       if (document.hidden) this.keepNow();
     });
     window.addEventListener('pagehide', () => this.keepNow());
+    window.addEventListener('beforeprint', () => !this.startOpen && printStory(() => this.openStory()));
     try {
       window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => {
         this.reduceMotion = e.matches;
@@ -718,6 +748,11 @@ export class App {
     return this.startOpen && this.preview ? this.preview.sim : this.sim;
   }
 
+  /** What the map draws: the same world, or behind the start screen its living twin. */
+  private get drawnSim(): Simulation {
+    return (this.startOpen && this.living.sim) || this.shownSim;
+  }
+
   // ============================================================== layout builders
   private buildTopbar(): HTMLElement {
     const el = this.el;
@@ -736,6 +771,9 @@ export class App {
         ),
       );
     });
+    el.speedMenu.append(
+      h('button', { type: 'button', class: 'menu-item to-day', role: 'menuitem', onclick: () => { this.toggleSpeedMenu(false); this.toggleBackMenu(true); this.timePanel.toDay(); } }, h('span', null, 'Pause on a day'), (el.toDaySub = h('span', { class: 'menu-sub' }))),
+    );
     el.dayIcon = h('span', { class: 'day-ic' });
     el.clock = h('span', { class: 'clock-text' });
     el.pop = h('span', { class: 'pop-text' });
@@ -752,7 +790,7 @@ export class App {
     this.timePanel = createTimePanel(this);
     el.backMenu = this.timePanel.el;
     closeOnLeave(el.backMenu, () => this.toggleBackMenu(false));
-    el.sideBtn = h('button', { type: 'button', class: 'btn icon ghost', tip: 'Show or hide the side panel', 'aria-label': 'Side panel', onclick: () => this.showSide(this.root.classList.contains('no-side')) }, icon('panelRight', 18));
+    el.sideBtn = h('button', { type: 'button', class: 'btn icon ghost', tip: 'Show or hide the side panel', 'aria-label': 'Side panel', onclick: () => this.showSide(this.root.classList.contains('no-side')) }, icon('panelRight', 18), h('span', { class: 'side-word' }, 'Panel'));
     el.settingsBtn = h('button', { type: 'button', class: 'btn ghost', 'aria-label': 'Settings', onclick: () => this.showSettings(!this.drawer.isOpen) }, icon('gear', 17), h('span', null, 'Settings'));
     return h(
       'header',
@@ -804,9 +842,9 @@ export class App {
       panesEl.append(pane);
     }
     // on narrow screens the panel is a sheet under the map with its own close button
-    const close = h('button', { type: 'button', class: 'btn icon ghost side-x', 'aria-label': 'Close the panel', onclick: () => this.showSide(false) }, icon('x', 16));
+    const close = h('button', { type: 'button', class: 'btn icon ghost side-x', 'aria-label': 'Close the panel', onclick: () => this.closeSide() }, icon('x', 16));
     this.el.side = h('aside', { class: 'side', 'data-tip-side': 'left', 'aria-label': 'What is happening' }, bar, close, panesEl);
-    this.sheet = new Sheet(this.root, this.el.side, bar, () => this.showSide(false));
+    this.sheet = new Sheet(this.root, this.el.side, bar, () => this.closeSide());
     close.before(this.sheet.button);
     this.el.side.append(sideEdge(this.root, this.el.side));
     this.applyTab();
@@ -820,7 +858,7 @@ export class App {
     el.pausedWhy = h('span', { class: 'pill-name' }, 'Paused');
     el.paused = h('button', { type: 'button', class: 'pill', onclick: () => { this.playPause(); this.toMap(); }, tip: 'Click or press Space to continue' }, icon('pause', 13), el.pausedWhy);
     el.follow = h('button', { type: 'button', class: 'pill', onclick: () => { this.stopFollow(); this.toMap(); }, tip: 'Stop following (F, or move the map)' });
-    el.pausedGo = h('button', { type: 'button', class: 'pill-go', onclick: () => this.stopped?.go?.run() });
+    el.pausedGo = h('button', { type: 'button', class: 'pill-go', onclick: () => (this.trip ? this.cancelTrip() : this.stopped?.go?.run()) });
     el.pausedOn = h('button', { type: 'button', class: 'pill-on', onclick: () => { this.setPaused(false); this.toMap(); } });
     el.stopWays = h('div', { class: 'stop-ways' }, el.pausedGo, el.pausedOn);
     el.stop = h('div', { class: 'stop-box' }, el.paused, el.stopWays);
@@ -842,7 +880,7 @@ export class App {
     // hover card near the cursor
     el.hover = h('div', { class: 'hover-card', 'aria-hidden': 'true' });
     el.rail = this.rail.el;
-    this.stage.append(this.rail.fold, this.rail.el, this.toolPanel.el, el.pills, el.mapTr, this.mapKey.panel, el.zoom, this.extinct.el, el.hover);
+    this.stage.append(this.rail.fold, this.rail.el, this.toolPanel.el, this.goals.map, el.pills, el.mapTr, this.mapKey.panel, el.zoom, this.extinct.el, el.hover);
   }
 
   private buildHelp(): HTMLElement {
@@ -933,7 +971,7 @@ export class App {
   }
 
   // ============================================================== start screen
-  /** Show the start screen: the current run pauses until Start or "Back to current run". */
+  /** Show the start screen: the current run pauses until Start or "Back to my world". */
   openStart(): void {
     if (this.startOpen) return;
     const cam = this.camera;
@@ -952,7 +990,7 @@ export class App {
     this.root.classList.add('start-open');
     const seed = this.sim.config.seed;
     // a loaded world from an experiment this version does not have: nothing in the list matches it
-    this.start.show(this.unknownScenario ? SCENARIOS[0] : this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun, this.hasRun ? this.sim.config.disasterRate : undefined, this.hasRun && !!goalOf(this.sim));
+    this.start.show(this.unknownScenario ? SCENARIOS[0] : this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun ? `${this.scenario.name}, day ${fmtInt(Math.floor(this.sim.state.env.day) + 1)}, ${this.sim.population ? plural(this.sim.population, 'creature') : 'nobody left'}` : '', this.hasRun ? this.sim.config.disasterRate : undefined);
     this.keepNow();
     void this.refreshKept();
     this.canvas.tabIndex = -1; // the map behind the start screen is not part of the dialog
@@ -961,9 +999,9 @@ export class App {
     this.startFocus.opened(this.startFocusTarget());
   }
 
-  /** The control that takes focus when the start screen opens: the selected experiment. */
+  /** The control that takes focus when the start screen opens: on with the user's own world, else the selected experiment. */
   private startFocusTarget(): HTMLElement | null {
-    return this.start.el.querySelector<HTMLElement>('.st-item.on') ?? this.start.el.querySelector<HTMLElement>('.st-item');
+    return this.start.own ?? this.start.el.querySelector<HTMLElement>('.st-item.on') ?? this.start.el.querySelector<HTMLElement>('.st-item');
   }
 
   /** Focus after the start screen closes: a new world puts it on the map, `back` to the current run where it was before. */
@@ -983,7 +1021,7 @@ export class App {
     this.relayout();
   }
 
-  /** Close the start screen without changes ("Back to current run"); before the first run it starts the selection. */
+  /** Close the start screen without changes ("Back to my world"); before the first run it starts the selection. */
   closeStart(): void {
     if (!this.startOpen) return;
     if (!this.hasRun) {
@@ -1203,7 +1241,7 @@ export class App {
     const open = this.sim?.getTribe(this.tribeId);
     const same = open && sameRun ? sim.getTribe(open.id) : undefined;
     if (!open || same?.foundedTick !== open.foundedTick) this.tribeId = NONE;
-    this.trip = null;
+    this.trip = this.halted = null;
     this.toWatch = null;
     this.stopped = null;
     this.today = Math.floor(sim.state.env.day) + 1;
@@ -1373,8 +1411,21 @@ export class App {
       this.confirm('Nothing to undo: you have not changed this world yet.', { timeout: 2600 });
       return;
     }
-    this.travel(p, this.history.goTo(p, this.sim));
-    if (!this.welcome.saidUndone()) this.confirm(`Undone: ${inSentence(p.label)}. It is ${this.clockWords(p.tick)} again.`, { timeout: 4500 });
+    const left = this.sim;
+    const from = left.tick;
+    const back = this.history.goTo(p, left);
+    const words = undoneWords(left, back, p.label);
+    this.travel(p, back);
+    const said = this.welcome.saidUndone();
+    // everything since the action goes with it: after more than about an hour that is news of its own, with the way back
+    const far = from - p.tick > (left.config.dayLength / 24) * 1.5;
+    if (said && !far) return;
+    const way = far ? this.history.left.find((x) => x.tick === from) : undefined;
+    const [day, clock] = this.clockWords(from).split(', ');
+    this.confirm(`${said ? '' : `Undone: ${words}. `}It is ${this.clockWords(p.tick)} ${far ? 'once more: what came after is gone too' : 'again'}.`, {
+      timeout: far ? 20000 : 4500,
+      action: way && { label: `Back to ${this.clockWords(p.tick).startsWith(`${day},`) ? clock : day}`, run: () => this.goBackTo(way.id) },
+    });
   }
 
   /** Go back to just before an action, or to the end of a run that was left. */
@@ -1398,11 +1449,15 @@ export class App {
       this.goBackTo(end.id);
       return;
     }
+    const { halted } = this;
+    this.halted = null;
+    this.tripShown = -1;
     void this.keepNow(); // the run as it is now also stays on this device
-    const route = this.history.route(tick, this.sim);
+    const known = halted && halted.from === this.sim && halted.done === userKey(this.sim.state) && halted.trip.route.tick === tick;
+    const route = known ? halted.trip.route : this.history.route(tick, this.sim);
     if (!route) return;
     try {
-      this.trip = new Trip(route);
+      this.trip = known ? halted.trip : new Trip(route);
       this.tripMark = mark;
       this.tripSaid = performance.now() + 1000;
     } catch (err) {
@@ -1416,9 +1471,38 @@ export class App {
     this.toggleBackMenu(false);
   }
 
-  cancelTrip(): void {
+  /** Stay here, or until the user goes on: a trip never ends without a word. `why`: ", because ..." */
+  cancelTrip(why = ''): void {
+    const { trip, tripMark: mark } = this;
+    if (!trip) return;
     this.trip = null;
+    this.halted = { trip, from: this.sim, done: userKey(this.sim.state) };
+    this.updateTransport();
     this.timePanel.update();
+    const text = `Stopped on the way to ${this.clockWords(trip.route.tick)}${why}. You are still on ${this.clockWords(this.sim.tick)}.`;
+    if (this.el.backMenu.classList.contains('show')) {
+      this.timePanel.halt(text);
+      this.speaker.say(text);
+    } else this.confirm(text, { timeout: 20000, action: { label: 'Go on', run: () => this.jumpTo(trip.route.tick, mark) } });
+  }
+
+  sayMoment(text: string): void {
+    this.speaker.say(text, 'moment', 250); // of several steps in a row the last one
+  }
+
+  /** "On the way to day 3, 06:30: 43%" (null: not traveling). */
+  private tripWords(): string | null {
+    return this.trip && `On the way to ${this.clockWords(this.trip.route.tick)}: ${Math.round(this.trip.part * 100)}%`;
+  }
+
+  /** The user wants the world to run or to step while another moment is on its way here: that goes on, and says so. */
+  private tripFirst(): boolean {
+    const way = this.tripWords();
+    if (!way) return false;
+    const text = `${way}. Press Play when you are there.`;
+    if (this.el.backMenu.classList.contains('show')) this.speaker.say(text, 'play');
+    else this.confirm(text, { action: { label: 'Cancel', run: () => this.cancelTrip() } });
+    return true;
   }
 
   get watching(): ChartMark | null {
@@ -1431,6 +1515,11 @@ export class App {
     try {
       if (!trip.run(TRIP_BUDGET_MS)) {
         this.timePanel.update();
+        const n = Math.round(trip.part * 100);
+        if (n !== this.tripShown) {
+          this.tripShown = n;
+          this.updateTransport();
+        }
         if (performance.now() > this.tripSaid) {
           this.tripSaid = Infinity;
           this.speaker.say(`On the way to ${this.clockWords(trip.route.tick)}.`);
@@ -1541,13 +1630,15 @@ export class App {
     this.toaster.show(text, { kind: o.short ? 'bad' : 'info', timeout: Math.max(3600, text.length * 85, stay), action: o.changed ? { label: 'Undo', run: () => this.undo() } : undefined });
     this.doneToast = this.toaster.el.lastElementChild;
   }
+  /** The restore points (their ids) before actions that touched creatures or what they live on: only those are worth comparing. */
+  private readonly touchedLife = new Set<number>();
   /** The notice about the user's latest action (with its Undo), and the timer that ends the Undo button's highlight. */
   private doneToast: Element | null = null;
   private freshTimer = 0;
 
   private updateUndo(): void {
     const p = this.history.undoPoint;
-    this.twin?.offer(p, this.history.branchPoint);
+    this.twin?.offer(p && this.touchedLife.has(p.id) ? p : null, this.history.branchPoint);
     const label = p ? `Undo: ${inSentence(p.label)} (Ctrl+Z)` : 'Nothing to undo yet';
     if (this.text.undo === label) return;
     this.text.undo = label;
@@ -1565,7 +1656,7 @@ export class App {
     m.classList.toggle('show', show);
     this.root.classList.toggle('time-open', show);
     if (show) this.timePanel.open();
-    else this.trip = null; // closed on the way: stay here
+    if (this.trip) this.updateTransport(); // the way goes on: with the panel closed the label on the map shows it
     this.el.backBtn.setAttribute('aria-expanded', String(show));
     this.el.backBtn.classList.toggle('on', show);
     if (show && !usingPointer()) {
@@ -1624,10 +1715,12 @@ export class App {
     return { action: { label: 'Read their story', run: () => this.openStory() }, also: this.history.points.length ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : undefined };
   }
 
-  /** Show the worlds kept on this device on the start screen (all but the run it can go back to anyway). */
+  /** Show the worlds kept on this device on the start screen, and whether the run it was opened from is one of them. */
   private async refreshKept(): Promise<void> {
+    const ok = await this.keepNow();
     const all = await keptWorlds();
-    this.start.setKept(all.filter((m) => !(this.hasRun && m.id === this.runId)));
+    const others = all.filter((m) => !(this.hasRun && m.id === this.runId));
+    this.start.setKept(others, ok ? others.length < all.length || undefined : false);
   }
 
   /** Continue a world kept on this device, in its own slot (or in a new one while another tab goes on with it). `world`: it was left just now and is still in memory. */
@@ -1805,6 +1898,7 @@ export class App {
 
   /** Move the map to a place and mark it for a moment. */
   private goTo(x: number, y: number): void {
+    this.bareMap();
     this.flyTo(x, y, true);
     this.ripple(x, y, 30, 'rgba(214,166,72,0.9)');
   }
@@ -1847,7 +1941,7 @@ export class App {
     if (iv.kind !== 'setConfig') this.aimed = true;
     // the world as it is now is what Undo goes back to (one point per brush stroke or slider drag)
     const label = actionLabel(iv, this.sim);
-    this.trip = null; // it is for the world on screen
+    if (this.trip) this.cancelTrip(', because you changed this world'); // it is for the world on screen
     if (this.stopped?.untouched && iv.kind !== 'setConfig') {
       this.stopped = null; // "nothing has happened yet" is no longer true
       this.updateTransport();
@@ -1867,6 +1961,9 @@ export class App {
     } catch (err) {
       this.onSimError(err);
     }
+    const before = this.history.undoPoint;
+    const grown = !!before && this.outcome.touchedLife && !this.touchedLife.has(before.id);
+    if (grown) this.touchedLife.add(before.id);
     // a kindness shows on the map, wherever it was asked for (outcome.ts says it in words)
     if (iv.kind === 'boostAgent') this.renderer.care.heal(iv.id, performance.now());
     else if (iv.kind === 'addFood' && this.outcome.changed) this.renderer.care.food(iv.x, iv.y, iv.radius, performance.now());
@@ -1874,7 +1971,7 @@ export class App {
       this.updateUndo();
       // say what was done, with Undo at hand: a brush stroke says it when it ends, a setting shows its own value
       if (iv.kind !== 'setConfig' && !this.painter.painting) this.sayDone();
-    }
+    } else if (grown) this.updateUndo(); // a stroke that has become large enough to compare
     this.recheckStop();
     if (iv.kind === 'disaster' && this.tool.id === 'disaster') this.putAwayLater();
     // while paused no tick comes to refresh the panels: the frame loop does it for the edit
@@ -2017,7 +2114,6 @@ export class App {
   // ============================================================== transport
   togglePause(): void {
     if (this.startOpen && !this.running) return; // nothing runs behind the start screen
-    if (this.trip) this.cancelTrip(); // it is about the world on screen
     this.running = !this.running;
     this.stopped = null;
     if (this.running) this.simError = false;
@@ -2035,6 +2131,7 @@ export class App {
 
   /** The user pauses or resumes: also said to screen readers. */
   private playPause(): void {
+    if (!this.startOpen && this.tripFirst()) return;
     this.togglePause();
     if (!this.startOpen) this.speaker.say(this.running ? 'Playing.' : 'Paused.', 'play');
   }
@@ -2046,8 +2143,7 @@ export class App {
   }
 
   stepOnce(): void {
-    if (this.startOpen) return;
-    if (this.trip) this.cancelTrip();
+    if (this.startOpen || this.tripFirst()) return;
     this.stopped = null;
     if (this.running) this.running = false;
     this.simError = false;
@@ -2115,7 +2211,10 @@ export class App {
   }
 
   private showMoment(m: Moment): void {
-    if (m.agentId !== undefined && this.sim.getAgent(m.agentId)) return this.showAgent(m.agentId, true);
+    if (m.agentId !== undefined && this.sim.getAgent(m.agentId)) {
+      this.bareMap();
+      return this.showAgent(m.agentId, true);
+    }
     if (m.agentId !== undefined) this.select(m.agentId); // dead: its story
     if (m.x !== undefined && m.y !== undefined) this.goTo(m.x, m.y);
   }
@@ -2130,8 +2229,8 @@ export class App {
     const label = SPEED_LABELS[this.speedIdx];
     this.el.speedLabel.textContent = label;
     this.el.speedLabel.setAttribute('aria-label', `Speed: ${label}`);
-    for (const b of this.el.speedMenu.children) {
-      const on = Number((b as HTMLElement).dataset.i) === this.speedIdx;
+    for (const b of this.el.speedMenu.querySelectorAll<HTMLElement>('[data-i]')) {
+      const on = Number(b.dataset.i) === this.speedIdx;
       b.classList.toggle('on', on);
       b.setAttribute('aria-checked', String(on));
     }
@@ -2145,6 +2244,7 @@ export class App {
     const show = v ?? !m.classList.contains('show');
     if (show === m.classList.contains('show')) return;
     m.classList.toggle('show', show);
+    this.el.toDaySub.textContent = this.stopDay ? `set: day ${fmtInt(this.stopDay)}` : 'choose it';
     this.el.speedLabel.setAttribute('aria-expanded', String(show));
     if (show && !usingPointer()) m.querySelector<HTMLElement>('.menu-item.on')?.focus();
     else if (!show && m.contains(document.activeElement)) this.el.speedLabel.focus();
@@ -2154,13 +2254,14 @@ export class App {
     this.el.play.replaceChildren(icon(this.running ? 'pause' : 'play', 17));
     this.el.play.setAttribute('aria-label', this.running ? 'Pause' : 'Play');
     this.el.play.classList.toggle('is-paused', !this.running);
-    const s = this.stopped;
-    this.el.stop.style.display = this.running || this.startOpen ? 'none' : '';
+    const way = this.el.backMenu.classList.contains('show') ? null : this.tripWords();
+    const s = way ? { text: way, go: { label: 'Cancel' } } : this.stopped;
+    this.el.stop.style.display = (this.running && !way) || this.startOpen ? 'none' : '';
     this.el.stop.classList.toggle('why', Boolean(s));
     this.el.pausedWhy.textContent = s?.text ?? 'Paused';
     this.el.pausedGo.textContent = s?.go?.label ?? '';
     this.el.pausedGo.style.display = s?.go ? '' : 'none';
-    const itself = s?.at !== undefined; // time stopped by itself: the way on is right there
+    const itself = !way && this.stopped?.at !== undefined; // time stopped by itself: the way on is right there
     this.el.pausedOn.textContent = itself ? 'Go on' : '';
     this.el.pausedOn.style.display = itself ? '' : 'none';
     this.el.stopWays.style.display = s?.go || itself ? '' : 'none';
@@ -2356,6 +2457,16 @@ export class App {
     if (zoomIn && this.camera.zoom < 1.2) this.camera.setZoom(1.6);
   }
 
+  /** Somebody asks to see something on the map: a panel that lies over all of it makes itself small, or closes where it has no smaller size. */
+  private bareMap(): void {
+    this.sheet.setFull(false);
+    const p = this.el.side.getBoundingClientRect();
+    const m = this.stage.getBoundingClientRect();
+    if (!p.height || p.top > m.top + 1 || p.left > m.left + 1 || p.right < m.right - 1 || p.bottom < m.bottom - 1) return;
+    this.showSide(false);
+    this.toMap();
+  }
+
   /** Move the camera to a place somebody asked to see and mark it there for about two seconds. */
   private showPlace(x: number, y: number): void {
     this.flyTo(x, y, true);
@@ -2459,12 +2570,31 @@ export class App {
   showSide(show: boolean): void {
     this.root.classList.toggle('no-side', !show);
     if (!show) this.sheet.setFull(false);
-    if (show && mediaMatches(SHEET_QUERY)) this.mapKey.hide(); // it would cover what the sheet leaves of the map
+    else this.nameSideButton(false);
+    if (show && mediaMatches(SHEET_QUERY)) {
+      this.mapKey.hide(); // it would cover what the sheet leaves of the map
+      if (this.tool.id !== 'inspect') this.setTool('inspect'); // so would its options, and it needs the map: one tap brings it back
+    }
     // a phone or small window always starts with the panel closed: keep the desktop choice
     if (!mediaMatches(COMPACT_QUERY)) store.set('hideSide', show ? '0' : '1');
     this.markSide();
     this.relayout();
   }
+
+  /** The cross or a swipe closed the panel. The first time, its button in the top bar has a word for a while: the way back. */
+  private closeSide(): void {
+    this.showSide(false);
+    if (store.get('sideNamed')) return;
+    store.set('sideNamed', '1');
+    this.nameSideButton(true);
+  }
+
+  private nameSideButton(v: boolean): void {
+    window.clearTimeout(this.sideNameTimer);
+    this.el.sideBtn.classList.toggle('named', v);
+    if (v) this.sideNameTimer = window.setTimeout(() => this.nameSideButton(false), SIDE_NAME_MS);
+  }
+  private sideNameTimer = 0;
 
   /** The button of the side panel says whether the panel is open. */
   private markSide(): void {
@@ -3043,6 +3173,12 @@ export class App {
     if (!this.pinching || this.touches.size > 1) return;
     this.pinching = false;
     this.noFlickUntil = e.timeStamp + 150;
+    const rest = [...this.touches.values()][0];
+    if (e.type === 'pointerup' && f.onMap && rest?.onMap && isTapBeside(f, rest, e.timeStamp)) {
+      // (the browser sends no click for it)
+      this.press.acted = true;
+      this.actTap({ ...p, px: e.clientX, py: e.clientY, t: e.timeStamp, shift: false, tool: this.tool.id, finger: true, mouse: false, second: this.press.second });
+    }
     if (this.followId !== -1) return;
     for (const [id, q] of this.touches) this.drag = { kind: 'pan', id, button: 0, sx: q.x, sy: q.y, lx: q.x, ly: q.y, moved: true, tool: this.tool.id, finger: true, second: false };
     this.updateCursor();
@@ -3063,7 +3199,7 @@ export class App {
     if (onMap) {
       for (const [id, f] of this.touches) if (!f.onMap && long(f)) this.touches.delete(id);
     } else if (!this.pinching && [...this.touches.values()].some(long)) return;
-    this.touches.set(e.pointerId, { ...p, t: e.timeStamp, onMap, side: part.matches('.side') });
+    this.touches.set(e.pointerId, { ...p, sx: p.x, sy: p.y, t: e.timeStamp, onMap, side: part.matches('.side') });
     if (this.touches.size < 2 || [...this.touches.values()].every((f) => f.side)) return;
     // a page zoomed for reading: the browser's own pinch brings it back
     if (this.pageZoomed) return this.dropDrag();
@@ -3172,7 +3308,10 @@ export class App {
       // only a few keys work on the start screen
       if (k === 'Escape') {
         if (this.hasRun) this.closeStart();
-      } else if (k === 'Enter' && !(tag === 'BUTTON') && !ownsActivationKeys(t)) this.begin();
+      } else if (k === 'Enter' && !(tag === 'BUTTON') && !ownsActivationKeys(t)) {
+        if (this.start.own) this.start.own.click();
+        else this.begin();
+      }
       else if (k === 'h' || k === 'H' || k === '?') this.showHelp(true);
       else if (k === '+' || k === '=') this.zoomBy(ZOOM_STEP);
       else if (k === '-' || k === '_') this.zoomBy(1 / ZOOM_STEP);
@@ -3212,7 +3351,7 @@ export class App {
         else this.useTool(e.shiftKey);
         break;
       case 'Escape':
-        if (this.trip) this.cancelTrip();
+        if (this.trip && !this.el.backMenu.classList.contains('show')) this.cancelTrip();
         else this.stepBack();
         break;
       case 'v':
@@ -3547,7 +3686,9 @@ export class App {
     const t = performance.now();
     this.simulate(Math.min(1000, passed)); // (all of a slow frame counts, or the chosen speed is not kept; a page that was hidden does not catch up)
     this.stepMs = performance.now() - t;
-    this.renderer.motion.pose(this.shownSim, this.tickAcc);
+    if (this.startOpen) this.living.frame(this.shownSim, this.start.disasterRate, now, this.reduceMotion || document.hidden);
+    else this.living.end();
+    this.renderer.motion.pose(this.drawnSim, this.living.sim ? this.living.part : this.tickAcc);
     this.updateCamera(now, dt);
     this.updateHover();
     this.updateBrush();
@@ -3704,8 +3845,8 @@ export class App {
         const v = this.view as unknown as Record<string, unknown>;
         for (const t of VIEW_TOGGLES) if (t.key !== 'showMinimap') sv[t.key] = v[t.key];
         sv.showRelations = v.showRelations;
-        sv.steadyLight = v.steadyLight;
-        this.renderer.render(this.shownSim, this.startView, now);
+        sv.steadyLight = true; // its nights pass quickly (preview.ts): they would only flicker
+        this.renderer.render(this.drawnSim, this.startView, now);
       } else this.renderer.render(this.sim, this.view, now);
     } catch (err) {
       if (!this.renderErrLogged) {
@@ -3958,11 +4099,12 @@ export class App {
     if (lost) this.where.update(this.camera, this.sim.worldW, this.sim.worldH);
     // beside an open panel on a small screen there is no room for the card, and the Overview says the same
     const cramped = mediaMatches(COMPACT_QUERY) && !this.root.classList.contains('no-side');
-    this.extinct.update(this.sim, this.tool.id === 'inspect' && !this.startOpen && !cramped);
+    this.extinct.update(this.sim, this.tool.id === 'inspect' && !this.startOpen && !cramped && !this.goals.ended);
     this.stage.classList.toggle('shallow', upright && vh < 246); // no room for four buttons under those at the top (phone.css)
     const strip = upright ? this.bottomStack() : 0;
     this.view.insets!.bottom = strip;
     this.view.insets!.right = this.rightInset();
+    this.placeGoal(upright);
     this.placePills(upright);
     this.placeToasts(upright);
     this.view.covers = this.mapCovers();
@@ -4048,6 +4190,24 @@ export class App {
   }
   private menusKey = '';
 
+  /** The line about a goal stands at the top of the map like the status pills, which come under it, as notices there do; on an upright phone it has its own row under the buttons. */
+  private placeGoal(upright: boolean): void {
+    const el = this.goals.map;
+    const { mapTr: tr } = this.el;
+    const x0 = this.toolsRight() + 8;
+    const x1 = tr.offsetLeft - 8;
+    const vw = this.camera.viewW;
+    const w = el.offsetWidth;
+    const fits = !upright && x1 - x0 >= 270;
+    const st = this.stage.style;
+    st.setProperty('--goal-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, vw / 2)) : vw / 2)}px`);
+    st.setProperty('--goal-y', fits ? '10px' : `${tr.offsetTop + tr.offsetHeight + 6}px`);
+    st.setProperty('--goal-w', `${fits ? x1 - x0 : vw - 16}px`);
+    this.goalFoot = w ? el.offsetTop + el.offsetHeight + 6 : 0;
+    st.setProperty('--goal-foot', `${this.goalFoot}px`);
+  }
+  private goalFoot = 0;
+
   /**
    * The status pills stand at the top in the middle of the map, or as near to it as the tools on the left (with
    * their options) and the buttons on the right allow; where they do not fit between those, one row lower. On an
@@ -4066,12 +4226,12 @@ export class App {
     const x1 = Math.min(tr.offsetLeft, mapKey?.offsetLeft ?? tr.offsetLeft) - 8;
     const right = tr.offsetLeft + tr.offsetWidth;
     const fits = x1 - x0 >= (why ? Math.min(w, 250) : w);
-    const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}`;
+    const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}|${this.goalFoot}`;
     if (key === this.pillsKey) return;
     this.pillsKey = key;
     const st = this.stage.style;
     st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, this.camera.viewW / 2)) : right - Math.min(w, right - x0) / 2)}px`);
-    st.setProperty('--pills-y', fits ? '10px' : `${tr.offsetTop + tr.offsetHeight + 6}px`);
+    st.setProperty('--pills-y', `${Math.max(this.goalFoot, fits ? 10 : tr.offsetTop + tr.offsetHeight + 6)}px`);
     st.setProperty('--pills-w', `${fits && why ? x1 - x0 : Math.max(100, right - x0)}px`);
   }
   private pillsKey = '';

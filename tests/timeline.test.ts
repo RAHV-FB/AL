@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import type { Intervention, ScenarioDef } from '../src/sim/types';
-import { History, Trip } from '../src/ui/history';
+import { History, Trip, undoneWords } from '../src/ui/history';
+import { justBefore, spacedOut } from '../src/ui/timeline';
 
 const folk = { speed: 0.5, size: 0.45, perception: 0.5, metabolism: 0.45, aggression: 0.35, sociability: 0.75, altruism: 0.5, fertility: 0.7, longevity: 0.5, immunity: 0.5, efficiency: 0.6, spread: 0.1 };
 /** A small island: a day of it takes a fraction of a second. */
@@ -214,5 +215,52 @@ describe('a long run', () => {
     expect(route.tick).toBeLessThan(900);
     expect(route.again).toEqual([]);
     expect(r.h.route(1300, r.sim)!.tick).toBe(1300);
+  });
+});
+
+describe('the words of the timeline', () => {
+  it('tells an event of the log as something still to come', () => {
+    const is = (text: string, words: string) => expect(justBefore(text)).toBe(`just before ${words}`);
+    is('You started a plague in the south: 122 infected.', 'you started a plague in the south: 122 infected');
+    is('The Dil-kin split from the Meadowkin: 33 members follow Huxpoux.', 'the Dil-kin split from the Meadowkin: 33 members follow Huxpoux');
+    is('War: the Boatmurdered and the Crimson Raiders are now at war, after Broukthei killed Vunbrian.', 'the war between the Boatmurdered and the Crimson Raiders, after Broukthei killed Vunbrian');
+    is('Broukthei of the Boatmurdered was killed by you.', 'Broukthei of the Boatmurdered was killed by you');
+    is('Added 5 creatures, founding the Teisani.', 'you added 5 creatures, founding the Teisani');
+    is('Meteor strike in the north: 5 killed, 3 injured.', 'the meteor strike in the north: 5 killed, 3 injured');
+    is('Epidemic spreading: 30 infected.', 'the epidemic spread: 30 infected');
+    is('Settings changed: food growth 1.2.', 'the settings changed: food growth 1.2');
+    is('Day 5: plants bloom across the center of the island.', 'plants bloom across the center of the island');
+    is('A drought begins in the west. Plant regrowth is down 60%.', 'a drought begins in the west');
+  });
+
+  it('writes only labels that do not touch: days before hours, and the ends before what lies between', () => {
+    // "07:10" at the start stands to the right of its place and would run into "12:00"
+    const at = (left: number, width: number, rank: number) => ({ left, right: left + width, rank });
+    expect(spacedOut([at(0, 34, 2), at(35, 34, 3), at(140, 40, 1), at(250, 34, 3), at(560, 40, 0)], 10)).toEqual([true, false, true, true, true]);
+    expect(spacedOut([at(0, 34, 2), at(30, 40, 1), at(75, 34, 3)], 10)).toEqual([false, true, false]);
+    expect(spacedOut([], 10)).toEqual([]);
+  });
+
+  it('says who is alive again after Undo, whether time stood still or ran, and else what was taken back', () => {
+    for (const now of [true, false]) {
+      const r = new Run(() => false);
+      r.to(40);
+      const undo = (iv: Intervention, later: number): string => {
+        const from = r.sim.tick;
+        r.act(iv, now);
+        r.to(from + later);
+        const p = r.h.undoPoint!;
+        const left = r.sim;
+        r.sim = r.h.goTo(p, left);
+        return undoneWords(left, r.sim, p.label);
+      };
+      const { name, id } = r.sim.state.agents[2];
+      expect(undo({ kind: 'killAgent', id }, 30)).toBe(`${name} is alive again`);
+      const n = r.sim.population;
+      const { x, y } = r.sim.state.agents[0];
+      const all = undo({ kind: 'remove', x, y, radius: 4000 }, 1);
+      expect(all).toBe(`all ${n} are alive again`);
+      expect(undo(food(9, 100), 5)).toBe('added food');
+    }
   });
 });
