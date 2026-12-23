@@ -1589,10 +1589,11 @@ function weigh(sim: Simulation, a: Agent, t: Thought): Choice {
       let foodWhy = 4;
       if (hunger > 0.2) {
         const stealable = Math.max(0, b.carried) + (odds < decisive ? 0.45 * b.food : 0);
-        // nobody runs after a meal that gets away
-        const lootQ = clamp01(Math.min(stealable, room) / 15) * (bAdult ? 1 : 0.5) * canCatch(a, b, (1 - candProx[k]) * P.r);
+        let lootQ = clamp01(Math.min(stealable, room) / 15) * (bAdult ? 1 : 0.5);
         let patchQ = 0;
         if (scarcity > 0.05 && (b.action === 'eat' || b.action === 'forage')) patchQ = clamp01(foodAt(sim, b.x, b.y) / 6) * scarcity;
+        // nobody runs after a meal that gets away (asked only where the answer counts)
+        if (lootQ > 0 && lootQ >= patchQ) lootQ *= canCatch(a, b, (1 - candProx[k]) * P.r);
         food = foodDrive * Math.max(lootQ, patchQ) * relF;
         if (patchQ > lootQ) foodWhy = 6;
       }
