@@ -4432,6 +4432,32 @@ try {
       assert((await eventsShown()).length === all && (await page.locator('.ev-search').inputValue()) === '', 'not emptied');
       return `"${word}": ${st.length} of ${all}`;
     });
+    await check('the search offers creatures and tribes above the events, dead ones too, and opens them by keyboard', async () => {
+      const [dead, tribe] = await ev(() => {
+        const s = window.app.sim.state;
+        const l = s.lineage.find((x) => x.deathTick !== -1 && !s.lineage.some((y) => y !== x && y.name === x.name));
+        const t = s.tribes.find((x) => x.extinctTick === -1);
+        return [l && { id: l.id, name: l.name }, { id: t.id, name: t.name }];
+      });
+      const first = () => ev(() => document.querySelector('.ev-names .find-item')?.textContent);
+      await page.locator('.ev-search').fill(tribe.name);
+      const t = await first();
+      assert(t.startsWith(`${tribe.name}, a tribe of `), `for "${tribe.name}": "${t}"`);
+      if (!dead) {
+        await page.locator('.ev-search').press('Escape');
+        return `${t}; nobody has died`;
+      }
+      await page.locator('.ev-search').fill(dead.name);
+      const d = await first();
+      assert(d.startsWith(`${dead.name}, died `), `for "${dead.name}": "${d}"`);
+      await page.locator('.ev-names .find-item').first().press('Enter');
+      const st = await ev(() => ({ sel: window.app.view.selectedId, tab: window.app.tab }));
+      assert(st.sel === dead.id && st.tab === 'inspector', JSON.stringify(st));
+      await setTab('Events');
+      await page.locator('.ev-search').press('Escape');
+      assert(!(await page.locator('.ev-names').isVisible()), 'names are offered although nothing is searched for');
+      return `${t}; ${d}`;
+    });
     await check('the filter works by keyboard, as one stop', async () => {
       await page.locator('.ev-search').focus();
       await page.keyboard.press('Tab');
