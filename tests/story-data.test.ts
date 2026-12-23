@@ -443,18 +443,23 @@ describe('names, records and the user\'s own part', () => {
     const sim = start('two-civs', 7, { disasterRate: 0, dayLength: 120, maxAgents: 260 });
     sim.run(200);
     const alive = sim.population;
-    const [a, b] = sim.state.tribes.map((t) => ({ kind: 'disaster', disaster: 'meteor', x: t.homeX, y: t.homeY, radius: 260, intensity: 1, duration: 1 }) as const);
+    const [a, b] = sim.state.tribes.map((t) => ({ kind: 'disaster', disaster: 'meteor', x: t.homeX, y: t.homeY, radius: 110, intensity: 1, duration: 1 }) as const);
     sim.enqueue(a);
     sim.enqueue(b);
     sim.run(20);
     const dead = (sim.state.disasters.filter((d) => d.kind === 'meteor').map((d) => d.killed ?? 0));
     expect(dead.every((n) => n > 5)).toBe(true);
+    expect(sim.population).toBeGreaterThan(5);
     expect(headlineNow(sim)).toBe(`I dropped two meteors: ${dead[0] + dead[1]} killed.`);
     sim.run(130);
     const before = buildStory(sim).you.flatMap((t) => /There were (\d+) creatures just before/.exec(t)?.[1] ?? []).map(Number);
     expect(before).toHaveLength(2);
     expect(Math.abs(before[0] - alive)).toBeLessThan(6);
     expect(before[0] - before[1]).toBe(dead[0]);
+    sim.enqueue({ kind: 'disaster', disaster: 'meteor', x: 800, y: 500, radius: 5000, intensity: 1, duration: 1 });
+    sim.run(3);
+    expect(sim.population).toBe(0);
+    expect(headlineNow(sim)).toMatch(/^I dropped a meteor: \d+ killed\. Nobody is left\.$/);
   });
 
   it('the title follows the biggest thing: tribes gone in a day, and a world is full only when it is', () => {
