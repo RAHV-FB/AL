@@ -26,7 +26,7 @@ import { OVERLAYS, VIEW_TOGGLES, applyConnections, brushText, buildLayersMenu, b
 import { buildSettings, type SettingsDrawer } from './settings';
 import { buildStartScreen, defaultDisasterRateOf, defaultSeedOf, parseSeed, SEED_RULE, type StartScreen } from './start';
 import { askConfirm, confirmOpen } from './confirm';
-import { DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
+import { DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, scrollByKey, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
 import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, inSentence, type RestorePoint } from './history';
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
@@ -2567,7 +2567,7 @@ export class App {
       return;
     }
     // arrow keys in a widget that uses them (radio chips, lists, tabs, sliders) must not move the map
-    if ((e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') && ownsArrowKeys(t)) return;
+    if (/^(Arrow|Page|Home$|End$)/.test(e.key) && ownsArrowKeys(t)) return scrollByKey(e);
     const tag = t?.tagName ?? '';
     const type = tag === 'INPUT' ? (t as HTMLInputElement).type : '';
     const typing = tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && type !== 'range' && type !== 'checkbox') || Boolean(t?.isContentEditable);
@@ -2605,7 +2605,7 @@ export class App {
       if (e.key === 'Escape' || e.key === 'h' || e.key === 'H' || e.key === '?') {
         this.showHelp(false);
         e.preventDefault();
-      }
+      } else scrollByKey(e);
       return;
     }
     const k = e.key;
