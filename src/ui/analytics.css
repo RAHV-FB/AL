@@ -800,6 +800,7 @@ details[open] > .insp-sec-title::before {
   border-radius: 2px;
 }
 .insp-tribe {
+  min-height: 24px;
   color: var(--_text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1163,6 +1164,7 @@ span.insp-person {
   color: var(--_text);
 }
 .insp-more {
+  min-height: 24px;
   font: inherit;
   color: var(--_accent);
   background: none;
