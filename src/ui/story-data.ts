@@ -8,13 +8,13 @@ import { LIMITS, TERRAIN_INFO } from '../sim/constants';
 import { findScenario } from '../sim/presets';
 import type { Simulation } from '../sim/simulation';
 import { theTribe } from '../sim/social';
-import { NONE, type AgentId, type Intervention, type InterventionRecord, type LineageRecord, type SimConfig, type Tribe } from '../sim/types';
+import { NONE, type AgentId, type Intervention, type InterventionRecord, type LineageRecord, type SimConfig, type SimEvent, type Tribe } from '../sim/types';
 import { clockOfTick, dayOfTick, tribeSummaries } from './analytics';
 import { fmtInt, plural } from './dom';
 import { describeEvolution } from './evolution';
 import { changesMade, plainLink, type RunLink } from './link';
 import { aliveOf, cap, count, dayLength, deathsBy, deepestFall, DIED, DIED_MANY, firstSentence, flowsOf, lastOnes, listOf, livingDescendants, members, numberIn, populationAt, readWorld, spanText, timesAsMany, tribeEnd, type Point, type Reading } from './story-base';
-import { chooseBeats, disasterBeats, DISASTER_NOUN, tollWeight, worldBeats, type Beat } from './story-events';
+import { chooseBeats, disasterBeats, epidemicBeats, tollWeight, worldBeats, type Beat } from './story-events';
 
 export interface StoryEvent {
   /** Number in the list and on the chart, from 1. */
@@ -73,8 +73,8 @@ export interface WorldStory {
 // ------------------------------------------------------------------ settings in words
 
 const SWITCHES: Partial<Record<keyof SimConfig, string>> = { overgrazing: 'overgrazing', dayNight: 'day and night', seasons: 'the seasons', tribesEnabled: 'tribes', dayLength: 'the length of a day', daysPerSeason: 'the length of a season' };
-const settingName = (k: keyof SimConfig): string => PARAM_SPECS.find((p) => p.key === k)?.label.toLowerCase() ?? SWITCHES[k] ?? k;
-const settingValue = (v: unknown): string => (typeof v === 'number' ? String(Math.round(v * 100) / 100) : v ? 'on' : 'off');
+export const settingName = (k: keyof SimConfig): string => PARAM_SPECS.find((p) => p.key === k)?.label.toLowerCase() ?? SWITCHES[k] ?? k;
+export const settingValue = (v: unknown): string => (typeof v === 'number' ? String(Math.round(v * 100) / 100) : v ? 'on' : 'off');
 
 /** The settings a run began with that are not the experiment's own. */
 function startedWith(sim: Simulation): string | null {
@@ -124,12 +124,19 @@ function yourActs(r: Reading): string[] {
     return k === 1 ? '' : k === 2 ? ' twice' : ` ${count(k)} times`;
   };
 
-  // disasters: the same reading of the log as in "What happened", plus the day after
+  // disasters: the same reading of the log as in "What happened", plus what came after
   const drops = of('disaster');
-  const beats = disasterBeats({ ...r, used: new Set() }).filter((b) => b.you).sort((a, b) => b.weight - a.weight || a.tick - b.tick);
-  for (const b of beats.slice(0, 3)) acts.push({ tick: b.tick, weight: 30 + b.weight, text: `On ${day(b.tick)} ${b.text.charAt(0).toLowerCase()}${b.text.slice(1)}${b.dead || b.kind === 'bloom' ? dayLater(b.tick) : ''}` });
-  const more = drops.length - Math.min(3, beats.length);
-  if (more > 0 && drops.length) acts.push({ tick: drops[drops.length - 1].tick, weight: 9, text: beats.length ? `You started ${count(more)} more ${more === 1 ? 'disaster' : 'disasters'}.` : `You started ${count(more)} ${more === 1 ? 'disaster' : 'disasters'} ${when(drops)}.` });
+  const again = { ...r, used: new Set<SimEvent>() };
+  const beats = [...epidemicBeats(again), ...disasterBeats(again)].filter((b) => b.you).sort((a, b) => b.weight - a.weight || a.tick - b.tick);
+  const shown = beats.slice(0, 3);
+  for (const b of shown) {
+    const before = populationAt(n.series, b.tick);
+    const after = b.end === null ? null : populationAt(n.series, b.end);
+    const then = b.kind === 'meteor' || b.end === null || b.end - b.tick < dl / 4 ? (b.dead || b.kind === 'bloom' ? dayLater(b.tick) : '') : before !== null && after !== null ? ` There were ${plural(before, 'creature')} when it began, and ${fmtInt(after)} when it was over.` : '';
+    acts.push({ tick: b.tick, weight: 30 + b.weight, text: `On ${day(b.tick)} ${b.text.charAt(0).toLowerCase()}${b.text.slice(1)}${b.away ? ` ${b.away}` : ''}${then}` });
+  }
+  const more = drops.length - shown.reduce((a, b) => a + b.times, 0);
+  if (more > 0) acts.push({ tick: drops[drops.length - 1].tick, weight: 9, text: beats.length ? `You started ${count(more)} more ${more === 1 ? 'disaster' : 'disasters'}.` : `You started ${count(more)} ${more === 1 ? 'disaster' : 'disasters'} ${when(drops)}.` });
 
   // creatures removed and killed: the statistics count them exactly, however long ago
   const removed = deathsBy(sim, 'removed');
@@ -190,8 +197,8 @@ function yourActs(r: Reading): string[] {
   if (food.length) {
     const later = food[0].tick + dl <= sim.state.tick ? flowsOf(samples, food[0].tick, food[0].tick + dl) : null;
     const starved = later?.causes.find((c) => c[0] === 'starvation')?.[1] ?? 0;
-    const again = changesMade(food).length > 1;
-    acts.push({ tick: food[0].tick, weight: 20 + Math.min(8, changesMade(food).length), text: `You put out food${often(food)} ${when(food)}.${later ? ` In the day after${again ? ' the first time' : ''}, ${later.births ? plural(later.births, 'creature') : 'no creature'} ${later.births > 1 ? 'were' : 'was'} born and ${starved ? `${fmtInt(starved)} starved` : 'none starved'}.` : ''}` });
+    const twice = changesMade(food).length > 1;
+    acts.push({ tick: food[0].tick, weight: 20 + Math.min(8, changesMade(food).length), text: `You put out food${often(food)} ${when(food)}.${later ? ` In the day after${twice ? ' the first time' : ''}, ${later.births ? plural(later.births, 'creature') : 'no creature'} ${later.births > 1 ? 'were' : 'was'} born and ${starved ? `${fmtInt(starved)} starved` : 'none starved'}.` : ''}` });
   }
   const noFood = of('removeFood');
   if (noFood.length) acts.push({ tick: noFood[0].tick, weight: 18, text: `You destroyed food${often(noFood)} ${when(noFood)}.${dayLater(noFood[0].tick)}` });
@@ -223,15 +230,15 @@ function yourActs(r: Reading): string[] {
   if (settings.length) {
     const say = ([k, c]: (typeof settings)[number]): string =>
       typeof c.to === 'boolean' || (k === 'disasterRate' && c.to === 0) ? `switched ${settingName(k)} ${c.to ? 'on' : 'off'}` : known ? `changed ${settingName(k)} from ${settingValue(c.from)} to ${settingValue(c.to)}` : `set ${settingName(k)} to ${settingValue(c.to)}`;
-    const shown = settings.slice(0, 3);
-    const at = shown[0][1].tick;
+    const few = settings.slice(0, 3);
+    const at = few[0][1].tick;
     const before = populationAt(n.series, at);
-    const rest = settings.length - shown.length;
-    const span = shown[shown.length - 1][1].tick;
+    const rest = settings.length - few.length;
+    const span = few[few.length - 1][1].tick;
     acts.push({
       tick: at,
       weight: 26,
-      text: `${cap(when([{ tick: at }, { tick: span }]))} you ${listOf([...shown.map(say), ...(rest ? [`changed ${count(rest)} more ${rest === 1 ? 'setting' : 'settings'}`] : [])])}.${before !== null && sim.state.tick - at > dl / 2 ? ` Since then the population has gone from ${fmtInt(before)} to ${fmtInt(n.now)}.` : ''}`,
+      text: `${cap(when([{ tick: at }, { tick: span }]))} you ${listOf([...few.map(say), ...(rest ? [`changed ${count(rest)} more ${rest === 1 ? 'setting' : 'settings'}`] : [])])}.${before !== null && sim.state.tick - at > dl / 2 ? ` Since then the population has gone from ${fmtInt(before)} to ${fmtInt(n.now)}.` : ''}`,
     });
   }
 
@@ -301,22 +308,31 @@ function rememberedPeople(r: Reading): StoryPerson[] {
     if (best && family0 >= Math.max(3, 0.05 * n.now)) add(best, 'The most descendants', `${fmtInt(family0)} of the ${fmtInt(n.now)} creatures alive today come from ${best.name}${best.birthTick <= 0 ? ', who was there at the start' : ''}.`);
   }
 
-  // kills are exact for the living; for the dead only the milestones that reached the log are known
-  let fierce: { rec: LineageRecord; kills: number; alive: boolean } | null = null;
-  let kind: { rec: LineageRecord; shared: number } | null = null;
-  for (const a of sim.state.agents) {
-    const rec = a.alive ? family.byId.get(a.id) : undefined;
-    if (!rec) continue;
-    if (a.stats.kills > (fierce?.kills ?? 1)) fierce = { rec, kills: a.stats.kills, alive: true };
-    if (a.stats.shared > (kind?.shared ?? 9.5)) kind = { rec, shared: a.stats.shared };
+  // kills and gifts: exact for the living and for the dead whose stories are kept; older deaths only left milestones in the log
+  type Best = { rec: LineageRecord; value: number; alive: boolean; atLeast?: boolean };
+  let fierce: Best | null = null;
+  let kind: Best | null = null;
+  let all = true;
+  for (const rec of lin) {
+    const a = rec.deathTick === -1 ? sim.getAgent(rec.id) : undefined;
+    const stats = a?.stats ?? rec.story?.stats;
+    if (!stats) {
+      all = false;
+      continue;
+    }
+    if (stats.kills > (fierce?.value ?? 1)) fierce = { rec, value: stats.kills, alive: !!a };
+    if (stats.shared > (kind?.value ?? 9.5)) kind = { rec, value: stats.shared, alive: !!a };
   }
-  for (const e of r.events) {
-    const k = numberIn(/has now killed (\d+) others/i.exec(e.message)?.[1]);
-    const rec = e.agentId === undefined || sim.getAgent(e.agentId) ? undefined : family.byId.get(e.agentId);
-    if (rec && k > (fierce?.kills ?? 1)) fierce = { rec, kills: k, alive: false };
+  if (!all) {
+    for (const e of r.events) {
+      const k = numberIn(/has now killed (\d+) others/i.exec(e.message)?.[1]);
+      const rec = e.agentId === undefined ? undefined : family.byId.get(e.agentId);
+      if (rec && rec.deathTick !== -1 && !rec.story && k > (fierce?.value ?? 1)) fierce = { rec, value: k, alive: false, atLeast: true };
+    }
   }
-  if (fierce) add(fierce.rec, fierce.alive ? 'The fiercest alive' : 'The fiercest', `${fierce.alive ? 'Has killed' : 'Killed at least'} ${count(fierce.kills)} others in fights.`);
-  if (kind) add(kind.rec, 'The most generous alive', `Has given ${fmtInt(kind.shared)} food to others.`);
+  const known = all && family.complete ? '' : ' on record';
+  if (fierce) add(fierce.rec, `The fiercest${known}`, `${fierce.alive ? 'Has killed' : `Killed${fierce.atLeast ? ' at least' : ''}`} ${count(fierce.value)} others in fights.`);
+  if (kind) add(kind.rec, `The most generous${known}`, `${kind.alive ? 'Has given' : 'Gave'} ${fmtInt(kind.value)} food to others.`);
   return out;
 }
 

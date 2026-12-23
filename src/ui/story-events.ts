@@ -4,7 +4,8 @@
 //    it ended on day 13"). An entry of a shape this file does not know keeps its own words, weighed by its
 //    severity and by the lives it names, so new kinds of log entries find their way in by themselves.
 //  - Nothing is guessed: what the state does not record is left out.
-import { NONE, type AgentId, type DeathCause, type DisasterKind, type SimEvent, type StatsSample, type Tribe } from '../sim/types';
+import { placeName } from '../sim/logtext';
+import { NONE, type AgentId, type DeathCause, type Disaster, type DisasterKind, type SimEvent, type StatsSample, type Tribe } from '../sim/types';
 import type { Simulation } from '../sim/simulation';
 import { theTribe } from '../sim/social';
 import { dayOfTick } from './analytics';
@@ -313,112 +314,178 @@ function warBeats(r: Reading): Beat[] {
 
 // ------------------------------------------------------------------ disasters and disease
 
-const KIND_WORDS: [RegExp, DisasterKind][] = [
-  [/meteor/i, 'meteor'],
-  [/plague|contagious/i, 'plague'],
-  [/drought|rain fails|dry season/i, 'drought'],
-  [/blight/i, 'blight'],
-  [/cold snap|frost/i, 'coldsnap'],
-  [/abundance|bloom|harvest|rain returns/i, 'bloom'],
+/** The names the log gives them. */
+const KIND_NAMES: [RegExp, DisasterKind][] = [
+  [/\bmeteor\b/i, 'meteor'],
+  [/\b(?:plague|epidemic|pandemic)s?\b/i, 'plague'],
+  [/\bdrought\b/i, 'drought'],
+  [/\bblight\b/i, 'blight'],
+  [/\bcold snap\b/i, 'coldsnap'],
+  [/\babundance\b/i, 'bloom'],
 ];
-export const disasterKindOf = (t: string): DisasterKind | null => KIND_WORDS.find(([re]) => re.test(t))?.[1] ?? null;
+/** Looser words, for the notes of an experiment and for older worlds. */
+const KIND_HINTS: [RegExp, DisasterKind][] = [
+  [/contagious|sickness/i, 'plague'],
+  [/rain fails|dry season/i, 'drought'],
+  [/frost/i, 'coldsnap'],
+  [/bloom|harvest|rain returns/i, 'bloom'],
+];
+/** Which kind of disaster a log entry is about: the one it names first (an ending may go on to mention others). */
+export function disasterKindOf(t: string): DisasterKind | null {
+  const label = /(?:^|[.!?] )(\w+(?: \w+)?): /.exec(t)?.[1] ?? '';
+  const named = KIND_NAMES.find(([re]) => re.test(label));
+  if (named) return named[1];
+  const found = KIND_NAMES.map(([re, kind]) => ({ kind, at: t.search(re) })).filter((x) => x.at >= 0);
+  if (found.length) return found.reduce((p, q) => (q.at < p.at ? q : p)).kind;
+  return KIND_HINTS.find(([re]) => re.test(t))?.[1] ?? null;
+}
 export const DISASTER_NOUN: Record<DisasterKind, string> = { drought: 'drought', blight: 'blight', bloom: 'time of plenty', plague: 'plague', meteor: 'meteor', coldsnap: 'cold snap' };
 
-/** Where a point is, in plain words: "the north-west", "the center of the island". */
+/** Where a point is, in plain words: "the north-west", "the center of the map". */
 export function placeOf(sim: Simulation, x: number, y: number): string {
-  const fx = x / Math.max(1, sim.worldW);
-  const fy = y / Math.max(1, sim.worldH);
-  const ns = fy < 1 / 3 ? 'north' : fy > 2 / 3 ? 'south' : '';
-  const ew = fx < 1 / 3 ? 'west' : fx > 2 / 3 ? 'east' : '';
-  return ns && ew ? `the ${ns}-${ew}` : ns || ew ? `the ${ns || ew}` : 'the center of the island';
+  const name = placeName(sim, x, y);
+  return name === 'center' ? 'the center of the map' : `the ${name}`;
 }
 
-export type DisasterBeat = Beat & Required<Pick<Beat, 'kind' | 'dead' | 'you'>>;
+/** A disaster or an epidemic. `times`: how many disasters of the log it stands for. `end`: when it was over (null: not yet, or not known). */
+export type DisasterBeat = Beat & Required<Pick<Beat, 'kind' | 'dead' | 'you'>> & { times: number; end: number | null; away?: string };
 
 const OVER = /\b(?:is|are) over\b|no longer contagious|\bended\b/i;
+const WHOLE = /whole|everywhere|across the island/i;
 
-/** Disasters: the log's start entry joined with its end entry (both carry the same place). */
+/** The disaster a log entry tells of the start of, while the world still lists it. */
+const listed = (sim: Simulation, e: SimEvent): Disaster | undefined => sim.state.disasters.find((d) => d.startTick === e.tick && d.x === e.x && d.y === e.y);
+const byUser = (sim: Simulation, e: SimEvent, kind: DisasterKind): boolean =>
+  listed(sim, e)?.origin === 'user' || /^You\b/.test(e.message) || sim.state.interventionLog.some((i) => i.tick === e.tick && i.intervention.kind === 'disaster' && i.intervention.disaster === kind);
+
+/** Who starved in a disaster's area while it lasted: its own toll (null: not known), and those who are counted with another disaster there. */
+interface Starved {
+  own: number | null;
+  beside: number;
+  others: string;
+}
+function starvedIn(d: Disaster | undefined, end: string | undefined): Starved {
+  if (d && Number.isFinite(d.deaths)) {
+    const k = d.shared?.kind;
+    return { own: d.deaths ?? 0, beside: d.shared?.n ?? 0, others: k ? `the ${k === d.kind ? 'other ' : ''}${DISASTER_NOUN[k]}` : 'other disasters' };
+  }
+  if (!end) return { own: null, beside: 0, others: '' };
+  const beside = /besides (\d[\d,]*) counted with (.+?)\./i.exec(end);
+  const only = /The (?:one|(\d[\d,]*)) creatures? that starved\b.*? counted with (.+?)\./i.exec(end);
+  if (only) return { own: 0, beside: only[1] ? numberIn(only[1]) : 1, others: only[2] };
+  return { own: deadIn(end) ?? (/everyone got through it/i.test(end) ? 0 : null), beside: beside ? numberIn(beside[1]) : 0, others: beside?.[2] ?? '' };
+}
+
+/** Disasters other than plagues: the log's start entry joined with its end entry (both carry the same place). */
 export function disasterBeats(r: Reading): DisasterBeat[] {
   const { sim, n, events, used } = r;
   const out: DisasterBeat[] = [];
   const list = events.filter((e) => (e.category === 'disaster' || e.category === 'disease') && e.x !== undefined && e.y !== undefined);
   for (const e of list) {
     if (used.has(e) || OVER.test(e.message)) continue;
-    const kind = disasterKindOf(e.message);
-    if (!kind) continue;
+    const d = listed(sim, e);
+    const kind = d?.kind ?? disasterKindOf(e.message);
+    if (!kind || kind === 'plague') continue;
     const { x, y } = e as { x: number; y: number };
     const end = list.find((o) => o.tick > e.tick && o.x === x && o.y === y && OVER.test(o.message) && disasterKindOf(o.message) === kind && !used.has(o));
     used.add(e);
     if (end) used.add(end);
-    const active = sim.state.disasters.find((d) => d.active && d.x === x && d.y === y && d.kind === kind);
-    const you = /^You\b/.test(e.message) || sim.state.interventionLog.some((i) => i.tick === e.tick && i.intervention.kind === 'disaster' && i.intervention.disaster === kind);
-    const whole = /whole|everywhere|across the island/i.test(e.message);
-    const place = whole ? 'the whole island' : placeOf(sim, x, y);
+    const active = d?.active === true && !end;
+    const you = byUser(sim, e, kind);
+    const whole = d ? d.radius <= 0 : WHOLE.test(e.message);
+    const place = whole ? 'the whole world' : placeOf(sim, x, y);
     const there = whole ? '' : ' there';
     const strength = /\bsevere\b/i.test(e.message) ? 'severe ' : /\bmild\b/i.test(e.message) ? 'mild ' : '';
     const pop = populationAt(n.series, e.tick - 1) ?? populationAt(n.series, e.tick);
-    let dead = kind === 'meteor' ? deadIn(e.message) : end ? deadIn(end.message) : active ? (active.deaths ?? 0) : null;
-    if (kind === 'bloom') dead = null;
+    const toll = starvedIn(d, end?.message);
+    const dead = kind === 'bloom' ? null : kind === 'meteor' ? (d?.killed ?? deadIn(e.message)) : (toll.own ?? (active ? 0 : null));
     const noun = DISASTER_NOUN[kind];
     let text: string;
     if (kind === 'meteor') {
-      const hurt = numberIn(/(\d[\d,]*) injured/i.exec(e.message)?.[1]);
+      const hurt = d?.injured ?? numberIn(/(\d[\d,]*) injured/i.exec(e.message)?.[1]);
       const cost = dead === null ? '' : dead > 0 ? ` It killed ${plural(dead, 'creature')}${hurt > 0 ? ` and injured ${fmtInt(hurt)}` : ''}.` : hurt > 0 ? ` It killed nobody, but it injured ${fmtInt(hurt)}.` : ' It hurt nobody.';
-      text = `${you ? 'You dropped a meteor on' : 'A meteor struck'} ${place}.${cost}`;
+      text = `${you ? 'You dropped a meteor in' : 'A meteor struck'} ${place}.${cost}`;
     } else {
-      const lost = kind === 'plague' ? 'died of disease' : 'starved';
       const until = end ? `it ended on day ${dayOfTick(sim, end.tick)}` : '';
       if (kind === 'bloom') text = you ? `You made food grow in plenty in ${place}.` : `Food grew in plenty in ${place}.`;
-      else if (kind === 'plague') text = `${you ? 'You started a plague' : 'A plague broke out'} in ${place}.`;
       else text = you ? `You started a ${strength}${noun} in ${place}.` : `A ${strength}${noun} came over ${place}.`;
-      if (dead) text += until ? ` ${plural(dead, 'creature')} ${lost}${there} before ${until}.` : ` It is not over yet, and ${plural(dead, 'creature')} ${dead === 1 ? 'has' : 'have'} ${lost}${there} so far.`;
-      else if (until && kind !== 'bloom') text += dead === 0 ? ` ${cap(until)}, and nobody${there} ${lost}.` : ` ${cap(until)}.`;
+      const beside = toll.beside ? `, besides ${fmtInt(toll.beside)} counted with ${toll.others}` : '';
+      if (dead) text += until ? ` ${plural(dead, 'creature')} starved${there} before ${until}${beside}.` : active ? ` It is not over yet, and ${plural(dead, 'creature')} ${dead === 1 ? 'has' : 'have'} starved${there} so far.` : ` ${plural(dead, 'creature')} starved${there}${beside}.`;
+      else if (toll.beside) text += ` It came on top of ${toll.others}${until ? ` and ${until.slice(3)}` : ''}.`;
+      else if (until && kind !== 'bloom') text += dead === 0 ? ` ${cap(until)}, and nobody${there} starved.` : ` ${cap(until)}.`;
       else if (active) text += ' It is not over yet.';
     }
-    const weight = dead ? (e.severity === 'major' ? 20 : 14) + tollWeight(dead, pop) : kind === 'bloom' ? 9 : you ? 12 : whole ? 14 : 8;
-    out.push({ tick: e.tick, group: 'disaster', weight, text, kind, dead, you });
+    const weight = dead || toll.beside ? (e.severity === 'major' ? 20 : 14) + tollWeight(dead, pop) + 0.6 * tollWeight(toll.beside, pop) : kind === 'bloom' ? 9 : you ? 12 : whole ? 14 : 8;
+    const away = /(?:^|, and |\. )((?:all \d[\d,]*|\d[\d,]* of the \d[\d,]*) creatures there moved away)/i.exec(end?.message ?? '')?.[1];
+    out.push({ tick: e.tick, group: 'disaster', weight, text, kind, dead, you, times: 1, end: end?.tick ?? null, ...(away ? { away: `${cap(away)}.` } : {}) });
   }
   // an end whose beginning the log no longer holds
-  for (const e of list) if (OVER.test(e.message) && !used.has(e) && !deadIn(e.message)) used.add(e);
+  for (const e of list) if (e.category === 'disaster' && OVER.test(e.message) && !used.has(e) && !deadIn(e.message)) used.add(e);
   return out;
 }
 
-/** Epidemics: how it began, how many were ill at once, how many died. Takes the outbreak it grew from out of `disasters`. */
-function epidemicBeats(r: Reading, disasters: DisasterBeat[]): Beat[] {
-  const { sim, n, events, used } = r;
-  const out: Beat[] = [];
-  const spreading = events.filter((e) => e.category === 'disease' && /^(Epidemic|Pandemic)\b/i.test(e.message) && /\d infected/i.test(e.message));
-  const over = events.filter((e) => e.category === 'disease' && /^The (epidemic|pandemic) is over\b/i.test(e.message));
-  const tell = (tick: number, dead: number, ill: number, end: number | null) => {
-    for (const e of spreading) if (e.tick >= tick && e.tick <= (end ?? Infinity)) used.add(e);
-    const from = [...disasters].reverse().find((b) => b.kind === 'plague' && b.tick <= tick && tick - b.tick < 1.5 * dayLength(sim));
-    if (from) disasters.splice(disasters.indexOf(from), 1);
-    const at = from?.tick ?? tick;
-    const pop = populationAt(n.series, at);
-    const close = end === null ? `, and it is not over yet: ${dead ? `${fmtInt(dead)} have died so far` : 'nobody has died so far'}.` : dead ? `. ${fmtInt(dead)} died before it was over on day ${dayOfTick(sim, end)}.` : ', but nobody died of it.';
-    out.push({
-      tick: at,
-      group: 'disease',
-      weight: 22 + tollWeight(dead, pop) + Math.min(14, (40 * ill) / Math.max(1, pop ?? ill)),
-      text: `${from ? firstSentence(from.text) : 'A disease spread.'} At its worst ${plural(ill, 'creature')} ${ill === 1 ? 'was' : 'were'} ill at once${close}`,
-      kind: 'plague',
-      dead,
-      you: from?.you ?? false,
-    });
-  };
-  let after = -1;
-  for (const e of over) {
-    const ill = numberIn(/peak (\d[\d,]*)/i.exec(e.message)?.[1]);
-    const dead = deadIn(e.message);
-    if (!Number.isFinite(ill) || dead === null) continue;
-    const start = spreading.find((s) => s.tick > after && s.tick <= e.tick);
-    after = e.tick;
-    used.add(e);
-    tell(start?.tick ?? e.tick, dead, ill, e.tick);
+/** What the end entry of a plague says: how many fell ill, how many of them died, and how many were ill at the worst moment. */
+function casesIn(t: string): { cases: number | null; dead: number; worst: number } | null {
+  if (/\bno one caught it\b/i.test(t)) return { cases: 0, dead: 0, worst: 0 };
+  if (/\bone creature caught it\b/i.test(t)) return { cases: 1, dead: /\bdied of it\b/i.test(t) ? 1 : 0, worst: 1 };
+  const cases = numberIn(/\bThere were (\d[\d,]*) cases\b/i.exec(t)?.[1]);
+  if (Number.isFinite(cases)) {
+    const dead = /\ball died\b/i.test(t) ? cases : numberIn(/(\d[\d,]*) died\b/i.exec(t)?.[1]) || 0;
+    return { cases, dead, worst: numberIn(/\bworst moment (\d[\d,]*)/i.exec(t)?.[1]) || cases };
   }
-  const open = spreading.find((s) => s.tick > after);
-  const st = sim.state.epidemic;
-  if (st?.active && open) tell(open.tick, st.deaths, st.peak, null);
+  const worst = numberIn(/\bpeak (\d[\d,]*)/i.exec(t)?.[1]);
+  const dead = deadIn(t);
+  return Number.isFinite(worst) && dead !== null ? { cases: null, dead, worst } : null;
+}
+
+/** Plagues and epidemics, each from the first outbreak to the day nobody was ill any more. */
+export function epidemicBeats(r: Reading): DisasterBeat[] {
+  const { sim, n, events, used } = r;
+  const out: DisasterBeat[] = [];
+  const about = events.filter((e) => e.category === 'disease' && !used.has(e) && (e.agentId === undefined || e.agentId === NONE) && disasterKindOf(e.message) === 'plague');
+  const spreads = (e: SimEvent) => /^(?:Epidemic|Pandemic)\b/i.test(e.message);
+  const isEnd = (e: SimEvent) => /\b(?:is|are) over\b/i.test(e.message);
+  const tell = (list: SimEvent[], end: SimEvent | null, toll: { cases: number | null; dead: number; worst: number }) => {
+    for (const e of list) used.add(e);
+    if (end) used.add(end);
+    const starts = list.filter((e) => !spreads(e) && !OVER.test(e.message) && !/infects no one/i.test(e.message) && e.x !== undefined && e.y !== undefined);
+    const mine = starts.filter((e) => byUser(sim, e, 'plague'));
+    const you = starts.length > 0 && mine.length === starts.length;
+    const tick = starts[0]?.tick ?? list[0]?.tick ?? end!.tick;
+    const place = (e: SimEvent): string => (WHOLE.test(e.message) || listed(sim, e)?.radius === 0 ? 'the whole world' : placeOf(sim, e.x!, e.y!));
+    const places = [...new Set(starts.map(place))];
+    const from = /that broke out in the ([a-z-]+)/i.exec(end?.message ?? '')?.[1];
+    const where = places.length && places.length <= 3 ? ` in ${listOf(places)}` : '';
+    const head = starts.length > 1 ? (you ? `You started ${count(starts.length)} plagues${where}.` : `${cap(count(starts.length))} plagues broke out${where}.`) : starts.length ? (you ? `You started a plague${where}.` : `A plague broke out${where}.`) : from ? `A plague broke out in the ${from}${from === 'center' ? ' of the map' : ''}.` : 'A disease spread.';
+    const { cases, dead, worst } = toll;
+    const until = end ? `it was over on day ${dayOfTick(sim, end.tick)}` : '';
+    const pop = populationAt(n.series, tick);
+    let cost: string;
+    if (cases === 0) cost = ' Nobody caught it.';
+    else if (cases === null) {
+      cost = ` At its worst ${plural(worst, 'creature')} ${worst === 1 ? 'was' : 'were'} ill at once${!end ? `, and it is not over yet: ${dead ? `${fmtInt(dead)} have died so far` : 'nobody has died so far'}.` : dead ? `. ${fmtInt(dead)} died before ${until}.` : ', but nobody died of it.'}`;
+    } else if (!end) cost = ` It is not over yet: so far ${plural(cases, 'creature')} ${cases === 1 ? 'has' : 'have'} fallen ill, and ${dead ? `${fmtInt(dead)} ${dead === 1 ? 'has' : 'have'} died of it` : 'nobody has died of it'}.`;
+    else if (cases === 1) cost = ` One creature fell ill${dead ? ' and died of it' : ', and it did not die of it'}.`;
+    else cost = ` ${plural(cases, 'creature')} fell ill${worst > 1 && worst < cases ? `, up to ${fmtInt(worst)} at the same time` : ''}, ${dead === cases ? `and all of them died` : dead ? `and ${fmtInt(dead)} died of it before ${until}` : 'but nobody died of it'}.`;
+    out.push({ tick, group: 'disease', weight: (worst > 20 || dead ? 22 : you ? 12 : 8) + tollWeight(dead, pop) + Math.min(14, (40 * worst) / Math.max(1, pop ?? worst)), text: `${head}${cost}`, kind: 'plague', dead, you, times: starts.length, end: end?.tick ?? null });
+  };
+  let open: SimEvent[] = [];
+  for (const e of about) {
+    if (!isEnd(e)) {
+      open.push(e);
+      continue;
+    }
+    const toll = casesIn(e.message);
+    if (toll) tell(open, e, toll);
+    open = [];
+  }
+  if (open.length) {
+    // the last one goes on, or its outbreak infected nobody
+    const st = sim.state.epidemic;
+    const caught = open.filter((e) => !/infects no one/i.test(e.message));
+    if (caught.length && st && (st.active || st.outbreak || st.peak > 0)) tell(open, null, { cases: st.cases ?? null, dead: st.deaths, worst: st.peak });
+    else if (!caught.length) for (const e of open) used.add(e);
+  }
   return out;
 }
 
@@ -563,9 +630,7 @@ export function worldBeats(sim: Simulation, r: Reading = readWorld(sim)): Beat[]
   const population = populationBeats(r);
   const tribes = tribeBeats(r);
   const wars = warBeats(r);
-  const disasters = disasterBeats(r);
-  const epidemics = epidemicBeats(r, disasters);
-  return [...start, ...population, ...tribes, ...wars, ...epidemics, ...disasters, ...userBeats(r), ...otherBeats(r)];
+  return [...start, ...population, ...tribes, ...wars, ...epidemicBeats(r), ...disasterBeats(r), ...userBeats(r), ...otherBeats(r)];
 }
 
 /** Used by the life pages: the name a creature had, or a neutral word. */

@@ -46,7 +46,7 @@ const american = (s: string): string =>
 export function cleanLog(message: string): string {
   const t = american(plainText(message))
     .replace(/^Day \d[\d,]*:\s*/, '')
-    .replace(/\s*\((?:radius|virulence|seed)\b[^)]*\)/g, '')
+    .replace(/\s*\((?:radius|virulence|seed|\d+ tiles? wide)\b[^)]*\)/g, '')
     .replace(/\s+/g, ' ')
     .trim();
   if (!t) return '';
@@ -285,6 +285,6 @@ export const members = (n: number): string => (n === 1 ? 'one member' : plural(n
 export function aliveOf(n: number, alive: number): string {
   if (n < 1) return '';
   if (alive === n) return n === 1 ? ', alive today' : n === 2 ? ', both alive today' : ', all of them alive today';
-  if (alive === 0) return n === 1 ? ', not alive any more' : ', none of them alive today';
+  if (alive === 0) return n === 1 ? ', no longer alive' : ', none of them alive today';
   return `, ${count(alive)} of them alive today`;
 }

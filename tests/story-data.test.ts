@@ -3,7 +3,7 @@ import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { DEATH_CAUSES, type SimConfig, type SimEvent } from '../src/sim/types';
 import { buildStory, linkNote, storyText, type WorldStory } from '../src/ui/story-data';
-import { chooseBeats, EVENTS_MAX, worldBeats, type Beat } from '../src/ui/story-events';
+import { chooseBeats, disasterBeats, epidemicBeats, EVENTS_MAX, worldBeats, type Beat } from '../src/ui/story-events';
 import { deepestFall, listOf, readWorld } from '../src/ui/story-base';
 
 const worlds = new Map<string, Simulation>();
@@ -168,7 +168,7 @@ describe('the story of a world', () => {
     expect(you).toMatch(new RegExp(`you killed ${killed.name}, who was `));
     const meteor = sim.state.events.find((e) => /^You dropped a meteor/.test(e.message))!;
     const dead = Number(/(\d+) killed/.exec(meteor.message)![1]);
-    expect(you).toMatch(dead ? new RegExp(`you dropped a meteor on the [a-z -]+\\. It killed ${dead} creature`) : /It killed nobody|It hurt nobody/);
+    expect(you).toMatch(dead ? new RegExp(`you dropped a meteor in the [a-z -]+\\. It killed ${dead} creature`) : /It killed nobody|It hurt nobody/);
     expect(you).toMatch(/They founded the Boatmurdered, who (?:have (?:\d+ members|one member) today|were gone by day \d+)\./);
     // a setting that was dragged is one change, from its value at the start to the last one
     if (/plant regrowth/.test(you)) expect(you).toMatch(/changed plant regrowth from 1 to 0\.5\./);
@@ -220,6 +220,57 @@ describe('the story of a world', () => {
     events.unshift(...kept);
     expect(s.eventsNote).toMatch(/^The world remembers its latest 400 events, back to day \d+\./);
     expect(buildStory(sim).eventsNote).toBeNull();
+  });
+});
+
+describe('disasters and plagues, from what the log says of them', () => {
+  /** What is told of a world whose log holds these entries besides its own. */
+  const told = (list: [number, SimEvent['category'], string][], over: Partial<Simulation['state']> = {}): string[] => {
+    const sim = short('predators');
+    const { events } = sim.state;
+    const n = events.length;
+    const old = Object.fromEntries(Object.keys(over).map((k) => [k, sim.state[k as keyof typeof over]]));
+    Object.assign(sim.state, over);
+    list.forEach(([tick, category, message], i) => events.push({ id: 9900 + i, tick, category, severity: 'major', message, x: 60 + (/west/.test(message) ? 0 : 1500), y: 500 }));
+    const s = buildStory(sim);
+    checkWords(s);
+    const r = readWorld(sim);
+    const out = [...epidemicBeats(r), ...disasterBeats(r)].sort((a, b) => a.tick - b.tick).map((b) => b.text);
+    events.length = n;
+    Object.assign(sim.state, old);
+    return out;
+  };
+
+  it('joins a start with its end, and counts every death once', () => {
+    expect(told([
+      [100, 'disaster', 'Day 2: the rain fails in the west (40 tiles wide). Drought: plant regrowth is down 77%.'],
+      [120, 'disaster', 'A severe cold snap begins in the east (20 tiles wide). Temperatures drop by 16°C.'],
+      [200, 'disaster', 'The cold snap in the east is over. Temperatures rise again. The 7 creatures that starved in the area while it lasted are counted with the drought.'],
+      [300, 'disaster', 'The drought in the west is over. Plant regrowth is back to normal. 12 creatures starved in the area while it lasted, besides 3 counted with the cold snap.'],
+    ])).toEqual(['A drought came over the west. 12 creatures starved there before it ended on day 4, besides 3 counted with the cold snap.', 'A severe cold snap came over the east. It came on top of the drought and ended on day 3.']);
+  });
+
+  it('tells what the user started, and who got through it', () => {
+    expect(told([
+      [100, 'disaster', 'You started a mild drought in the west (20 tiles wide, for 2 days). Plant regrowth is down 40%.'],
+      [300, 'disaster', 'Your drought in the west is over. Plant regrowth is back to normal. Everyone got through it, and 40 of the 120 creatures there moved away.'],
+      [310, 'disaster', 'You dropped a meteor in the east (20 tiles wide): 0 killed, 3 injured.'],
+    ])).toEqual(['You started a mild drought in the west. It ended on day 4, and nobody there starved.', 'You dropped a meteor in the east. It killed nobody, but it injured 3.']);
+  });
+
+  it('a plague is one story from its outbreak to the last of the sick', () => {
+    expect(told([
+      [100, 'disease', 'You started a plague in the west (20 tiles wide, for 1 day): 12 infected (virulence 0.50).'],
+      [130, 'disease', 'Epidemic spreading: 40 infected.'],
+      [200, 'disease', 'Your plague area in the west is no longer contagious, but 12 creatures are still ill and can pass it on.'],
+      [290, 'disease', 'Your plague in the west is over. There were 84 cases: 64 recovered and 20 died. At the worst moment 40 were ill.'],
+      [300, 'disease', 'Plague outbreak in the east (20 tiles wide): 5 infected (virulence 0.50).'],
+      [350, 'disease', 'The epidemic that broke out in the east is over. There were 6 cases: all recovered. At the worst moment 5 were ill.'],
+      [360, 'disease', 'A plague outbreak in the east (20 tiles wide) infects no one.'],
+    ])).toEqual(['You started a plague in the west. 84 creatures fell ill, up to 40 at the same time, and 20 died of it before it was over on day 4.', 'A plague broke out in the east. 6 creatures fell ill, up to 5 at the same time, but nobody died of it.']);
+    // an entry of an older version, and one that is still going on
+    expect(told([[290, 'disease', 'The epidemic is over. 9 died; at its peak 31 were infected.']])).toEqual(['A disease spread. At its worst 31 creatures were ill at once. 9 died before it was over on day 4.']);
+    expect(told([[300, 'disease', 'Plague outbreak in the west (20 tiles wide): 5 infected (virulence 0.50).']], { epidemic: { fresh: false, active: false, pandemic: false, deaths: 1, peak: 7, cases: 9, recovered: 2, outbreak: { n: 1, user: false, x: 60, y: 500, radius: 80 } } })).toEqual(['A plague broke out in the west. It is not over yet: so far 9 creatures have fallen ill, and 1 has died of it.']);
   });
 });
 
