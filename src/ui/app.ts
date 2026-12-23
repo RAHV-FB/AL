@@ -30,6 +30,7 @@ import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, type RestorePoint } from './history';
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
 import { carryFavorites, isFavorite, setFavorite } from './favorites';
+import { createNeedsCard, type NeedsCard } from './needs';
 import { createTwinCard, type TwinCard } from './twin';
 import { createLabCard, type LabCard } from './lab';
 
@@ -170,6 +171,7 @@ export class App {
   private readonly analytics: AnalyticsPanel;
   private twin: TwinCard | null = null;
   private lab: LabCard | null = null;
+  private needs: NeedsCard | null = null;
   private readonly inspector: Inspector;
   private readonly eventlog: EventLogPanel;
   private readonly painter: Painter;
@@ -340,7 +342,8 @@ export class App {
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
     this.lab = createLabCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The other worlds stopped.', timeout: 8000 }));
-    this.panes.get('stats')!.firstElementChild?.after(this.twin.el, this.lab.el);
+    this.needs = createNeedsCard((id) => this.showAgent(id, true));
+    this.panes.get('stats')!.firstElementChild?.after(this.needs.el, this.twin.el, this.lab.el);
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
     this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => {
       this.flyTo(x, y, true);
@@ -1355,6 +1358,9 @@ export class App {
     } catch (err) {
       this.onSimError(err);
     }
+    // a kindness shows on the map, wherever it was asked for (outcome.ts says it in words)
+    if (iv.kind === 'boostAgent') this.renderer.care.heal(iv.id, performance.now());
+    else if (iv.kind === 'addFood' && this.outcome.changed) this.renderer.care.food(iv.x, iv.y, iv.radius, performance.now());
     if (fresh) {
       this.updateUndo();
       // say what was done, with Undo at hand: a brush stroke says it when it ends, a setting shows its own value
@@ -1424,7 +1430,6 @@ export class App {
           this.ripple(at.x(a), at.y(a), 14, 'rgba(207,91,69,0.95)');
         } else {
           this.enqueue({ kind: 'boostAgent', id: a.id });
-          this.ripple(at.x(a), at.y(a), 14, 'rgba(214,166,72,0.95)');
         }
         break;
       }
@@ -2338,7 +2343,7 @@ export class App {
         return;
       }
       this.enqueue({ kind: shift ? 'killAgent' : 'boostAgent', id: a.id });
-      this.ripple(a.x, a.y, 14, shift ? 'rgba(207,91,69,0.95)' : 'rgba(214,166,72,0.95)');
+      if (shift) this.ripple(a.x, a.y, 14, 'rgba(207,91,69,0.95)');
     } else if (this.tool.mode === 'paint') {
       const w = this.camera.screenToWorld(p.x, p.y);
       this.keyStroke = true;
@@ -2899,6 +2904,7 @@ export class App {
     try {
       if (t === 'stats') {
         this.analytics?.update(sim, force);
+        this.needs?.update(sim, this.view.selectedId, force);
         this.twin?.update(sim);
         this.lab?.update(sim, this.unknownScenario ? null : this.scenario);
       }

@@ -567,6 +567,33 @@ details[open] > .insp-sec-title::before {
   white-space: nowrap;
 }
 
+/* who needs help: a sentence whose numbers lead to the one worst off (needs.ts) */
+.needs-line {
+  margin: 0;
+  line-height: 1.55;
+}
+.needs-go {
+  font: inherit;
+  color: var(--_text);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--_faint);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.needs-go:hover {
+  color: var(--_accent);
+  text-decoration-color: var(--_accent);
+}
+.needs-go:focus-visible {
+  outline: 2px solid var(--_ochre);
+  outline-offset: 1px;
+}
+
 /* ------------------------------------------------------------------ agent */
 .insp-root {
   display: flex;
@@ -1225,6 +1252,9 @@ span.insp-person {
   }
   .insp-row {
     align-items: center;
+  }
+  .needs-go {
+    min-height: 44px;
   }
   /* names within sentences: more room between the lines, and the space above and below counts as the name */
   .insp-story li {

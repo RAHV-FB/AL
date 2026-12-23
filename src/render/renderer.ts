@@ -16,7 +16,8 @@ import { isAdult } from '../sim/lifecycle';
 import { Camera } from './camera';
 import { TerrainLayer, type GroundView } from './terrainLayer';
 import { LEGEND_WIDTH, OverlayLayer } from './overlays';
-import { DisasterFx } from './effects';
+import { Care } from './care';
+import { DisasterFx, reducedMotion } from './effects';
 import { AgentPainter, DETAIL_ZOOM, MIN_DOT_PX, agentRadius, type AgentColorMode } from './agents';
 import { CampLabels, spotAt } from './campLabels';
 import { Minimap } from './minimap';
@@ -106,6 +107,8 @@ export class Renderer {
   dpr = 1;
   /** Where creatures are drawn between two ticks: the app captures and poses it, everything here reads it. */
   readonly motion = new Motion();
+  /** The signs of care: favorites' stars, the glow of a healed creature, falling food. */
+  readonly care = new Care();
 
   private terrain = new TerrainLayer();
   private overlays = new OverlayLayer();
@@ -341,6 +344,7 @@ export class Renderer {
     const hov = view.hoverId >= 0 && view.hoverId !== view.selectedId ? sim.getAgent(view.hoverId) : undefined;
     if (hov) this.drawRing(ctx, hov, false);
     if (sel) this.drawRing(ctx, sel, true);
+    this.care.draw(ctx, sim, this.motion, this.toSX, this.toSY, z, vw, vh, time, reducedMotion());
     this.painter.drawScreen(ctx, sim, z, cam.x, cam.y, vw, vh, view.showLabels, sel ? sel.id : -1, night);
     this.stats.labels = this.painter.labelsDrawn;
     if (sel && this.tieAgents.length) this.drawTieMarkers(ctx, sel, vw, vh, ins);

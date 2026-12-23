@@ -6,6 +6,7 @@ import { NONE, type AgentId, type DeathCause, type KeptStory, type LifeEvent, ty
 import { expressTraits } from '../sim/genetics';
 import { recordOf } from '../sim/lifelog';
 import { SOCIAL_TUNING } from '../sim/social';
+import { CAUSE_WORDS } from '../sim/words';
 import { dayOfTick, plainText } from './analytics';
 
 /** Somebody in a story. `known` means the records still have it, so it can be opened. */
@@ -124,24 +125,7 @@ function stretch(ticks: number, dayLen: number): string {
 
 /** How a creature died, to follow its name: "Krynfy died of old age". */
 export function deathPhrase(cause: DeathCause | null): string {
-  switch (cause) {
-    case 'old_age':
-      return 'died of old age';
-    case 'starvation':
-      return 'starved to death';
-    case 'combat':
-      return 'was killed in a fight';
-    case 'disease':
-      return 'died of illness';
-    case 'disaster':
-      return 'was killed by a disaster';
-    case 'removed':
-      return 'was removed by you';
-    case 'smitten':
-      return 'was killed by you';
-    default:
-      return 'died';
-  }
+  return cause ? CAUSE_WORDS[cause].one : 'died';
 }
 
 /** Whose meteor fell at this moment: "your meteor" when the user dropped it. */
@@ -267,7 +251,7 @@ const KINDS: [RegExp, StoryKind][] = [
   [/^Saved from starvation/, 'rescue'],
   [/^Fell ill/, 'illness'],
   [/^Recovered/, 'recovery'],
-  [/ by (you|the experimenter)$/, 'kindness'],
+  [/ by (you|the experimenter)$|^Was starving when you/, 'kindness'],
   [/^Survived/, 'disaster'],
 ];
 

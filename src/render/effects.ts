@@ -97,7 +97,7 @@ const IMPACT = {
 
 let motionQuery: MediaQueryList | null | undefined;
 /** The user asked for less motion: no flash, shockwave or flying debris. */
-function reducedMotion(): boolean {
+export function reducedMotion(): boolean {
   if (motionQuery === undefined) motionQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   return motionQuery ? motionQuery.matches : false;
 }
