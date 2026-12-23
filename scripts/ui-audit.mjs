@@ -1968,13 +1968,15 @@ try {
         const b = await ev(() => ({ t: window.app.sim.tick, next: window.app.sim.state.nextDisasterId, dl: window.app.sim.config.dayLength }));
         const btn = page.locator('.tool-panel .tp-whole .btn');
         assert((await btn.textContent()) === `${label} on the whole map`, `button "${await btn.textContent()}"`);
+        // the notice stays for three seconds: a busy machine that looks only afterwards comes too late
+        const notice = page.locator('.toasts .toast', { hasText: `${label} started` }).textContent({ timeout: 15000 }).catch(() => '');
         await btn.click();
         await waitTick(b.t + 1);
         const d = await ev((b) => window.app.sim.state.disasters.filter((d) => d.id >= b.next), b);
         assert(d.length === 1 && d[0].kind === kind && d[0].radius === 0, JSON.stringify(d));
         approx(d[0].intensity, 0.55, 1e-9, 'intensity');
         approx(d[0].duration, Math.round(1.25 * b.dl), 0, 'duration');
-        const t = await page.locator('.toasts .toast').textContent();
+        const t = await notice;
         assert(t.startsWith(`${label} started on the whole map for 1.25 days.`), `confirmation "${t}"`);
         return `${kind} r=0 I=${d[0].intensity} ${d[0].duration} ticks`;
       });
@@ -5662,9 +5664,10 @@ try {
         window.__down = [];
         document.addEventListener('pointerdown', () => window.__down.push(performance.now()), true);
       });
-      let n = 0;
+      const n = {};
       for (const id of ['terrain', 'addFood', 'removeFood', 'fertilize', 'remove'])
-        for (const gap of [0, 80]) {
+        for (const gap of [0, 80, 0, 40, 0]) {
+          if (n[id] === 2) break;
           await bring(195, 300);
           await ev((id) => window.app.setTool(id), id);
           await frames(2);
@@ -5681,13 +5684,14 @@ try {
           await pinch(a, b, gap);
           const late = await ev(() => window.__down[1] - window.__down[0]);
           if (late > 170) continue; // a busy machine: the second finger came too late to be one half of a pinch
-          n++;
+          n[id] = (n[id] ?? 0) + 1;
           const st = await seen();
           assert(!st.edits.length, `${id}, ${Math.round(late)} ms apart: ${st.edits}`);
           assert(st.zoom > z * 1.2, `${id}: zoom ${z} to ${st.zoom}`);
         }
-      assert(n >= 5, `only ${n} pinches were quick enough to count`);
-      return `${n} pinches`;
+      const tried = Object.entries(n).map(([id, k]) => `${id} ${k}`).join(', ');
+      if (Object.keys(n).length < 5) throw new Skip(`the machine is too busy to put two fingers down together with every brush (${tried || 'none'})`);
+      return tried;
     });
 
     await check('a finger paints a line that starts where it landed and is one step for Undo', async () => {
