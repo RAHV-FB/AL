@@ -3611,7 +3611,9 @@ export class App {
 
   private renderSafe(now: number): void {
     const sp = SPEEDS[this.speedIdx];
-    this.view.steadyLight = this.reduceMotion || sp === 0 || sp > NIGHT_MAX_SPEED;
+    const fast = sp === 0 || sp > NIGHT_MAX_SPEED;
+    this.view.steadyLight = this.reduceMotion || fast;
+    this.view.daysFlyBy = fast && this.running;
     this.camera.free = this.startOpen;
     try {
       if (this.startOpen) {
