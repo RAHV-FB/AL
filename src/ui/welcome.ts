@@ -107,6 +107,9 @@ const SVG = 'http://www.w3.org/2000/svg';
 const nothing = (): string => '';
 const IDLE = 'Four things to try, in any order. Scroll to zoom, drag to move.';
 
+/** Write an attribute only when it changes: the mark is placed at every frame, and a page at rest should stay at rest. */
+const write = (e: Element, name: string, value: string): void => void (e.getAttribute(name) === value || e.setAttribute(name, value));
+
 export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   const { stage, canvas } = host;
   let isOpen = false;
@@ -463,7 +466,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   let polled = 0;
 
   const set = (shapes: SVGElement[], attrs: Record<string, number>): void => {
-    for (const s of shapes) for (const k of Object.keys(attrs)) s.setAttribute(k, attrs[k].toFixed(1));
+    for (const s of shapes) for (const k of Object.keys(attrs)) write(s, k, attrs[k].toFixed(1));
   };
   /** Size of the ring round a creature on screen. */
   const ringR = (a: Agent): number => Math.max(16, agentRadius(a) * app.camera.zoom + 11);
