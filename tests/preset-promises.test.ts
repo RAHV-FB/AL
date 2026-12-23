@@ -170,7 +170,7 @@ describe('every experiment does what its description says', () => {
     }
   }, 600_000);
 
-  it('Wolves Among Sheep: the raiders live from hunting and raise young, and the foragers stay', () => {
+  it('Wolves Among Sheep [Evolution Laboratory]: the raiders live from hunting and raise young, and the foragers stay', () => {
     for (const seed of SEEDS) {
       const sc = getScenario('predators');
       const w = watch(sc, seed);
