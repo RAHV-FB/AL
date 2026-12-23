@@ -190,6 +190,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
   });
   /** Settings of the experiment you are about to start: one row each, a switch with its sentence. */
   const goal = goalOffer(() => leave(handlers.onStart));
+  const actions = h('div', { class: 'st-actions' }, startBtn);
   const options = h(
     'div',
     { class: 'st-options', role: 'group', 'aria-label': 'Options' },
@@ -289,8 +290,13 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
   const small = () => mediaMatches(START_SMALL);
   /** Put the details in view: under the island, or in a small window under the chosen row. */
   const place = () => {
-    if (small()) entries.get(selected.id)!.append(detail);
-    else el.insertBefore(detail, foot);
+    if (small()) {
+      entries.get(selected.id)!.append(detail);
+      actions.append(goal.go);
+    } else {
+      el.insertBefore(detail, foot);
+      goal.el.append(goal.go);
+    }
     seedInput.placeholder = `${defaultSeedOf(selected)} (default)`;
   };
 
@@ -516,7 +522,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
   const foot = h(
     'div',
     { class: 'st-foot' },
-    h('div', { class: 'st-actions' }, startBtn),
+    actions,
     h(
       'div',
       { class: 'st-links' },

@@ -27,6 +27,8 @@ export interface GoalHost {
 /** What an experiment's description says about its goal, with the button that starts the experiment for it. */
 export interface GoalOffer {
   el: HTMLElement;
+  /** The button: under the text, or in a small window beside Start, where it is always in view. */
+  go: HTMLElement;
   /** Show this experiment's goal (nothing when it has none). */
   show(scenarioId: string): void;
   /** The goal to play for: after a press on the button here, until the next start (undefined: none). */
@@ -37,7 +39,7 @@ export function goalOffer(start: () => void): GoalOffer {
   let shown = '';
   let pressed = false;
   const note = h('p', { class: 'st-note', id: 'st-goal-note' });
-  const go = () => {
+  const press = () => {
     pressed = true;
     try {
       start();
@@ -45,13 +47,15 @@ export function goalOffer(start: () => void): GoalOffer {
       pressed = false;
     }
   };
-  const el = h('div', { class: 'st-goal', role: 'group', 'aria-label': 'Goal' }, note, h('button', { type: 'button', class: 'btn st-goal-go', 'aria-describedby': note.id, onclick: go }, icon('play', 15), 'Start with the goal'));
+  const go = h('button', { type: 'button', class: 'btn st-goal-go', 'aria-describedby': note.id, onclick: press }, icon('play', 15), 'Start with the goal');
+  const el = h('div', { class: 'st-goal', role: 'group', 'aria-label': 'Goal' }, note);
   return {
     el,
+    go,
     show(id) {
       shown = id;
       const g = goalIn(id);
-      el.hidden = !g;
+      el.hidden = go.hidden = !g;
       if (g) note.replaceChildren(h('b', null, `Goal, if you want one: ${g.title.charAt(0).toLowerCase()}${g.title.slice(1)}.`), ` ${g.ask} ${g.rules} Every tool is allowed, and nothing in the world helps you.`);
     },
     get chosen() {
@@ -69,13 +73,11 @@ export class Goals {
   private drawn = '';
   /**
    * At the top of the map: how the goal stands, and on the tick it is decided how it ended, with the two ways on, until
-   * time goes on. Not a notice, which the next one would push away.
+   * time goes on, whatever is done to the world meanwhile. Not a notice, which the next one would push away.
    */
   readonly map = h('div', { class: 'gl-map', role: 'group', 'aria-label': 'Goal on the map', hidden: true });
   private readonly short = h('button', { type: 'button', class: 'gl-short', 'data-tip': 'Show the goal in the Overview', onclick: () => this.host.open() });
   private mapDrawn = '';
-  /** The goal whose end the map still tells. */
-  private over: GoalState | null = null;
 
   constructor(private readonly host: GoalHost) {
     this.retry = h('button', { type: 'button', class: 'btn gl-again', onclick: () => host.again() }, 'Try again');
@@ -94,7 +96,7 @@ export class Goals {
     const g = sim.state.goal;
     const end = g?.end;
     const look = goal && g && !end ? goal.look(sim, g) : undefined;
-    this.refreshMap(look?.short ?? '', goal && g === this.over ? end : undefined);
+    this.refreshMap(look?.short ?? '', goal && end?.tick === sim.tick ? end : undefined);
     const text = goal && end ? end.why : look?.text ?? '';
     const key = `${text}|${end ? end.won : ''}`;
     if (key === this.drawn) return;
@@ -128,10 +130,8 @@ export class Goals {
 
   /** After every tick: once the goal is decided, time stops and the map says why, until time goes on. */
   tick(sim: Simulation): void {
-    const told = this.over;
     const end = judge(sim);
-    this.over = end ? sim.state.goal! : null;
-    if (end || told) this.refresh(sim); // at once: the panels are drawn up to a quarter of a second later
+    if (end || this.ended) this.refresh(sim); // at once: the panels are drawn up to a quarter of a second later
     if (end) this.host.stop(`${end.won ? 'Goal reached.' : 'Goal missed.'} ${end.why} Buttons: Try again, ${end.won ? 'Go on' : 'Go on without it'}.`);
   }
 
