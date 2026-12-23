@@ -26,13 +26,14 @@
 .st-go.primary .st-item-tag { color: inherit; }
 .st-kept > .link { display: flex; margin: 5px 0 0 auto; }
 .st-kept .link, .st-kept-row .link, .st-list-head .link { font-size: 0.78125rem; }
+.st-kept .st-undo { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .st-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .st-kept-more { margin-bottom: 8px; }
 .st-kept-row { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; margin-bottom: 8px; }
 /* who comes back knows the second sentence: the experiments stay in view */
 .st-has-kept .st-lead-more { display: none; }
 /* "4 more below", over the lower edge of the list */
-.st-below { grid-column: 1; grid-row: 2; align-self: end; padding: 12px 24px 4px; background: linear-gradient(transparent, var(--panel) 55%); color: var(--text); font-size: 0.78125rem; line-height: 1.2; text-align: center; }
+.st-below { grid-column: 1; grid-row: 2; align-self: end; padding: 12px 24px 4px; background: linear-gradient(transparent, var(--panel) 38%); color: var(--text); font-size: 0.78125rem; line-height: 1.2; text-align: center; }
 /* one line for newcomers in that place */
 .st-hello { appearance: none; display: flex; align-items: center; gap: 10px; width: 100%; margin-bottom: 6px; padding: 7px 10px; border: 1px solid var(--accent); border-radius: var(--r); background: transparent; color: var(--text); text-align: left; cursor: pointer; }
 .st-hello svg { color: var(--accent); }
@@ -116,6 +117,9 @@
   .st-below { padding-inline: 16px; }
   /* who comes back knows what the dots are, and the list needs the room */
   .st-has-kept .st-lead { display: none; }
+  .st-has-kept .st-head { padding-bottom: 0; }
+  .st-kept { margin: 6px 0 0; }
+  .st-kept > .link { margin-top: 0; }
 }
 /* a phone held upright: the island on top, everything else below it */
 @media (max-width: 43.75em) and (min-height: 35.01em) {

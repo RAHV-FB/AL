@@ -464,7 +464,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     const edge = scroll.getBoundingClientRect().bottom - 26; // the height of this line
     let n = 0;
     for (const b of rows.values()) if (b.querySelector('.st-item-name')!.getBoundingClientRect().bottom > edge) n++;
-    below.textContent = `${n} more below`;
+    below.textContent = n === rows.size ? `${n} experiments below` : `${n} more below`;
     below.style.display = n ? '' : 'none';
   };
   scroll.addEventListener('scroll', paintBelow, { passive: true });
