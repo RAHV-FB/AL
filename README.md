@@ -276,7 +276,7 @@ Pinch with two fingers to zoom. They may land on the buttons around the map too,
 
 A finger or thumb that only rests on the map does nothing when it lifts, whatever the tool; the app then says that it was a long press and what a tap does. A tap may last a second and a half, for slow and unsteady hands, but only half a second within 48 pixels of the edge of the screen, where the thumb of the hand that holds the device lies. While it rests there, another finger can tap the map and press the buttons.
 
-To kill a creature without a `Shift` key, select it and press "Kill this creature" at the end of the Creature tab. Resting a finger on a button shows its name without pressing it. Hints and tool descriptions say "tap" and "pinch" on touch screens, and buttons, tools and option controls are at least 44 px tall.
+To kill a creature without a `Shift` key, select it and press "Kill this creature" at the end of the Creature tab. Resting a finger on a button shows its name without pressing it. Hints and tool descriptions say "tap" and "pinch" on touch screens, and buttons, tools and option controls are at least 44 px tall. A name in a sentence takes a tap on 44 px around it, and a tap between two names opens the nearer one.
 
 ## Experiments
 
@@ -552,7 +552,7 @@ Three scripts drive the built app or measure it:
 
 | Script | What it does |
 | --- | --- |
-| `scripts/ui-audit.mjs` | Playwright: drives the built app like a user, from the start screen through the top bar, every tool and its options, whole-map disasters, Layers, zoom, the hover card, the keyboard, the tabs of the side panel, Settings, save and load, and notices, and asserts a real effect for each control. It also checks the layout at 1280×720, 1440×900 and 1920×1080, text contrast, the design rules (no gradients, glass, blur, glows or all-caps text, on the page or on the map) and the frame rate with about 1000 agents |
+| `scripts/ui-audit.mjs` | Playwright: drives the built app like a user, from the start screen through the top bar, every tool and its options, whole-map disasters, Layers, zoom, the hover card, the keyboard, the tabs of the side panel, Settings, save and load, and notices, and asserts a real effect for each control. It also checks the layout at 1280×720, 1440×900 and 1920×1080, text contrast, how much room a mouse and a finger have to hit each control, the design rules (no gradients, glass, blur, glows or all-caps text, on the page or on the map) and the frame rate with about 1000 agents |
 | `scripts/browser-smoke.mjs` | loads `dist/index.html` (or `--file`, `--url`) in headless Chromium, picks Two Civilizations on the start screen, starts it, opens a creature in the Creature tab and saves a 1440×900 screenshot to `docs/screenshot.png`, then tries the transport controls and a few shortcuts. It fails on console or page errors, failed requests, a blank map, a world that runs before Start, or a run that does not start |
 | `scripts/measure-presets.mjs` | runs every experiment at the same time and prints one Markdown table for `docs/VERIFICATION.md`: the population after 6 and 12 days, its peak and the lowest point after it, whether the population limit was reached, tribes, deaths by cause and the genes that changed, with the seeds, days and commit it used. `npm run measure -- --seeds 42,7 --days 30 --only fittest,two-civs` changes what is measured |
 
