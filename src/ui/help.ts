@@ -3,7 +3,7 @@
 // dialog itself (opening, closing, focus) lives in app.ts.
 import { PAL, TIE } from '../render/colors';
 import { usingPointer } from './a11y';
-import { COMPACT_QUERY, h, icon, mediaMatches, store } from './dom';
+import { COMPACT_QUERY, forPointer, h, icon, mediaMatches, store } from './dom';
 
 /** A sample tribe colour and its outline, like a dot on the map. */
 const DOT = '#c98a5a';
@@ -122,7 +122,7 @@ export function buildMapKey(): MapKey {
     { class: 'map-key', role: 'region', 'aria-label': 'Map key', 'data-tip-side': 'left' },
     h('div', { class: 'mk-head' }, h('span', null, 'Map key'), h('button', { type: 'button', class: 'btn icon ghost mk-x', 'aria-label': 'Hide the map key', tip: 'Hide (the Map key button shows it again)', onclick: () => set(false) }, icon('x', 13))),
     mapKeyRows(true),
-    h('p', { class: 'mk-more' }, 'Hover a row for more. Help (H) explains the rest.'),
+    h('p', { class: 'mk-more' }, forPointer('Hover a row for more. Help (H) explains the rest.')),
   );
   const button = h(
     'button',

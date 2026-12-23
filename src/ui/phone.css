@@ -1,0 +1,8 @@
+/* OWNER: phone layout. Under a finger: 44 px for whatever can be tapped, and no text under 12 px.
+   (.al twice: these win over the panels' own rules wherever the bundler puts this file) */
+@media (pointer: coarse) {
+  .al.al .mk-btn, .al.al button.insp-person { min-width: 44px; }
+  .al.al button.an-link { min-height: 44px; }
+  .al.al summary:is(.an-more-title, .an-sec-title, .insp-sec-title) { min-height: 44px; }
+  .al.al :is(.an-link, .an-mkey-i, .an-tech, .an-tip, .insp-btn-small, .insp-chosen, .insp-trait-eff, .ev-time, .mk-more) { font-size: 0.75rem; }
+}
