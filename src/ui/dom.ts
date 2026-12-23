@@ -136,6 +136,9 @@ const ICONS: Record<string, string> = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   chevron: '<path d="M9.5 6l6 6-6 6"/>',
   chevronLeft: '<path d="M14.5 6l-6 6 6 6"/>',
+  // to the event before and after: an arrow and the mark of an event
+  eventBack: '<path d="M19 6l-6 6 6 6"/><path d="M6.5 8.2l3.8 3.8-3.8 3.8L2.7 12z"/>',
+  eventOn: '<path d="M5 6l6 6-6 6"/><path d="M17.5 8.2l3.8 3.8-3.8 3.8-3.8-3.8z"/>',
   chevronDown: '<path d="M6 9.5l6 6 6-6"/>',
   chevronUp: '<path d="M6 14.5l6-6 6 6"/>',
 };
@@ -184,6 +187,9 @@ export function fmtNum(v: number, step: number): string {
 export const plural = (n: number, one: string, many = one + 's'): string => `${fmtInt(n)} ${n === 1 ? one : many}`;
 
 // ------------------------------------------------------------------ tooltips
+/** A finger resting this long on a control wants to know what it is. */
+const HOLD_MS = 400;
+
 /** One floating tooltip for every element with data-tip. Side from nearest [data-tip-side]. */
 export function installTooltips(): void {
   const tip = h('div', { class: 'tip', role: 'tooltip' });
@@ -195,6 +201,8 @@ export function installTooltips(): void {
     tip.classList.remove('show');
   };
   let touchTimer = 0;
+  let holdTimer = 0;
+  let held = false;
   const showFor = (target: Element | null, delay: number, touch = false) => {
     const t = (target && typeof target.closest === 'function' ? target.closest('[data-tip]') : null) as HTMLElement | null;
     if (t === cur) return;
@@ -203,7 +211,7 @@ export function installTooltips(): void {
     if (!t || !t.dataset.tip) return;
     timer = window.setTimeout(() => {
       if (cur !== t || !t.isConnected || !t.dataset.tip) return;
-      tip.textContent = t.dataset.tip;
+      tip.textContent = touch ? touchWording(t.dataset.tip).replace(/ \([^ ()]\)$/, '') : t.dataset.tip; // no key to press on a touch screen
       tip.style.transform = 'translate(-9999px,-9999px)';
       tip.classList.add('show');
       const r = t.getBoundingClientRect();
@@ -226,11 +234,11 @@ export function installTooltips(): void {
       y = Math.max(6, Math.min(window.innerHeight - tr.height - 6, y));
       tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
       window.clearTimeout(touchTimer);
-      // a finger has no hover to end the tip: it shows briefly, then goes
-      if (touch) touchTimer = window.setTimeout(() => cur === t && tip.classList.remove('show'), 2500);
+      // a finger has no hover to end the tip: it shows for as long as reading it takes, then goes
+      if (touch) touchTimer = window.setTimeout(() => cur === t && tip.classList.remove('show'), Math.max(2500, 60 * t.dataset.tip.length));
     }, delay);
   };
-  document.addEventListener('pointerover', (e) => showFor(e.target as Element | null, 350, e.pointerType === 'touch'));
+  document.addEventListener('pointerover', (e) => e.pointerType !== 'touch' && showFor(e.target as Element | null, 350));
   // keyboard focus shows the same tip (icon-only buttons have no visible name otherwise)
   let keyed = false;
   document.addEventListener(
@@ -253,6 +261,29 @@ export function installTooltips(): void {
   });
   document.addEventListener('pointerdown', hide, true);
   document.addEventListener('wheel', hide, { passive: true, capture: true });
+  // a finger that rests on a control for a moment sees its tip, and lifting it then does nothing
+  let at = { x: 0, y: 0 };
+  const letGo = () => window.clearTimeout(holdTimer);
+  document.addEventListener('pointerdown', (e) => {
+    letGo();
+    held = false;
+    const t = e.target as Element | null;
+    if (e.pointerType !== 'touch' || !e.isPrimary || t?.matches('input[type=range]') || !t?.closest('[data-tip]')) return;
+    at = { x: e.clientX, y: e.clientY };
+    holdTimer = window.setTimeout(() => {
+      held = true;
+      cur = null;
+      showFor(t, 0, true);
+    }, HOLD_MS);
+  }, true);
+  document.addEventListener('pointermove', (e) => Math.hypot(e.clientX - at.x, e.clientY - at.y) > 10 && letGo(), { passive: true, capture: true });
+  for (const type of ['pointerup', 'pointercancel', 'scroll'] as const) document.addEventListener(type, letGo, { passive: true, capture: true });
+  document.addEventListener('click', (e) => {
+    if (!held) return;
+    held = false;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
 }
 
 // ------------------------------------------------------------------ toasts
@@ -295,7 +326,7 @@ export class Toaster {
     const close = h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss' }, icon('x', 14));
     const el = h(
       'div',
-      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}`, role: 'group', 'aria-label': 'Notice' },
+      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}${opts.action && message.length > 90 ? ' toast-long' : ''}`, role: 'group', 'aria-label': 'Notice' },
       h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
       opts.action
         ? h(
@@ -591,10 +622,10 @@ export function isCoarsePointer(): boolean {
 
 /** Phones and small windows (also a desktop at 200% zoom or large text): the side panel starts closed. In em, so the breakpoints follow the browser text size (700 and 500 px at 16 px). */
 export const COMPACT_QUERY = '(max-width: 43.75em), (max-height: 31.25em)';
-/** Narrow windows, where the side panel is a sheet under the map instead of a column beside it. */
-export const SHEET_QUERY = '(max-width: 43.75em)';
-/** A phone held upright (narrow and not short): the options of a tool are a strip along the bottom of the map. */
-export const UPRIGHT_QUERY = '(max-width: 43.75em) and (min-height: 31.3125em)';
+/** A phone held upright (narrow and not short), or very narrow: the top bar takes two rows, the side panel is a sheet under the map (over it where the window is short too) and the tools are behind one button. */
+export const SHEET_QUERY = '(max-width: 43.75em) and (min-height: 31.3125em), (max-width: 35em)';
+/** ... and the options of a tool are a strip along the bottom of the map. */
+export const UPRIGHT_QUERY = SHEET_QUERY;
 
 /** True when the media query matches (false where there is no window, as in tests). */
 export function mediaMatches(query: string): boolean {
