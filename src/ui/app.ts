@@ -380,6 +380,7 @@ export class App {
       onHelp: (part) => this.showHelp(true, part),
       onContinue: (id) => void this.continueKept(id),
       onForget: (id) => void forgetKept(id).then(() => this.refreshKept()),
+      onResize: () => this.startOpen && this.fitStart(this.shownSim),
     });
     const top = this.buildTopbar();
     const side = this.buildSide();
@@ -680,7 +681,7 @@ export class App {
       btns[j].focus();
     });
     for (const t of TOOLS) {
-      const b = h('button', { type: 'button', class: 'rail-btn', tip: `${t.name} (${t.key})`, 'aria-label': `${t.name}, key ${t.key}`, onclick: () => this.pressTool(t.id) }, icon(t.icon, 20));
+      const b = h('button', { type: 'button', class: 'rail-btn', tip: `${t.name}, key ${t.key}`, 'aria-label': `${t.name}, key ${t.key}`, onclick: () => this.pressTool(t.id) }, icon(t.icon, 20), h('span', { class: 'rail-word' }, t.word ?? t.name));
       this.railBtns.set(t.id, b);
       rail.append(b);
     }

@@ -325,7 +325,7 @@ function detectEvents(sim: Simulation, prev: StatsSample[], cur: StatsSample): v
     const gene = GENES[g];
     const why =
       gene === 'hue'
-        ? ' This is neutral drift in lineage colours.'
+        ? ' This is neutral drift in lineage colors.'
         : cur.population < SMALL_POP
           ? ' The population is small, so this is likely genetic drift.'
           : '';

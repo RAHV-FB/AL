@@ -51,7 +51,7 @@ export const ACTION_TEXT: Record<ActionKind, string> = {
   attack: 'Attacking',
   share: 'Sharing food',
   mate: 'Courting',
-  socialize: 'Socialising',
+  socialize: 'Socializing',
   gohome: 'Heading home',
   deposit: 'Storing food',
   withdraw: 'Taking from store',

@@ -2,10 +2,10 @@
 // The map behind it shows a paused preview of the chosen world (App renders it in the room() this screen leaves free).
 // Large windows: the experiments on the left, the island beside them, and everything about the chosen experiment under
 // the island. Phones and small windows: the island on top or on the right, and the details open under the chosen row.
-import { DEFAULT_CONFIG } from '../sim/config';
+import { DEFAULT_CONFIG, PARAM_SPECS } from '../sim/config';
 import { SCENARIOS } from '../sim/presets';
 import type { DisasterKind, ScenarioDef } from '../sim/types';
-import { fill, h, icon, isCoarsePointer, mediaMatches, plural, toggle } from './dom';
+import { fill, fmtInt, fold, h, icon, isCoarsePointer, mediaMatches, plural, toggle } from './dom';
 import { plainText } from './analytics';
 import { rovingIndex } from './a11y';
 import { agoText, type KeptMeta } from './keep';
@@ -23,6 +23,8 @@ export interface StartHandlers {
   onContinue(id: string): void;
   /** Remove a kept world from this device. */
   onForget(id: string): void;
+  /** The details took more or less room: fit the island into what is left. */
+  onResize(): void;
 }
 
 export interface StartScreen {
@@ -77,7 +79,7 @@ const listed = (words: string[], and = 'and'): string => (words.length > 1 ? `${
 
 /**
  * What an experiment always brings, whatever the random-disasters switch says, from its schedule: "a drought on day 4
- * and a plague on days 6 and 11", or "a drought or a cold snap every 2 days from day 3 on". Empty when nothing is scheduled.
+ * and a plague every 12 days from day 6 on", or "a drought or a cold snap every 2 days from day 3 on". Empty when nothing is scheduled.
  */
 export function scheduledText(sc: ScenarioDef): string {
   const len = sc.config.dayLength ?? DEFAULT_CONFIG.dayLength;
@@ -86,11 +88,14 @@ export function scheduledText(sc: ScenarioDef): string {
     .filter((e) => e.what);
   if (!evs.length) return '';
   const kinds = [...new Set(evs.map((e) => e.what))];
-  if (evs.every((e) => e.repeat > 0 && e.repeat === evs[0].repeat)) return `${listed(kinds, 'or')} every ${plural(Math.round(evs[0].repeat / len / evs.length), 'day')} from day ${Math.min(...evs.map((e) => e.day))} on`;
+  const often = (what: string, list: typeof evs) => `${what} every ${plural(Math.round(list[0].repeat / len / list.length), 'day')} from day ${Math.min(...list.map((e) => e.day))} on`;
+  if (evs.every((e) => e.repeat > 0 && e.repeat === evs[0].repeat)) return often(listed(kinds, 'or'), evs);
   return listed(
-    kinds.map((k) => {
-      const days = evs.filter((e) => e.what === k).map((e) => String(e.day));
-      return `${k} on ${days.length > 1 ? 'days' : 'day'} ${listed(days)}`;
+    kinds.flatMap((k) => {
+      const own = evs.filter((e) => e.what === k);
+      const days = own.filter((e) => !e.repeat).map((e) => String(e.day));
+      const again = own.filter((e) => e.repeat > 0);
+      return [...(days.length ? [`${k} on ${days.length > 1 ? 'days' : 'day'} ${listed(days)}`] : []), ...(again.length ? [often(k, again)] : [])];
     }),
   );
 }
@@ -106,6 +111,17 @@ export function disasterNoteText(sc: ScenarioDef, on: boolean): string {
   ]
     .filter(Boolean)
     .join(' ');
+}
+
+/** The experiment in numbers, for those who look for them: every setting that is not as in an ordinary world, by its name in Settings. */
+export function numbersText(sc: ScenarioDef): string {
+  const cfg = { ...DEFAULT_CONFIG, ...sc.config };
+  const born = sc.populations.reduce((n, p) => n + p.count, 0);
+  const own = PARAM_SPECS.filter((p) => p.key !== 'disasterRate' && p.key !== 'maxAgents').flatMap((p) => {
+    const share = Math.round((100 * Number(cfg[p.key])) / Number(DEFAULT_CONFIG[p.key]));
+    return share === 100 ? [] : [`${p.label.toLowerCase()} ${share}%`];
+  });
+  return `${fmtInt(born)} creatures at the start, ${fmtInt(cfg.maxAgents)} at most.${own.length ? ` Compared with an ordinary world (100%): ${listed(own)}.` : ''}`;
 }
 
 /** Seed typed in a box or a link (digits only, up to 2^32 - 1), or undefined when empty or not a seed. The one seed parser. */
@@ -212,8 +228,15 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     'New seed',
   );
 
+  /** The numbers behind the words: closed until somebody looks for them, then open for every experiment. */
+  const numbers = fold('In numbers', 'start-numbers');
+  const numbersNote = h('p', { class: 'st-note' });
+  numbers.body.append(numbersNote);
+  numbers.el.addEventListener('toggle', () => handlers.onResize());
+
   const paintDetail = () => {
     const sc = selected;
+    numbersNote.textContent = numbersText(sc);
     const look = (sc.lookFor ?? []).slice(0, 4);
     fill(
       detail,
@@ -221,6 +244,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       h('p', { class: 'st-desc', id: 'st-desc' }, plainText(sc.description)),
       look.length ? h('div', { class: 'st-watch' }, h('h3', null, 'What to watch for'), h('ul', { class: 'st-look' }, ...look.map((l) => h('li', null, plainText(l))))) : null,
       options,
+      numbers.el,
     );
     paintDisasterNote();
   };

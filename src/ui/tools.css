@@ -1,0 +1,9 @@
+/* OWNER: the tools (tools.ts). Imported by its module; the rail and the tool options themselves are in styles.css. */
+
+/* the name of every tool under its picture, where the window has room for it (not with a finger: a tap shows the name) */
+.rail-word { display: none; font-size: 0.6875rem; line-height: 1.15; text-align: center; }
+@media (min-width: 64em) and (min-height: 43em) and (pointer: fine) {
+  .stage .rail { grid-template-rows: repeat(auto-fit, 3.125rem); }
+  .rail .rail-btn { grid-template-rows: auto auto; align-content: center; gap: 1px; width: 3.875rem; height: 3.125rem; padding: 0; }
+  .rail-word { display: block; }
+}
