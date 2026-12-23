@@ -25,6 +25,10 @@ export const LIMITS = {
   relationships: 12,
   children: 12,
   history: 20,
+  /** Dead creatures whose whole story is kept (lifelog.ts), besides the favorites and their families. */
+  stories: 1500,
+  /** Creatures the user can mark as favorites in one world. */
+  favorites: 50,
   foodMemory: 4,
   dangerMemory: 3,
   statSamples: 1200,

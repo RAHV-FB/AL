@@ -18,21 +18,23 @@ export const TRIBE_SLOT_STEP = 360 / TRIBE_SLOT_COUNT;
 /**
  * sRGB colour of each slot, in hue order of the stored hue (0 red, 30 orange, 60 yellow ... 330 rose).
  * Optimised for the closest pair under normal vision, deuteranopia and protanopia (Machado 2009
- * simulation, CIE76 ΔE): see tests/tribe-palette.test.ts for the floor it keeps.
+ * simulation, CIE76 ΔE), and for the map: every colour is either light (drawn with a near-black outline)
+ * or dark (drawn with an off-white one), never in between, because a mid tone sinks into grass or forest
+ * whatever its outline. See tests/tribe-palette.test.ts for the floors it keeps.
  */
 export const TRIBE_PALETTE: readonly string[] = [
-  '#953e38', // 0: brick red
-  '#987635', // 30: ochre
-  '#bcbb44', // 60: mustard
-  '#c0cca3', // 90: pale sage
-  '#7dc369', // 120: leaf green
-  '#4a906a', // 150: jade
-  '#73cdcc', // 180: light teal
-  '#4e8099', // 210: slate blue
-  '#4643bd', // 240: indigo
-  '#5f488d', // 270: dusk violet
-  '#c68cd7', // 300: orchid
-  '#963769', // 330: plum
+  '#9a3125', // 0: brick red
+  '#e0975a', // 30: apricot
+  '#d3c54d', // 60: mustard
+  '#d9ddbd', // 90: pale sage
+  '#95d686', // 120: leaf green
+  '#63b797', // 150: jade
+  '#9feaeb', // 180: light teal
+  '#75b7ef', // 210: sky blue
+  '#4042b4', // 240: indigo
+  '#614588', // 270: dusk violet
+  '#d395c0', // 300: orchid
+  '#91295f', // 330: plum
 ];
 
 /** Palette slot of a stored tribe hue (nearest slot; any finite hue works, others read as slot 0). */

@@ -1825,6 +1825,24 @@ try {
       assert(far.z >= 2.5 || far.lines === 0, `${far.lines} lines drawn with nobody selected at zoom ${far.z.toFixed(2)}`);
       return `${on.lines} lines at ${t}`;
     });
+    await check('tribe names and marker shapes show on the whole map', async () => {
+      const r = await ev(() => {
+        const a = window.app;
+        a.view.showCamps = true;
+        a.fitWorld();
+        a.renderer.render(a.sim, a.view, 987654);
+        const R = a.renderer;
+        const living = a.sim.state.tribes.filter((t) => t.extinctTick === -1);
+        const named = new Set();
+        const seen = new Set();
+        for (const s of R.campLabels.spots) (seen.has(s.id) ? named : seen).add(s.id);
+        const at = living.map((t) => { const p = R.camera.worldToScreen(t.homeX, t.homeY); return R.tribeAt(p.x, p.y) >= 0; });
+        return { z: R.camera.zoom, living: living.length, camps: seen.size, named: named.size, found: at.filter(Boolean).length };
+      });
+      assert(r.camps === r.living && r.found === r.living, `${r.camps} camps drawn, ${r.found} found under the pointer, of ${r.living} tribes`);
+      assert(r.named >= Math.min(r.living, 6), `only ${r.named} of ${r.living} tribes have their name on the map at zoom ${r.z.toFixed(2)}`);
+      return `${r.named} of ${r.living} named at zoom ${r.z.toFixed(2)}`;
+    });
     await check('minimap click moves the camera there', async () => {
       const mm = await ev(() => ({ ...window.app.renderer.minimapRect, c: window.__ui.canvasRect(), W: window.app.sim.worldW, H: window.app.sim.worldH }));
       assert(mm.visible, 'minimap hidden');
