@@ -2260,7 +2260,8 @@ try {
           const cv = app.renderer.canvas;
           const k = cv.width / cv.clientWidth;
           const all = app.sim.state.agents.filter((g) => g.alive);
-          const apart = all.filter((g) => g.tribeId >= 0 && !all.some((o) => o !== g && Math.hypot(o.x - g.x, o.y - g.y) < 8));
+          // (healthy ones: the plague above made some sick, and their cross covers the middle)
+          const apart = all.filter((g) => g.tribeId >= 0 && !(g.infection > 0) && !all.some((o) => o !== g && Math.hypot(o.x - g.x, o.y - g.y) < 8));
           const a = apart.find((g) => apart.some((o) => o !== g && o.tribeId === g.tribeId));
           const b = apart.find((g) => g !== a && g.tribeId === a.tribeId);
           const at = app.renderer.motion; // where they are drawn, which is on the way from their last place
