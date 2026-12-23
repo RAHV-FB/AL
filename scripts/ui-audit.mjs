@@ -2768,15 +2768,42 @@ try {
       await fresh('eden', 12345, 40);
       await mapFocus();
       await page.keyboard.press('8');
+      // where the chosen creature stands, noted as soon as it is chosen (the strike may kill it)
+      await ev(() => window.addEventListener('keyup', (e) => {
+        const a = e.key === 'n' && window.app.sim.getAgent(window.app.view.selectedId);
+        if (a) window.__aimed = { x: a.x, y: a.y };
+      }));
       await page.keyboard.press('n');
       await page.keyboard.press('Enter');
       const r = await ev(() => {
-        const a = window.app.sim.getAgent(window.app.view.selectedId);
+        const a = window.__aimed;
         const iv = window.app.sim.state.interventionLog.at(-1)?.intervention;
-        return { far: iv ? Math.hypot(iv.x - a.x, iv.y - a.y) : -1, r: iv?.radius };
+        return { far: iv && a ? Math.hypot(iv.x - a.x, iv.y - a.y) : -1, r: iv?.radius };
       });
       assert(r.far >= 0 && r.far < 5, `struck ${r.far.toFixed(1)} units from the creature (circle ${r.r})`);
       await page.keyboard.press('Escape');
+    });
+
+    await check('a tap of an arrow key moves the map only a little, also when a frame takes long', async () => {
+      await fresh('eden', 12345, 40);
+      await mapFocus();
+      const r = await ev(async () => {
+        const c = window.app.camera;
+        const key = (type) => document.activeElement.dispatchEvent(new KeyboardEvent(type, { key: 'ArrowRight', code: 'ArrowRight', bubbles: true }));
+        const frame = () => new Promise((r) => requestAnimationFrame(r));
+        await frame();
+        const x = c.x;
+        for (const t = performance.now(); performance.now() - t < 200; ); // a slow frame
+        const down = performance.now();
+        key('keydown');
+        await frame();
+        key('keyup');
+        return { px: Math.abs(c.x - x) * c.zoom, ms: performance.now() - down };
+      });
+      // the first step, and then the speed of a held key for the time that it was down
+      const most = 8 + ((200 + 520 * Math.min(1, r.ms / 350)) * r.ms) / 1000 + 2;
+      assert(r.px >= 7 && r.px <= most, `a tap of ${r.ms.toFixed(0)} ms moved the map ${r.px.toFixed(0)} px, at most ${most.toFixed(0)} expected`);
+      return `${r.px.toFixed(0)} px in ${r.ms.toFixed(0)} ms`;
     });
 
     await check('holding Enter with a brush paints on while the arrow keys move the map; one Undo takes it all back', async () => {
