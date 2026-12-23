@@ -551,22 +551,22 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         const { name, thought } = a;
         const now = helpedText(name, needs, needsOf(a));
         const read = performance.now() + 8000;
-        // half a day later: did it help?
+        // half a day later: did it help? That is said once, and again only if it has died since
         let later = '';
-        let laterDay = -1;
+        let lives = true;
         const words = (): string => {
           const ticks = app.sim.tick - tick;
-          const half = Math.floor((2 * ticks) / Math.max(1, app.sim.config.dayLength));
-          if (half >= 1 && performance.now() >= read && (half !== laterDay || !app.sim.getAgent(id))) {
-            laterDay = half;
+          if (performance.now() >= read && 2 * ticks >= app.sim.config.dayLength && (!later || (lives && !app.sim.getAgent(id)))) {
+            lives = !!app.sim.getAgent(id);
             later = laterText(app.sim, id, name, ticks);
           }
           return later || now;
         };
         const then = (): string => {
           const c = app.sim.getAgent(id);
+          if (!c) return later ? '' : fateText(app.sim, id);
           // until it thinks again, its thought is the one from before (it still speaks of hunger)
-          return !c ? '' : c.thought === thought ? actionText(app.sim, c) : doingText(app.sim, c);
+          return c.thought === thought ? actionText(app.sim, c) : doingText(app.sim, c);
         };
         finish(words, then, NONE, undo);
         deed = { actions, undone: () => `Undone: ${name} is ${needs.hunger}% hungry again.` };
