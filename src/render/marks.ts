@@ -59,9 +59,8 @@ export class LifeMarks {
   private ys = new Float64Array(0);
   private rs = new Float32Array(0);
   private n = 0;
+  /** The place to point out and since when (NaN: from the next frame on, however long that takes to come). */
   private spot = { x: 0, y: 0, t0: -Infinity };
-  /** Time of the latest frame, for a ping that is asked for between two frames. */
-  private now = 0;
 
   /** Marks on the map now, by kind (for tests and checks). */
   count(kind: Kind): number {
@@ -72,12 +71,11 @@ export class LifeMarks {
   ping(x: number, y: number): void {
     this.spot.x = x;
     this.spot.y = y;
-    this.spot.t0 = this.now;
+    this.spot.t0 = NaN;
   }
 
   /** Look for births, deaths and fights since the last frame. */
   sync(sim: Simulation, time: number): void {
-    this.now = time;
     const agents = sim.state.agents;
     const tick = sim.state.tick;
     const follows = sim === this.sim && tick >= this.tick && tick - this.tick <= MAX_GAP;
@@ -195,6 +193,7 @@ export class LifeMarks {
 
   /** Draw the ring of a ping (ctx in CSS px), over everything else on the map. */
   drawPing(ctx: CanvasRenderingContext2D, time: number, toSX: (x: number) => number, toSY: (y: number) => number): void {
+    if (Number.isNaN(this.spot.t0)) this.spot.t0 = time;
     const t = time - this.spot.t0;
     if (!(t >= 0 && t < PING_MS)) return;
     const x = toSX(this.spot.x);

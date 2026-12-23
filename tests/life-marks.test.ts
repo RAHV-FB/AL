@@ -125,6 +125,11 @@ describe('the ring on a place the user asked to see', () => {
     expect(Math.max(...rings(1400).map((r) => r.r))).toBeGreaterThan(Math.max(...early.map((r) => r.r)));
     expect(rings(2900).length).toBeGreaterThan(0);
     expect(rings(3300).length).toBe(0);
+    // on a busy machine the next frame may come late: the two seconds start with it
+    m.ping(30, 40);
+    expect(rings(9000).length).toBeGreaterThan(0);
+    expect(rings(10900).length).toBeGreaterThan(0);
+    expect(rings(11300).length).toBe(0);
   });
 
   it('stands still with reduced motion', async () => {
