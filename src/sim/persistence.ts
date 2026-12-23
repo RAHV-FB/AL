@@ -46,6 +46,7 @@ import { rememberFamilies } from './lifelog';
 import { NAV } from './pathfinding';
 import { ROUTE } from './steering';
 import { RAID_TREK_TICKS, TREK_TICKS } from './brain';
+import { openMissingBooks, readBooks } from './tribeBooks';
 import {
   ACTIONS,
   DEATH_CAUSES,
@@ -90,6 +91,8 @@ const MAX_AGENTS_HARD = 20_000;
 const MAX_TRIBES_HARD = 2_000;
 const MAX_DISASTERS = 1_000;
 const MAX_SCHEDULED = 5_000;
+/** Creatures or tribes one event may name (SimEvent.agents, SimEvent.tribes). */
+const MAX_EVENT_NAMES = 12;
 const MAX_REPAIR_MESSAGES = 60;
 /**
  * Per-agent list caps. Twice the shared LIMITS: still bounds memory for hostile files, but never
@@ -1130,6 +1133,10 @@ function sanitizeTribe(t: Obj, refs: Refs, r: Repairs): void {
   t.roles = roleRecord(r, 'tribe.roles', t.roles);
   t.meanGenes = Array.isArray(t.meanGenes) && t.meanGenes.length === 0 ? [] : fixedNumArray(r, 'tribe.meanGenes', t.meanGenes, GENE_COUNT, 0.5, 0, 1);
   t.parentTribeId = tribeRef(r, 'tribe.parentTribeId', refs, t.parentTribeId ?? NONE);
+  if (t.books !== undefined) {
+    t.books = readBooks(t.books, refs.tick, refs.nextTribeId, () => r.fix('tribe.books'));
+    if (t.books === undefined) delete t.books;
+  }
 }
 
 /** Cap lineage like Simulation.pruneLineage: drop the oldest *dead* records first. What was dropped goes to `gone`. */
@@ -1384,6 +1391,10 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     if (e.message.length > 500) e.message = e.message.slice(0, 500);
     for (const k of ['x', 'y']) if (e[k] !== undefined && !isFiniteNum(e[k])) (r.fix('events'), delete e[k]);
     for (const k of ['agentId', 'tribeId']) if (e[k] !== undefined && !isInt(e[k])) (r.fix('events'), delete e[k]);
+    for (const k of ['agents', 'tribes']) {
+      const ids = e[k];
+      if (ids !== undefined && !(Array.isArray(ids) && ids.length <= MAX_EVENT_NAMES && ids.every(isInt))) (r.fix('events'), delete e[k]);
+    }
     return e;
   });
   let maxDisasterId = 0;
@@ -1541,5 +1552,6 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
       rememberFamilies(state, []); // only theirs
     }
   }
+  openMissingBooks(state); // saves made before tribes had books
   return state;
 }
