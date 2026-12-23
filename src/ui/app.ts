@@ -10,20 +10,21 @@ import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer
 import type { Camera } from '../render/camera';
 import { DETAIL_ZOOM, actionText } from '../render/agents';
 import { geneLayerIndex, isColorMarker } from '../render/geneLayer';
+import { DISEASE } from '../sim/disease';
 import { ageDays } from '../sim/logtext';
 import { GENE_WORDS } from '../sim/words';
 import { GENES, NONE, type GeneName, type TribeId } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
-import { clockOfTick, createAnalyticsPanel, dayOfTick, plainText, tribeColor, type AnalyticsPanel } from './analytics';
+import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
 import { createInspector, describeAction, nowLines, type Inspector, type InspectorHandlers } from './inspector';
 import type { NameOpener } from './namelinks';
 import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
-import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
+import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, touchWording, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
-import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, isTapBeside, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type FingerAt, type TapAt } from './gesture';
-import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
+import { atEdge, BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isPressBeside, isSecondTap, MOUSE_SLOP, onlyRested, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type FingerAt, type TapAt } from './gesture';
+import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, tapText, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
 import { Outcome, insideText } from './outcome';
 import { PopulationDesigner } from './designer';
 import { OVERLAYS, VIEW_TOGGLES, applyConnections, brushText, buildLayersMenu, buildToolPanel, viewPrefs, type LayersMenu, type ToolPanel } from './controls';
@@ -47,6 +48,7 @@ import { carryFavorites, isFavorite, setFavorite } from './favorites';
 import { FavoriteDesk, afterName } from './favnews';
 import type { Query } from './find';
 import { creatureStory } from './story';
+import { casesIn } from './story-events';
 import { createNeedsCard, type NeedsCard } from './needs';
 import { carryGoal } from './goals';
 import { Goals } from './goalview';
@@ -56,7 +58,7 @@ import { createTwinCard, type TwinCard } from './twin';
 import { buildWelcome, type Welcome } from './welcome';
 import { createLabCard, type LabCard } from './lab';
 import { changesMade, linkRules, NO_WISHES, onGrid, OTHER_RULES, otherRules, readRecipe, readWishes, type LinkWishes, type RunRecipe } from './link';
-import { LEAD_TICKS, LinkShow, type Stage } from './linkshow';
+import { leadOf, LinkShow, nextText, type Scene, type Stage } from './linkshow';
 import { askAboutLink, copyRunLink } from './share';
 import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
@@ -137,6 +139,10 @@ interface DragState {
   finger: boolean;
   /** The second press of a double-tap or double-click on the map. */
   second: boolean;
+  /** Event clock (ms) of the press. */
+  t: number;
+  /** Another finger came down while this one rested: it lifts without a tap. */
+  idle?: boolean;
 }
 
 /** A tap or click on the map that is about to act: where (map px and page px), with which tool. */
@@ -297,6 +303,9 @@ export class App {
   private readonly guard = new TapGuard();
   /** The latest press: is it the second of a double-tap, was it meant for the map, is it a mouse, has its tap acted already? */
   private press = { second: false, guarded: false, mouse: true, acted: false };
+  /** When the first finger came down (event clock, ms), and the control that another one pressed beside it. */
+  private firstDown = 0;
+  private beside: { id: number; t: number; on: HTMLElement } | null = null;
   /** The map gliding on after a flick, and the view it left (anything else moving the view ends it). */
   private readonly glide = new Glide();
   private glideView = { x: 0, y: 0, zoom: 0 };
@@ -718,15 +727,47 @@ export class App {
   private showChanges(recipe: RunRecipe, quick: boolean): void {
     this.show = new LinkShow(recipe.replay);
     this.show.goTo(this.sim);
-    const { tick } = this.show.scenes[0];
+    if (quick) return this.goToNextChange();
+    this.setWatchSpeed();
+    if (this.running) this.waitUntil = performance.now() + Math.max(0, 2000 - (this.show.scenes[0].tick * 1000) / BASE_TPS); // time to look where it happens
+  }
+
+  /** The days until the next change of the link go by quickly. Shortly before it time slows down, and the map goes there. */
+  private goToNextChange(): void {
+    const { show, sim } = this;
+    const s = show?.upcoming(sim);
+    if (!s || this.tripFirst()) return;
+    this.stopFollow();
+    show!.takeMap();
+    this.setWatchSpeed();
+    this.setPaused(false);
+    this.rushTo = Math.max(0, s.tick - leadOf(this.linkStage.pace));
+    this.speaker.say(`${nextText(s, sim, true)}.`, 'next');
+  }
+
+  /** Slow enough to see what happens. */
+  private setWatchSpeed(): void {
     const sp = SPEEDS[this.speedIdx];
     if (sp > 2 || sp === 0) this.setSpeed(2);
-    if (quick) {
-      this.rushTo = tick - LEAD_TICKS;
-      const day = fmtInt(dayOfTick(this.sim, tick));
-      this.toaster.show(`On the way to day ${day}. Time slows down shortly before the first change.`, { timeout: 120_000 });
-    } else if (this.running) this.waitUntil = performance.now() + Math.max(0, 2000 - (tick * 1000) / BASE_TPS); // time to look where it happens
   }
+
+  /** The label about the change of the link that comes next (null: none): on which day, and a button that leads there; on the way, one that stops. */
+  private paintNext(s: Scene | null): void {
+    const { next, nextSay, nextGo } = this.el;
+    const way = this.rushTo > 0;
+    const text = s ? nextText(s, this.sim, way) : '';
+    if (this.text.nextSay === text) return;
+    this.setText('nextSay', text);
+    next.style.display = s ? '' : 'none';
+    if (!s) return;
+    nextGo.textContent = way ? 'Stop here' : 'Go there';
+    nextGo.dataset.tip = way ? 'Time goes on from here at its normal speed' : 'The days until then go by quickly. Shortly before it time slows down, and the map goes there.';
+    if (way || s === this.nextHeard) return;
+    this.nextHeard = s; // said once, however often the label comes back
+    this.speaker.say(`${text}. Button: Go there.`, 'next');
+  }
+  private nextHeard: Scene | null = null;
+
   /** Shows the changes of the link this world came from (null: it came from no link, or without its changes). */
   private show: LinkShow | null = null;
   /** The tick up to which the world runs as fast as it can (0: at its own speed), and the time (ms) before which it stands still. */
@@ -739,13 +780,17 @@ export class App {
     get pace() { return BASE_TPS * (SPEEDS[app.speedIdx] || 16); },
     get moving() { return app.flight !== null || app.arrival !== null; },
     get inUse() { return app.followId !== -1 || app.drag?.moved === true || app.keys.size > 0; },
-    lookAt(p, zoom) {
+    get telling() { return app.toaster.visible; },
+    lookAt(p, zoom, first) {
       app.flyTo(p.x, p.y, false);
       app.camera.setZoom(zoom);
-      app.renderer.marks.ping(p.x, p.y);
+      app.renderer.marks.ping(first.x, first.y);
     },
     tell(text, place) {
       app.toaster.show(text, { kind: 'major', timeout: 9000, action: place ? { label: 'Take me there', run: () => app.goTo(place.x, place.y) } : undefined });
+    },
+    end(text) {
+      app.toaster.show(text, { timeout: 9000 });
     },
   }))(this);
 
@@ -919,7 +964,10 @@ export class App {
     el.pausedOn = h('button', { type: 'button', class: 'pill-on', onclick: () => { this.setPaused(false); this.toMap(); } });
     el.stopWays = h('div', { class: 'stop-ways' }, el.pausedGo, el.pausedOn);
     el.stop = h('div', { class: 'stop-box' }, el.paused, el.stopWays);
-    el.pills = h('div', { class: 'pills' }, el.stop, el.follow);
+    el.nextSay = h('span', { class: 'next-say' });
+    el.nextGo = h('button', { type: 'button', class: 'next-go', onclick: () => { if (this.rushTo) this.endRush(); else this.goToNextChange(); this.toMap(); } });
+    el.next = h('div', { class: 'next-box', role: 'group', 'aria-label': 'What the sender of this world did next', style: 'display:none' }, el.nextSay, el.nextGo);
+    el.pills = h('div', { class: 'pills' }, el.stop, el.next, el.follow);
     // layers (top right)
     el.mapTr = h('div', { class: 'map-tr' }, this.mapKey.button, this.layers.button, this.layers.menu);
     // zoom (bottom right)
@@ -1321,7 +1369,7 @@ export class App {
     this.tickAcc = 0;
     this.drag = null;
     this.painter.end();
-    this.keyStroke = this.painted = false; // Escape would undo another action for a line that is gone
+    this.keyStroke = this.painted = false; // (Escape would take back an older change instead of the line)
     if (!sameRun && this.tool.id !== 'inspect') this.setTool('inspect'); // the first tap in a new world must not remove or strike anybody
     this.painter.startAfter(highestStroke(sim.state));
     const evs = sim.state.events;
@@ -1854,7 +1902,7 @@ export class App {
     if (!on) this.pendingEvent = null;
   }
 
-  /** Simulation events worth a pop-up: wars, tribes dying out, epidemics, scheduled or big disasters, crashes. */
+  /** Simulation events worth a pop-up: wars, tribes dying out, plagues, scheduled or big disasters, crashes. */
   private isMajor(ev: SimEvent): boolean {
     if (this.mine.tells(ev)) return false; // the user's own tribe: its news says it, with the cause
     switch (ev.category) {
@@ -1866,7 +1914,8 @@ export class App {
         return Boolean(t && t.extinctTick !== -1); // died out
       }
       case 'disease':
-        return ev.severity === 'major' || /epidemic/i.test(ev.message);
+        // also one that spreads, and the end of one that had spread (the user's own begins with "Your")
+        return ev.severity === 'major' || /^The plague spreads\b/.test(ev.message) || (/^The plague\b/.test(ev.message) && (casesIn(ev.message)?.worst ?? 0) > DISEASE.epidemicThreshold);
       case 'environment':
       case 'disaster':
         return ev.severity === 'major';
@@ -2213,13 +2262,12 @@ export class App {
     this.updateTransport();
   }
 
-  /** The quick way to the first change of a link ends: there, or because time or the speed was touched. */
+  /** The quick way to the next change of a link ends: there, or because time or the speed was touched. */
   private endRush(): void {
     this.waitUntil = 0;
     if (!this.rushTo) return;
     this.rushTo = 0;
     this.tickAcc = 0;
-    this.toaster.clear();
   }
 
   setPaused(paused: boolean): void {
@@ -2951,6 +2999,7 @@ export class App {
     // fingers are seen before the control under them: a pinch may start on a button
     for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const) this.root.addEventListener(t, (e) => this.onFinger(e), true);
     document.addEventListener('pointerdown', (e) => this.notePress(e), true);
+    for (const t of ['pointerup', 'pointercancel'] as const) document.addEventListener(t, (e) => this.clickBeside(e), true);
     document.addEventListener('click', (e) => this.guardClick(e), true);
     document.addEventListener('dblclick', (e) => this.onDoubleClick(e), true);
     // a finger's tap acts on its click, when what it lands on is settled: acting on the lift opened the
@@ -3007,6 +3056,36 @@ export class App {
     const mouse = e.pointerType === 'mouse';
     const second = e.button === 0 && isSecondTap(this.firstTap, e.clientX, e.clientY, e.timeStamp, !mouse);
     this.press = { second, mouse, acted: false, guarded: el !== this.canvas && (second || this.guard.blocks(e.clientX, e.clientY, e.timeStamp, Boolean(el?.closest?.('.side')))) };
+    if (e.pointerType !== 'touch') return;
+    if (e.isPrimary) this.firstDown = e.timeStamp;
+    const on = e.isPrimary || e.timeStamp - this.firstDown <= PINCH_GAP_MS || el?.matches?.('input, select, textarea') ? null : el?.closest?.<HTMLElement>('button, summary, a[href], label');
+    this.beside = on ? { id: e.pointerId, t: e.timeStamp, on } : null;
+  }
+
+  /**
+   * A control pressed while another finger rests on the glass (a thumb that holds the device): browsers make a click only
+   * from the first finger, so this one's is made here. Should one come from the browser as well, guardClick drops it.
+   */
+  private clickBeside(e: PointerEvent): void {
+    const b = this.beside;
+    if (b?.id !== e.pointerId) return;
+    this.beside = null;
+    if (e.type !== 'pointerup' || this.pinching || this.rested(e, b.t) || b.on.matches(':disabled') || !b.on.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
+    b.on.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: 1, clientX: e.clientX, clientY: e.clientY }));
+    this.press.acted = true;
+  }
+
+  /** A finger that came down at time `t` and has not moved lifts: has it only rested there? */
+  private rested(e: PointerEvent, t: number): boolean {
+    return onlyRested(e.timeStamp - t, atEdge(e.clientX, e.clientY, window.innerWidth, window.innerHeight));
+  }
+
+  /** A finger pressed the map for longer than a tap and nothing happened: say what a tap does, so that the map does not seem dead. */
+  private sayTap(id: ToolId, p: Pt): void {
+    if (this.startOpen) return;
+    // with a tool for a single creature only where one was meant: a thumb that rests beside them all is no question
+    if ((id === 'inspect' || id === 'bless') && !this.welcome.asked(p.x, p.y) && !this.renderer.pickAgents(this.sim, p.x, p.y, TOUCH_REACH).length && !(id === 'inspect' && this.tribeUnder(p.x, p.y, false))) return;
+    if (!this.welcome.pressedLong(id)) this.confirm(`That was a long press. ${touchWording(tapText(toolById(id), this.settings))}`);
   }
 
   /** Act on a finger's tap: on its click, or a moment after the lift when none comes (a long press). */
@@ -3091,7 +3170,7 @@ export class App {
     // a finger put on a map that is still gliding stops it, and does nothing else
     const caught = this.glide.fast;
     this.glide.stop();
-    const base = { id: e.pointerId, button: e.button, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: false, tool: this.tool.id, finger, second: this.press.second };
+    const base = { id: e.pointerId, button: e.button, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: false, tool: this.tool.id, finger, second: this.press.second, t: e.timeStamp };
     const mm = e.button === 0 ? this.minimapWorld(p.x, p.y) : null;
     if (this.startOpen) {
       this.drag = { kind: 'pan', ...base };
@@ -3108,9 +3187,10 @@ export class App {
         this.painted = false;
         const w = this.camera.screenToWorld(p.x, p.y);
         this.painter.press(w.x, w.y);
-        // a finger may be the first of a pinch: it paints once it moves, lifts or has stayed for a moment
-        if (finger) this.brushTimer = window.setTimeout(() => this.painter.go(performance.now()), BRUSH_WAIT_MS);
-        else this.painter.go(performance.now());
+        // a finger may be the first of a pinch, or a thumb that only rests there: it paints once it moves or has tapped.
+        // A tool that keeps adding while it is held still starts after a moment, but not where the hand holds the device
+        if (!finger) this.painter.go(performance.now());
+        else if (this.tool.fingerHold && !atEdge(e.clientX, e.clientY, window.innerWidth, window.innerHeight)) this.brushTimer = window.setTimeout(() => this.painter.go(performance.now()), BRUSH_WAIT_MS);
       } else if (caught) {
         this.drag = { kind: 'pan', ...base, moved: true };
       } else {
@@ -3172,7 +3252,11 @@ export class App {
     this.capture(e.pointerId, false);
     const p = this.local(e);
     const lifted = e.type === 'pointerup'; // not taken over by the browser
-    if (d.kind === 'paint') {
+    if (d.finger && !d.moved && !this.painter.painting && (d.idle || this.rested(e, d.t))) {
+      if (!d.idle) this.press.acted = true; // no click either, for a button close by (`press` is that of the latest finger)
+      if (d.kind === 'paint') this.endStroke();
+      if (lifted && !d.idle && d.kind !== 'minimap') this.sayTap(d.tool, p);
+    } else if (d.kind === 'paint') {
       if (lifted) {
         this.painter.go(performance.now());
         this.paintTo(d, p, true);
@@ -3284,13 +3368,14 @@ export class App {
     this.pinching = false;
     this.noFlickUntil = e.timeStamp + 150;
     const rest = [...this.touches.values()][0];
-    if (e.type === 'pointerup' && f.onMap && rest?.onMap && isTapBeside(f, rest, e.timeStamp)) {
+    if (e.type === 'pointerup' && f.onMap && rest?.onMap && isPressBeside(f, rest)) {
       // (the browser sends no click for it)
       this.press.acted = true;
-      this.actTap({ ...p, px: e.clientX, py: e.clientY, t: e.timeStamp, shift: false, tool: this.tool.id, finger: true, mouse: false, second: this.press.second });
+      if (this.rested(e, f.t)) this.sayTap(this.tool.id, p);
+      else this.actTap({ ...p, px: e.clientX, py: e.clientY, t: e.timeStamp, shift: false, tool: this.tool.id, finger: true, mouse: false, second: this.press.second });
     }
     if (this.followId !== -1) return;
-    for (const [id, q] of this.touches) this.drag = { kind: 'pan', id, button: 0, sx: q.x, sy: q.y, lx: q.x, ly: q.y, moved: true, tool: this.tool.id, finger: true, second: false };
+    for (const [id, q] of this.touches) this.drag = { kind: 'pan', id, button: 0, sx: q.x, sy: q.y, lx: q.x, ly: q.y, moved: true, tool: this.tool.id, finger: true, second: false, t: q.t };
     this.updateCursor();
   }
 
@@ -3300,7 +3385,7 @@ export class App {
       this.touches.clear();
       this.pinching = false;
       if (this.drag?.finger) this.dropDrag();
-    }
+    } else if (this.drag?.finger) this.drag.idle = true;
     const part = (e.target as Element).closest('.stage, .topbar, .side');
     if (!part) return;
     const onMap = e.target === this.canvas;
@@ -3844,7 +3929,7 @@ export class App {
     else this.living.end();
     this.renderer.motion.pose(this.drawnSim, this.living.sim ? this.living.part : this.tickAcc);
     this.updateCamera(now, dt);
-    if (!this.startOpen) this.show?.frame(now, this.linkStage);
+    this.paintNext((!this.startOpen && !this.trip && this.show?.frame(now, this.linkStage)) || null);
     this.updateHover();
     this.updateBrush();
     this.renderSafe(now);
@@ -3908,6 +3993,7 @@ export class App {
             this.stepTimed();
             ticks++;
           }
+          if (this.sim.tick >= this.rushTo) this.show?.takeMap(); // he asked to be there, whatever he has looked at on the way
           if (!this.running || this.sim.tick >= this.rushTo) this.endRush();
         } else if (sp === 0) {
           do {
@@ -4369,10 +4455,13 @@ export class App {
     const vw = this.camera.viewW;
     const w = el.offsetWidth;
     const fits = !upright && x1 - x0 >= 270;
+    // (one row lower the tools and their options are still on the left)
+    const right = fits ? x1 : upright ? vw - 8 : this.pillsRight(tr);
+    const left = upright || right - x0 < 200 ? 8 : x0;
     const st = this.stage.style;
-    st.setProperty('--goal-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, vw / 2)) : vw / 2)}px`);
+    st.setProperty('--goal-x', `${Math.round(Math.max(left + w / 2, Math.min(right - w / 2, vw / 2)))}px`);
     st.setProperty('--goal-y', fits ? '10px' : `${tr.offsetTop + tr.offsetHeight + 6}px`);
-    st.setProperty('--goal-w', `${fits ? x1 - x0 : vw - 16}px`);
+    st.setProperty('--goal-w', `${right - left}px`);
     this.goalFoot = w ? el.offsetTop + el.offsetHeight + 6 : 0;
     st.setProperty('--goal-foot', `${this.goalFoot}px`);
   }
@@ -4394,18 +4483,24 @@ export class App {
     const why = this.el.stop.classList.contains('why') && this.el.stop.offsetWidth > 0;
     const mapKey = why ? this.stage.querySelector<HTMLElement>('.map-key.show') : null;
     const x1 = Math.min(tr.offsetLeft, mapKey?.offsetLeft ?? tr.offsetLeft) - 8;
-    const right = tr.offsetLeft + tr.offsetWidth;
+    const right = this.pillsRight(tr);
     const fits = x1 - x0 >= (why ? Math.min(w, 250) : w);
     const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}|${this.goalFoot}`;
     if (key === this.pillsKey) return;
     this.pillsKey = key;
     const st = this.stage.style;
-    st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, this.camera.viewW / 2)) : right - Math.min(w, right - x0) / 2)}px`);
+    const half = Math.min(w, (fits ? x1 : right) - x0) / 2; // (two labels too wide for one row stand below each other)
+    st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + half, Math.min(x1 - half, this.camera.viewW / 2)) : right - half)}px`);
     const above = this.optionsLow && this.toolPanel.el.offsetWidth ? this.toolPanel.el : tr;
     st.setProperty('--pills-y', `${Math.max(this.goalFoot, fits ? 10 : above.offsetTop + above.offsetHeight + 6)}px`);
     st.setProperty('--pills-w', `${fits && why ? x1 - x0 : Math.max(100, right - x0)}px`);
   }
   private pillsKey = '';
+
+  /** How far right labels below the buttons on the right may reach: on a low map the column of zoom buttons is beside them. */
+  private pillsRight(tr: HTMLElement): number {
+    return this.camera.viewH < 360 && this.el.zoom.offsetWidth ? this.el.zoom.offsetLeft - 8 : tr.offsetLeft + tr.offsetWidth;
+  }
 
   /** Right edge (px) of the tools and, while a tool other than Inspect is active, of its options. */
   private toolsRight(): number {

@@ -163,13 +163,13 @@ export function buildSettings(app: App): SettingsDrawer {
     }
   });
   const linkRow = h('div', { class: 'link-row', role: 'group', 'aria-label': 'For whoever opens the link' }, waits.el, h('label', { class: 'link-stop', tip: 'Time stops by itself at the start of this day for whoever opens the link. They can go on with Play.' }, 'Stop on day', stopInput));
-  const notices = toggle({ label: 'Pop-up notices', value: app.notices, help: 'Short notices for wars, tribes dying out, epidemics, big disasters, population crashes and what happens to your tribe.', onChange: (v) => app.setNotices(v) });
+  const notices = toggle({ label: 'Pop-up notices', value: app.notices, help: 'Short notices for wars, tribes dying out, plagues, big disasters, population crashes and what happens to your tribe.', onChange: (v) => app.setNotices(v) });
   // ---------------------------------------------------------------- time stops by itself
   const stopNote = h('p', { class: 'note', id: 'stops-note' });
   const stopNotes: Record<StopScope, string> = {
     never: 'Time runs on, whatever happens.',
     mine: 'Time pauses when your tribe goes to war, is about to die out or has died out, and when a favorite is close to death or has died. The label on the map says why. Nothing about the world changes.',
-    all: 'Time pauses for your tribe and favorites, and also when any other large tribe is about to die out or has died out, when an epidemic spreads and when nobody is left. The label on the map says why. Nothing about the world changes.',
+    all: 'Time pauses for your tribe and favorites, and also when any other large tribe is about to die out or has died out, when a plague spreads and when nobody is left. The label on the map says why. Nothing about the world changes.',
   };
   const setStops = (v: StopScope) => {
     app.setStopScope(v);

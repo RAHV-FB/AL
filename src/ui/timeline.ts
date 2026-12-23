@@ -69,7 +69,7 @@ export function justBefore(text: string, max = 140): string {
   if (war) return `just before the war between ${war[1]}${t.slice(war[0].length)}`;
   if (NO_NAME.test(t)) return `just before ${small(t)}`;
   if (/^[A-Z][a-z]+ed\b/.test(t) && !/^[A-Z][a-z]+ed\b[^:]* (?:was|has|is|and)\b/.test(t)) return `just before you ${small(t)}`; // "Added 5 creatures, founding the Teisani"
-  // a headline: "Meteor strike in the north: 5 killed, 3 injured"
+  // a headline, as older worlds have them: "Meteor strike in the north: 5 killed, 3 injured"
   if (/^[A-Z][a-z]+(?: [a-z][a-z-]*){0,8}: /.test(t)) return `just before the ${small(t).replace(/^epidemic spreading/, 'epidemic spread')}`;
   return `just before ${t}`;
 }

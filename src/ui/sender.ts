@@ -17,6 +17,9 @@ export function sameSender(from: Simulation, to: Simulation): void {
   if (ticks) sent.set(to, ticks);
 }
 
+/** Was it the maker of the link who did something in this world then? */
+export const bySender = (sim: Simulation, tick: number): boolean => sent.get(sim)?.has(tick) ?? false;
+
 /** The text of an event, for the one who reads it: "The sender dropped a meteor in the west". */
 export function whoDid(sim: Simulation, ev: Pick<SimEvent, 'tick'>, text: string): string {
   return /^You (?!have\b)/.test(text) && sent.get(sim)?.has(ev.tick) ? `The sender ${text.slice(4)}` : text;

@@ -20,9 +20,9 @@ export const MARK_LABELS: Record<MarkKind, string> = {
   you: 'your action',
   disaster: 'disaster',
   war: 'war',
-  illness: 'illness',
+  illness: 'plague',
   plan: 'planned event',
-  plenty: 'time of plenty',
+  plenty: 'abundance',
   gone: 'tribe gone',
   split: 'new tribe',
 };
@@ -64,7 +64,7 @@ export interface ChartMarks {
 /** Entries that close a story ("The drought is over") rather than begin one. */
 const ENDS = /\b(?:is|are) over\b|\bno longer\b|\bgoes on\b|\bended\b|\bany ?more\b/i;
 
-/** A time of plenty: the simulation handles it like a disaster, but it is a gift. (The log says "Abundance: " after the note of an experiment, or names it before any other.) */
+/** Abundance: the simulation handles it like a disaster, but it is a gift. (The log says "Abundance: " after the note of an experiment, or names it before any other.) */
 export const isPlenty = (e: SimEvent): boolean =>
   e.category === 'disaster' && (/(?:^|[.!?] )Abundance: /.test(e.message) || /^(?:(?!\b(?:drought|blight|plague|meteor|cold snap)\b).)*\babundance\b/is.test(e.message));
 

@@ -9,7 +9,8 @@ import type { History } from '../src/ui/history';
 import { collectMarks } from '../src/ui/marks';
 import { whoDid } from '../src/ui/sender';
 import { wholeRun } from '../src/ui/timeline';
-import { changeLines, LEAD_TICKS, letterText, LinkShow, type Stage } from '../src/ui/linkshow';
+import { dayOfTick } from '../src/ui/analytics';
+import { changeLines, LEAD_TICKS, letterText, LinkShow, nextText, type Stage } from '../src/ui/linkshow';
 
 const PAGE = 'http://localhost:4173/AL/index.html?x=1#run=eden';
 const BOUNDS = { worldW: 1600, worldH: 1000 };
@@ -238,32 +239,54 @@ describe('a link shows what was done', () => {
   const spawn = (tick: number, count: number): InterventionRecord => ({ tick, intervention: { kind: 'spawn', x: 300, y: 300, count, radius: 40 } });
   const world = (replay: InterventionRecord[] = []): Simulation => Simulation.create({ scenario: getScenario('eden'), seed: 12345, replay });
 
-  /** A page on which the world runs a tick per frame. `moveAt`: the tick at which whoever watches drags the map away. */
-  function watch(replay: InterventionRecord[], ticks: number, moveAt = -1) {
+  /** A page on which the world runs a tick per frame. `act`: what whoever watches does after a tick. */
+  function watch(replay: InterventionRecord[], ticks: number, act: (tick: number, on: { sim: Simulation; cam: { x: number }; show: LinkShow; page: { pace: number } }) => void = () => {}) {
     const sim = world(replay);
+    const page = { pace: 30 };
     const cam = { x: 100, y: 100, targetZoom: 1, viewW: 390, viewH: 600, worldToScreen: (x: number, y: number) => ({ x: (x - cam.x) * cam.targetZoom + 195, y: (y - cam.y) * cam.targetZoom + 300 }) };
     const went: { tick: number; x: number; y: number }[] = [];
     const told: { tick: number; text: string; there: boolean }[] = [];
+    const ends: { tick: number; text: string }[] = [];
+    /** What the label said, and from which tick to which. */
+    const labels: { text: string; from: number; to: number }[] = [];
+    let notice = -Infinity; // stands for about nine seconds
     const stage: Stage = {
       sim,
       cam,
-      pace: 30,
+      get pace() {
+        return page.pace;
+      },
       moving: false,
       inUse: false,
+      get telling() {
+        return sim.tick - notice < 270;
+      },
       lookAt: (p, zoom) => {
         Object.assign(cam, { x: p.x, y: p.y, targetZoom: zoom });
         went.push({ tick: sim.tick, x: p.x, y: p.y });
       },
-      tell: (text, place) => told.push({ tick: sim.tick, text, there: place === null }),
+      tell: (text, place) => {
+        notice = sim.tick;
+        told.push({ tick: sim.tick, text, there: place === null });
+      },
+      end: (text) => ends.push({ tick: sim.tick, text }),
     };
     const show = new LinkShow(replay);
+    const frame = () => {
+      const s = show.frame(sim.tick * 33, stage);
+      if (!s) return;
+      const text = nextText(s, sim);
+      const last = labels.at(-1);
+      if (last?.text === text && last.to === sim.tick - 1) last.to = sim.tick;
+      else labels.push({ text, from: sim.tick, to: sim.tick });
+    };
     for (let i = 0; i < ticks; i++) {
-      show.frame(sim.tick * 33, stage);
+      frame();
       sim.step();
-      if (sim.tick === moveAt) cam.x += 50;
+      act(sim.tick, { sim, cam, show, page });
     }
-    show.frame(sim.tick * 33, stage);
-    return { sim, went, told };
+    frame();
+    return { sim, cam, went, told, ends, labels };
   }
 
   it('the map is at the place three seconds before the meteor falls, and a notice counts the dead', () => {
@@ -274,7 +297,9 @@ describe('a link shows what was done', () => {
   });
 
   it('it does not take the map from somebody who moved it: the notice names the place instead', () => {
-    const { went, told } = watch([meteor(200)], 240, 90);
+    const { went, told } = watch([meteor(200)], 240, (tick, { cam }) => {
+      if (tick === 90) cam.x += 50;
+    });
     expect(went).toEqual([]);
     expect(told).toHaveLength(1);
     expect(told[0].text).toMatch(/^The sender dropped a meteor in the (center|north|south|east|west)/);
@@ -289,6 +314,70 @@ describe('a link shows what was done', () => {
     expect(all.match(/food/g)).toHaveLength(1);
     expect(all).toContain('added 9 creatures');
     expect(all).toContain('dropped a meteor');
+  });
+
+  it('while the next change is far away a label says when it comes, and after the last one a notice that nothing more does', () => {
+    const { labels, ends, told, went } = watch([spawn(60, 9), meteor(700)], 1100);
+    expect(told.map((t) => t.tick)).toEqual([61, 701]);
+    expect(went.map((w) => w.tick)).toEqual([0, 700 - LEAD_TICKS]);
+    // not over the first notice; from midnight on it is the same day; and gone when the map goes there
+    const start = world();
+    const midnight = Array.from({ length: 700 }, (_, t) => t).find((t) => dayOfTick(start, t) === 2)!;
+    expect(labels.map((l) => l.text)).toEqual(['Next change: day 2', 'Next change: later today']);
+    expect(labels[0].from).toBeGreaterThan(61 + 60);
+    expect(labels[0].from).toBeLessThan(61 + 120);
+    expect([labels[0].to, labels[1].from]).toEqual([midnight - 1, midnight]);
+    expect(labels[1].to).toBe(700 - LEAD_TICKS - 1);
+    // once, when the notice about the meteor has gone
+    expect(ends).toEqual([{ tick: 701 + 270, text: 'That was the last thing the sender did. The world is yours now.' }]);
+  });
+
+  it('no label for a change that is near, and of a single change the end says that it was all', () => {
+    const { labels, ends } = watch([meteor(300)], 600);
+    expect(labels).toEqual([]);
+    expect(ends.map((e) => e.text)).toEqual(['That was all the sender did. The world is yours now.']);
+  });
+
+  it('when the world goes another way, nothing more is announced', () => {
+    const { labels, told, ends, went } = watch([spawn(60, 9), meteor(800)], 900, (tick, { sim }) => {
+      if (tick === 300) delete sim.state.pendingReplay; // as when somebody does something new at an earlier moment
+    });
+    expect(labels.at(-1)!.to).toBe(299);
+    expect(told).toHaveLength(1);
+    expect(went).toHaveLength(1);
+    expect(ends).toEqual([]);
+  });
+
+  it('whoever moved the map is taken along again when he asks for the next change', () => {
+    const { went } = watch([spawn(60, 9), meteor(700)], 720, (tick, { cam, show }) => {
+      if (tick === 100) cam.x += 300;
+      if (tick === 400) show.takeMap();
+    });
+    expect(went.map((w) => [w.tick, w.x])).toEqual([[0, 300], [700 - LEAD_TICKS, 800]]);
+  });
+
+  it('two meteors at one moment are in one picture and in one sentence', () => {
+    const { sim, cam, went, told } = watch([meteor(200, 500, 500), meteor(200, 900, 500)], 230);
+    expect(went).toEqual([{ tick: 200 - LEAD_TICKS, x: 700, y: 500 }]);
+    for (const x of [500 - 90, 900 + 90]) expect(Math.abs(cam.worldToScreen(x, 500).x - 195)).toBeLessThan(195);
+    const killed = sim.state.disasters.reduce((n, d) => n + (d.killed ?? 0), 0);
+    expect(told.map((t) => t.text)).toEqual([killed ? `The sender dropped 2 meteors here: ${killed} killed.` : 'The sender dropped 2 meteors here. Nobody was killed.']);
+  });
+
+  it('the map does not leave a meteor before it has fallen, and is at the next one before that falls', () => {
+    const { went, told } = watch([meteor(200, 400, 400), meteor(280, 1200, 600)], 300);
+    expect(went.map((w) => [w.tick, w.x])).toEqual([[200 - LEAD_TICKS, 400], [240, 1200]]);
+    expect(told.map((t) => t.there)).toEqual([true, true]);
+  });
+
+  it('at high speed the map is there many ticks before; when time slows down again, the label comes back', () => {
+    const { labels, went } = watch([spawn(60, 9), meteor(1100)], 620, (tick, { page }) => {
+      page.pace = tick > 585 && tick < 600 ? 1920 : 30; // 64x for a moment
+    });
+    expect(went.map((w) => w.x)).toEqual([300, 800]);
+    expect(went[1].tick).toBeGreaterThan(585);
+    expect(labels.at(-2)!.to).toBeLessThan(590);
+    expect(labels.at(-1)).toEqual({ text: 'Next change: day 3', from: 600, to: 620 });
   });
 
   it('after a step back in time it is shown again', () => {
