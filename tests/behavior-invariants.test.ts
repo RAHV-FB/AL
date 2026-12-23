@@ -29,7 +29,7 @@ function checkSocial(sim: Simulation, out: string[]): void {
     if (a.tribeId === NONE) continue;
     const t = sim.getTribe(a.tribeId);
     if (!t || t.extinctTick !== -1) out.push(`t${s.tick} agent ${a.id} in dead tribe ${a.tribeId}`);
-    // members are recounted by the tribe pass (tick % tribePeriod == tribeOffset); newborns of that tick join after it
+    // members are recounted by the tribe pass (tick % tribePeriod == 0); newborns of that tick join after it
     if (a.birthTick !== s.tick - 1) counts.set(a.tribeId, (counts.get(a.tribeId) ?? 0) + 1);
   }
   for (const t of s.tribes) {
@@ -57,7 +57,6 @@ describe('social invariants over a run', () => {
     const sim = Simulation.create({ scenario: getScenario('two-civs'), seed: 7 });
     const out: string[] = [];
     const P = SOCIAL_TUNING.tribePeriod;
-    const at = SOCIAL_TUNING.tribeOffset;
     let painted = false;
     for (let t = 0; t < 3000 && out.length < 20; t++) {
       if (!painted && sim.tick === 1500) {
@@ -67,7 +66,7 @@ describe('social invariants over a run', () => {
         painted = true;
       }
       sim.step();
-      if ((sim.tick - 1) % P === at) checkSocial(sim, out);
+      if ((sim.tick - 1) % P === 0 && sim.tick > 1) checkSocial(sim, out);
     }
     expect(out, out.join('\n')).toEqual([]);
   }, 300_000);

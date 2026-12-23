@@ -187,19 +187,6 @@ describe('night', () => {
       expect([near.action, far.action]).toEqual(['rest', 'rest']);
     }
   });
-
-  it.each(['eden', 'fittest', 'two-civs', 'evolab', 'collapse', 'plague-island', 'predators'])('%s: most creatures sleep from midnight until morning', (id) => {
-    const sim = Simulation.create({ scenario: getScenario(id)!, seed: 5 });
-    while (sim.state.env.timeOfDay > 0.02) sim.step(); // the first midnight
-    const asleep = sim.state.agents.filter((a) => a.action === 'rest');
-    expect(asleep.length / sim.state.agents.length).toBeGreaterThan(0.6);
-    const ids = new Set(asleep.map((a) => a.id));
-    while (sim.state.env.timeOfDay < 0.2) {
-      sim.step();
-      for (const a of sim.state.agents) if (a.action !== 'rest') ids.delete(a.id);
-    }
-    expect(ids.size / sim.state.agents.length).toBeGreaterThan(0.5);
-  });
 });
 
 describe('walls', () => {

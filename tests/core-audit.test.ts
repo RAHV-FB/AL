@@ -8,7 +8,6 @@ import { applyIntervention, normalizeIntervention } from '../src/sim/interventio
 import { findPassableNear } from '../src/sim/world';
 import { deserializeState, loadSim, serializeSim } from '../src/sim/persistence';
 import { isAdult } from '../src/sim/lifecycle';
-import { SOCIAL_TUNING } from '../src/sim/social';
 import { DEFAULT_CONFIG } from '../src/sim/config';
 import { LIMITS, TERRAIN_INFO } from '../src/sim/constants';
 import { SCENARIOS, getScenario } from '../src/sim/presets';
@@ -60,9 +59,9 @@ describe('population accounting (deadThisTick was never reset by flush)', () => 
 describe('intervention spawns join the world at once (they used to wait for the end-of-tick flush)', () => {
   it('a tribe founded by a scheduled spawn on a tribe-recount tick reports its members', () => {
     const sc = getScenario('predators');
-    sc.scheduled[0].tick = SOCIAL_TUNING.tribeOffset; // the first tick on which the tribes are recounted
+    sc.scheduled[0].tick = 30; // tribe recount ticks are multiples of 30 (social.tribePeriod)
     const sim = makeSim(3, sc);
-    sim.run(SOCIAL_TUNING.tribeOffset + 1);
+    sim.run(31);
     const t = sim.state.tribes.find((x) => x.name === 'The Second Pack')!;
     expect(t).toBeDefined();
     const actual = sim.state.agents.filter((a) => a.tribeId === t.id).length;

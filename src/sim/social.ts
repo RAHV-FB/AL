@@ -55,8 +55,6 @@ export const SOCIAL_TUNING = {
   // scheduling (ticks)
   agentPeriod: 60,
   tribePeriod: 30,
-  /** The tribe pass runs this many ticks after the statistics sample, so that no tick has to carry both. */
-  tribeOffset: 15,
   territoryPeriod: 120,
   // attitudes
   /** Personal affinity below which a treats b as an enemy (grudge). */
@@ -965,7 +963,7 @@ export function updateSocial(sim: Simulation): void {
     agentUpdate(sim, a, c);
   }
 
-  if (tick % K.tribePeriod === K.tribeOffset) tribePass(sim, c);
+  if (tick % K.tribePeriod === 0) tribePass(sim, c);
   if (tick % K.territoryPeriod === 0) territoryPass(sim, c);
 }
 
