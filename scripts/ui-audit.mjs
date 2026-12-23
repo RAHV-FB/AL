@@ -5919,14 +5919,22 @@ try {
     };
     await check('it opens from the Overview, tells what happened and what you did, and changes nothing', async () => {
       const ctx = await opened();
-      await page.locator('.story-open-btn').click();
+      // with the keyboard: a click leaves the focus, and with it the keys, to the world (see app.ts, mousedown)
+      await page.locator('.story-open-btn').focus();
+      await page.keyboard.press('Enter');
       await waitFor(() => document.querySelector('.story .paper-map'));
       const was = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash(), running: window.app.running, text: document.querySelector('.paper').innerText, events: document.querySelectorAll('.paper-events li').length, marks: document.querySelectorAll('.paper-event').length, healed: window.healed }));
       await sleep(300);
       await page.keyboard.press('Escape');
       const now = await ev(() => ({ open: !!document.querySelector('.story'), running: window.app.running, focus: document.activeElement?.className ?? '' }));
       const tick = await ev(() => window.app.sim.tick);
+      await page.locator('.story-open-btn').click();
+      await waitFor(() => document.querySelector('.story .paper-map'));
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Space');
+      const clicked = await ev(() => ({ open: !!document.querySelector('.story'), running: window.app.running }));
       await ctx.close();
+      assert(!clicked.open && !clicked.running, `Space did not pause the world after a click and Escape: ${JSON.stringify(clicked)}`);
       assert(!was.running && was.events >= 2 && was.marks === was.events, JSON.stringify({ ...was, text: undefined }));
       assert(was.text.includes('What happened') && was.text.includes(`you healed ${was.healed}`) && was.text.includes('#run=two-civs&seed=77'), was.text.slice(0, 1500));
       assert(!now.open && now.running && now.focus.includes('story-open-btn') && tick - was.tick < 60, JSON.stringify({ now, tick, before: was.tick }));

@@ -459,8 +459,11 @@ export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
     e.stopPropagation(); // none of the app's shortcuts act behind the page
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (toaster.visible) toaster.clear();
-      else close();
+      // a notice goes by itself, as in the rest of the app: only the keyboard inside it puts it away first
+      if (toaster.visible && document.activeElement?.closest('.toasts')) {
+        toaster.clear();
+        scroll.focus({ preventScroll: true });
+      } else close();
     } else if ((e.ctrlKey || e.metaKey) && /^[so]$/i.test(e.key)) e.preventDefault();
     else trapTab(e, layer);
   };
