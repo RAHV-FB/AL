@@ -230,7 +230,7 @@ describe('the end of a tribe', () => {
     const ends = found(sim, /died out/);
     expect(ends.map((e) => [e.message, e.severity, e.tribeId, e.tribes])).toEqual([
       ['Two tribes have died out, all of hunger: the Fens (12 members at their peak) and the Reeds (5).', 'major', b.t.id, [a.t.id]],
-      [expect.stringMatching(/^The Moor have died out after .*All of their last 3 members died of disease\. They were 6 at their peak\.$/), 'bad', c.t.id, undefined],
+      [expect.stringMatching(/^The Moor have died out on their first day\. All of their last 3 members died of disease\. They were 6 at their peak\.$/), 'bad', c.t.id, undefined],
     ]);
   });
 
@@ -277,9 +277,9 @@ describe('the end of a tribe', () => {
     for (const o of sim.state.agents) o.traits.sociability = 0.36; // the two stay alone
     recount(sim);
     const [e, f] = found(sim, /broken up/);
-    expect(e.message).toMatch(/^The Reeds have broken up after 0(\.1)? days: the last 3 joined the Fens\. They were 4 at their peak\.$/);
+    expect(e.message).toMatch(/^The Reeds have broken up on their first day: the last 3 joined the Fens\. They were 4 at their peak\.$/);
     expect(e.tribes).toEqual([b.t.id]);
-    expect(f.message).toMatch(/^The Moor have broken up after 0(\.1)? days: the last 2 went off to live alone\. They were 4 at their peak\.$/);
+    expect(f.message).toMatch(/^The Moor have broken up on their first day: the last 2 went off to live alone\. They were 4 at their peak\.$/);
     expect(log(sim, /died out/)).toEqual([]);
   });
 });

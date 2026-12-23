@@ -270,15 +270,22 @@ describe('disasters and plagues, from what the log says of them', () => {
     ])).toEqual(['You started a mild drought in the west. It ended on day 4, and nobody there starved.', 'You dropped a meteor in the east. It killed nobody, but it injured 3.']);
   });
 
+  it('abundance has its own name beside what it did', () => {
+    expect(told([
+      [100, 'disaster', 'You started an abundance in the west (20 tiles wide, for 1 day). The land fills with food and plants regrow faster.'],
+      [200, 'disaster', 'Day 2: abundance in the eastern valleys (40 tiles wide). The land fills with food and plants regrow faster.'],
+    ])).toEqual(['You started an abundance in the west: food grew in plenty.', 'Abundance came to the east: food grew in plenty.']);
+  });
+
   it('a plague is one story from its outbreak to the last of the sick', () => {
     expect(told([
       [100, 'disease', 'You started a plague in the west (20 tiles wide, for 1 day): 12 infected (virulence 0.50).'],
-      [130, 'disease', 'Epidemic spreading: 40 infected.'],
+      [130, 'disease', 'The plague spreads: 40 infected.'],
       [200, 'disease', 'Your plague area in the west is no longer contagious, but 12 creatures are still ill and can pass it on.'],
       [290, 'disease', 'Your plague in the west is over. There were 84 cases: 64 recovered and 20 died. At the worst moment 40 were ill.'],
-      [300, 'disease', 'Plague outbreak in the east (20 tiles wide): 5 infected (virulence 0.50).'],
-      [350, 'disease', 'The epidemic that broke out in the east is over. There were 6 cases: all recovered. At the worst moment 5 were ill.'],
-      [360, 'disease', 'A plague outbreak in the east (20 tiles wide) infects no one.'],
+      [300, 'disease', 'A plague breaks out in the east (20 tiles wide): 5 infected.'],
+      [350, 'disease', 'The plague that broke out in the east is over. There were 6 cases: all recovered. At the worst moment 5 were ill.'],
+      [360, 'disease', 'A plague in the east (20 tiles wide) infects no one.'],
     ])).toEqual(['You started a plague in the west. 84 creatures fell ill, up to 40 at the same time, and 20 died of it before it was over on day 4.', 'A plague broke out in the east. 6 creatures fell ill, up to 5 at the same time, but nobody died of it.']);
     // two at once
     expect(told([
@@ -286,8 +293,14 @@ describe('disasters and plagues, from what the log says of them', () => {
       [120, 'disease', 'You started a plague in the east (20 tiles wide, for 1 day): 9 infected (virulence 0.50).'],
       [290, 'disease', 'The epidemic is over. There were 84 cases: 64 recovered and 20 died. At the worst moment 40 were ill.'],
     ])).toEqual(['You started two plagues in the west and the east. 84 creatures fell ill, up to 40 at the same time, and 20 died of them before they were over on day 4.']);
-    // an entry of an older version, and one that is still going on
-    expect(told([[290, 'disease', 'The epidemic is over. 9 died; at its peak 31 were infected.']])).toEqual(['A disease spread. At its worst 31 creatures were ill at once. 9 died before it was over on day 4.']);
+    // the entries of an older version, and one that is still going on
+    expect(told([
+      [300, 'disease', 'Plague outbreak in the east (20 tiles wide): 5 infected (virulence 0.50).'],
+      [320, 'disease', 'Epidemic spreading: 11 infected.'],
+      [350, 'disease', 'The epidemic that broke out in the east is over. There were 16 cases: all recovered. At the worst moment 11 were ill.'],
+      [360, 'disease', 'A plague outbreak in the west (20 tiles wide) infects no one.'],
+    ])).toEqual(['A plague broke out in the east. 16 creatures fell ill, up to 11 at the same time, but nobody died of it.']);
+    expect(told([[290, 'disease', 'The epidemic is over. 9 died; at its peak 31 were infected.']])).toEqual(['A plague spread. At its worst 31 creatures were ill at once. 9 died before it was over on day 4.']);
     expect(told([[300, 'disease', 'Plague outbreak in the west (20 tiles wide): 5 infected (virulence 0.50).']], { epidemic: { fresh: false, active: false, pandemic: false, deaths: 1, peak: 7, cases: 9, recovered: 2, outbreak: { n: 1, user: false, x: 60, y: 500, radius: 80 } } })).toEqual(['A plague broke out in the west. It is not over yet: so far 9 creatures have fallen ill, and 1 has died of it.']);
   });
 });

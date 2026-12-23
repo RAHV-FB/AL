@@ -158,7 +158,7 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
       genes,
       about,
     );
-    chart = new LineChart(chartBox, { height: 110, xFormat: dayTickLabel, xTicks: dayTicks, xHoverFormat: clockOfDayPos, ariaLabel: p.watched ? 'Creatures in this branch and in your world as it was' : 'Creatures in this world and in the world without your action' });
+    chart = new LineChart(chartBox, { whole: true, height: 110, xFormat: dayTickLabel, xTicks: dayTicks, xHoverFormat: clockOfDayPos, ariaLabel: p.watched ? 'Creatures in this branch and in your world as it was' : 'Creatures in this world and in the world without your action' });
     if (latest) update(latest);
     // the button just pressed is gone: keep keyboard focus in the card
     if (!usingPointer()) el.querySelector<HTMLElement>('.twin-head .btn')?.focus({ preventScroll: true });
@@ -181,7 +181,7 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     const thing = run ? '' : whatYouDid(log, c ? c.with.added - c.without.added : Infinity);
     const what = run ? '' : `${thing}${whenYouDid(log, (t) => dayOfTick(sim, t))}`;
     title.textContent = run ? 'Your world as it was' : `Without ${thing}`;
-    const at = clockOfTick(sim, Math.max(0, from - 1)).replace(/^Day/, 'day');
+    const at = clockOfTick(sim, from).replace(/^Day/, 'day');
     about.textContent = `${run ? `Both are the same up to ${at}. In your world, what you did after that happens as it did` : `The other world is the same up to ${at}, and nobody touches it after that`}.${!run && kept ? ` ${kept === 1 ? 'The one change' : `The ${plural(kept, 'change')}`} made before that ${kept === 1 ? 'is' : 'are'} in both worlds.` : ''} Chance plays a part too: the longer both run, the more small things differ.`;
     const behind = c !== null && lag > 90;
     const text = !c ? 'The other world is being set up. Let time run to see the difference.' : behind ? 'The other world is catching up.' : '';

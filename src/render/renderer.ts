@@ -129,7 +129,7 @@ export class Renderer {
   /** The signs of care: favorites' stars, the glow of a healed creature, falling food. */
   readonly care = new Care();
 
-  private terrain = new TerrainLayer();
+  readonly terrain = new TerrainLayer();
   private overlays = new OverlayLayer();
   private fx = new DisasterFx();
   private painter = new AgentPainter(this.motion);

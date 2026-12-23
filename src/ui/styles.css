@@ -730,7 +730,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 /* the tool rail wraps into a second column when the map is too short for every tool, and the
    options of the active tool sit right of it (--rail-r is measured by the app) */
 .rail { display: grid; grid-auto-flow: column; grid-template-rows: repeat(auto-fit, 36px); max-height: calc(100% - 20px); }
-.tool-panel { left: var(--rail-r, 62px); max-width: calc(100% - var(--rail-r, 62px) - 10px); }
+.tool-panel { left: var(--rail-r, 62px); max-width: calc(100% - var(--rail-r, 62px) - var(--tool-r, 10px)); }
 /* the side panel's own close button, shown when it is a sheet under the map */
 .side { position: relative; }
 .side-x { display: none; }
@@ -787,7 +787,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
   .tool-panel.folded .tp-head { height: 100%; }
   .tp-title > span { overflow: hidden; text-overflow: ellipsis; }
   .tool-panel .rows.two { grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); }
-  .pills { left: var(--rail-r, 62px); right: 60px; top: auto; bottom: 14px; justify-content: flex-start; gap: 6px; width: auto; max-width: none; transform: none; }
+  .pills { left: var(--rail-r, 62px); right: var(--pills-r, 60px); top: auto; bottom: 14px; justify-content: flex-start; gap: 6px; width: auto; max-width: none; transform: none; }
   .pill { min-width: 0; max-width: 100%; padding: 0 8px; }
   .stop-box.why { flex-direction: column; max-width: 100%; }
   .stop-box.why .pill { padding: 8px; }

@@ -74,6 +74,8 @@ describe('a meteor', () => {
     tribe(sim, 5, 700, 700, 'Moor');
     stepSocial(sim, SOCIAL_TUNING.tribePeriod);
     for (const { t } of [a, b]) Object.assign(t, { homeX: 300, homeY: 300, stockpile: t === a.t ? 200 : 0 });
+    a.t.peakMembers = 64;
+    b.t.peakMembers = 7; // two were born since they were last counted
     sim.state.tick += sim.config.dayLength;
     applyIntervention(sim, { kind: 'disaster', disaster: 'meteor', x: 304, y: 304, radius: 80, intensity: 1, duration: 60 });
     const [said] = messages(sim, /meteor/);
@@ -81,8 +83,8 @@ describe('a meteor', () => {
     expect(sim.state.events.at(-1)!.tribes).toEqual([a.t.id, b.t.id]);
     stepSocial(sim, SOCIAL_TUNING.tribePeriod + 1);
     expect(messages(sim, /died out/)).toEqual([
-      expect.stringMatching(/^The Reeds have died out after 1\.1 days\. Your meteor killed 60 of them at once\. They were 60 at their peak\.$/),
-      expect.stringMatching(/^The Fens have died out after 1\.1 days\. Your meteor killed 9 of them at once\. They were 9 at their peak\.$/),
+      expect.stringMatching(/^The Reeds have died out after 1\.1 days\. Your meteor killed 60 of them at once\. They were 64 at their peak\.$/),
+      expect.stringMatching(/^The Fens have died out after 1\.1 days\. Your meteor killed 9 of them at once\.$/),
     ]);
     expect(worldBeats(sim).map((x) => x.text).join(' ')).toContain('It killed 69 creatures (60 Reeds and 9 Fens).');
   });

@@ -537,7 +537,7 @@ function meteorImpact(sim: Simulation, d: Disaster): Impact {
         continue;
       }
       injured++;
-      pushHistory(sim, a, 'Survived a meteor strike');
+      pushHistory(sim, a, 'Survived a meteor');
     }
     addDanger(a, d.x, d.y, 1, s.tick);
   }
@@ -682,8 +682,8 @@ function applyImmediate(sim: Simulation, d: Disaster, origin: DisasterOrigin): v
         : origin === 'user'
           ? `You started a plague${where}: ${n > 0 ? effect : 'it infects no one.'}`
           : n > 0
-            ? `Plague outbreak${where}: ${effect}`
-            : `A plague outbreak${where} infects no one.`;
+            ? `A plague breaks out${where}: ${effect}`
+            : `A plague${where} infects no one.`;
       sim.log('disease', scripted ? 'major' : n > 0 ? (n >= 20 || d.radius <= 0 ? 'major' : 'bad') : 'info', msg, at);
       break;
     }
@@ -699,7 +699,7 @@ function applyImmediate(sim: Simulation, d: Disaster, origin: DisasterOrigin): v
       // the tribes it names: those that lost most first, then those whose camp burned
       const tribes = [...new Set([...[...by].filter(([id]) => id !== NONE).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 3).map(([id]) => id), ...camps.map((t) => t.id)])].slice(0, 12);
       const where = areaText(sim, d);
-      const msg = scripted ? startText(sim, d, origin, 'meteor strike', effect) : origin === 'user' ? `You dropped a meteor${where}: ${effect}` : `Meteor strike${where}: ${effect}`;
+      const msg = scripted ? startText(sim, d, origin, 'meteor', effect) : origin === 'user' ? `You dropped a meteor${where}: ${effect}` : `A meteor strikes${where}: ${effect}`;
       sim.log('disaster', hit || burned > 0 ? 'major' : 'info', msg, { ...at, ...(tribes.length ? { tribes } : {}) });
       break;
     }
@@ -744,8 +744,8 @@ function deathsOf(d: Disaster): number {
   return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
-/** What the event log calls each kind. */
-const NOUN: Record<DisasterKind, string> = { drought: 'drought', blight: 'blight', bloom: 'abundance', plague: 'plague', meteor: 'meteor strike', coldsnap: 'cold snap' };
+/** What the event log calls each kind: the one name it has everywhere in the app (tests/ui-events.test.ts). */
+const NOUN: Record<DisasterKind, string> = { drought: 'drought', blight: 'blight', bloom: 'abundance', plague: 'plague', meteor: 'meteor', coldsnap: 'cold snap' };
 
 /** What the end of a disaster brings back, true unless another disaster of those listed still reaches the area. */
 const RELIEF: Partial<Record<DisasterKind, { text: string; unless: DisasterKind[] }>> = {

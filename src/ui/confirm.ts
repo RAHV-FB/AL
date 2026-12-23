@@ -23,14 +23,17 @@ export interface ConfirmOpts {
 
 export type ConfirmChoice = 'ok' | 'alt' | 'cancel' | 'without';
 
-/** Takes the question on screen away as if its safe button had been pressed (null: none is asked). */
+/** Takes the question on screen away for a newer one: it changes nothing (null: none is asked). */
 let dismiss: (() => void) | null = null;
+/** What Esc and a click outside do with it. */
+let leaveIt: (() => void) | null = null;
 
 /** True while a confirmation is on screen. */
 export function confirmOpen(): boolean {
   return dismiss !== null;
 }
-export const cancelConfirm = (): void => dismiss?.();
+/** A phone's Back button: the same as Esc. (A link that opens the app has nothing to stay in: its question goes ahead.) */
+export const cancelConfirm = (): void => leaveIt?.();
 
 /**
  * Ask a question in a modal dialog and resolve with the choice. Focus starts on the safe button (see `focus`), Tab
@@ -91,13 +94,14 @@ export function askConfirm(o: ConfirmOpts): Promise<ConfirmChoice> {
     function done(choice: ConfirmChoice): void {
       if (settled) return;
       settled = true;
-      dismiss = null;
+      dismiss = leaveIt = null;
       window.removeEventListener('keydown', onKey, true);
       back.remove();
       if (before && before.isConnected) before.focus();
       resolve(choice);
     }
     dismiss = () => done('cancel');
+    leaveIt = leave;
     window.addEventListener('keydown', onKey, true);
     document.body.append(back);
     (o.focus === 'ok' ? ok : (cancel ?? ok)).focus();

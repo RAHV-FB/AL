@@ -198,7 +198,7 @@ export function createTribePage(root: HTMLElement, o: TribePageOptions): TribePa
   page.append(fold);
   root.append(index, page);
 
-  const chartOptions = { xFormat: dayTickLabel, xHoverFormat: clockOfDayPos, xTicks: dayTicks, yMin: 0 };
+  const chartOptions = { whole: true, xFormat: dayTickLabel, xHoverFormat: clockOfDayPos, xTicks: dayTicks, yMin: 0 }; // (both count creatures: no half ones on the axis)
   let members: LineChart | null = null;
   let perDay: LineChart | null = null;
 
