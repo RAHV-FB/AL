@@ -14,6 +14,7 @@ import { chips, fmtInt, h, icon, plural } from './dom';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 import { Announcer, liveRegion, redrawn } from './a11y';
 import { named, type Named } from './find';
+import { isPlenty } from './marks';
 import { eventLine, writeLine, type NameOpener } from './namelinks';
 
 /** Screen readers hear at most one summary of new events per this many ms (the list itself is not live). */
@@ -260,7 +261,7 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
     const line = h(
       'div',
       { class: 'ev-line' },
-      h('span', { class: 'ev-icon', tip: k?.label }, icon(k?.icon ?? 'info', 15, 'ev-ic')),
+      h('span', { class: 'ev-icon', tip: isPlenty(ev) ? 'Time of plenty' : k?.label }, icon(isPlenty(ev) ? 'sprout' : (k?.icon ?? 'info'), 15, 'ev-ic')),
       h('span', { class: 'ev-body' }, msg, h('span', { class: 'ev-time', tip: `Tick ${ev.tick}` }, clockOfTick(s, ev.tick))),
     );
     const li = h('li', { class: `ev-row ev-c-${ev.category} ev-s-${ev.severity}`, 'data-id': String(ev.id), hidden: !shows(ev) }, line);
