@@ -102,7 +102,8 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     try {
       w = new TwinWorker();
     } catch (err) {
-      onError(err instanceof Error ? err.message : String(err));
+      console.info('No background thread:', err);
+      onError(NO_THREAD);
       return;
     }
     worker = w;
