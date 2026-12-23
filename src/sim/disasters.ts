@@ -22,6 +22,7 @@ import type { Simulation } from './simulation';
 import { LIMITS, TERRAIN_INFO } from './constants';
 import { tileCapacity } from './ecology';
 import { infect, infectedCount, noteOutbreak } from './disease';
+import { logLife } from './lifelog';
 import { DISASTER_DETAIL_SALT, Rng } from './rng';
 import { DISASTER_KINDS, TERRAIN, type Agent, type DeathCause, type Disaster, type DisasterKind, type TerrainType } from './types';
 import { cap, count, listText, placeName, sizeText } from './logtext';
@@ -169,8 +170,7 @@ function forEachTile(sim: Simulation, x: number, y: number, r: number, fn: (idx:
 }
 
 function pushHistory(sim: Simulation, a: Agent, text: string): void {
-  a.history.push({ tick: sim.state.tick, text });
-  if (a.history.length > LIMITS.history) a.history.splice(0, a.history.length - LIMITS.history);
+  logLife(sim, a, text);
 }
 
 function addDanger(a: Agent, x: number, y: number, value: number, tick: number): void {
@@ -409,7 +409,10 @@ function meteorImpact(sim: Simulation, d: Disaster): [number, number] {
     addDanger(a, d.x, d.y, 1, s.tick);
   }
   // Kill after the scan: outside a tick killAgent compacts s.agents immediately.
-  for (const v of victims) sim.killAgent(v, 'disaster');
+  for (const v of victims) {
+    pushHistory(sim, v, 'Killed by a meteor');
+    sim.killAgent(v, 'disaster');
+  }
 
   // Crater: rock core, sand rim, scorched surroundings. Water is left as water.
   let changed = false;

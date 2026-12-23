@@ -269,6 +269,26 @@ export interface LineageRecord {
   hue: number;
   tribeId: TribeId;
   offspring: number;
+  /** What is kept of it after its death (lifelog.ts); absent while it lives, and once its story was let go. */
+  story?: KeptStory;
+}
+
+/**
+ * What a dead creature leaves for its life story, beside its lineage record. Never read by the simulation and not
+ * part of the hash. It does not change any more after the tick of the death, so copies of a world may share it.
+ */
+export interface KeptStory {
+  role: Role;
+  genes: number[]; // as Agent.genes, to 3 decimals
+  history: LifeEvent[];
+  stats: Agent['stats'];
+  skills: Agent['skills'];
+  /** Its closest friends and worst enemies at the end (at most 3 each), family left out. */
+  friends: AgentId[];
+  enemies: AgentId[];
+  /** Where it died (world units). */
+  x: number;
+  y: number;
 }
 
 // ---------------------------------------------------------------- tribes
@@ -603,6 +623,11 @@ export interface SimState {
      */
     rivals?: number[];
   };
+  /**
+   * Creatures the user marked as favorites, in the order they were marked (absent = none), at most
+   * LIMITS.favorites. Kept with the world and in saves; the simulation only spares their records and stories.
+   */
+  favorites?: AgentId[];
   /**
    * Epidemic log bookkeeping (disease.ts): saved so a loaded run reports the same deaths and peak. `cases` and
    * `recovered` count who caught it and who got over it since the last time nobody was ill; absent while an

@@ -104,6 +104,32 @@ export function brushColor(tool: ToolDef, s: ToolSettings): string {
   return tool.color || 'rgba(255,255,255,0.8)';
 }
 
+/** What the keys do with the tool while the map has keyboard focus: in the tool panel, and spoken when the tool is chosen. */
+export function readyText(tool: ToolDef, s: ToolSettings): string {
+  const aim = 'Arrow keys aim, Enter';
+  const hold = 'Hold Enter to keep going.';
+  switch (tool.id) {
+    case 'inspect':
+      return 'Inspect ready. N chooses a creature, Enter opens it.';
+    case 'spawn':
+      return `${tool.name} ready. ${aim} places a group.`;
+    case 'remove':
+      return `${tool.name} ready. ${aim} removes everyone inside the circle. ${hold}`;
+    case 'addFood':
+      return `${tool.name} ready. ${aim} adds it. ${hold}`;
+    case 'removeFood':
+      return `${tool.name} ready. ${aim} clears the circle. ${hold}`;
+    case 'fertilize':
+      return `${tool.name} ready. ${aim} enriches the soil. ${hold}`;
+    case 'terrain':
+      return `${TERRAIN_INFO[s.terrain].name} ready. ${aim} paints it. Hold Enter and move to paint a line.`;
+    case 'disaster':
+      return `${DISASTER_INFO[s.disaster].label} ready. ${aim} ${s.disaster === 'meteor' ? 'drops' : 'starts'} it.`;
+    case 'bless':
+      return `${tool.name} ready. N chooses a creature, Enter heals it, Shift and Enter kills it.`;
+  }
+}
+
 /** Help text for the active tool: how to use it, what it does, and the current choice. */
 export function toolHelp(tool: ToolDef, s: ToolSettings): { title: string; lines: string[] } {
   const lines: string[] = [tool.how];

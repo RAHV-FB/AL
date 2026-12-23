@@ -6,7 +6,7 @@ import { DISASTER_KINDS, type DisasterKind } from '../sim/types';
 import type { OverlayKind, ViewOptions } from '../render/renderer';
 import type { App } from './app';
 import { chips, forPointer, h, icon, slider, toggle, type ToggleCtl } from './dom';
-import { TERRAIN_ORDER, choiceHelp, effectiveRadius, terrainColor, type ToolId } from './tools';
+import { TERRAIN_ORDER, choiceHelp, effectiveRadius, readyText, terrainColor, type ToolId } from './tools';
 import { GENES } from '../sim/types';
 import { EVOLVING_GENES, GENE_WORDS } from './evolution';
 
@@ -92,9 +92,16 @@ export function buildToolPanel(app: App): ToolPanel {
 
   // one line about the current choice; each tool has its own element so blocks never share a node
   const notes: Partial<Record<ToolId, HTMLElement>> = { terrain: h('p', { class: 'tp-note' }), disaster: h('p', { class: 'tp-note' }), remove: h('p', { class: 'tp-note' }) };
+  /** How to use the tool: with the mouse, or with the keys once they have taken over. */
+  const showHow = () => {
+    const text = app.keyAim ? readyText(app.tool, app.settings) : forPointer(app.tool.how);
+    if (how.textContent !== text) how.textContent = text;
+  };
   const refreshChoice = () => {
     const n = notes[app.tool.id];
     if (n) n.textContent = choiceHelp(app.tool, app.settings);
+    showHow();
+    app.describeMap();
   };
 
   // --- per-tool blocks
@@ -159,7 +166,6 @@ export function buildToolPanel(app: App): ToolPanel {
     el.classList.toggle('show', show);
     if (!show) return;
     title.replaceChildren(icon(t.icon, 18), h('span', null, t.name), h('kbd', { tip: 'Shortcut' }, t.key));
-    how.textContent = forPointer(t.how);
     refreshChoice();
     const block = blocks[t.id];
     body.replaceChildren();
@@ -172,6 +178,7 @@ export function buildToolPanel(app: App): ToolPanel {
   };
 
   const sync = () => {
+    showHow();
     radius.set(app.settings.radius);
     const eff = Math.round(effectiveRadius(app.tool.id, app.settings));
     const capped = eff < Math.round(app.settings.radius);
@@ -193,8 +200,7 @@ export function wholeMap(app: App, kind: DisasterKind, intensity: number, days: 
     radius: 0,
     intensity,
     duration: Math.max(1, Math.round(days * sim.config.dayLength)),
-  });
-  app.confirm(`${DISASTER_INFO[kind].label} started on the whole map for ${fmtDays(days)}.`);
+  }); // the notice about it, with Undo, comes from there
 }
 
 // ================================================================ layers menu
