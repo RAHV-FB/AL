@@ -35,7 +35,7 @@ import type { Simulation } from './simulation';
 import { ACTIONS, NONE, TERRAIN, type ActionKind, type Agent, type Relationship, type TerrainType, type Tribe } from './types';
 import { LIMITS, TERRAIN_INFO } from './constants';
 import { atan2, cos, pow, sin } from './math';
-import { consumeFood, findFood, foodAt, tileCapacity } from './ecology';
+import { PASSABLE, consumeFood, findFood, foodAt, tileCapacity } from './ecology';
 import {
   SOCIAL_TUNING,
   adjustRelationship,
@@ -48,6 +48,7 @@ import {
   raidStockpile,
   shareFood,
   stockpileCapacity,
+  tribeRelation,
   withdrawFood,
 } from './social';
 import { basalBurn, canMate, geneticDistance, reproduce } from './genetics';
@@ -178,6 +179,11 @@ const P = {
   fleeing: false,
   /** The odds (its strength / mine) up to which I take on an enemy for the sake of others; wounds lower it. */
   dare: 1.3,
+  /** The odds below which I stand my ground when attacked. */
+  brave: 0.8,
+  /** The band asked about last, and how my tribe stands to it (standing). */
+  bandId: NONE as number,
+  bandRel: 0,
   matingReady: false,
   mateChecks: 0,
   surplus: 0,
@@ -272,7 +278,10 @@ let fFromMemory = false;
 // explore target (think only)
 let exX = NaN;
 let exY = NaN;
-// relationship lookup result
+// relationship lookup: the ids of the entries of the creature that thinks, a bit for each (id modulo 32), and the kinship found
+// (in arrays, because a module variable that holds a large number or a fraction is a new object at every write)
+let relIds = new Int32Array(LIMITS.relationships * 2);
+const relBits = new Int32Array(1);
 let relKin: 0 | 1 | 2 = 0;
 
 // ------------------------------------------------------------------ small helpers
@@ -344,7 +353,8 @@ export function raidLeg(a: Agent): 'out' | 'home' | null {
 
 /** "the Varn-kin", but scenario names such as "The Wolf Pack" are used as they are. */
 function theName(t: Tribe): string {
-  return /^the\s/i.test(t.name) ? `the ${t.name.slice(4)}` : `the ${t.name}`;
+  const first = t.name.charCodeAt(0) | 32; // (many thoughts name a tribe: only names with a t can match)
+  return first === 116 && /^the\s/i.test(t.name) ? `the ${t.name.slice(4)}` : `the ${t.name}`;
 }
 
 /**
@@ -370,19 +380,42 @@ function kinFlag(a: Agent, b: Agent): 0 | 1 | 2 {
   return 0;
 }
 
-/** a's entry about b (null: none). Also sets relKin. */
+/** Note whom a knows, once per think: relationTo is asked about everybody in view, and most of them are strangers. */
+function noteRelations(a: Agent): void {
+  const rs = a.relationships;
+  if (rs.length > relIds.length) relIds = new Int32Array(rs.length * 2);
+  let bits = 0;
+  for (let i = 0; i < rs.length; i++) {
+    const id = rs[i].id;
+    relIds[i] = id;
+    bits |= 1 << (id & 31);
+  }
+  relBits[0] = bits;
+}
+
+/** a's entry about b (null: none); a as told to noteRelations. Also sets relKin. */
 function relationTo(a: Agent, b: Agent): Relationship | null {
   relKin = kinFlag(a, b);
   const id = b.id;
+  if (((relBits[0] >>> (id & 31)) & 1) === 0) return null;
   const rs = a.relationships;
   for (let i = 0; i < rs.length; i++) {
+    if (relIds[i] !== id) continue;
     const r = rs[i];
-    if (r.id === id) {
-      if (relKin === 0 && (r.kin === 1 || r.kin === 2)) relKin = r.kin;
-      return r;
-    }
+    if (relKin === 0 && (r.kin === 1 || r.kin === 2)) relKin = r.kin;
+    return r;
   }
   return null;
+}
+
+/** How a's tribe stands to another one (social.tribeRelation). The last answer is kept: a band is met member by member. */
+function standing(sim: Simulation, a: Agent, tribe: number): number {
+  if (tribe === a.tribeId) return tribe === NONE ? 0 : 1;
+  if (tribe !== P.bandId) {
+    P.bandId = tribe;
+    P.bandRel = tribeRelation(sim, a.tribeId, tribe);
+  }
+  return P.bandRel;
 }
 
 // ------------------------------------------------------------------ memory
@@ -628,26 +661,35 @@ function chooseFood(sim: Simulation, a: Agent): boolean {
 /** Cheap scan of the tiles around the agent: offers food targets (not the tile underfoot) and sums localFood. */
 function scanLocalFood(sim: Simulation, a: Agent, tick: number): void {
   const w = sim.state.world;
-  const ts = w.tileSize;
+  const { food, terrain, tileSize: ts, width: W, height: H } = w;
   const tx0 = Math.floor(a.x / ts);
   const ty0 = Math.floor(a.y / ts);
-  const R = LOCAL_SCAN_TILES;
+  const x0 = Math.max(0, tx0 - LOCAL_SCAN_TILES);
+  const x1 = Math.min(W - 1, tx0 + LOCAL_SCAN_TILES);
+  const y1 = Math.min(H - 1, ty0 + LOCAL_SCAN_TILES);
   const meal = fcMeal;
   let sum = 0;
-  for (let oy = -R; oy <= R; oy++) {
-    const ty = ty0 + oy;
-    if (ty < 0 || ty >= w.height) continue;
-    for (let ox = -R; ox <= R; ox++) {
-      const tx = tx0 + ox;
-      if (tx < 0 || tx >= w.width) continue;
-      const idx = ty * w.width + tx;
-      const f = w.food[idx];
-      if (!(f > 0)) continue;
-      if (!TERRAIN_INFO[w.terrain[idx] as TerrainType].passable) continue;
+  for (let ty = Math.max(0, ty0 - LOCAL_SCAN_TILES); ty <= y1; ty++) {
+    const y = (ty + 0.5) * ts;
+    const dy = y - a.y;
+    for (let tx = x0; tx <= x1; tx++) {
+      const idx = ty * W + tx;
+      const f = food[idx];
+      if (!(f > 0) || !PASSABLE[terrain[idx]]) continue;
       sum += f;
-      if (ox === 0 && oy === 0) continue;
-      // distance and danger only lower the score: most tiles hold too little to beat the list from any distance
-      if (f >= 0.75 && (fcLen < FOOD_CANDS || (f < meal ? f : meal) > fcScore[FOOD_CANDS - 1])) considerFood(a, (tx + 0.5) * ts, (ty + 0.5) * ts, f, 1, false, tick);
+      if (f < 0.75 || (tx === tx0 && ty === ty0)) continue;
+      const x = (tx + 0.5) * ts;
+      if (fcLen === FOOD_CANDS) {
+        // Most tiles hold too little to get on the list, or lie too far off for what they hold (considerFood would find
+        // the same: a score above the last one means more > last / fcHalf * distance; squared, and with room for rounding).
+        const last = fcScore[FOOD_CANDS - 1];
+        const more = (f < meal ? f : meal) - last;
+        if (!(more > 0)) continue;
+        const dx = x - a.x;
+        const least = last / fcHalf;
+        if (more * more < 0.999999 * least * least * (dx * dx + dy * dy)) continue;
+      }
+      considerFood(a, x, y, f, 1, false, tick);
     }
   }
   localFood = sum;
@@ -712,17 +754,18 @@ function perceive(sim: Simulation, a: Agent, b: Agent, pw: number): void {
   if (b.id === a.lastAttackerId) P.sawLast = true;
   const grudge = b.id === a.lastAttackerId && (attackingMe || aff < -0.1);
   if (grudge) P.sawAttacker = true;
-  const friendly = !attackingMe && (kin > 0 || aff > 0.3 || isFriendly(sim, a, b, bond));
+  const tribes = standing(sim, a, b.tribeId);
+  const friendly = !attackingMe && (kin > 0 || aff > 0.3 || isFriendly(sim, a, b, bond, tribes));
   const bAdult = isAdult(b);
 
   if (!friendly || grudge) {
     const powB = pw > 0 ? pw : combatPower(b);
     const ratio = powB / P.myPow;
-    const hostile = attackingMe || grudge || isHostile(sim, a, b, bond);
+    const hostile = attackingMe || grudge || isHostile(sim, a, b, bond, tribes);
     if ((hostile || (b.action === 'attack' && b.targetId !== NONE)) && aggressors.length < 8) aggressors.push(b);
-    // ratio below which I stand my ground when attacked. Whoever has gone into a fight stays in it: the one it is
-    // fighting does not scare it off again unless its own wounds do
-    let brave = 0.8 + 0.6 * Math.min(1.5, P.aggEff) + 0.3 * P.skCombat - 0.7 * (1 - P.hp);
+    // Whoever has gone into a fight stays in it: the one it is fighting does not scare it off again unless its own
+    // wounds do
+    let brave = P.brave;
     const myFoe = b.id === P.foe && P.adult && P.fit;
     if (myFoe && brave < P.dare) brave = P.dare;
     // fight back against whoever is attacking me — or a fresh enemy (deep grudge) close by
@@ -814,13 +857,13 @@ function perceive(sim: Simulation, a: Agent, b: Agent, pw: number): void {
   // potential mate (mutual compatibility)
   if (P.matingReady && P.mateChecks < MAX_MATE_CHECKS && bAdult && kin === 0 && !attackingMe && !grudge && b.reproCooldown <= 0 && !onRaid(b)) {
     P.mateChecks++;
-    if (canMate(sim, a, b)) { // the answer is the same both ways
-      const sc =
-        0.5 + 0.5 * prox + 0.3 * aff + (a.tribeId !== NONE && a.tribeId === b.tribeId ? 0.2 : 0) + (b.action === 'mate' && b.targetId === a.id ? 0.5 : 0);
-      if (sc > P.mateScore) {
-        P.mateScore = sc;
-        P.mate = b;
-      }
+    const sc =
+      0.5 + 0.5 * prox + 0.3 * aff + (a.tribeId !== NONE && a.tribeId === b.tribeId ? 0.2 : 0) + (b.action === 'mate' && b.targetId === a.id ? 0.5 : 0);
+    // whether they can is a long question (the food around, the genes): asked only about one it would prefer (the answer is
+    // the same both ways)
+    if (sc > P.mateScore && canMate(sim, a, b)) {
+      P.mateScore = sc;
+      P.mate = b;
     }
   }
 }
@@ -1230,6 +1273,23 @@ interface Choice {
   attackWhy: number;
 }
 
+/**
+ * The two records themselves: every think writes the same pair again. A new pair for each (some fifty numbers) was most of
+ * what the garbage collector had to clear away. Nothing outside think() may keep them.
+ */
+const THOUGHT: Thought = {
+  maxFood: 0, hunger: 0, fatigue: 0, hp: 0, sick: 0, daylight: 0, night: 0, chill: 0, adult: false, aggEff: 0,
+  altEff: 0, fertEff: 0, soc: 0, skForage: 0, skCombat: 0, skSocial: 0, tribe: undefined, cap: 0, fit: false,
+  defend: null, defended: null, defendChild: false, zoneDanger: 0, zEscX: 0, zEscY: 0, zoneKind: '', threatNow: 0,
+  fear: 0, dangerHere: 0, hereFood: 0, stockLow: false, storeRoom: 0, gatherDrive: 0, wantFood: false, urgency: 0,
+  haveFoodTarget: false, scarcity: 0, campDist: 0, mother: undefined, motherDist: 0, trekking: false, sleepy: 0,
+  homeForNight: false,
+};
+const CHOICE: Choice = {
+  best: 0, foodDrive: 0, migrateDrive: 0, prowl: 0, trek: undefined, raidTrek: null, homeward: false,
+  raidTarget: null, attackTarget: null, attackWhy: 0,
+};
+
 /** Perceive + choose an action (utility AI). Sets action/target/utilities/thought/decisionCooldown. */
 export function think(sim: Simulation, a: Agent): void {
   if (!a.alive) return;
@@ -1285,6 +1345,10 @@ export function think(sim: Simulation, a: Agent): void {
   P.foe = a.action === 'attack' ? a.targetId : NONE;
   P.fleeing = a.action === 'flee';
   P.dare = 1.3 + 0.5 * Math.min(1.5, aggEff) + 0.3 * Math.min(1, altEff) - 1.1 * (1 - hp);
+  P.brave = 0.8 + 0.6 * Math.min(1.5, aggEff) + 0.3 * skCombat - 0.7 * (1 - hp);
+  P.bandId = NONE;
+  P.bandRel = 0;
+  noteRelations(a);
   P.surplus = a.carried + Math.max(0, a.food - maxFood * 0.55);
   // (no courting while away on a raid: children born on the march were left behind there, far from camp)
   P.matingReady =
@@ -1513,11 +1577,50 @@ export function think(sim: Simulation, a: Agent): void {
     }
   }
 
-  const t: Thought = {
-    maxFood, hunger, fatigue, hp, sick, daylight, night, chill, adult, aggEff, altEff, fertEff, soc, skForage, skCombat, skSocial, tribe, cap, fit,
-    defend, defended, defendChild, zoneDanger, zEscX, zEscY, zoneKind, threatNow, fear, dangerHere, hereFood, stockLow, storeRoom, gatherDrive,
-    wantFood, urgency, haveFoodTarget, scarcity, campDist, mother, motherDist, trekking, sleepy, homeForNight,
-  };
+  const t = THOUGHT;
+  t.maxFood = maxFood;
+  t.hunger = hunger;
+  t.fatigue = fatigue;
+  t.hp = hp;
+  t.sick = sick;
+  t.daylight = daylight;
+  t.night = night;
+  t.chill = chill;
+  t.adult = adult;
+  t.aggEff = aggEff;
+  t.altEff = altEff;
+  t.fertEff = fertEff;
+  t.soc = soc;
+  t.skForage = skForage;
+  t.skCombat = skCombat;
+  t.skSocial = skSocial;
+  t.tribe = tribe;
+  t.cap = cap;
+  t.fit = fit;
+  t.defend = defend;
+  t.defended = defended;
+  t.defendChild = defendChild;
+  t.zoneDanger = zoneDanger;
+  t.zEscX = zEscX;
+  t.zEscY = zEscY;
+  t.zoneKind = zoneKind;
+  t.threatNow = threatNow;
+  t.fear = fear;
+  t.dangerHere = dangerHere;
+  t.hereFood = hereFood;
+  t.stockLow = stockLow;
+  t.storeRoom = storeRoom;
+  t.gatherDrive = gatherDrive;
+  t.wantFood = wantFood;
+  t.urgency = urgency;
+  t.haveFoodTarget = haveFoodTarget;
+  t.scarcity = scarcity;
+  t.campDist = campDist;
+  t.mother = mother;
+  t.motherDist = motherDist;
+  t.trekking = trekking;
+  t.sleepy = sleepy;
+  t.homeForNight = homeForNight;
   begin(sim, a, t, weigh(sim, a, t));
 }
 
@@ -1574,10 +1677,8 @@ function weigh(sim: Simulation, a: Agent, t: Thought): Choice {
       const fav = clamp01((boldness - odds) * 2 + 0.5);
       if (!(fav > 0)) continue;
       const rel = tribe && b.tribeId !== NONE && b.tribeId !== myTid ? (tribe.relations[b.tribeId] ?? 0) : 0;
-      // how readily I prey on b's people: friendly tribes much less, enemies more — and those who look
-      // like my own kind (similar genomes: kindred bands, the same species) less than strangers
+      // how readily I prey on b's people: friendly tribes much less, enemies more
       const relF = clamp(1 - 1.2 * rel, 0.2, 1.6);
-      const kinF = 1 - 0.6 * clamp01(1 - geneticDistance(a.genes, b.genes) / ALIKE_DIST);
       // 1. food: rob its load (a decisive win also yields stomach food), or drive it off a patch I need
       let food = 0;
       let foodWhy = 4;
@@ -1618,7 +1719,10 @@ function weigh(sim: Simulation, a: Agent, t: Thought): Choice {
       }
       // an enemy that is running away has been dealt with — only a robber keeps chasing a load
       const running = b.action === 'flee' ? 0.35 : 1;
-      const motive = (food + (turf + feud) * running) * kinF + assist * running;
+      let motive = food + (turf + feud) * running;
+      // those who look like my own kind (similar genomes: kindred bands, the same species) are preyed on less than strangers
+      if (motive !== 0) motive *= 1 - 0.6 * clamp01(1 - geneticDistance(a.genes, b.genes) / ALIKE_DIST);
+      motive += assist * running;
       if (!(motive > 0)) continue;
       const sc = motive * fav * (0.5 + 0.5 * candProx[k]);
       if (sc > rivalScore) {
@@ -1918,7 +2022,18 @@ function weigh(sim: Simulation, a: Agent, t: Thought): Choice {
     } else U[pick] = 0;
   }
 
-  return { best, foodDrive, migrateDrive, prowl, trek, raidTrek, homeward, raidTarget, attackTarget, attackWhy };
+  const c = CHOICE;
+  c.best = best;
+  c.foodDrive = foodDrive;
+  c.migrateDrive = migrateDrive;
+  c.prowl = prowl;
+  c.trek = trek;
+  c.raidTrek = raidTrek;
+  c.homeward = homeward;
+  c.raidTarget = raidTarget;
+  c.attackTarget = attackTarget;
+  c.attackWhy = attackWhy;
+  return c;
 }
 
 /** The last part of think(): start the chosen action. Its target, the thought in words, and when to think again. */

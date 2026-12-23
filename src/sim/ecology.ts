@@ -95,7 +95,8 @@ const OVERFILL_KEEP = pow(1 - OVERFILL_DECAY, RESOURCE_STAGGER);
 // Per-terrain lookups (256 entries so corrupt terrain bytes read as barren instead of crashing).
 const MAX_FOOD = new Float64Array(256);
 const REGEN = new Float64Array(256);
-const PASSABLE = new Uint8Array(256);
+/** 1 for ground that can be walked on, by terrain. */
+export const PASSABLE = new Uint8Array(256);
 for (let t = 0; t < TERRAIN_COUNT; t++) {
   const info = TERRAIN_INFO[t as TerrainType];
   if (!info) continue;
@@ -468,6 +469,7 @@ export function findFood(sim: Simulation, x: number, y: number, radius: number):
   const inv = 2 / r;
   let best = 0;
   let bestIdx = -1;
+  let cut = 0;
   for (let a = 0; a <= span; a++) {
     const ty = cy + OFFS[a];
     if (ty < 0 || ty >= H) continue;
@@ -484,10 +486,14 @@ export function findFood(sim: Simulation, x: number, y: number, radius: number):
       const idx = row + tx;
       const f = food[idx];
       if (!(f >= MIN_FORAGE_FOOD) || f <= best || !PASSABLE[terr[idx]]) continue; // the score is never above f
+      // too far off for what it holds: score > best means f - best > best * inv * distance (squared, and with room for rounding)
+      const more = f - best;
+      if (more * more < cut * d2) continue;
       const score = f / (1 + Math.sqrt(d2) * inv);
       if (score > best) {
         best = score;
         bestIdx = idx;
+        cut = 0.999999 * (best * inv) * (best * inv);
       }
     }
   }
