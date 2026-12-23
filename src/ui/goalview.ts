@@ -90,6 +90,12 @@ export class Goals {
     startGoal(sim, id);
   }
 
+  /** What this world is played for, in whole sentences, for a screen reader when it begins ('': for nothing). */
+  ask(sim: Simulation): string {
+    const goal = goalOf(sim);
+    return goal ? `Goal: ${goal.ask} ${goal.rules}` : '';
+  }
+
   /** Draw both lines. */
   refresh(sim: Simulation): void {
     const goal = goalOf(sim);
