@@ -5222,7 +5222,7 @@ try {
       await waitFor((t) => window.app.sim.tick === t, saved.tick);
       await sleep(300);
       const label = await replayBtn().textContent();
-      assert(/\(2\)$/.test(label), `button "${label}"`);
+      assert(label === 'Replay my 2 actions', `button "${label}"`);
       await replayBtn().click();
       await stepN(5); // nothing has happened again yet
       await sleep(300);
