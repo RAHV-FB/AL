@@ -21,7 +21,7 @@ export interface GoalHost {
   say(message: string, opts: ToastOpts): () => void;
 }
 
-/** "With a goal": the switch in an experiment's description, with what the goal asks for. */
+/** "With a goal": the switch in an experiment's description, with the goal under it, on or off. */
 export interface GoalSwitch {
   el: HTMLElement;
   /** Show this experiment's goal (nothing when it has none). */
@@ -31,17 +31,17 @@ export interface GoalSwitch {
   readonly chosen: string | undefined;
 }
 
-/** `resized`: the note opened or closed, so the switch takes more or less room. */
+/** `resized`: turned on, it also says what counts, so it takes more or less room. */
 export function goalSwitch(resized: () => void): GoalSwitch {
   let shown = '';
-  const note = h('p', { class: 'st-note' });
+  const note = h('p', { class: 'st-note', id: 'st-goal-note' });
   const paint = () => {
     const g = goalIn(shown);
     el.hidden = !g;
-    if (g) note.replaceChildren(h('b', null, `${g.title}.`), ` ${g.rules} Every tool is allowed, and nothing in the world helps you.`);
-    note.hidden = !sw.input.checked;
+    if (g) note.replaceChildren(h('b', null, `${g.title}.`), ` ${g.ask}${sw.input.checked ? ` ${g.rules} Every tool is allowed, and nothing in the world helps you.` : ''}`);
   };
   const sw = toggle({ label: 'With a goal', value: false, onChange: () => (paint(), resized()) });
+  sw.input.setAttribute('aria-describedby', note.id);
   const el = h('div', { class: 'st-goal' }, sw.el, note);
   return {
     el,

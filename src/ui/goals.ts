@@ -23,7 +23,9 @@ export interface Goal {
   scenario: string;
   /** What is asked for, in a few words: "Bring them through the first winter". */
   title: string;
-  /** What counts, in whole sentences. */
+  /** The goal in a sentence or two: it stands under the switch before anyone turns it on. */
+  ask: string;
+  /** What else counts, in whole sentences. */
   rules: string;
   look(sim: Simulation, g: GoalState): GoalLook;
   /** For a goal about a tribe the user places: the one just placed, asked after every tick until there is one. */
@@ -97,7 +99,8 @@ const winter: Goal = {
   id: 'winter',
   scenario: 'fittest',
   title: 'Bring them through the first winter',
-  rules: `At least ${WINTER.need} creatures must be alive when spring comes on day ${WINTER.day}. Those you add do not count, nor do their descendants.`,
+  ask: `At least ${WINTER.need} creatures must be alive when spring comes on day ${WINTER.day}. You may help them.`,
+  rules: 'Creatures you add do not count, nor do their descendants.',
   look(sim, g) {
     const n = natives(sim, g);
     const spring = today(sim) >= WINTER.day;
@@ -116,7 +119,8 @@ const own: Goal = {
   id: 'own-tribe',
   scenario: 'two-civs',
   title: `Let a small tribe of your own last ${OWN.days} days`,
-  rules: `Use Add creatures to place at most ${OWN.size} as a new tribe. ${OWN.days} days later it must still have members. Creatures you add to it later do not count.`,
+  ask: `You place at most ${OWN.size} creatures, and you may help them.`,
+  rules: `Use Add creatures to place them as a new tribe. ${OWN.days} days later it must still have members. Creatures you add to it later do not count.`,
   tribe(sim) {
     const evs = sim.state.events;
     // an action is logged on the tick it is applied, which is over when this is asked, or not when time stands still

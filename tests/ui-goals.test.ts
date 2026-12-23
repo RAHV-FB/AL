@@ -52,6 +52,7 @@ describe('goals and the world', () => {
       expect(SCENARIOS.some((s) => s.id === g.scenario), g.scenario).toBe(true);
       expect(g.id).toMatch(/^[a-z-]{1,24}$/); // what a save may hold
       plain(`${g.title}.`);
+      plain(g.ask);
       plain(g.rules);
     }
     expect(goalIn('no such experiment')).toBeUndefined();
