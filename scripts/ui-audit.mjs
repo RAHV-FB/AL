@@ -5081,6 +5081,86 @@ try {
       assert(back.tick === left.tick && back.hash === left.hash, `came back to tick ${back.tick}, left at ${left.tick}`);
     });
 
+    await check('"Start again" after everyone has died: the new world runs, and a pause of the user stays one', async () => {
+      await fresh('eden', 12345, 20);
+      const scope = await ev(() => {
+        const a = window.app;
+        const was = a.stopScope;
+        a.setStopScope('all');
+        a.safeStep(2); // (what stops time is noticed from one tick to the next)
+        a.setPaused(false);
+        a.enqueue({ kind: 'remove', x: a.sim.worldW / 2, y: a.sim.worldH / 2, radius: 5000 });
+        return was;
+      });
+      await waitFor(() => !window.app.running && window.app.sim.population === 0, null, 20_000);
+      await page.locator('.extinct button', { hasText: 'Start again' }).click();
+      await waitFor(() => window.app.sim.population > 0 && window.app.sim.tick > 0, null, 10_000);
+      const paused = await ev((scope) => {
+        const a = window.app;
+        a.setStopScope(scope);
+        a.setPaused(true);
+        a.restart();
+        return !a.running;
+      }, scope);
+      assert(paused, 'Restart set a world going that the user had paused');
+    });
+
+    await check('where the browser keeps nothing (storage full, or blocked) "Back to my run" and "Read its story" still work', async () => {
+      const { ctx, p } = await openPage(1280, 800, 'keeps nothing', '#run=eden&seed=12345');
+      try {
+        for (const how of ['full', 'blocked']) {
+          await p.addInitScript((how) => {
+            Storage.prototype.setItem = () => {
+              throw new DOMException('full', 'QuotaExceededError');
+            };
+            const { put } = IDBObjectStore.prototype;
+            if (how === 'full') {
+              // the write is accepted and fails when the browser commits it
+              IDBObjectStore.prototype.put = function (...a) {
+                const r = put.apply(this, a);
+                this.transaction.abort();
+                return r;
+              };
+            } else {
+              IDBFactory.prototype.open = () => {
+                throw new DOMException('blocked', 'SecurityError');
+              };
+            }
+          }, how);
+          await p.goto('about:blank');
+          await p.goto(`${url}#run=eden&seed=12345`);
+          await p.waitForFunction(() => window.app?.sim && !window.app.startOpen);
+          const left = await p.evaluate(async () => {
+            const a = window.app;
+            a.setPaused(true);
+            a.safeStep(200);
+            return { kept: await a.keepNow(), tick: a.sim.tick, hash: a.sim.hash() };
+          });
+          assert(!left.kept, `${how}: the world was kept after all`);
+          const leaveAndPress = (label) =>
+            p.evaluate((label) => {
+              const a = window.app;
+              a.restart();
+              a.setPaused(true);
+              const b = [...document.querySelectorAll('.toasts button')].find((x) => x.textContent === label);
+              if (!b) throw new Error(`no "${label}" in "${document.querySelector('.toasts').textContent}"`);
+              b.click();
+            }, label);
+          await leaveAndPress('Back to my run');
+          await p.waitForFunction((t) => window.app.sim.tick >= t, left.tick, { timeout: 10_000 });
+          const back = await p.evaluate(() => {
+            window.app.setPaused(true);
+            return { tick: window.app.sim.tick, hash: window.app.sim.hash() };
+          });
+          assert(back.tick === left.tick && back.hash === left.hash, `${how}: came back to tick ${back.tick}, left at ${left.tick}`);
+          await leaveAndPress('Read its story');
+          await p.waitForFunction(() => document.querySelector('.story')?.innerText.length > 200, null, { timeout: 10_000 });
+        }
+      } finally {
+        await ctx.close();
+      }
+    });
+
     await check('a reload loses nothing: the start screen offers to continue the world', async () => {
       const { ctx, p } = await openPage(1280, 800, 'keep', '#run=eden&seed=12345');
       try {
