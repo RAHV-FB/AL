@@ -545,6 +545,11 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     acting(iv) {
       if (isOpen && until && iv.kind !== 'setConfig') idle();
       const id = isOpen ? stepFor(iv) : null;
+      if (lent && iv.kind === 'disaster') {
+        // the Disaster tool goes on with what was dropped last, also with the meteor of this box
+        lent.disaster = iv.disaster;
+        if (iv.disaster === 'meteor') lent.sizes.meteor = iv.radius;
+      }
       before = null;
       if (!id) return;
       const { sim } = app;

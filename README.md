@@ -64,7 +64,7 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 - `5` Remove food: strip all standing food from the tiles under the circle. Plants grow back over time.
 - `6` Fertilize: make the soil richer, so tiles hold more food and regrow faster. This also repairs overgrazed land.
 - `7` Paint terrain: change the land under the circle to the chosen terrain, including impassable walls and deep water.
-- `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. The options say in numbers what to expect at that strength and size. A button starts it on the whole map instead; a meteor always strikes one spot. Quick clicks strike again and again; three seconds after the last strike the tool goes back to Inspect, so that a click on a creature that was hit shows it and does not hit it again.
+- `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. The options say in numbers what to expect at that strength and size. A button starts it on the whole map instead; a meteor always strikes one spot. The tool starts with a meteor and after that goes on with the kind used last. Quick clicks strike again and again; three seconds after the last strike the tool goes back to Inspect, so that a click on a creature that was hit shows it and does not hit it again.
 - `9` Feed and heal: click a creature to fully feed, heal and rest it, or `Shift`+click it to kill it. It also cures an illness, and the creature is then immune for a while, as after a recovery of its own. A kill is recorded as "Killed by you", apart from creatures taken away with Remove creatures ("Removed by you").
 
 Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Each tool remembers a size of its own: the brushes start small, a disaster starts with a circle that covers a whole camp and its surroundings, and the meteor keeps a separate, smaller size. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock.
@@ -253,7 +253,7 @@ Screen readers hear once, briefly, what an action did (paused, the new speed, wh
 
 | Input | Action |
 | --- | --- |
-| Wheel, or a pinch on a trackpad | Zoom in or out at the cursor (`Alt`+wheel changes the brush size) |
+| Wheel, or a pinch on a trackpad | Zoom in or out at the cursor, out until the whole world fits (`Alt`+wheel changes the brush size) |
 | Left-drag | Move the map with Inspect, Add creatures, Disaster and Feed and heal; paint with Remove creatures, Add food, Remove food, Fertilize and Paint terrain |
 | Right-drag or middle-drag | Move the map, with any tool |
 | Click (Inspect) | Select the creature under the pointer (within 12 pixels of its dot, at any zoom) and show it in the Creature tab; click the same spot again for the next creature there |

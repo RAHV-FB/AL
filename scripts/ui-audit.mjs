@@ -558,7 +558,7 @@ const TOOL_SLIDERS = {
   removeFood: ['Brush size'],
   fertilize: ['Fertility added', 'Brush size'],
   terrain: ['Brush size'],
-  disaster: ['Intensity', 'Duration', 'Brush size'],
+  disaster: ['Intensity', 'Brush size'], // it starts with the meteor, which has no duration
   bless: [],
 };
 
@@ -1301,7 +1301,7 @@ try {
         assert([...st.sliders].sort().join('|') === [...TOOL_SLIDERS[id]].sort().join('|'), `sliders ${st.sliders.join(', ')} (want ${TOOL_SLIDERS[id].join(', ')})`);
         assert(st.designer === (id === 'spawn'), `population designer shown: ${st.designer}`);
         if (id === 'terrain') assert(st.choices.length === 8, `${st.choices.length} terrains`);
-        else if (id === 'disaster') assert(st.choices.length === 6 && st.whole.length === 1, `${st.choices.length} types, whole map ${st.whole}`);
+        else if (id === 'disaster') assert(st.choices.length === 6 && !st.whole.length, `${st.choices.length} types, whole map ${st.whole}`); // a meteor strikes one spot
         else assert(!st.choices.length && !st.whole.length, `other choices shown: ${st.choices} ${st.whole}`);
         return [...st.sliders, ...(st.choices.length ? [`${st.choices.length} choices`] : []), ...st.whole].join(', ') || 'no settings';
       });
@@ -1799,6 +1799,8 @@ try {
 
     // ---------------- disasters
     await page.keyboard.press('8');
+    await openTool();
+    await chip('.tool-panel .rows.two', 'Drought').click(); // it starts with the meteor, which has a size of its own
     await setRange(slider('.tool-panel', 'Brush size'), 60);
     const KINDS = [
       ['Drought', 'drought'],
@@ -2088,6 +2090,8 @@ try {
   await section('whole map', async () => {
     await fresh('eden', 12345, 60);
     await page.keyboard.press('8');
+    await openTool();
+    await chip('.tool-panel .rows.two', 'Drought').click(); // a meteor has no duration
     await setRange(slider('.tool-panel', 'Intensity'), 0.55);
     await setRange(slider('.tool-panel', 'Duration'), 1.25);
     for (const [label, kind] of [
@@ -2676,6 +2680,41 @@ try {
       assert(r.glided >= 60, `only ${r.glided} moves seen between ticks`);
       assert(r.left === 0, `${r.left} creatures are drawn away from their place while paused`);
       return `${r.glided} moves between ticks`;
+    });
+    await check('zooming out stops when the whole world fits, with a small margin', async () => {
+      await ev(() => window.__ui.centre(40, 40, 2)); // from a corner, where most of the world is out of view
+      await page.mouse.move(640, 400);
+      for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 400);
+      await waitFor(() => window.app.camera.zoom < 1 && !window.app.camera.animating, null, 5000);
+      const r = await ev(() => {
+        const { sim, camera: c } = window.app;
+        const a = c.worldToScreen(0, 0);
+        const b = c.worldToScreen(sim.worldW, sim.worldH);
+        return { part: Math.max((b.x - a.x) / c.viewW, (b.y - a.y) / c.viewH), margin: Math.round(Math.min(a.x, a.y, c.viewW - b.x, c.viewH - b.y)) };
+      });
+      assert(r.part > 0.85 && r.part < 0.95 && r.margin >= 0, `the world takes ${Math.round(r.part * 100)}% of the map, its nearest edge is ${r.margin} px inside`);
+      return `${Math.round(r.part * 100)}% of the map`;
+    });
+    await check('going to a place at the edge of the world leaves no wide empty strip beside the world', async () => {
+      const r = await ev(async () => {
+        const { app } = window;
+        const { sim, camera: c } = app;
+        const out = [];
+        for (const [x, y] of [[6, 6], [sim.worldW - 6, sim.worldH - 6]]) {
+          app.showPlace(x, y);
+          c.setZoom(2, false);
+          for (let t = performance.now(); app.flight && performance.now() - t < 5000; ) await window.__ui.frames(1);
+          await window.__ui.frames(2);
+          const a = c.worldToScreen(0, 0);
+          const b = c.worldToScreen(sim.worldW, sim.worldH);
+          const p = c.worldToScreen(x, y);
+          out.push({ empty: Math.round(Math.max(a.x, a.y, c.viewW - b.x, c.viewH - b.y)), inside: Math.round(Math.min(p.x, p.y, c.viewW - p.x, c.viewH - p.y)) });
+        }
+        app.fitWorld();
+        return out;
+      });
+      assert(r.every((q) => q.empty <= 60 && q.inside >= 40), JSON.stringify(r));
+      return r.map((q) => `${q.empty} px`).join(', ');
     });
     await check('the Fit button shows the whole map', async () => {
       await ev(() => window.__ui.centre(50, 50, 5));
@@ -6283,6 +6322,7 @@ try {
         const room = (q) => Math.min(...all.map((o) => (o === q ? Infinity : Math.hypot(o.x - q.x, o.y - q.y))));
         const g = all.filter((q) => q.x > 130 && q.y > 130 && q.x < a.sim.worldW - 130 && q.y < a.sim.worldH - 130).sort((u, v) => room(v) - room(u))[0];
         const r = a.canvas.getBoundingClientRect();
+        a.flight = null; // the map may still be on its way to the creature tapped before, and would carry this one off
         a.camera.x = g.x - (x - r.left - r.width / 2) / 4;
         a.camera.y = g.y - (y - r.top - r.height / 2) / 4;
         await window.__ui.frames(2);
@@ -6324,9 +6364,10 @@ try {
       const id = await bring(q.x, q.y);
       if (id === -1) return false;
       await tap(q.x, q.y);
-      await waitFor((id) => window.app.view.selectedId === id, id, 3000);
+      const picked = await waitFor((id) => window.app.view.selectedId === id, id, 3000).then(() => true, () => false);
       await sleep(420); // the browser's late click, and no double-tap with the next one
       const st = await seen();
+      assert(picked, `a tap where ${q.name} appears (${q.x},${q.y}) did not pick creature ${id}: ${JSON.stringify(st)}`);
       assert(st.panel && !st.edits.length && !st.pressed.length && !st.running, `a tap where ${q.name} appears: ${JSON.stringify(st)}`);
       return true;
     };
@@ -7366,7 +7407,7 @@ try {
       await check(`${where}: Drop a meteor, and Undo brings everybody back`, async () => {
         // what every tool does when it is taken next (`radius` is only the size of the one in hand, and here that is none)
         const tools = () => ev(() => JSON.stringify({ ...window.app.settings, radius: 0 }));
-        const own = await tools();
+        const own = JSON.parse(await tools());
         await pick(2);
         const a = await state();
         tidy(a, 'asked');
@@ -7377,7 +7418,10 @@ try {
         tidy(b, 'struck');
         const dead = Number(/^The meteor killed (\d+) /.exec(b.text)?.[1] ?? 0);
         assert(b.done === a.done + 1 && dead > 0 && a.pop - b.pop === dead && b.act === 'Undo' && b.tool === 'inspect', `${a.pop} then ${b.pop}: ${JSON.stringify(b)}`);
-        assert((await tools()) === own, "the user's own tool settings were changed");
+        // the Disaster tool goes on with this meteor, so that its button drops another one; nothing else may change
+        const size = await ev(() => window.app.sim.state.interventionLog.filter((q) => q.intervention.disaster === 'meteor').at(-1).intervention.radius);
+        const want = JSON.stringify({ ...own, disaster: 'meteor', sizes: { ...own.sizes, meteor: size } });
+        assert((await tools()) === want, `the user's own tool settings: ${await tools()}, expected ${want}`);
         await page.locator('.wl-act').click();
         await frames(3);
         const c = await state();

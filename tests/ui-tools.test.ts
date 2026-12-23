@@ -196,8 +196,9 @@ function contrast(a: string, b: string): number {
 describe('tools with the keyboard', () => {
   it('every tool says what Enter does with it, in the words of the current choice', () => {
     for (const t of TOOLS) expect(readyText(t, DEFAULT_SETTINGS), t.id).toMatch(/^[A-Z][a-z ]+ ready\. .*Enter .*\.$/);
-    expect(readyText(toolById('disaster'), { ...DEFAULT_SETTINGS, disaster: 'meteor' })).toBe('Meteor ready. Arrow keys aim, Enter drops it.');
-    expect(readyText(toolById('disaster'), DEFAULT_SETTINGS)).toBe('Drought ready. Arrow keys aim, Enter starts it.');
+    expect(readyText(toolById('disaster'), { ...DEFAULT_SETTINGS, disaster: 'drought' })).toBe('Drought ready. Arrow keys aim, Enter starts it.');
+    // before any disaster was used the tool holds a meteor
+    expect(readyText(toolById('disaster'), DEFAULT_SETTINGS)).toBe('Meteor ready. Arrow keys aim, Enter drops it.');
     expect(readyText(toolById('terrain'), DEFAULT_SETTINGS)).toBe('Wall ready. Arrow keys aim. Enter starts a line, the arrow keys draw it, Enter ends it, Escape cancels it.');
   });
 
