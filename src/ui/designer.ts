@@ -7,6 +7,7 @@ import { TRIBE_SLOT_COUNT, pickTribeHue, tribeSlot } from '../sim/tribePalette';
 import { theTribe } from '../sim/social';
 import { GENE_WORDS } from '../sim/words';
 import { speedText, tilesText } from './analytics';
+import { ageDays } from '../sim/logtext';
 import { chips, fold, h, slider, type SliderCtl } from './dom';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 import { myTribe } from './mytribe';
@@ -250,7 +251,7 @@ export class PopulationDesigner {
         [GENE_WORDS.speed.name, speedText(t.speed, config)],
         [GENE_WORDS.perception.name, tilesText(t.perception, config)],
         ['Health', t.maxHealth.toFixed(0)],
-        [GENE_WORDS.longevity.name, `${(t.longevity / day).toFixed(1)} days`],
+        [GENE_WORDS.longevity.name, ageDays(t.longevity, day)],
       ];
       this.preview.replaceChildren(...items.map(([k, v]) => h('span', { class: 'pv' }, h('span', { class: 'pv-k' }, k), h('span', { class: 'pv-v' }, v))));
     } catch {
