@@ -13,3 +13,12 @@
   .gl-line { align-items: center; }
   .gl-again { height: 44px; }
 }
+
+/* a notice that asks for a choice: the buttons stand under the text, so that both fit beside the tools on a phone */
+.toast-choice { position: relative; flex-wrap: wrap; gap: 8px 10px; padding: 8px 40px 10px 12px; }
+.toast-choice .toast-body { flex: 1 1 100%; align-self: auto; }
+.toast-choice .toast-x { position: absolute; top: 6px; right: 6px; }
+@media (pointer: coarse) {
+  .toast-choice { padding: 10px 46px 10px 12px; }
+  .toast-choice .toast-x { top: 0; right: 0; }
+}

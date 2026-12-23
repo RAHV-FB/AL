@@ -197,6 +197,16 @@ describe('the winter goal', () => {
     expect(judge(sim)).toMatchObject({ won: true, why: `Spring has come and ${WINTER.need} creatures are alive. It took ${WINTER.need}. You changed the world's rules on the way.` });
   });
 
+  it('names the main causes when there are many', () => {
+    const sim = world('fittest');
+    group(sim, 24, 100, 100);
+    startGoal(sim, 'winter');
+    (['old_age', 'starvation', 'combat', 'disaster', 'disease'] as const).forEach((c, i) => kill(sim, sim.state.agents.filter((a) => a.alive), 6 - i, c));
+    eve(sim, WINTER.day);
+    sim.step();
+    expect(judge(sim)!.why).toBe(`Spring has come, but only 4 of the ${WINTER.need} it takes are alive. 0 were born since day 1; 6 died of old age, 5 of hunger, 4 in fights, 5 of other causes.`);
+  });
+
   it('is missed at once when nobody is left', () => {
     const sim = world('fittest');
     group(sim, 3, 100, 100);

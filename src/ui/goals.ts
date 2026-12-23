@@ -66,12 +66,13 @@ export function natives(sim: Simulation, g: GoalState, tribe?: TribeId): number 
   return n;
 }
 
-/** What happened since the run began: "184 were born since day 1; 213 died of old age, 61 of hunger." */
+/** What happened since the run began: "184 were born since day 1; 213 died of old age, 61 of hunger." (the main causes) */
 function balance(sim: Simulation): string {
   const { births } = sim.state.stats.totals;
   const dead = DEATH_CAUSES.map((c) => ({ c, n: deathsBy(sim, c) })).filter((e) => e.n > 0);
   dead.sort((a, b) => b.n - a.n);
-  const text = dead.map(({ c, n }, i) => `${fmtInt(n)} ${i ? '' : c === 'removed' || c === 'smitten' ? 'were ' : 'died '}${CAUSE_WORDS[c].many}`).join(', ');
+  const rest = dead.length > 4 ? dead.splice(3).reduce((n, e) => n + e.n, 0) : 0;
+  const text = dead.map(({ c, n }, i) => `${fmtInt(n)} ${i ? '' : c === 'removed' || c === 'smitten' ? 'were ' : 'died '}${CAUSE_WORDS[c].many}`).join(', ') + (rest ? `, ${fmtInt(rest)} of other causes` : '');
   return `${births === 1 ? '1 was' : `${fmtInt(births)} were`} born since day 1${text ? `; ${text}` : ' and nobody died'}.`;
 }
 

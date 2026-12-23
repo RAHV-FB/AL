@@ -298,7 +298,7 @@ export class Toaster {
     const close = h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss' }, icon('x', 14));
     const el = h(
       'div',
-      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}`, role: 'group', 'aria-label': 'Notice' },
+      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}${opts.other ? ' toast-choice' : ''}`, role: 'group', 'aria-label': 'Notice' },
       h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
       ...[opts.action, opts.other].map((act) =>
         act
