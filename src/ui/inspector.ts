@@ -14,8 +14,9 @@ import { createFinder } from './finder';
 import type { MineButton } from './mytribeview';
 import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type Relationship, type Traits } from '../sim/types';
-import { ACTION_LABELS, OPTION_LABELS, GENE_DESCRIPTIONS, GENE_LABELS, ROLE_LABELS, clockOfTick, plainText } from './analytics';
+import { ACTION_LABELS, OPTION_LABELS, ROLE_LABELS, clockOfTick, plainText } from './analytics';
 import { creatureStory, storyPerson, type CreatureStory, type StoryEntry, type StoryPerson } from './story';
+import { GENE_WORDS } from '../sim/words';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 import { REPRO, mateFoodThreshold, rangeFoodThreshold } from '../sim/genetics';
 import { localFoodFraction } from '../sim/ecology';
@@ -415,8 +416,8 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     };
     showFollow();
     bShow.dataset.tip = 'Move the camera to this creature';
-    bBoost.dataset.tip = 'Fully heal, feed and rest this creature (bless it)';
-    bKill.dataset.tip = 'Kill this creature (smite it)';
+    bBoost.dataset.tip = 'Fully heal, feed and rest this creature';
+    bKill.dataset.tip = 'Kill this creature';
     bFollow.addEventListener('click', () => handlers.onFollow(id));
     bShow.addEventListener('click', () => (handlers.onShowOnMap ? handlers.onShowOnMap(id) : handlers.onSelect(id)));
     bBoost.addEventListener('click', () => handlers.onBoost(id));
@@ -454,7 +455,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     const navLine = h('p', 'insp-status');
     navLine.hidden = true;
     repro.dataset.tip =
-      'To breed, a creature must be an adult and not too old, past the rest after its last birth, well fed (how full depends on its fertility gene), rested and healthy, with a willing partner nearby.';
+      'To breed, a creature must be an adult and not too old, past the rest after its last birth, well fed (how full depends on its breeding drive), rested and healthy, with a willing partner nearby.';
     nowB.append(disease, repro, navLine);
 
     // ---------------------------------------------------------------- life story and family
@@ -514,8 +515,8 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     traitSec.append(traitTable);
     const traitRows = GENES.map((g) => {
       const row = h('div', 'insp-trait');
-      row.dataset.tip = GENE_DESCRIPTIONS[g];
-      const lab = h('span', 'insp-trait-name', GENE_LABELS[g]);
+      row.dataset.tip = GENE_WORDS[g].about;
+      const lab = h('span', 'insp-trait-name', GENE_WORDS[g].name);
       const track = h('span', 'insp-track insp-track-thin');
       const fill = h('span', 'insp-fill insp-fill-gene');
       track.append(fill);

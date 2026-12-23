@@ -77,8 +77,8 @@ Keyboard focus is never lost. Closing a menu or panel gives it back to the contr
 | Right-drag or middle-drag | Move the map, with any tool |
 | Click (Inspect) | Select the creature under the pointer (within 12 pixels of its dot, at any zoom) and show it in the Creature tab; click the same spot again for the next creature there |
 | Double-click (Inspect) | On a creature, follow it up close; on the ground, zoom in there |
-| Click (Heal or kill) | Fully heal, feed and rest a creature (bless it) |
-| `Shift`+click (Heal or kill) | Kill a creature (smite it) |
+| Click (Heal or kill) | Fully heal, feed and rest a creature |
+| `Shift`+click (Heal or kill) | Kill a creature |
 | Click or drag on the minimap | Move the view |
 | Drop a `.json` save on the window | Load it |
 
@@ -101,7 +101,7 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 - `7` Paint terrain: change the land under the circle to the chosen terrain, including impassable walls and deep water.
 - `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. The options say in numbers what to expect at that strength and size. A button starts it on the whole map instead; a meteor always strikes one spot.
 - `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. A button in the options starts it on the whole map instead; a meteor always strikes one spot. Quick clicks strike again and again; three seconds after the last strike the tool goes back to Inspect, so that a click on a creature that was hit shows it and does not hit it again.
-- `9` Heal or kill: click a creature to fully heal, feed and rest it (bless), or `Shift`+click it to kill it (smite). Its death is recorded as "Smitten by you", apart from creatures taken away with Remove creatures ("Removed by you").
+- `9` Heal or kill: click a creature to fully heal, feed and rest it, or `Shift`+click it to kill it. Its death is recorded as "Killed by you", apart from creatures taken away with Remove creatures ("Removed by you").
   - Healing also cures an illness: the creature is then immune for a while, as after a recovery of its own.
 
 Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Each tool remembers a size of its own: the brushes start small, a disaster starts with a circle that covers a whole camp and its surroundings, and the meteor keeps a separate, smaller size. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.
@@ -144,7 +144,7 @@ Night darkens the map. Above 8×, where nights would pass as flashes, and when t
 
 On a phone or a small window (narrower than 700 px or shorter than 500 px at the default text size, which includes a desktop at 200% zoom), the side panel starts closed so the map gets the screen. On a narrow screen held upright the top bar takes two rows and the side panel opens as a sheet under the map, with its own close button; picking a tool closes the sheet. A phone on its side keeps one row, with the panel beside the map. The day and the number of creatures are always in the bar: where it gets tight the year makes way first, then the season. Hiding or showing the panel, or turning the phone, keeps a whole-map view showing the whole map. When the map is too short for every tool, the tool rail wraps into more columns. Text, controls and these breakpoints follow the browser's text-size setting, so large text gets the same small-screen layout instead of an overflowing top bar.
 
-On the map, Layers (top right) picks the data shown over the terrain (food, fertility, density, territory, disease or climate), or Color by gene, which colors every creature by one trait (speed, body size, eyesight and so on) on a color-blind-safe scale from dark blue (low) to yellow (high), with a legend that marks the average at the start and now. The last trait of that list, Color marker, shows every creature in the color it was born with, whatever its tribe. It also toggles tribe camps, names, connections, trails and routes, the vision radius and the minimap. The buttons at the bottom right zoom in, zoom out and show the whole map; zooming in heads for the selected creature, else the nearest group of creatures, never empty ground. Map key (top right) explains the dots, rings, camps, territory and lines. Hovering over a creature shows a short card about it.
+On the map, Layers (top right) picks the data shown over the terrain (food, fertility, density, territory, disease or climate), or Color by gene, which colors every creature by one trait (speed, body size, eyesight and so on) on a color-blind-safe scale from dark blue (low) to yellow (high), with a legend that marks the average at the start and now. The last trait of that list, Color, shows every creature in the color it was born with, whatever its tribe. It also toggles tribe camps, names, connections, trails and routes, the vision radius and the minimap. The buttons at the bottom right zoom in, zoom out and show the whole map; zooming in heads for the selected creature, else the nearest group of creatures, never empty ground. Map key (top right) explains the dots, rings, camps, territory and lines. Hovering over a creature shows a short card about it.
 
 Map key, beside it, says what the dots, rings, houses and marks mean; when you zoom in it adds the close-up ones (eating, resting, fleeing, hurt and so on). It is closed at first on phones and small windows, and wherever it would hide a creature. Help shows the same key with more words, and gestures instead of keys on a touch screen.
 
@@ -216,6 +216,7 @@ Agents also have:
 - an emergent role (forager, warrior, caretaker or explorer), chosen by comparative advantage
 - a personal life log of up to 20 entries (brawls make way for milestones). When it dies, the log stays with its lineage record, together with its genes, role, skills, lifetime counts and closest friends and enemies
 
+Agents die of hunger, old age or disease, in fights or in disasters, or when you kill or remove them.
 Agents die of starvation, old age, combat, disease or disasters, or when you remove or kill them.
 
 ### Navigation and migration
@@ -236,22 +237,24 @@ To watch this, select an agent with Trails and routes switched on in Layers. Whi
 
 ### Genes and trade-offs
 
-There are 12 genes, each in [0, 1], and `genetics.expressTraits` turns them into traits. Every benefit either costs food every tick or comes with a built-in drawback, so a gene spreads only where the environment rewards it.
+There are 12 genes, each in [0, 1], and `genetics.expressTraits` turns them into traits. Every benefit either costs food every tick or comes with a built-in drawback, so a gene spreads only where the environment rewards it. The app shows them under plain names, given in brackets where they differ; saves and CSV files keep the technical names.
 
 | Gene | Benefit | Cost |
 | --- | --- | --- |
 | speed | reach food, escape | muscle upkeep; movement cost ∝ v²·size; tires |
-| size | health, stomach, strength, cold resistance | higher basal burn and movement cost; matures later |
-| perception | sees food and danger from afar | small neural upkeep |
-| metabolism | faster healing and stamina recovery, body heat | multiplies all upkeep (0.6× to 1.5×) |
-| fertility | breeds on an emptier stomach, shorter cooldown | each child starts with less food (r- vs K-strategy) |
-| longevity | longer life | repair upkeep every tick |
+| size (Body size) | health, stomach, strength, cold resistance | higher basal burn and movement cost; matures later |
+| perception (Eyesight) | sees food and danger from afar | small neural upkeep |
+| metabolism (Hunger rate) | faster healing and stamina recovery, body heat | multiplies all upkeep (0.6× to 1.5×) |
+| fertility (Breeding drive) | breeds on an emptier stomach, shorter cooldown | each child starts with less food (r- vs K-strategy) |
+| longevity (Lifespan) | longer life | repair upkeep every tick |
 | immunity | resists disease | immune upkeep every tick |
-| efficiency | more food per bite | digestive upkeep |
+| efficiency (Food per bite) | more food per bite | digestive upkeep |
 | aggression | fighting and stealing | injuries |
+| sociability (Friendliness) | company and tribe affinity | crowding |
+| altruism (Generosity) | sharing and helping | food given away |
 | sociability | company and tribe affinity | crowding |
 | altruism | sharing and helping | food given away |
-| hue | none (neutral marker) | drifts by mutation, so family lines keep a color of their own. Creatures in a tribe are drawn in the tribe's color: Layers, Color by gene, Color marker shows this one instead |
+| hue (Color) | none (neutral marker) | drifts by mutation, so family lines keep a color of their own. Creatures in a tribe are drawn in the tribe's color: Layers, Color by gene, Color shows this one instead |
 
 ### Reproduction
 
