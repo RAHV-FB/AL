@@ -9,6 +9,7 @@ import { askConfirm, type ConfirmChoice } from './confirm';
 import { fmtInt, h, plural } from './dom';
 import { actionLabel } from './history';
 import { changesMade, runLink, type RunRecipe } from './link';
+import { OLDER_RULES, olderRules } from './replay';
 import { listOf } from './story-base';
 import { settingName, settingValue } from './story-data';
 
@@ -60,7 +61,8 @@ export async function copyRunLink(app: Pick<App, 'sim' | 'toaster' | 'save'>): P
     app.toaster.show(`${why} The link starts the same world without your changes. To pass on the whole run, save this world and send the file.`, { kind: 'bad', title: 'Link copied, without your changes.', timeout: 12000, action: save });
     return;
   }
-  app.toaster.show(`Whoever opens it gets this world from day 1${link.changes ? `, with your ${plural(link.changes, 'change')} at the same moments` : ''}.`, { kind: 'info', title: 'Link copied.', timeout: 6000 });
+  const older = olderRules(app.sim.state);
+  app.toaster.show(`Whoever opens it gets this world from day 1${link.changes ? `, with your ${plural(link.changes, 'change')} at the same moments` : ''}.${older ? ` ${OLDER_RULES}` : ''}`, { kind: 'info', title: 'Link copied.', timeout: older ? 10000 : 6000 });
 }
 
 /** At most this many changes are listed one by one. */

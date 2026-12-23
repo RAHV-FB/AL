@@ -415,23 +415,38 @@ export class Announcer {
   }
 }
 
-/** Plain-language trend of a series: "rising from 12 to 40", "steady at 7", "falling from 9 to 3". */
-export function describeTrend(values: ArrayLike<number>, fmt: (v: number) => string): string {
-  const n = values.length;
-  if (!n) return 'no data yet';
-  const last = values[n - 1];
-  if (!Number.isFinite(last)) return 'no data yet';
-  let first = last;
-  for (let i = 0; i < n; i++) {
-    if (Number.isFinite(values[i])) {
-      first = values[i];
-      break;
-    }
+/**
+ * How a series ran, in plain words: "rising from 12 to 40", "steady at 7", "at 9, as at the start". With `when`
+ * (the moment of a position), a highest or lowest value well outside its two ends is named with its moment:
+ * "falling from 201 to 120, highest 304 (Day 58, 14:20)".
+ */
+export function describeTrend(values: ArrayLike<number>, fmt: (v: number) => string, when?: (i: number) => string): string {
+  let a = -1;
+  let b = -1;
+  let hi = -1;
+  let lo = -1;
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (!Number.isFinite(v)) continue;
+    if (a < 0) a = hi = lo = i;
+    b = i;
+    if (v > values[hi]) hi = i;
+    if (v < values[lo]) lo = i;
   }
-  const span = Math.max(Math.abs(first), Math.abs(last), 1e-9);
-  const rel = (last - first) / span;
-  if (n < 2 || Math.abs(rel) < 0.05) return `steady at ${fmt(last)}`;
-  return `${rel > 0 ? 'rising' : 'falling'} from ${fmt(first)} to ${fmt(last)}`;
+  if (a < 0) return 'no data yet';
+  const first = values[a];
+  const last = values[b];
+  const size = Math.max(Math.abs(first), Math.abs(last), 1e-9);
+  const rel = (last - first) / size;
+  const span = values[hi] - values[lo];
+  const high = values[hi] - Math.max(first, last) > Math.max(0.05 * size, 0.1 * span);
+  const low = Math.min(first, last) - values[lo] > Math.max(0.05 * size, 0.1 * span);
+  let text = `${rel > 0 ? 'rising' : 'falling'} from ${fmt(first)} to ${fmt(last)}`;
+  if (Math.abs(rel) < 0.05) text = high || low ? `at ${fmt(last)}, as at the start` : `steady at ${fmt(last)}`;
+  if (b < values.length - 1) text += ', then none';
+  if (when && high) text += `, highest ${fmt(values[hi])} (${when(hi)})`;
+  if (when && low) text += `, lowest ${fmt(values[lo])} (${when(lo)})`;
+  return text;
 }
 
 /** Shapes of chart data the summary understands (structural, so charts.ts needs no import from here). */
@@ -442,18 +457,29 @@ interface SeriesLike {
 }
 
 /**
- * Text alternative for a chart: the span of time, then each line's trend (at most five), the largest bars,
- * or a heatmap's overlay line. `fmt` formats values, `xFmt` x positions (e.g. "Day 3").
+ * Text alternative for a chart: the span of time, then each line's trend with its highest and lowest value (at
+ * most five), for stacked areas the total and the largest parts at the end, the largest bars, or a heatmap's
+ * overlay line. `fmt` formats values, `xFmt` x positions (e.g. "Day 3").
  */
 export function chartSummary(data: unknown, fmt: (v: number) => string, xFmt?: (v: number) => string): string {
   if (!data || typeof data !== 'object') return '';
-  const d = data as { x?: ArrayLike<number>; series?: SeriesLike[]; bars?: { label: string; value: number }[]; overlay?: ArrayLike<number>; overlayLabel?: string };
-  const span = d.x && d.x.length > 1 && xFmt ? `${xFmt(d.x[0])} to ${xFmt(d.x[d.x.length - 1])}: ` : '';
+  const d = data as { x?: ArrayLike<number>; series?: SeriesLike[]; totalLabel?: string; bars?: { label: string; value: number }[]; overlay?: ArrayLike<number>; overlayLabel?: string };
+  const x = d.x;
+  const span = x && x.length > 1 && xFmt ? `${xFmt(x[0])} to ${xFmt(x[x.length - 1])}: ` : '';
+  const when = x && xFmt ? (i: number) => xFmt(x[i]) : undefined;
   if (Array.isArray(d.series)) {
     const ser = d.series.filter((s) => s && s.values && s.values.length);
     if (!ser.length) return '';
+    if (d.totalLabel) {
+      const n = ser[0].values.length;
+      const total = Array.from({ length: n }, (_, i) => ser.reduce((t, s) => t + (s.values[i] > 0 ? s.values[i] : 0), 0));
+      const parts = ser.filter((s) => s.values[n - 1] > 0).sort((p, q) => q.values[n - 1] - p.values[n - 1]);
+      const more = parts.length > 5 ? ` and ${parts.length - 5} more` : '';
+      const now = parts.length ? ` At the end: ${parts.slice(0, 5).map((s) => `${s.name} ${(s.format ?? fmt)(s.values[n - 1])}`).join(', ')}${more}.` : '';
+      return `${span}${d.totalLabel} ${describeTrend(total, fmt, when)}.${now}`;
+    }
     const max = 5;
-    const parts = ser.slice(0, max).map((s) => `${s.name} ${describeTrend(s.values, s.format ?? fmt)}`);
+    const parts = ser.slice(0, max).map((s) => `${s.name} ${describeTrend(s.values, s.format ?? fmt, when)}`);
     if (ser.length > max) parts.push(`and ${ser.length - max} more`);
     return span + parts.join('; ') + '.';
   }
@@ -462,6 +488,6 @@ export function chartSummary(data: unknown, fmt: (v: number) => string, xFmt?: (
     if (!bars.length) return '';
     return 'Largest: ' + bars.slice(0, 3).map((b) => `${b.label} ${fmt(b.value)}`).join(', ') + '.';
   }
-  if (d.overlay && d.overlay.length) return `${span}${d.overlayLabel ?? 'Average'} ${describeTrend(d.overlay, fmt)}.`;
+  if (d.overlay && d.overlay.length) return `${span}${d.overlayLabel ?? 'Average'} ${describeTrend(d.overlay, fmt, when)}.`;
   return '';
 }

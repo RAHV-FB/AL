@@ -572,9 +572,9 @@ export interface StatsSample {
   /** [tribeId, members] pairs for living tribes. */
   tribePops: [TribeId, number][];
   /**
-   * Members and gene means of every tribe, and of the creatures without one (NONE). Kept only where a "since then"
-   * can start, in the first sample and after creatures were added: it tells a change inside the tribes from a
-   * change in the mix of tribes.
+   * Members and gene means of every tribe, and of the creatures without one (NONE): it tells a change inside the
+   * tribes from a change in the mix of tribes. Kept only in the newest sample and in those a "since then" can start
+   * from: the first one and those in which creatures were added.
    */
   byTribe?: [TribeId, number, number[]][];
   roles: Record<Role, number>;
@@ -609,9 +609,14 @@ export interface ChronicleState {
   dayBirths: number;
   dayDeaths: number;
   dayCauses: Partial<Record<DeathCause, number>>;
-  /** Highest population since the last halving entry, and that entry's tick. */
+  /** Highest population since the last entry about a fall of it (halved, crashed), and that entry's tick. */
   halfRef: number;
   lastHalfTick: number;
+  /** Largest population size announced so far ("reached 250 for the first time"). */
+  sizeSaid?: number;
+  /** Evolution: signed steps announced per gene, and the tick of the sample they are counted from. */
+  geneSteps?: number[];
+  geneSince?: number;
 }
 
 export interface StatsState {
@@ -652,6 +657,11 @@ export interface SimState {
    */
   startConfig?: Partial<SimConfig>;
   /**
+   * Version (constants.SAVE_VERSION) of the app that started this run, when that was an older one: its first days
+   * followed other rules, so restart and replay cannot give the same run again. Absent = this version.
+   */
+  startVersion?: number;
+  /**
    * Oldest interventionLog entries dropped because the log reached LIMITS.interventionLog (absent = none).
    * Once non-zero, "restart & replay" can no longer reproduce the run exactly.
    */
@@ -663,6 +673,12 @@ export interface SimState {
   pendingReplay?: InterventionRecord[];
   /** User interventions enqueued but not yet applied (absent = none); applied at the start of the next tick. */
   pendingQueue?: Intervention[];
+  /**
+   * The brush stroke logged last (interventions.ts): its id and kind, the id of its event-log entry, its running
+   * totals and the tiles it changed (painting terrain: the ids of the creatures it moved), so that each counts once.
+   * Saved so a stroke that goes on after a load still has one entry. Log bookkeeping: excluded from hash().
+   */
+  openStroke?: { stroke: number; kind: Intervention['kind']; event: number; sums: number[]; tiles: number[] };
   /**
    * Diplomacy log bookkeeping (social.ts): tribe pairs (pair keys) currently logged as at war / allied, and
    * pairs whose "first blood" was already announced. Saved so a loaded run logs exactly what the original

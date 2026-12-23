@@ -1,6 +1,6 @@
 /**
- * What happened, for the time axis of the charts (OWNER: Charts): disasters, wars declared, tribes that split
- * or died out, outbreaks of illness, what an experiment had planned, and what the user did.
+ * What happened, for the time axis of the charts (OWNER: Charts): disasters, wars declared, tribes that were
+ * founded, split or died out, outbreaks of illness, what an experiment had planned, and what the user did.
  *
  * Read from sim.state only: the event log (which keeps the newest entries), completed with the list of tribes
  * and the record of the user's actions for the time before the oldest entry kept. No DOM, no clock.
@@ -73,7 +73,7 @@ function kindOf(sim: Simulation, e: SimEvent): MarkKind | null {
     case 'tribe': {
       const t = e.tribeId === undefined ? undefined : sim.getTribe(e.tribeId);
       if ((t && t.extinctTick === e.tick) || /\bdied out\b|\bbroken up\b/i.test(e.message)) return 'gone';
-      if ((t && t.parentTribeId !== NONE && t.foundedTick === e.tick) || /\bsplit from\b/i.test(e.message)) return 'split';
+      if ((t && t.foundedTick === e.tick) || /\bsplit from\b/i.test(e.message)) return 'split'; // or founded by wanderers
       return null;
     }
     case 'environment':
@@ -182,12 +182,15 @@ export function collectMarks(sim: Simulation): ChartMarks {
 
   // --- tribes whose entries are gone
   if (logFrom !== null) {
+    const yours = new Set(marks.filter((m) => m.kind === 'you').map((m) => m.tick)); // creatures you added may found one
     for (const t of s.tribes) {
       const name = theTribe(t);
       const Name = name[0].toUpperCase() + name.slice(1);
       if (t.parentTribeId !== NONE && t.foundedTick <= logFrom && !seen.has(`split:${t.id}`)) {
         const p = sim.getTribe(t.parentTribeId);
         marks.push({ tick: t.foundedTick, kind: 'split', text: `${Name} split from ${p ? theTribe(p) : 'an older tribe'}.`, x: t.homeX, y: t.homeY });
+      } else if (t.foundedTick > 0 && t.foundedTick <= logFrom && !seen.has(`split:${t.id}`) && !yours.has(t.foundedTick)) {
+        marks.push({ tick: t.foundedTick, kind: 'split', text: `${Name} were founded.`, x: t.homeX, y: t.homeY });
       }
       if (t.extinctTick >= 0 && t.extinctTick <= logFrom && !seen.has(`gone:${t.id}`)) marks.push({ tick: t.extinctTick, kind: 'gone', text: `${Name} died out.`, x: t.homeX, y: t.homeY });
     }

@@ -17,7 +17,7 @@
 import { DISASTER_RNG_SALT, Rng } from './rng';
 import { SpatialHash } from './spatial';
 import { DEFAULT_CONFIG } from './config';
-import { LIMITS, SAVE_VERSION, TERRAIN_INFO } from './constants';
+import { LIMITS, MAX_ID, MAX_TICK, MAX_TRIBE_ID, SAVE_VERSION, TERRAIN_INFO } from './constants';
 import { agentName, tribeName } from './names';
 import { pickTribeHue } from './tribePalette';
 import {
@@ -49,7 +49,7 @@ import { think, act } from './brain';
 import { updateVitals } from './lifecycle';
 import { keepStory, pruneStories, rememberFamilies } from './lifelog';
 import { foundersText } from './beats';
-import { declareRivalry, updateSocial } from './social';
+import { declareRivalry, recountMembers, updateSocial } from './social';
 import { createStatsState, updateStats } from './stats';
 import { applyIntervention, normalizeIntervention } from './interventions';
 import { resetNavBudget } from './pathfinding';
@@ -235,6 +235,7 @@ export class Simulation {
   /** Advance one tick. */
   step(): void {
     const s = this.state;
+    if (s.tick >= MAX_TICK) return; // the end of time: later ticks could not be saved (see constants.ts)
     this.stepping = true;
     this.deadThisTick = 0;
     resetNavBudget(this); // every tick starts with the full route-search budget (also after a load)
@@ -342,7 +343,7 @@ export class Simulation {
       if (ev.tick === s.tick) {
         this.scripted = true;
         this.scriptNote = ev.note || null;
-        applyIntervention(this, structuredCloneSafe(ev.intervention));
+        this.applyOne(structuredCloneSafe(ev.intervention));
         this.scripted = false;
         // a scheduled disaster takes the note as its start entry (and clears it): one entry, not three
         if (this.scriptNote) this.log('environment', 'major', this.scriptNote);
@@ -373,7 +374,15 @@ export class Simulation {
         this.log('intervention', 'bad', `The intervention log is full (${LIMITS.interventionLog} entries): the oldest are being dropped, so a replay can no longer reproduce this run exactly.`);
       }
     }
-    applyIntervention(this, n);
+    this.applyOne(n);
+  }
+
+  /** Apply one intervention. When it adds or removes creatures, the member counts of the tribes follow at once. */
+  private applyOne(iv: Intervention): void {
+    const n = this.state.agents.length;
+    const dead = this.deadThisTick;
+    applyIntervention(this, iv);
+    if (this.state.agents.length !== n || this.deadThisTick !== dead) recountMembers(this);
   }
 
   /** Remove dead agents and append newborns. Safe to call outside step(). */
@@ -418,7 +427,7 @@ export class Simulation {
 
   /** True if another agent may be added without exceeding config.maxAgents. */
   canSpawn(): boolean {
-    return this.population < this.config.maxAgents;
+    return this.population < this.config.maxAgents && this.state.nextAgentId <= MAX_ID;
   }
 
   /**
@@ -558,6 +567,7 @@ export class Simulation {
    * (living plus recent extinct, trimmed in createTribe) never grows past that cap.
    */
   canFoundTribe(): boolean {
+    if (this.state.nextTribeId > MAX_TRIBE_ID) return false;
     let living = 0;
     for (const t of this.state.tribes) if (t.extinctTick === -1) living++;
     return living < LIMITS.tribesKept;
