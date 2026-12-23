@@ -126,6 +126,60 @@ describe('restore points', () => {
     expect(tiny.points.length).toBe(1);
   });
 
+  it('yesterday stays near on a full phone: at most half a day to calculate, whatever was done before', () => {
+    const day = 120;
+    let w = Simulation.create({ scenario: findScenario('eden')!, seed: 7, config: { dayLength: day, worldWidth: 60, worldHeight: 40, maxAgents: 50 } });
+    const limits = { undo: 3, runs: 2, creatures: 1080 }; // the first moment and five or six more, as on a phone with 1,000 creatures
+    const h = new History(limits);
+    const farthest = (): number => {
+      const { from, now } = h.span(w);
+      let most = 0;
+      for (let t = Math.max(from, now - day); t < now; t += 5) {
+        const r = h.route(t, w)!;
+        most = Math.max(most, r.tick - r.base.tick);
+      }
+      return most;
+    };
+    const size = () => h.path.reduce((n, p) => n + p.size, 0);
+    const seen = new Map<number, string>();
+    h.start(w);
+    let clock = 0;
+    let most = 0;
+    let largest = 0;
+    while (w.tick < 14 * day) {
+      if ([3 * day, 9.6 * day].includes(w.tick)) {
+        for (let i = 1; i <= 3; i++) {
+          h.before(w, food(++clock), clock * 10_000);
+          w.enqueue(food(clock));
+          w.applyPending();
+        }
+      }
+      w.step();
+      h.tick(w);
+      largest = Math.max(largest, size());
+      if (w.tick % 12 === 0) most = Math.max(most, farthest());
+      if (w.tick % (day / 2) === 0) seen.set(w.tick, w.hash());
+    }
+    expect(most).toBeLessThanOrEqual(day / 2);
+    expect(largest).toBeLessThanOrEqual(limits.creatures);
+    expect(h.points.length).toBeLessThan(10);
+    expect(h.path[0].tick).toBe(0);
+    // a long way back leaves points close to its end, exact ones, and the last day of the run stays near as well
+    const go = (tick: number) => {
+      const trip = new Trip(h.route(tick, w)!);
+      while (!trip.run(1000)) expect(size()).toBeLessThanOrEqual(limits.creatures);
+      w = h.arrive(trip, w);
+    };
+    go(7 * day);
+    expect(w.hash()).toBe(seen.get(7 * day));
+    expect(farthest()).toBeLessThanOrEqual(day / 2);
+    go(6.5 * day);
+    expect(w.hash()).toBe(seen.get(6.5 * day));
+    w = h.goTo(h.end!, w);
+    expect(w.hash()).toBe(seen.get(14 * day));
+    expect(farthest()).toBeLessThanOrEqual(1.5 * day); // room was short, and where the user was went first
+  });
+
   it('an action that changed nothing leaves no point, and Undo goes on to the one before', () => {
     const sim = make('eden', 0);
     const h = new History();
