@@ -1158,6 +1158,72 @@ function continuingRaid(
 }
 
 // ------------------------------------------------------------------ think
+/**
+ * think() has three parts: it looks around, weigh() values every action and picks the best, begin() starts it.
+ * They hand over what they found out in the two records below. They are not one function because a browser compiles
+ * a function as a whole: every time a creature did something for the first time, all 900 lines ran uncompiled
+ * until they were compiled again, and a young world spent more processor time on that than on its creatures.
+ */
+interface Thought {
+  maxFood: number;
+  hunger: number;
+  fatigue: number;
+  hp: number;
+  sick: number;
+  daylight: number;
+  night: number;
+  chill: number;
+  adult: boolean;
+  aggEff: number;
+  altEff: number;
+  fertEff: number;
+  soc: number;
+  skForage: number;
+  skCombat: number;
+  skSocial: number;
+  tribe: Tribe | undefined;
+  cap: number;
+  fit: boolean;
+  defend: Agent | null;
+  defended: Agent | null;
+  defendChild: boolean;
+  zoneDanger: number;
+  zEscX: number;
+  zEscY: number;
+  zoneKind: string;
+  threatNow: number;
+  fear: number;
+  dangerHere: number;
+  hereFood: number;
+  stockLow: boolean;
+  storeRoom: number;
+  gatherDrive: number;
+  wantFood: boolean;
+  urgency: number;
+  haveFoodTarget: boolean;
+  scarcity: number;
+  campDist: number;
+  mother: Agent | undefined;
+  motherDist: number;
+  trekking: boolean;
+  sleepy: number;
+  homeForNight: boolean;
+}
+
+/** What weigh() decided: the best action (its index in ACTIONS), and what that choice rests on. */
+interface Choice {
+  best: number;
+  foodDrive: number;
+  migrateDrive: number;
+  prowl: number;
+  trek: Agent['trek'];
+  raidTrek: Tribe | null;
+  homeward: boolean;
+  raidTarget: Tribe | null;
+  attackTarget: Agent | null;
+  attackWhy: number;
+}
+
 /** Perceive + choose an action (utility AI). Sets action/target/utilities/thought/decisionCooldown. */
 export function think(sim: Simulation, a: Agent): void {
   if (!a.alive) return;
@@ -1388,7 +1454,6 @@ export function think(sim: Simulation, a: Agent): void {
     mem.length = w;
   }
   const haveFoodTarget = chooseFood(sim, a);
-  let migrateDrive = 0;
   // scarcity: food within the local scan per head of everyone around (0 plenty .. 1 nothing to go round)
   const scarcity = clamp01(1 - localFood / (1 + P.localN) / SCARCE_PER_HEAD);
 
@@ -1434,6 +1499,26 @@ export function think(sim: Simulation, a: Agent): void {
       }
     }
   }
+
+  const t: Thought = {
+    maxFood, hunger, fatigue, hp, sick, daylight, night, chill, adult, aggEff, altEff, fertEff, soc, skForage, skCombat, skSocial, tribe, cap, fit,
+    defend, defended, defendChild, zoneDanger, zEscX, zEscY, zoneKind, threatNow, fear, dangerHere, hereFood, stockLow, storeRoom, gatherDrive,
+    wantFood, urgency, haveFoodTarget, scarcity, campDist, mother, motherDist, trekking, sleepy, homeForNight,
+  };
+  begin(sim, a, t, weigh(sim, a, t));
+}
+
+/** The second part of think(): what every action is worth to the creature right now (U), and which one wins. */
+function weigh(sim: Simulation, a: Agent, t: Thought): Choice {
+  const { maxFood, hunger, fatigue, hp, sick, daylight, night, chill, adult, aggEff, altEff, fertEff, soc, skForage, skCombat, skSocial, tribe, cap, fit } = t;
+  const { defend, defendChild, zoneDanger, threatNow, fear, hereFood, stockLow, storeRoom, gatherDrive, wantFood, urgency, haveFoodTarget, scarcity } = t;
+  const { campDist, mother, motherDist, sleepy, homeForNight } = t;
+  const s = sim.state;
+  const tick = s.tick;
+  const tr = a.traits;
+  const role = a.role;
+  const rng = sim.rng;
+  let migrateDrive = 0;
 
   // ================================================================ utilities
   const hungerDrive = Math.pow(hunger, 1.4) * 1.25 + (hunger > 0.75 ? (hunger - 0.75) * 2 : 0);
@@ -1817,6 +1902,18 @@ export function think(sim: Simulation, a: Agent): void {
       U[I_EXPLORE] = exploreBase;
     } else U[pick] = 0;
   }
+
+  return { best, foodDrive, migrateDrive, prowl, trek, raidTrek, homeward, raidTarget, attackTarget, attackWhy };
+}
+
+/** The last part of think(): start the chosen action. Its target, the thought in words, and when to think again. */
+function begin(sim: Simulation, a: Agent, t: Thought, choice: Choice): void {
+  const { hunger, fatigue, hp, sick, night, chill, soc, tribe, cap, defended, defendChild, zoneDanger, zEscX, zEscY, zoneKind, fear, dangerHere } = t;
+  const { hereFood, gatherDrive, haveFoodTarget, campDist, mother, motherDist, trekking, sleepy, homeForNight } = t;
+  const { best, foodDrive, migrateDrive, prowl, trek, raidTrek, homeward, raidTarget, attackTarget, attackWhy } = choice;
+  const env = sim.state.env;
+  const tick = sim.state.tick;
+  const rng = sim.rng;
 
   // ================================================================ commit
   const prevAction = a.action;
