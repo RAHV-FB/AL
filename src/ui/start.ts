@@ -144,8 +144,11 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
   // details of the selected experiment (place() puts them where they are in view)
   const detail = h('div', { class: 'st-detail' });
   // no maxlength: a seed that is too long must be refused, not cut to another one
-  const seedInput = h('input', { type: 'text', inputmode: 'numeric', class: 'text seed-input', 'aria-label': 'Seed', id: 'st-seed', autocomplete: 'off', spellcheck: 'false' });
-  const seedNote = h('p', { class: 'st-note', role: 'status' });
+  const seedInput = h('input', { type: 'text', inputmode: 'numeric', class: 'text seed-input', 'aria-label': 'Seed', 'aria-describedby': 'st-seed-note', id: 'st-seed', autocomplete: 'off', spellcheck: 'false' });
+  // only the warning is read out by itself: the note moves with the details at every step through the list
+  const seedHint = h('span');
+  const seedWarn = h('span', { role: 'status' });
+  const seedNote = h('p', { class: 'st-note', id: 'st-seed-note' }, seedHint, seedWarn);
   const startName = h('span');
   const startBtn = h('button', { type: 'button', class: 'btn primary st-start', onclick: () => leave(handlers.onStart) }, icon('play', 16), startName);
   const disasterNote = h('p', { class: 'st-note st-dis-note' });
@@ -182,8 +185,11 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
   const paintSeedNote = () => {
     const raw = seedInput.value.trim();
     const v = readSeed();
-    seedInput.classList.toggle('bad', raw !== '' && v === undefined);
-    seedNote.textContent = raw !== '' && v === undefined ? SEED_RULE : "The world's recipe number: same seed, same world.";
+    const bad = raw !== '' && v === undefined;
+    seedInput.classList.toggle('bad', bad);
+    seedInput.setAttribute('aria-invalid', String(bad));
+    seedHint.textContent = bad ? '' : "The world's recipe number: same seed, same world.";
+    seedWarn.textContent = bad ? SEED_RULE : '';
   };
   seedInput.addEventListener('input', () => {
     paintSeedNote();

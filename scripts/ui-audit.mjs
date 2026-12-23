@@ -3108,6 +3108,7 @@ try {
         assert(name === (await page.locator('.insp-name').textContent()), `Enter on the map put the focus on "${name}", not on the creature's name`);
         await go(sel);
         await press('Enter');
+        await ev(() => window.clearTimeout(window.app.toaster.timer)); // the notice stays, however slow the machine is
         const f = await focusNow();
         assert(f.name === 'map' && f.ring, `after ${what} the focus is on "${f.name}"`);
         out.push(what);
@@ -3120,7 +3121,7 @@ try {
       const last = await focusNow();
       assert(last.name === 'Go back in time' && last.ring, `after the last Undo: "${last.name}"`);
       await go('canvas.world');
-      await press('3', 'Enter');
+      await ev(() => window.app.confirm('A notice.'));
       await go('.toast-x');
       await press('Enter');
       assert((await focusNow()).name === 'map', `after a notice was dismissed: "${(await focusNow()).name}"`);
@@ -3152,9 +3153,8 @@ try {
       const y = await ev(() => window.app.camera.y);
       const paused = await ev(() => window.app.running);
       await press('ArrowDown', 'ArrowDown', ' ');
-      await sleep(250);
       const s = await ev(() => ({ y: window.app.camera.y, top: document.querySelector('.pane-stats').scrollTop, run: window.app.running }));
-      assert(s.top > 0 && s.y === y && s.run !== paused, `scrolled ${s.top}, map ${y} to ${s.y}, running ${paused} to ${s.run}`);
+      assert(s.top === 80 && s.y === y && s.run !== paused, `scrolled ${s.top} of 80 px, map ${y} to ${s.y}, running ${paused} to ${s.run}`);
       await press('m');
       assert((await focusNow()).name === 'map', 'M did not go to the map');
       return r.join(', ');
@@ -3191,12 +3191,26 @@ try {
 
     await check('the focus ring belongs to the keyboard: none at load, none for a mouse user who presses Space, and Enter then presses no hidden control', async () => {
       const { ctx, p } = await openPage(1280, 800, 'ring');
-      const ring = () => p.evaluate(() => document.activeElement.matches('.st-item') && getComputedStyle(document.activeElement).outlineStyle !== 'none');
-      const load = await ring();
+      const ring = (sel) => p.evaluate((sel) => document.activeElement.matches(sel) && getComputedStyle(document.activeElement).outlineStyle !== 'none', sel);
+      const load = await ring('.st-item');
       await p.keyboard.press('ArrowDown');
-      const key = await ring();
+      const key = await ring('.st-item');
+      // a question keeps its keys from the rest of the page, but not its ring
+      await p.keyboard.press('Enter');
+      await p.waitForFunction(() => !window.app.startOpen);
+      await p.mouse.click(500, 400);
+      await p.evaluate(() => {
+        window.app.sim.step();
+        window.app.keepNow = async () => false; // a browser that cannot keep the run: then a link or a file asks first
+        void window.app.confirmReplace('Load this world?', 'Load it');
+      });
+      await p.waitForSelector('.modal.confirm');
+      const before = await ring('.confirm .btn');
+      await p.keyboard.press('Tab');
+      const after = await ring('.confirm .btn');
       await ctx.close();
       assert(!load && key, `ring at load ${load}, after an arrow key ${key}`);
+      assert(!before && after, `in a question: ring before a key ${before}, after Tab ${after}`);
       await fresh('eden', 12345, 0);
       const c = await ev(() => window.__ui.canvasRect());
       await page.mouse.click(c.x + c.w * 0.5, c.y + c.h * 0.5);
