@@ -71,12 +71,15 @@ describe('raid treks', () => {
       expect(r.action, `seed ${seed}: night on the march`).toBe('rest');
       expect(r.thought).toBe('Night, sleeping on the way to raid the Keepers');
       expect(raidLeg(r)).toBe('out');
-      const homebody = spawn(sim, 500, 170, { aggression: 1, sociability: 0.8 });
-      joinTribe(sim, homebody, r.tribeId);
-      setHunger(homebody, 0.1);
-      homebody.energy = 0.6;
-      decide(sim, homebody);
-      expect(homebody.action, `seed ${seed}: night without a raid`).toBe('gohome');
+      // (as far as it gets there well before dawn; from where the raider lies, 350 units out, it sleeps out too)
+      for (const [x, action] of [[250, 'gohome'], [500, 'rest']] as const) {
+        const homebody = spawn(sim, x, 170, { aggression: 1, sociability: 0.8 });
+        joinTribe(sim, homebody, r.tribeId);
+        setHunger(homebody, 0.1);
+        homebody.energy = 0.6;
+        decide(sim, homebody);
+        expect(homebody.action, `seed ${seed}: night without a raid, ${x - 150} units from camp`).toBe(action);
+      }
 
       // dawn: the march goes on
       sim.state.env.daylight = 1;

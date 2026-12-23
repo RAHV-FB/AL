@@ -315,6 +315,59 @@ export interface Tribe {
   /** Mean genes of members (recomputed periodically). */
   meanGenes: number[];
   parentTribeId: TribeId; // NONE unless formed by fission
+
+  // ---- extension block (optional fields added by modules) ----
+  /** Who came and went, who killed whom, what split off, which wars (tribeBooks.ts). Absent only for a tribe that
+   *  was already gone in a save made before tribes had books. */
+  books?: TribeBooks;
+}
+
+/** What a tribe had to do with one other tribe or, with id NONE, with creatures that belong to no tribe. */
+export interface TribeTies {
+  id: TribeId;
+  /** Kept here because a tribe long gone is dropped from the list of tribes. */
+  name: string;
+  /** Members of theirs killed by ours, and of ours killed by theirs. */
+  killed: number;
+  killedBy: number;
+  /** Members who left us for them, and them for us. */
+  went: number;
+  came: number;
+  /** Wars, oldest first, as [began, ended] ticks: ended is -1 while a war goes on, began is -1 when the war is
+   *  older than the books. */
+  wars: [number, number][];
+}
+
+/**
+ * The books of a tribe. They balance at every tick: start + births + joined - left - deaths = living members.
+ * Nothing in the simulation reads them, so they never change what happens.
+ */
+export interface TribeBooks {
+  /** Tick the books were opened: the founding, or the loading of a save made before tribes had books. */
+  since: number;
+  /** Members at that moment (0 at a founding: the founders count as joined). */
+  start: number;
+  /** Names of the founder and of the tribe it split from ('' = none or not known), kept as in TribeTies. */
+  founder: string;
+  parent: string;
+  /** Members who joined on the tick of the founding. */
+  founders: number;
+  births: number;
+  /** Came from elsewhere, the founders included. */
+  joined: number;
+  /** Left alive, those included who went with a new tribe. */
+  left: number;
+  /** Of those who left: gone with a tribe that split off. */
+  split: number;
+  deaths: Partial<Record<DeathCause, number>>;
+  /** Capped; at most one entry per tribe. */
+  others: TribeTies[];
+  /** Tribes that split off, oldest first, with the number of members who went (capped). */
+  splits: { id: TribeId; name: string; tick: number; n: number }[];
+  /** The latest losses, oldest first: a cause of death, or the tribe a member left for (NONE = went off alone). Capped. */
+  last: (DeathCause | TribeId)[];
+  /** Births and deaths over time: entry i of both lists counts the ticks from `from + i * span` to the next entry. */
+  flow: { from: number; span: number; born: number[]; died: number[] };
 }
 
 // ---------------------------------------------------------------- world
@@ -476,6 +529,9 @@ export interface SimEvent {
   y?: number;
   agentId?: AgentId;
   tribeId?: TribeId;
+  /** Further creatures and tribes named in the message, in the order they are named: the log links names by id. */
+  agents?: AgentId[];
+  tribes?: TribeId[];
 }
 
 // ---------------------------------------------------------------- stats
@@ -625,9 +681,15 @@ export interface SimState {
   };
   /**
    * Creatures the user marked as favorites, in the order they were marked (absent = none), at most
-   * LIMITS.favorites. Kept with the world and in saves; the simulation only spares their records and stories.
+   * LIMITS.favorites. Kept with the world and in saves; the simulation keeps the stories of them and their families.
    */
   favorites?: AgentId[];
+  /**
+   * Records of dead favorites, their parents and their children that the full lineage registry has let go of, the
+   * oldest first (absent = none). For the user only: no part of the simulation reads them, so a world goes on, and
+   * hash() stays, the same with and without favorites.
+   */
+  remembered?: LineageRecord[];
   /**
    * Epidemic log bookkeeping (disease.ts): saved so a loaded run reports the same deaths and peak. `cases` and
    * `recovered` count who caught it and who got over it since the last time nobody was ill; absent while an
