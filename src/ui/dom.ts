@@ -136,6 +136,9 @@ const ICONS: Record<string, string> = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   chevron: '<path d="M9.5 6l6 6-6 6"/>',
   chevronLeft: '<path d="M14.5 6l-6 6 6 6"/>',
+  // to the event before and after: an arrow and the mark of an event
+  eventBack: '<path d="M19 6l-6 6 6 6"/><path d="M6.5 8.2l3.8 3.8-3.8 3.8L2.7 12z"/>',
+  eventOn: '<path d="M5 6l6 6-6 6"/><path d="M17.5 8.2l3.8 3.8-3.8 3.8-3.8-3.8z"/>',
   chevronDown: '<path d="M6 9.5l6 6 6-6"/>',
   chevronUp: '<path d="M6 14.5l6-6 6 6"/>',
 };
@@ -326,7 +329,7 @@ export class Toaster {
     const close = h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss' }, icon('x', 14));
     const el = h(
       'div',
-      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}${opts.other ? ' toast-choice' : ''}`, role: 'group', 'aria-label': 'Notice' },
+      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}${opts.other ? ' toast-choice' : opts.action && message.length > 90 ? ' toast-long' : ''}`, role: 'group', 'aria-label': 'Notice' },
       h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
       ...[opts.action, opts.other].map((act) =>
         act

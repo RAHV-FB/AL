@@ -91,16 +91,19 @@ describe('restore points', () => {
     expect(h.points.map((p) => p.kind)).toEqual(Array(6).fill('action'));
   });
 
-  it('keeps the newest within the limits, and fewer in a crowded world', () => {
-    const h = new History({ actions: 3, days: 2, creatures: 1e9 });
-    for (let i = 1; i <= 5; i++) h.before(sim, food(i), i);
-    expect(h.points.length).toBe(3);
-    const crowded = new History({ actions: 10, days: 10, creatures: sim.population * 2 });
-    for (let i = 1; i <= 5; i++) crowded.before(sim, food(i), i);
-    expect(crowded.points.length).toBe(2);
-    const tiny = new History({ actions: 10, days: 10, creatures: 1 });
+  it('keeps fewer in a crowded world: the latest actions for Undo, the first moment, and always the newest', () => {
+    const limit = (points: number) => ({ undo: 3, runs: 2, creatures: (sim.population + 110) * points });
+    const h = new History(limit(4.5));
+    h.start(sim);
+    for (let i = 1; i <= 6; i++) h.before(sim, food(i), i);
+    expect(h.points.map((p) => p.kind)).toEqual(['action', 'action', 'action', 'moment']);
+    const small = new History(limit(2.5));
+    small.start(sim);
+    for (let i = 1; i <= 6; i++) small.before(sim, food(i), i);
+    expect(small.points.map((p) => p.kind)).toEqual(['action', 'action']);
+    const tiny = new History(limit(0));
     tiny.before(sim, food(1), 0);
-    expect(tiny.points.length).toBe(1); // the newest always stays
+    expect(tiny.points.length).toBe(1);
   });
 
   it('an action that changed nothing leaves no point, and Undo goes on to the one before', () => {
