@@ -404,8 +404,8 @@ export const SCENARIOS: ScenarioDef[] = [
       'See whether the packs can raise enough young to last, and how the foragers bear the hunt.',
     lookFor: [
       'The first pack doubles within about five days, before the hunt has properly begun',
-      'The first kills come around day 4 or 5. In the second week the raiders kill between 6 and 20 foragers a day',
-      'The fate of the packs: well-fed raiders raise young and hold out. Hungry ones grow old without children, and their pack dwindles',
+      'The first kills come around day 4 or 5. In the second week the raiders kill around ten foragers a day, a large pack sometimes twenty',
+      'The fate of the packs: well-fed raiders raise young and hold out longer. Hungry ones grow old without children, and their pack dwindles',
       'The foragers grow to 600 or 700, then lose numbers in the second week: many are old, some are killed, and few are born in winter',
     ],
     config: {

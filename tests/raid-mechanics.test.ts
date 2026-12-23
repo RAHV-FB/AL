@@ -5,13 +5,16 @@
  * and rivalries are validated on load and covered by hash().
  */
 import { describe, expect, it } from 'vitest';
-import { act, raidLeg, walkDistance, RAID_TREK_TICKS } from '../src/sim/brain';
+import { act, walkDistance, RAID_TREK_TICKS } from '../src/sim/brain';
 import { SOCIAL_TUNING, areRivals, declareRivalry, foundTribe, joinTribe, updateSocial } from '../src/sim/social';
 import { Simulation } from '../src/sim/simulation';
 import { getScenario } from '../src/sim/presets';
 import { deserializeState, loadSim, serializeSim } from '../src/sim/persistence';
 import { NONE, TERRAIN, type Agent, type Tribe } from '../src/sim/types';
 import { brainTicks, decide, makeSim, paintTiles, setHunger, spawn } from './behavior-helpers';
+
+/** Which leg of a raid a creature is on: out to an enemy camp, or home to its own; null when it is on no raid. */
+const raidLeg = (a: Agent): 'out' | 'home' | null => (a.trek?.kind !== 'raid' ? null : a.trek.tribe === a.tribeId ? 'home' : 'out');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = Record<string, any>;

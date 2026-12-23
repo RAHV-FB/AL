@@ -26,6 +26,8 @@ import {
   TRAIT_RANGES,
 } from '../src/sim/genetics';
 import { createAgent, type CreateAgentOpts } from '../src/sim/lifecycle';
+import { loadSim, serializeSim } from '../src/sim/persistence';
+import { takeSample } from '../src/sim/stats';
 import { GENE_COUNT, G, NONE, TERRAIN, type Agent, type GeneName, type ScenarioDef, type SimConfig } from '../src/sim/types';
 
 const TEST_SCENARIO: ScenarioDef = {
@@ -478,6 +480,24 @@ describe('reproduce', () => {
     reset();
     reproduce(sim, a, b);
     expect(evo()).toHaveLength(1); // not repeated for later generation-10 births
+  });
+
+  it('a generation is told once, also when its line has died out and its records were let go', () => {
+    const sim = makeSim();
+    const a = spawnAdult(sim, genome(), { generation: 9 });
+    const b = spawnAdult(sim, genome(), { generation: 4 });
+    const child = reproduce(sim, a, b)!;
+    sim.killAgent(child, 'starvation');
+    sim.state.lineage = sim.state.lineage.filter((l) => l.id !== child.id);
+    const loaded = loadSim(serializeSim(sim));
+    const older = loadSim(serializeSim(sim)); // from before this was kept: the charts know how far the world has come
+    delete older.state.told!.gen;
+    older.state.stats.samples.push({ ...takeSample(older), maxGeneration: 10 });
+    for (const s of [sim, loaded, older]) {
+      for (const p of [s.getAgent(a.id)!, s.getAgent(b.id)!]) Object.assign(p, { reproCooldown: 0, food: p.traits.maxFood, energy: 1 });
+      expect(reproduce(s, s.getAgent(a.id)!, s.getAgent(b.id)!)!.generation).toBe(10);
+      expect(s.state.events.filter((e) => e.message.startsWith('Generation 10 reached'))).toHaveLength(1);
+    }
   });
 
   it('works mid-tick: the child joins the world at the end of the tick', () => {

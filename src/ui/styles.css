@@ -496,7 +496,8 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 .gene-grid .wide { grid-column: 1 / -1; }
 
 /* status pills: in the gap between the tools and the buttons at the top right (placed by the app) */
-.pills { position: absolute; top: var(--pills-y, 10px); left: var(--pills-x, 50%); z-index: 3; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; width: max-content; max-width: var(--pills-w, 100%); transform: translateX(-50%); }
+.pills { position: absolute; top: var(--pills-y, 10px); left: var(--pills-x, 50%); z-index: 3; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; width: max-content; max-width: var(--pills-w, 100%); transform: translateX(-50%); pointer-events: none; }
+.pills > * { pointer-events: auto; } /* on an upright phone the row is as wide as the map: beside a label the map takes the tap */
 .pill {
   appearance: none;
   display: inline-flex;

@@ -105,6 +105,7 @@ export class Goals {
     this.hush = () => {};
     const end = judge(sim);
     if (!end) return;
+    this.refresh(sim); // together with the notice: the panels are drawn up to a quarter of a second later
     this.host.stop(end.won ? 'The goal is reached.' : 'The goal is missed.');
     this.hush = this.host.say(end.why, {
       kind: end.won ? 'good' : 'bad',
