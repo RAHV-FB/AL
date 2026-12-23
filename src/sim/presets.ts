@@ -70,7 +70,7 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'eden',
     name: 'Garden of Eden',
-    tagline: 'Plenty of food and no disasters, so the tribes grow until the population cap',
+    tagline: 'Plenty of food and no disasters',
     description:
       'Plants regrow twice as fast as normal, each tile holds 50% more food, metabolism is cheap and there are no random disasters. ' +
       'On day 5 a season of abundance (the large "Bloom" circle) fills the middle of the island with even more food. ' +
@@ -112,7 +112,7 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'fittest',
     name: 'Survival of the Fittest',
-    tagline: 'Scarce food and a harsh climate put strong selection on varied loners',
+    tagline: 'Little food, much desert and hard weather',
     description:
       'Food is scarce and slow to regrow, deserts are widespread, metabolism is costly and creatures fight readily. ' +
       'Four groups of loners start with widely varied genomes and a raised mutation rate. A dry season comes on day 4, a frost on day 8 and a plague on day 11. ' +
@@ -166,7 +166,7 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'two-civs',
     name: 'Two Civilizations',
-    tagline: 'Peaceful foragers and warlike raiders, old enemies on either side of a river',
+    tagline: 'Peaceful foragers against raiders across a river',
     description:
       'A river with three fords splits the island. The Verdant Foragers in the west are gentle and gather food well; the Crimson Raiders in the east are big and aggressive. ' +
       'The two peoples start at war. Raiding parties cross the fords, sleep out on the march, plunder the foragers\' stockpile and carry the loot home. ' +
@@ -212,7 +212,7 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'evolab',
     name: 'Evolution Laboratory',
-    tagline: 'Fast mutation and regional climate shifts, with mates that must be genetically similar',
+    tagline: 'Fast changes from parent to child, shifting climate',
     description:
       'Mutations are about three times as frequent as normal and larger, and mates must be genetically similar, so isolated groups can drift apart into separate species. ' +
       'Every two days the climate shifts in another quadrant, in an 8-day cycle: drought in the north-west, cold in the north-east, a bloom in the south-west, then drought in the south-east. ' +
@@ -274,7 +274,7 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'collapse',
     name: 'Civilization Collapse',
-    tagline: 'One big tribe outgrows its land, then a long drought starts',
+    tagline: 'One big, thriving tribe, then a long drought',
     description:
       'One large, fast-breeding tribe starts on lush land with overgrazing on, so land grazed bare loses fertility. ' +
       'The land is full of food but regrows only half as fast as normal, so the growing tribe eats it faster than it comes back. ' +
@@ -328,7 +328,7 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'plague-island',
     name: 'Plague Island',
-    tagline: 'Crowded islands with weak immune systems and two outbreaks of plague',
+    tagline: 'Five crowded tribes and two plagues',
     description:
       'Five sociable tribes with weak immune systems live crowded together on an archipelago, and disease is 1.5 times as virulent as normal. ' +
       'Plague breaks out in the central harbour on day 4, and a second strain appears in the south-east on day 11. ' +
@@ -378,7 +378,7 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'predators',
     name: 'Wolves Among Sheep',
-    tagline: 'A dozen giant raiders among two hundred peaceful foragers',
+    tagline: 'Twelve giant raiders among 200 small foragers',
     description:
       'Two hundred small, peaceful foragers share the land with a pack of twelve giant, aggressive raiders who are poor at gathering plants. A second pack of ten appears on day 7. ' +
       'Once food runs short, hungry raiders hunt the foragers, and the run shows whether numbers and speed keep the foragers alive.',

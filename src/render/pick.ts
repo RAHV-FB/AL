@@ -3,8 +3,9 @@
  *
  * A dot is drawn with radius max(MIN_DOT_PX, agentRadius × zoom) (see AgentPainter.collect), so the gap
  * between the pointer and a dot is the distance to that drawn edge (0 when the pointer is on the dot).
- * An agent is pickable when the gap is at most `maxPx` (default PICK_PX). Candidates are ordered by gap,
- * then by distance to the centre, so the dot actually under the pointer wins over a bigger neighbour.
+ * An agent is pickable when the gap is at most `maxPx` (default PICK_PX). Candidates are ordered by gap; of
+ * several dots under the pointer the one drawn on top comes first (`drawnAt`, see AgentPainter), then by
+ * distance to the centre.
  * `at` holds the places the agents are drawn at (between two ticks, see motion.ts); without it, where they are.
  */
 import type { Agent } from '../sim/types';
@@ -31,15 +32,15 @@ export function screenGapPx(cam: Camera, a: Agent, sx: number, sy: number, at?: 
 
 /**
  * Living agents within `maxPx` of a screen point, nearest first (at most `limit`). Pure: reads the
- * camera, the agents and their drawn places only, so it gives the same answer wherever it is called from.
+ * camera, the agents and how they were drawn only, so it gives the same answer wherever it is called from.
  */
-export function pickAgents(cam: Camera, agents: readonly Agent[], sx: number, sy: number, maxPx = PICK_PX, limit = 8, at?: Motion): Agent[] {
+export function pickAgents(cam: Camera, agents: readonly Agent[], sx: number, sy: number, maxPx = PICK_PX, limit = 8, at?: Motion, drawnAt?: (id: number) => number): Agent[] {
   const z = cam.zoom > 0 && Number.isFinite(cam.zoom) ? cam.zoom : 1;
   const wx = (sx - cam.viewW / 2) / z + cam.x;
   const wy = (sy - cam.viewH / 2) / z + cam.y;
   // cheap world-space cull: the reach plus the largest plausible body radius
   const cull = maxPx / z + 12;
-  const found: { a: Agent; gap: number; d: number }[] = [];
+  const found: { a: Agent; gap: number; d: number; top: number }[] = [];
   for (let i = 0; i < agents.length; i++) {
     const a = agents[i];
     if (!a.alive) continue;
@@ -49,17 +50,17 @@ export function pickAgents(cam: Camera, agents: readonly Agent[], sx: number, sy
     const d = Math.sqrt(ddx * ddx + ddy * ddy) * z;
     const r = dotRadiusPx(cam, a);
     const gap = d > r ? d - r : 0;
-    if (gap <= maxPx) found.push({ a, gap, d });
+    if (gap <= maxPx) found.push({ a, gap, d, top: gap === 0 && drawnAt ? drawnAt(a.id) : 0 });
   }
-  found.sort((p, q) => p.gap - q.gap || p.d - q.d || p.a.id - q.a.id);
+  found.sort((p, q) => p.gap - q.gap || q.top - p.top || p.d - q.d || p.a.id - q.a.id);
   const out: Agent[] = [];
   for (let i = 0; i < found.length && i < limit; i++) out.push(found[i].a);
   return out;
 }
 
 /** The nearest living agent within `maxPx` of a screen point, or null. */
-export function pickAgentAt(cam: Camera, agents: readonly Agent[], sx: number, sy: number, maxPx = PICK_PX, at?: Motion): Agent | null {
-  return pickAgents(cam, agents, sx, sy, maxPx, 1, at)[0] ?? null;
+export function pickAgentAt(cam: Camera, agents: readonly Agent[], sx: number, sy: number, maxPx = PICK_PX, at?: Motion, drawnAt?: (id: number) => number): Agent | null {
+  return pickAgents(cam, agents, sx, sy, maxPx, 1, at, drawnAt)[0] ?? null;
 }
 
 /**

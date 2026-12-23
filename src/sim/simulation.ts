@@ -48,6 +48,7 @@ import { updateDisease } from './disease';
 import { think, act } from './brain';
 import { updateVitals } from './lifecycle';
 import { keepStory, pruneStories, rememberFamilies } from './lifelog';
+import { foundersText } from './beats';
 import { declareRivalry, recountMembers, updateSocial } from './social';
 import { createStatsState, updateStats } from './stats';
 import { applyIntervention, normalizeIntervention } from './interventions';
@@ -96,7 +97,10 @@ export class Simulation {
    * are filed under 'scenario', so the user's own interventions ("You") stay apart.
    */
   scripted = false;
-  /** The running scheduled event's note; a disaster it starts uses it as the start entry (then clears it). */
+  /**
+   * The running scheduled event's note: the disaster it starts or the group that arrives uses it as its entry (then
+   * clears it). Empty while the founding groups are placed: they are told in the entry of the start.
+   */
   scriptNote: string | null = null;
   /** Bumped whenever an existing event's text changes (a brush stroke's running total), so views redraw it. */
   eventEdits = 0;
@@ -158,9 +162,11 @@ export class Simulation {
     if (opts.config && Object.keys(opts.config).length) state.startConfig = { ...opts.config };
     const sim = new Simulation(state, rng);
     sim.scripted = true;
+    sim.scriptNote = ''; // the founding groups get no entries of their own (interventions.ts, spawn)
     for (const pop of scenario.populations ?? []) {
       applyIntervention(sim, { kind: 'spawn', ...pop });
     }
+    sim.scriptNote = null;
     sim.scripted = false;
     sim.flush();
     if (opts.replay) {
@@ -172,7 +178,7 @@ export class Simulation {
         .sort((p, q) => p.tick - q.tick);
       if (replay.length) state.pendingReplay = replay;
     }
-    sim.log('scenario', 'info', `Experiment "${scenario.name}" started (seed ${config.seed}).`);
+    sim.log('scenario', 'info', `Experiment "${scenario.name}" started (seed ${config.seed})${foundersText(sim)}.`, state.tribes.length ? { tribes: state.tribes.slice(0, 12).map((t) => t.id) } : undefined);
     // old rivalries between founding tribes (by name): a starting attitude whose enmity cools only slowly
     for (const rv of scenario.rivalries ?? []) {
       if (!rv || typeof rv.a !== 'string' || typeof rv.b !== 'string') continue;
@@ -265,9 +271,10 @@ export class Simulation {
     updateDisease(this);
     updateSocial(this);
 
-    // 9. births / deaths (re-index so the next tick starts from the same index a loaded save would build)
+    // 9. births / deaths. The next tick indexes the agents anew before anyone looks (phase 5), so this
+    //    re-index waits until somebody asks in between (and then finds what a loaded save would build)
     this.flush();
-    this.spatial.rebuild(s.agents);
+    this.spatial.rebuildLater(s.agents);
 
     // 10. stats
     updateStats(this);
@@ -518,12 +525,13 @@ export class Simulation {
     const s = this.state;
     const tribeLabel = name ?? tribeName(this.rng);
     // the RNG roll stays (same stream as before); the colour slot is then chosen apart from the living
-    // tribes (a split-off tribe always gets the most distinct one, never its parent's)
+    // tribes (a split-off tribe always gets the most distinct one, never its parent's), or shared with a small
+    // tribe far away when all are taken
     const wanted = hue ?? Math.floor(this.rng.next() * 360);
     const t: Tribe = {
       id: s.nextTribeId++,
       name: tribeLabel,
-      hue: pickTribeHue(s.tribes, wanted, parentTribeId !== NONE),
+      hue: pickTribeHue(s.tribes, wanted, parentTribeId !== NONE, x, y),
       foundedTick: s.tick,
       founderId: founder ? founder.id : NONE,
       homeX: x,
