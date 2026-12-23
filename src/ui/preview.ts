@@ -13,6 +13,9 @@ export const REST_MS = 120_000;
 /** The most time per frame, and the most ticks to catch up: a slow device shows a slower island, not a slower page. */
 const BUDGET_MS = 8;
 const MAX_BEHIND = 4;
+/** A frame that took longer than this shows a device at its limit: then the page gets as long a break as the island took. */
+const SLOW_MS = 60;
+const BREAK_MS = 500;
 /** In the dark everybody sleeps (the same border as in src/sim/brain.ts), for nearly half of the day: it passes this much faster. */
 const DARK = 0.35;
 const NIGHT_SPEED = 8;
@@ -28,6 +31,9 @@ export class LivingPreview {
   private seen = 0;
   private at = -1;
   private due = 0;
+  private last = 0;
+  private moved = false;
+  private free = 0;
   private failed = false;
 
   /** `make` builds the world shown once more; `before` is told before each of its ticks (the map glides from there). */
@@ -44,9 +50,9 @@ export class LivingPreview {
   /** The start screen closed, or shows another world: nothing of the twin stays. */
   end(): void {
     this.sim = this.of = null;
-    this.part = this.due = 0;
+    this.part = this.due = this.free = 0;
     this.at = -1;
-    this.failed = false;
+    this.failed = this.moved = false;
   }
 
   /** One frame of the start screen, which shows `shown` with random disasters at `rate`. `still`: nothing may move. */
@@ -59,8 +65,14 @@ export class LivingPreview {
     }
     if (still || this.failed || shown.tick !== 0 || now - Math.max(this.seen, this.since) > REST_MS) {
       this.at = -1;
+      this.moved = false;
       return;
     }
+    const took = now - this.last;
+    this.last = now;
+    if (this.moved && took > SLOW_MS) this.free = now + Math.min(took, BREAK_MS);
+    this.moved = false;
+    if (now < this.free) return;
     try {
       if (!this.sim) {
         // the first picture of the twin is the one that is already there: it moves from the next frame on
@@ -70,6 +82,7 @@ export class LivingPreview {
       const speed = this.sim.state.env.daylight < DARK ? NIGHT_SPEED : 1;
       if (this.at >= 0) this.due = Math.min(MAX_BEHIND * speed, this.due + ((now - this.at) / 1000) * TPS * speed);
       this.at = now;
+      this.moved = true;
       const t0 = performance.now();
       while (this.due >= 1) {
         this.before(this.sim);
