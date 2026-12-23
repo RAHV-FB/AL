@@ -142,8 +142,8 @@ describe('creatures that were added, not born', () => {
     const s = sim.state.stats.samples;
     expect(total(s, 'added')).toBe(25); // the 150 founders are not "added"
     for (let i = 1; i < s.length; i++) expect(s[i].population).toBe(s[i - 1].population + s[i].births + s[i].added! - s[i].deaths);
-    // the rows that a comparison can start from know the genes of each tribe and of the loners
-    expect(s.filter((x) => x.byTribe).map((x) => x.tick)).toEqual([0, 60]);
+    // the rows that a comparison can start from, and the newest, know the genes of each tribe and of the loners
+    expect(s.filter((x) => x.byTribe).map((x) => x.tick)).toEqual([0, 60, s[s.length - 1].tick]);
     expect(s[2].byTribe!.find(([id]) => id === NONE)![1]).toBeGreaterThanOrEqual(25);
     expect(s[0].byTribe!.reduce((a, [, n]) => a + n, 0)).toBe(s[0].population);
   });

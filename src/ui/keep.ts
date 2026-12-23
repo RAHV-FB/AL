@@ -1,7 +1,7 @@
 // OWNER: UI shell (time machine). Worlds kept in the browser's own storage (IndexedDB), so a reload or a closed
 // tab loses nothing: the start screen offers to continue them. Each run has its own slot and the newest few are
 // kept. This is a convenience on this device, not a backup: "Save this world" still makes a file.
-import { simFromClone } from '../sim/persistence';
+import { simFromClone, type LoadOptions } from '../sim/persistence';
 import type { Simulation } from '../sim/simulation';
 import type { SimState } from '../sim/types';
 
@@ -81,6 +81,34 @@ export function newRunId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+const lockName = (id: string): string => `artificial-life-run-${id}`;
+/** The slot of the world this tab runs, and how to let go of it. */
+let current = '';
+let letGo: (() => void) | null = null;
+
+/** This tab now runs the world in slot `id`, and no longer the one before: see openElsewhere(). */
+export function holdSlot(id: string): void {
+  letGo?.();
+  current = id;
+  const over = new Promise<void>((resolve) => (letGo = resolve));
+  try {
+    navigator.locks?.request(lockName(id), () => over).catch(() => undefined);
+  } catch {
+    /* a browser without locks between tabs */
+  }
+}
+
+/** Does another tab run the world in slot `id`? Then this one needs a slot of its own, or each would overwrite the other's. */
+export async function openElsewhere(id: string): Promise<boolean> {
+  try {
+    const held = (await navigator.locks.query()).held ?? [];
+    const me = held.find((l) => l.name === lockName(current))?.clientId;
+    return held.some((l) => l.name === lockName(id) && l.clientId !== me);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Keep `sim` in the slot `meta.id`, replacing what was there. The state is copied by the browser during this
  * call, so the simulation may run on at once. False when it could not be kept (no storage, or it is full).
@@ -130,13 +158,13 @@ export async function keptWorlds(): Promise<KeptMeta[]> {
 
 /**
  * Open a kept world. It goes through the same checks as a save file, since an older or newer version of the app
- * may have kept it. Throws a readable error when it is gone or cannot be used.
+ * may have kept it (`options` tells what was repaired). Throws a readable error when it is gone or cannot be used.
  */
-export async function openKept(id: string): Promise<Simulation> {
+export async function openKept(id: string, options: LoadOptions = {}): Promise<Simulation> {
   const d = await db();
   const state = d ? ((await result(d.transaction(WORLDS).objectStore(WORLDS).get(id))) as SimState | undefined) : undefined;
   if (!state) throw new Error('This world is no longer on this device.');
-  return simFromClone(state);
+  return simFromClone(state, options);
 }
 
 /** Remove a kept world from this device. */

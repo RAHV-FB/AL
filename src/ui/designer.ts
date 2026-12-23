@@ -34,7 +34,7 @@ export const GENE_HELP: Record<GeneName, string> = {
   longevity: 'How long it can live. Costs upkeep.',
   immunity: 'Resistance to disease. Costs upkeep.',
   efficiency: 'How much food it gets from each bite.',
-  hue: 'Body color only, with no effect on survival. Use it to follow this group and its descendants on the map. It drifts over the generations.',
+  hue: 'A color with no effect on survival, passed on to the children. To follow this group and its descendants on the map, choose Color by gene, Color marker in the Layers menu. The color drifts over the generations.',
 };
 
 interface Preset {
