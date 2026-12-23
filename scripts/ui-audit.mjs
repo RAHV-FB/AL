@@ -6370,6 +6370,55 @@ try {
         await ctx.close();
       }
     });
+
+    await check('the browser looks in advance how much room there is: a tiny write when the page opens and every half a minute while the world runs, which ends by itself and leaves nothing behind', async () => {
+      const { ctx, p } = await openPage(1280, 800, 'room');
+      try {
+        await p.addInitScript(() => {
+          const writes = (window.__writes = []);
+          const { transaction } = IDBDatabase.prototype;
+          IDBDatabase.prototype.transaction = function (stores, mode, ...rest) {
+            const tx = transaction.call(this, stores, mode, ...rest);
+            if (mode !== 'readwrite') return tx;
+            const w = { tiny: stores === 'meta', ended: false };
+            writes.push(w);
+            const { commit } = tx;
+            tx.commit = () => ((w.ended = true), commit.call(tx));
+            return tx;
+          };
+        });
+        await p.goto('about:blank');
+        await p.goto(`${url}#run=eden&seed=1`);
+        await p.waitForFunction(() => window.app?.sim && !window.app.startOpen && window.__writes.length > 0, null, { timeout: 15_000 });
+        const seen = await p.evaluate(async () => {
+          const a = window.app;
+          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+          const first = window.__writes[0];
+          await wait(400);
+          const soon = window.__writes.filter((w) => w.tiny).length;
+          a.setPaused(true);
+          await a.keepNow();
+          const { now } = performance;
+          performance.now = () => now.call(performance) + 31_000; // half a minute later
+          await wait(300);
+          const still = window.__writes.filter((w) => w.tiny).length;
+          a.setPaused(false);
+          await wait(300);
+          performance.now = now;
+          const left = await new Promise((ok) => {
+            const open = indexedDB.open('artificial-life');
+            open.onsuccess = () => {
+              const keys = open.result.transaction('meta').objectStore('meta').getAllKeys();
+              keys.onsuccess = () => (open.result.close(), ok(keys.result.filter((k) => k !== a.runId)));
+            };
+          });
+          return { first, soon, still, later: window.__writes.filter((w) => w.tiny).length, ended: window.__writes.every((w) => w.ended), left };
+        });
+        assert(seen.first.tiny && seen.soon === 1 && seen.still === 1 && seen.later === 2 && seen.ended && !seen.left.length, `writes: ${JSON.stringify(seen)}`);
+      } finally {
+        await ctx.close();
+      }
+    });
   });
 
   // =================================================================== save / load

@@ -4172,6 +4172,7 @@ export class App {
     const t = performance.now();
     this.simulate(Math.min(1000, passed)); // (all of a slow frame counts, or the chosen speed is not kept; a page that was hidden does not catch up)
     this.stepMs = performance.now() - t;
+    if (this.running) keepReady();
     if (this.startOpen) this.living.frame(this.shownSim, this.start.disasterRate, now, this.reduceMotion || document.hidden);
     else this.living.end();
     this.renderer.motion.pose(this.drawnSim, this.living.sim ? this.living.part : this.tickAcc);
