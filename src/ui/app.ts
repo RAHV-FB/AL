@@ -2231,6 +2231,7 @@ export class App {
         if (this.needsApply) {
           // the edit takes effect now, and the clock stays where it is
           this.sim.applyPending();
+          this.renderer.invalidate();
           // the panels refresh on tick changes, and the tick did not change: refresh them for the edit
           this.panelsStale = true;
         }

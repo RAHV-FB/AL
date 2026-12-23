@@ -217,6 +217,16 @@ export class Renderer {
   /** Connections legend placement in CSS px from the last frame (visible while connection lines are drawn). */
   readonly connectionsLegendRect = { x: 0, y: 0, w: 0, h: 0, visible: false };
 
+  /**
+   * The world changed although no tick passed (an edit while paused). The ground, the data layers and the
+   * minimap look for changes once per tick, so without this they would show the old world until the next one.
+   */
+  invalidate(): void {
+    this.terrain.vegTick = -1;
+    this.overlays.invalidate();
+    this.minimap.invalidate();
+  }
+
   /** Draw one frame. `time` is a monotonically increasing ms clock for animation only. */
   render(sim: Simulation, view: ViewOptions, time: number): void {
     const t0 = performance.now();
