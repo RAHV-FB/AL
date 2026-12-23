@@ -3881,15 +3881,14 @@ export class App {
     this.el.hint.style.bottom = above ? `${bottom}px` : '';
     const hintW = Math.round(vw - left - zoomW - 4);
     this.el.hint.style.maxWidth = `${Math.max(160, Math.min(580, hintW))}px`;
-    // a map too small for a readable hint (a phone with the panel sheet open) skips it for now
-    this.el.hint.classList.toggle('squeezed', hintW < 220);
-    // short words on its buttons where the full ones do not fit, and no buttons on a map that is narrow and low;
-    // on a low one with some width (a phone on its side) the buttons stand beside the sentence, not under it
+    // short words on its buttons where the full ones do not fit; on a low map with some width (a phone on its side)
+    // the buttons stand beside the sentence, not under it
     const flat = vh < 360 && hintW >= 420;
+    // a map too small for it (a phone with the side panel open) goes without: it would cover whom it talks about
+    this.el.hint.classList.toggle('squeezed', hintW < 220 || (vh < 360 && !flat));
     this.el.hint.classList.toggle('flat', flat);
     this.el.hint.classList.toggle('narrow', flat || hintW < 500);
     this.el.hint.classList.toggle('stack', flat || (hintW < 500 && (hintW < 370 || isCoarsePointer())));
-    this.el.hint.classList.toggle('tight', hintW < 300 && vh < 330);
     this.hintArea = { x0: left, x1: hintH > 0 ? left + this.el.hint.offsetWidth : 0, y: vh - bottom - hintH };
     // notices sit above it
     this.stage.style.setProperty('--hint-top', `${hintH > 0 ? bottom + hintH + 10 : 18}px`);
