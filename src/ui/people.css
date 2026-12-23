@@ -262,3 +262,23 @@
     min-height: 44px;
   }
 }
+
+/* the search in Events: whoever has the searched text in their name, above the events */
+.ev-names[hidden] {
+  display: none;
+}
+.ev-names .find-item {
+  padding-block: 4px;
+}
+.ev-who {
+  min-width: 0;
+  color: var(--muted);
+}
+.ev-names .link {
+  min-height: 28px;
+}
+@media (pointer: coarse) {
+  .ev-names .link {
+    min-height: 44px;
+  }
+}

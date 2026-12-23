@@ -525,7 +525,7 @@ export class App {
     };
     const names: NameOpener = { onTribe: (id) => this.openTribe(id), onAgent: (id) => this.openAgent(id) };
     this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => show(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button(true) });
-    this.eventlog = createEventLog(this.panes.get('events')!, show, names);
+    this.eventlog = createEventLog(this.panes.get('events')!, show, names, (text) => this.findCreatures({ text, who: 'all' }));
 
     // ---------------------------------------------------------- input
     this.bindCanvas(top);
@@ -1219,7 +1219,7 @@ export class App {
     this.lastEventId = evs.length ? evs[evs.length - 1].id : 0;
     this.pendingEvent = null;
     this.mine.otherWorld();
-    this.favNews.clear(); // what waited to be told happened in the world that is left
+    this.favNews.clear(sameRun); // what waited to be told happened in the world that is left
     this.el.expName.textContent = sc.name;
     document.title = `Artificial Life: ${sc.name}`;
     this.openView();
@@ -1757,9 +1757,9 @@ export class App {
     const { heir } = n;
     this.toaster.show(n.text, {
       kind: n.good ? 'good' : 'major',
-      title: n.name,
-      mark: h('i', { class: 'fav-mark', 'aria-hidden': 'true' }, icon('star', 15)),
-      timeout: dead ? 20000 : 9000,
+      title: n.bond ? `${n.name}, ${n.bond}` : n.name,
+      mark: n.bond ? undefined : h('i', { class: 'fav-mark', 'aria-hidden': 'true' }, icon('star', 15)),
+      timeout: n.bond ? 12000 : dead ? 20000 : 9000,
       action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(n.id, heir.id) } : { label: dead ? 'Read its story' : `Go to ${n.name}`, run: read },
       onClick: heir ? read : undefined,
     });
@@ -2169,6 +2169,7 @@ export class App {
   /** Select an agent (-1 clears). `fromMap`: a click on the map, which also opens the side panel. */
   select(id: number, fromMap = false): void {
     this.view.selectedId = id;
+    if (id !== -1) this.favNews.meet(this.sim, id);
     this.inspector.showSelected();
     if (this.followId !== -1 && this.followId !== id) this.stopFollow();
     // not over the place a tool is being aimed at: on a phone the panel takes half of the map
@@ -3632,6 +3633,7 @@ export class App {
         // (of a favorite its own notice says it, or the label when time stopped for it)
         if (story && !(this.notices && isFavorite(this.sim, id)) && !this.stopped?.text.includes(story.name)) {
           this.confirm(`${story.name} ${story.how}, ${story.age}. The camera stopped following.`, { timeout: 9000, action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) } : undefined });
+          this.favNews.said(id);
         }
         this.followId = -1;
         this.updateFollowChip();
