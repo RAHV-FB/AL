@@ -49,7 +49,7 @@ describe('time-series CSV, by column name', () => {
       expect(r.infected).toBe(csvField(s.infected));
       expect(r.tribes).toBe(csvField(s.tribeCount));
       expect(r.mean_generation).toBe(csvField(s.meanGeneration));
-      expect(r.max_generation).toBe(csvField(s.maxGeneration));
+      expect(r.max_generation).toBe(s.population ? csvField(s.maxGeneration) : '');
       expect(r.fights_since_last_row).toBe(csvField(s.fights));
       expect(r.food_shares_since_last_row).toBe(csvField(s.shares));
       expect(r.role_warrior).toBe(csvField(s.roles.warrior));

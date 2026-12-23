@@ -5,7 +5,7 @@
 import type { Simulation } from '../sim/simulation';
 import { DEATH_CAUSES, GENES, NONE, type Role } from '../sim/types';
 import { ACTION_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, dayPosOfTick, overLastDay } from './analytics';
-import { runLink } from './link';
+import { changesMade, runLink } from './link';
 import { chartsPicture, type PictureChart } from './picture';
 import { changesInName, changesInWords, experimentName, runColumns, runCsv, runHeader } from './runfile';
 import { samplesNow } from './samples';
@@ -143,7 +143,7 @@ export function timeSeriesCsv(sim: Simulation): string {
       s.immune,
       s.tribeCount,
       avg(s.meanGeneration),
-      s.maxGeneration,
+      avg(s.maxGeneration),
       s.fights,
       s.shares,
       ...ROLES_ORDER.map((r) => roles[r] ?? 0),
@@ -343,11 +343,10 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
         const sim = o.getSim();
         if (!sim) return;
         const name = exportFileName(sim, 'settings-and-actions', 'csv');
-        const n = sim.state.interventionLog.length;
+        const n = changesMade(sim.state.interventionLog).length; // a brush stroke is one, as in the file's name
         void runLink(sim, location.href).then((l) => {
-          const note = l?.short ? 'This link starts the run without your actions: they do not fit into a link. The rows below hold all of them.' : undefined;
-          downloadCsv(name, runCsv(sim, l && { url: l.url, note }));
-          done(`Saved ${name} (${n === 0 ? 'you changed nothing so far' : `${n} ${n === 1 ? 'action' : 'actions'}`}).`);
+          downloadCsv(name, runCsv(sim, l));
+          done(`Saved ${name} (${n === 0 ? 'you changed nothing so far' : `${n} ${n === 1 ? 'change' : 'changes'}`}).`);
         });
       },
     },

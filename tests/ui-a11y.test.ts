@@ -104,7 +104,7 @@ describe('chart text alternatives', () => {
     expect(describeTrend([7, 7.1, 7], fmt)).toBe('steady at 7');
     expect(describeTrend([NaN, 4, 9], fmt)).toBe('rising from 4 to 9');
     expect(describeTrend([], fmt)).toBe('no data yet');
-    expect(describeTrend([NaN, NaN], fmt)).toBe('no data yet');
+    expect(describeTrend([NaN, NaN], fmt)).toBe('none'); // nobody was alive
     expect(describeTrend([0.6, 0.7, NaN], (v) => v.toFixed(1))).toBe('rising from 0.6 to 0.7, then none'); // everybody died
   });
 
