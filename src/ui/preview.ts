@@ -3,6 +3,7 @@
 // there, and nothing the twin does is kept, counted or announced. No DOM in here: the App says what time it is,
 // whether somebody is there and whether the map has to stand still.
 import type { Simulation } from '../sim/simulation';
+import { touched } from './replay';
 
 /** Ticks per second at 1×. */
 const TPS = 30;
@@ -63,7 +64,8 @@ export class LivingPreview {
       this.rate = rate;
       this.since = now;
     }
-    if (still || this.failed || shown.tick !== 0 || now - Math.max(this.seen, this.since) > REST_MS) {
+    // (a world its user has changed before its first step stands still, too: a twin of it would not have those changes)
+    if (still || this.failed || shown.tick !== 0 || touched(shown.state) || now - Math.max(this.seen, this.since) > REST_MS) {
       this.at = -1;
       this.moved = false;
       return;

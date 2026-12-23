@@ -3261,6 +3261,20 @@ try {
       await waitFor(() => [...document.querySelectorAll('.stage > .sr-only[aria-live]')].some((e) => /creatures? in the circle|No creatures in the circle/.test(e.textContent)), null, 5000);
       const after = await now();
       assert(wall.drawn > 1 && wall.points === 1 && after.stamps === wall.stamps && after.hash === wall.hash, `Enter: ${JSON.stringify({ wall, after })}`);
+      // Undo in the middle of a line takes the line back: Escape then finds nothing to take back, and the wall stays
+      await page.keyboard.press('Enter');
+      await page.keyboard.down('ArrowDown');
+      await sleep(400);
+      await page.keyboard.up('ArrowDown');
+      await frames(2);
+      const second = (await now()).stamps;
+      await page.keyboard.press('Control+z');
+      await frames(3);
+      await page.keyboard.press('Escape');
+      await frames(3);
+      const kept = await now();
+      assert(second > wall.stamps && kept.stamps === wall.stamps && kept.hash === wall.hash, `Undo, then Escape: ${JSON.stringify({ wall, second, kept })}`);
+      await page.keyboard.press('7');
       await page.keyboard.press('Escape');
       await ev(() => window.app.mapKey.set(true));
       await page.keyboard.press('Escape');
@@ -6630,6 +6644,49 @@ try {
       return `${b.v} stays ${after}, a tap gives ${tapped}, a drag ${dragged}`;
     });
     await ctx.close();
+
+    await check('a phone on its side and a tablet: nothing lies on the label that says why time stopped, nor on the one of the creature followed, and the end of a goal stands beside the tools', async () => {
+      for (const [w, h] of [[844, 390], [768, 1024], [1024, 768]]) {
+        const { ctx: c, p: q } = await openPage(w, h, `labels ${w}`, '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
+        const bad = await q.evaluate(async () => {
+          const app = window.app;
+          const covered = [];
+          const look = async (when) => {
+            await new Promise((r) => setTimeout(r, 450));
+            for (const sel of ['.pill-go', '.pill-on', '.follow-pill', '.gl-ways .btn', '.tool-panel .chip', '.rail-btn', '.zoom .btn'])
+              for (const e of document.querySelectorAll(sel)) {
+                const r = e.getBoundingClientRect();
+                const at = r.width && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                if (at && at !== e && !e.contains(at) && !at.closest('.tool-panel')?.contains(e)) covered.push(`${when}: ${e.textContent || e.ariaLabel} under ${at.className}`);
+              }
+          };
+          document.querySelector('.wl-x')?.click();
+          app.setPaused(true);
+          const { id } = app.sim.state.agents.find((a) => a.alive);
+          for (const side of [false, true]) {
+            app.select(id);
+            app.showSide(side);
+            app.follow(id);
+            app.stopped = { text: 'Paused: the Meadowkin go to war with the Dawnfolk.', at: 1, go: { label: 'Take me there', run() {} } };
+            app.updateTransport();
+            await look(side ? 'stopped, panel' : 'stopped');
+          }
+          app.showSide(false);
+          app.setTool('disaster');
+          await look('stopped, tool');
+          app.stopped = null;
+          app.stopFollow();
+          app.sim.state.goal = { id: 'eden', end: { won: false, why: 'Only 97 of the 120 creatures were alive when spring came. You removed 227 creatures yourself.', tick: app.sim.tick } };
+          app.goals.refresh(app.sim);
+          app.toolPanelMoved();
+          await look('goal, tool');
+          return covered;
+        });
+        await c.close();
+        assert(!bad.length, `${w} x ${h}: ${bad.slice(0, 4).join('; ')}`);
+      }
+      return 'at 844 x 390, 768 x 1024 and 1024 x 768';
+    });
   });
 
   // =================================================================== URL options

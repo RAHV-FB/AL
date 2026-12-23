@@ -1369,6 +1369,7 @@ export class App {
     this.tickAcc = 0;
     this.drag = null;
     this.painter.end();
+    this.keyStroke = this.painted = false; // (Escape would take back an older change instead of the line)
     if (!sameRun && this.tool.id !== 'inspect') this.setTool('inspect'); // the first tap in a new world must not remove or strike anybody
     this.painter.startAfter(highestStroke(sim.state));
     const evs = sim.state.events;
@@ -4451,10 +4452,13 @@ export class App {
     const vw = this.camera.viewW;
     const w = el.offsetWidth;
     const fits = !upright && x1 - x0 >= 270;
+    // (one row lower the tools and their options are still on the left)
+    const right = fits ? x1 : upright ? vw - 8 : this.pillsRight(tr);
+    const left = upright || right - x0 < 200 ? 8 : x0;
     const st = this.stage.style;
-    st.setProperty('--goal-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, vw / 2)) : vw / 2)}px`);
+    st.setProperty('--goal-x', `${Math.round(Math.max(left + w / 2, Math.min(right - w / 2, vw / 2)))}px`);
     st.setProperty('--goal-y', fits ? '10px' : `${tr.offsetTop + tr.offsetHeight + 6}px`);
-    st.setProperty('--goal-w', `${fits ? x1 - x0 : vw - 16}px`);
+    st.setProperty('--goal-w', `${right - left}px`);
     this.goalFoot = w ? el.offsetTop + el.offsetHeight + 6 : 0;
     st.setProperty('--goal-foot', `${this.goalFoot}px`);
   }
@@ -4476,18 +4480,24 @@ export class App {
     const why = this.el.stop.classList.contains('why') && this.el.stop.offsetWidth > 0;
     const mapKey = why ? this.stage.querySelector<HTMLElement>('.map-key.show') : null;
     const x1 = Math.min(tr.offsetLeft, mapKey?.offsetLeft ?? tr.offsetLeft) - 8;
-    const right = tr.offsetLeft + tr.offsetWidth;
+    const right = this.pillsRight(tr);
     const fits = x1 - x0 >= (why ? Math.min(w, 250) : w);
     const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}|${this.goalFoot}`;
     if (key === this.pillsKey) return;
     this.pillsKey = key;
     const st = this.stage.style;
-    st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, this.camera.viewW / 2)) : right - Math.min(w, right - x0) / 2)}px`);
+    const half = Math.min(w, (fits ? x1 : right) - x0) / 2; // (two labels too wide for one row stand below each other)
+    st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + half, Math.min(x1 - half, this.camera.viewW / 2)) : right - half)}px`);
     const above = this.optionsLow && this.toolPanel.el.offsetWidth ? this.toolPanel.el : tr;
     st.setProperty('--pills-y', `${Math.max(this.goalFoot, fits ? 10 : above.offsetTop + above.offsetHeight + 6)}px`);
     st.setProperty('--pills-w', `${fits && why ? x1 - x0 : Math.max(100, right - x0)}px`);
   }
   private pillsKey = '';
+
+  /** How far right labels below the buttons on the right may reach: on a low map the column of zoom buttons is beside them. */
+  private pillsRight(tr: HTMLElement): number {
+    return this.camera.viewH < 360 && this.el.zoom.offsetWidth ? this.el.zoom.offsetLeft - 8 : tr.offsetLeft + tr.offsetWidth;
+  }
 
   /** Right edge (px) of the tools and, while a tool other than Inspect is active, of its options. */
   private toolsRight(): number {
