@@ -297,6 +297,8 @@ export interface ToastOpts {
   onClick?: () => void;
   /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. */
   action?: { label: string; run: () => void };
+  /** A second button beside it. */
+  also?: { label: string; run: () => void };
 }
 
 /** At most one notice at a time: a new one replaces the one on screen. */
@@ -328,21 +330,23 @@ export class Toaster {
       'div',
       { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}${opts.action && message.length > 90 ? ' toast-long' : ''}`, role: 'group', 'aria-label': 'Notice' },
       h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
-      opts.action
-        ? h(
-            'button',
-            {
-              type: 'button',
-              class: 'btn toast-act',
-              onclick: (e: Event) => {
-                e.stopPropagation();
-                dismiss();
-                opts.action!.run();
+      ...[opts.action, opts.also].map((act) =>
+        act
+          ? h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn toast-act',
+                onclick: (e: Event) => {
+                  e.stopPropagation();
+                  dismiss();
+                  act.run();
+                },
               },
-            },
-            opts.action.label,
-          )
-        : null,
+              act.label,
+            )
+          : null,
+      ),
       close,
     );
     const dismiss = () => {
