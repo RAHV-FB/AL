@@ -951,6 +951,45 @@ try {
       return rates.map((r, i) => `${SPEED_LABELS[i]}=${r.toFixed(0)}`).join(' ');
     });
     await pickSpeed(2);
+    await check('night darkens the map up to 8x; above, and with reduced motion, the light stays even', async () => {
+      const was = await ev(() => {
+        const app = window.app;
+        const was = { paused: !app.running, overlay: app.view.overlay };
+        app.setPaused(true);
+        app.setOverlay('none');
+        app.fitWorld();
+        for (let i = 0; i < 1300 && app.sim.state.env.daylight > 0.02; i++) app.sim.step();
+        return was;
+      });
+      /** Mean light (0 to 255) of the middle of the map at speed `i`, once it no longer changes. */
+      const light = async (i) => {
+        await ev((i) => window.app.setSpeed(i), i);
+        await sleep(900);
+        return ev(() => {
+          const c = window.app.renderer.canvas;
+          const d = c.getContext('2d').getImageData(Math.round(c.width * 0.35), Math.round(c.height * 0.3), Math.round(c.width * 0.3), Math.round(c.height * 0.4)).data;
+          let s = 0;
+          for (let i = 0; i < d.length; i += 4) s += (d[i] + d[i + 1] + d[i + 2]) / 3;
+          return s / (d.length / 4);
+        });
+      };
+      const l = { '1x': await light(2), '8x': await light(5), '16x': await light(6), '64x': await light(8), Max: await light(9), 'back at 1x': await light(2) };
+      const moon = await ev(() => window.app.el.dayIcon.classList.contains('night'));
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      l['1x, reduced motion'] = await light(2);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await ev((was) => {
+        window.app.setOverlay(was.overlay);
+        window.app.setPaused(was.paused);
+      }, was);
+      const text = Object.entries(l)
+        .map(([k, v]) => `${k} ${v.toFixed(0)}`)
+        .join(', ');
+      for (const k of ['1x', '8x', 'back at 1x']) assert(l[k] < l['64x'] * 0.75, `not darker at ${k}: ${text}`);
+      for (const k of ['16x', 'Max', '1x, reduced motion']) assert(Math.abs(l[k] - l['64x']) < 3, `the light differs at ${k}: ${text}`);
+      assert(moon, 'the clock does not show the moon at night');
+      return text;
+    });
     await check('the speed menu closes on a click elsewhere', async () => {
       await page.locator('.speed-label').click();
       const open = await page.locator('.speed-menu').isVisible();
@@ -1926,7 +1965,7 @@ try {
     // so the disease and climate layers have content
     await ev(() => {
       const s = window.app.sim;
-      window.app.enqueue({ kind: 'disaster', disaster: 'plague', x: s.worldW / 2, y: s.worldH / 2, radius: 0, intensity: 0.6, duration: 900 });
+      window.app.enqueue({ kind: 'disaster', disaster: 'plague', x: s.worldW / 2, y: s.worldH / 2, radius: 0, intensity: 1, duration: 900 });
       window.app.enqueue({ kind: 'disaster', disaster: 'drought', x: s.worldW / 2, y: s.worldH / 2, radius: 0, intensity: 0.6, duration: 900 });
     });
     await frames(4);
@@ -2240,6 +2279,61 @@ try {
       const cam = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y }));
       approx(cam.x, mm.W * 0.6, mm.W * 0.03, 'camera x');
       approx(cam.y, mm.H * 0.7, mm.H * 0.04, 'camera y');
+    });
+    await check('a map at rest is drawn about once a second, and every change on it shows at once', async () => {
+      await closeLayers();
+      await page.mouse.move(700, 20); // on the top bar: no hover, no brush
+      const at = await ev(() => {
+        const app = window.app;
+        app.setPaused(true);
+        app.select(-1);
+        app.setOverlay('none');
+        app.toaster.clear();
+        // whoever has the most room around, so that the pointer finds this creature and no other
+        const all = app.sim.state.agents;
+        const room = (a) => Math.min(...all.map((b) => (b === a ? Infinity : Math.hypot(b.x - a.x, b.y - a.y))));
+        const inside = all.filter((a) => a.x > 200 && a.y > 150 && a.x < app.sim.worldW - 200 && a.y < app.sim.worldH - 150);
+        const a = (inside.length ? inside : all).reduce((p, q) => (room(q) > room(p) ? q : p));
+        window.__ui.centre(a.x, a.y, 3);
+        return { id: a.id, x: a.x, y: a.y };
+      });
+      /** Count the frames of the next `ms`, and those in which the map was drawn. */
+      const rest = (ms) =>
+        ev(async (ms) => {
+          const st = window.app.renderer.stats;
+          const from = st.drawn;
+          const t0 = performance.now();
+          let frames = 0;
+          for (; performance.now() - t0 < ms; frames++) await new Promise((done) => requestAnimationFrame(done));
+          return { frames, drawn: st.drawn - from };
+        }, ms);
+      for (let i = 0; i < 20 && (await rest(500)).drawn > 1; i++); // the ground here is being painted
+      const r = await rest(3000);
+      assert(r.drawn >= 1 && r.drawn <= 4 && r.frames > r.drawn * 2, `drawn in ${r.drawn} of ${r.frames} frames in 3 s`);
+      const c = await ev(() => window.__ui.canvasRect());
+      const mid = await ev(({ x, y }) => window.app.camera.worldToScreen(x, y), at);
+      /** The pixels around the place on the screen where the creature is now. */
+      const look = () =>
+        ev(({ x, y }) => {
+          const { canvas, dpr } = window.app.renderer;
+          return canvas.getContext('2d').getImageData(Math.round((x - 40) * dpr), Math.round((y - 40) * dpr), 80, 80).data.join();
+        }, mid);
+      const acts = {
+        'pointing at a creature': () => page.mouse.move(c.x + mid.x, c.y + mid.y),
+        'pointing elsewhere': () => page.mouse.move(700, 20),
+        'selecting it': () => ev((id) => window.app.select(id), at.id),
+        'a data layer': () => ev(() => window.app.setOverlay('climate')),
+        'leaving the layer': () => ev(() => window.app.setOverlay('none')),
+        'a move of the map': () => ev(() => void (window.app.camera.x += 10)),
+      };
+      for (const [what, act] of Object.entries(acts)) {
+        const before = await look();
+        await act();
+        await frames(2);
+        assert((await look()) !== before, `${what} does not show on the paused map`);
+      }
+      await ev(() => window.app.select(-1));
+      return `drawn in ${r.drawn} of ${r.frames} frames in 3 s`;
     });
     await openLayers();
     await chip('.layers-menu .rows.radio', 'None').click();
