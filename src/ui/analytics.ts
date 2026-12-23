@@ -1533,8 +1533,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
 
     // deaths by cause (per day, 1-day window)
     const totals: Record<DeathCause, number> = { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0, smitten: 0 };
-    for (const sm of all) for (const c of DEATH_CAUSES) totals[c] += sm.deathsByCause[c] ?? 0;
-    for (const c of DEATH_CAUSES) totals[c] += st.counters.deathsByCause[c] ?? 0;
+    for (const sm of all) for (const c of DEATH_CAUSES) totals[c] += sm.deathsByCause[c] ?? 0; // the last row holds the newest ones
     let anyDeath = false;
     for (const arr of causeAll) for (let i = start; i < n0 && !anyDeath; i++) if (arr[i] > 0) anyDeath = true;
     deathChart.setData(
