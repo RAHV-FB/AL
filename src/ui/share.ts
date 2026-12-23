@@ -8,7 +8,8 @@ import type { App } from './app';
 import { askConfirm, type ConfirmChoice } from './confirm';
 import { fmtInt, h, plural } from './dom';
 import { actionLabel } from './history';
-import { changesMade, runLink, type RunRecipe } from './link';
+import { changesMade, OTHER_RULES, runLink, type RunRecipe } from './link';
+import { OLDER_RULES, olderRules } from './replay';
 import { listOf } from './story-base';
 import { settingName, settingValue } from './story-data';
 
@@ -61,7 +62,8 @@ export async function copyRunLink(app: Pick<App, 'sim' | 'toaster'> & { save?: A
     app.toaster.show(`${why} The link starts the same world without your changes. To pass on the whole run, ${file}.`, { kind: 'bad', title: 'Link copied, without your changes.', timeout: 12000, action: save });
     return;
   }
-  app.toaster.show(`Whoever opens it gets this world from day 1${link.changes ? `, with your ${plural(link.changes, 'change')} at the same moments` : ''}.`, { kind: 'info', title: 'Link copied.', timeout: 6000 });
+  const older = olderRules(app.sim.state);
+  app.toaster.show(`Whoever opens it gets this world from day 1${link.changes ? `, with your ${plural(link.changes, 'change')} at the same moments` : ''}.${older ? ` ${OLDER_RULES}` : ''}`, { kind: 'info', title: 'Link copied.', timeout: older ? 10000 : 6000 });
 }
 
 /** At most this many changes are listed one by one. */
@@ -94,13 +96,14 @@ export function changeLines(recipe: RunRecipe, sim: Simulation): string[] {
 
 /**
  * Before the first change of a link happens: say what it will do, and let the user leave it out. `opening`: the page
- * was opened on the link, so there is no other run to keep ('cancel' then means: start without the changes).
+ * was opened on the link, so there is no other run to keep ('cancel' then means: start without the changes). `other`:
+ * the link was made under other rules.
  */
-export function askAboutLink(recipe: RunRecipe, sc: ScenarioDef, sim: Simulation, opening: boolean): Promise<ConfirmChoice> {
+export function askAboutLink(recipe: RunRecipe, sc: ScenarioDef, sim: Simulation, opening: boolean, other: boolean): Promise<ConfirmChoice> {
   const n = changesMade(recipe.replay).length;
   return askConfirm({
     title: `This link replays ${plural(n, 'change')}.`,
-    message: `It starts ${sc.name} with seed ${sim.config.seed} on day 1${opening ? '' : ', in place of your current run'}. What its maker did to the world will happen again by itself, at the same moments:`,
+    message: `${other ? `${OTHER_RULES} ` : ''}It starts ${sc.name} with seed ${sim.config.seed} on day 1${opening ? '' : ', in place of your current run'}. What its maker did to the world will happen again by itself, at the same moments:`,
     list: changeLines(recipe, sim),
     ok: n === 1 ? 'Start with it' : 'Start with them',
     ...(opening ? { cancel: n === 1 ? 'Start without it' : 'Start without them' } : { alt: n === 1 ? 'Start without it' : 'Start without them', cancel: 'Keep my run' }),

@@ -524,7 +524,7 @@ export function headlineNow(sim: Simulation): string {
   const news = worldBeats(sim, r)
     .filter((b) => b.group !== 'start' && b.group !== 'peak' && b.tick >= sim.state.tick - (b.weight >= 40 ? 3 : 1) * day && (b.you || b.weight >= 24))
     .sort((a, b) => b.tick - a.tick || b.weight - a.weight)[0];
-  if (news) return news.text.replace(/\b[Yy]ou\b/g, 'I').replace(/\byour\b/g, 'my').replace(/\bYour\b/g, 'My');
+  if (news) return news.text.replace(/\b(by|to|for|with|from|of|at) you\b/g, '$1 me').replace(/\b[Yy]ou\b/g, 'I').replace(/\byour\b/g, 'my').replace(/\bYour\b/g, 'My');
   if (r.n.now === 0) return 'Nobody is alive here.';
   const tribes = sim.state.tribes.filter((t) => t.extinctTick === -1 && r.members(t.id) > 0).length;
   return `${plural(r.n.now, 'creature')} ${r.n.now === 1 ? 'lives' : 'live'} ${tribes ? `in ${count(tribes)} ${tribes === 1 ? 'tribe' : 'tribes'}` : 'here'}.`;
