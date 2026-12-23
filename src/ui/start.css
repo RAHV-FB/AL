@@ -101,6 +101,11 @@
 .st-start { width: 100%; height: max(36px, 2.25rem); font-size: 0.875rem; }
 .st-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 10px; }
 
+/* a low window: who comes back knows what the dots are, and all seven experiments stay in view */
+@media (max-height: 46em) {
+  .st-has-kept .st-lead { display: none; }
+}
+
 /* the start screen on phones and in small windows (START_SMALL in start.ts): the details open under the chosen
    experiment, and the island is beside the list */
 @media (max-width: 43.75em), (max-height: 35em) {
@@ -115,8 +120,7 @@
   .st-foot { padding: 8px 16px 6px; }
   .st-links { margin-top: 4px; }
   .st-below { padding-inline: 16px; }
-  /* who comes back knows what the dots are, and the list needs the room */
-  .st-has-kept .st-lead { display: none; }
+  .st-has-kept .st-lead { display: none; } /* (at any height) */
   .st-has-kept .st-head { padding-bottom: 0; }
   .st-kept { margin: 6px 0 0; }
   .st-kept > .link { margin-top: 0; }
