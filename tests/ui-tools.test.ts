@@ -267,6 +267,20 @@ describe('what an action did, in one sentence', () => {
     expect(act(sim, { kind: 'paintTerrain', x: t.homeX, y: t.homeY, radius: 20, terrain: TERRAIN.Wall }).text(sim)).toMatch(/^You built a wall of \d+ tiles\.$/);
   });
 
+  it('knows whether it touched creatures or their food, so that comparing is offered only then', () => {
+    const sim = world();
+    const t = sim.state.tribes[0];
+    const at = { x: t.homeX, y: t.homeY };
+    const wall = (x: number, radius: number): Intervention => ({ kind: 'paintTerrain', x, y: 300, radius, terrain: TERRAIN.Wall, stroke: 3 });
+    const short = act(sim, wall(500, 8), wall(516, 8)); // a few tiles of wall
+    expect([short.changed, short.touchedLife]).toEqual([true, false]);
+    expect(act(sim, wall(700, 8), wall(700, 40)).touchedLife).toBe(true); // the stroke has grown
+    expect(act(sim, { kind: 'removeFood', ...at, radius: 40 }).touchedLife).toBe(true);
+    expect(act(sim, { kind: 'removeFood', ...at, radius: 40 }).touchedLife).toBe(false); // it was bare already
+    expect(act(sim, { kind: 'boostAgent', id: sim.state.agents[0].id }).touchedLife).toBe(true);
+    expect(act(sim, { kind: 'disaster', disaster: 'meteor', ...at, radius: 60, intensity: 1, duration: 1 }).touchedLife).toBe(true);
+  });
+
   it('knows what the map shows by itself, so that a notice need not cover the place', () => {
     const sim = world();
     const t = sim.state.tribes[0];

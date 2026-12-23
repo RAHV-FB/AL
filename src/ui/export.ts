@@ -5,6 +5,7 @@
 import type { Simulation } from '../sim/simulation';
 import { DEATH_CAUSES, GENES, NONE, type Role } from '../sim/types';
 import { ACTION_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, dayPosOfTick, overLastDay } from './analytics';
+import { icon } from './dom';
 import { changesMade, changesOf, runLink } from './link';
 import { chartsPicture, type PictureChart } from './picture';
 import { changesInName, changesInWords, experimentName, runColumns, runCsv, runHeader } from './runfile';
@@ -376,12 +377,14 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
   return acts;
 }
 
-/** A compact row of export buttons (the tooltips say what each file holds). */
-export function buildExportBar(o: ExportOptions): HTMLElement {
+/** One button, "Download", that opens the files there are to save (the tooltips say what each holds). */
+export function buildDownload(o: ExportOptions): HTMLElement {
   const bar = document.createElement('div');
   bar.className = 'an-export';
+  bar.id = 'an-files';
+  bar.hidden = true;
   bar.setAttribute('role', 'group');
-  bar.setAttribute('aria-label', 'Export data');
+  bar.setAttribute('aria-label', 'Files to download');
   for (const a of exportActions(o)) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -391,5 +394,20 @@ export function buildExportBar(o: ExportOptions): HTMLElement {
     b.addEventListener('click', () => a.run());
     bar.append(b);
   }
-  return bar;
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'btn an-download-btn';
+  open.append(icon('save', 15), 'Download');
+  open.dataset.tip = 'Files for a spreadsheet or a report: the history, the creatures, your settings and actions, and the charts as a picture.';
+  open.setAttribute('aria-controls', bar.id);
+  open.setAttribute('aria-expanded', 'false');
+  open.addEventListener('click', () => {
+    bar.hidden = !bar.hidden;
+    open.setAttribute('aria-expanded', String(!bar.hidden));
+    if (!bar.hidden) bar.scrollIntoView({ block: 'nearest' });
+  });
+  const root = document.createElement('div');
+  root.className = 'an-download';
+  root.append(open, bar);
+  return root;
 }

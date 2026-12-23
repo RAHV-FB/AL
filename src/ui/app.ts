@@ -540,7 +540,6 @@ export class App {
     });
     this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.prepend(this.mine.line);
     this.panes.get('stats')!.querySelector('.an-now')?.before(this.goals.line);
-    this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.append(storyButton(this));
     this.panes.get('stats')!.querySelector('.an-tribes')?.parentElement?.append(this.mine.hint);
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
@@ -551,7 +550,7 @@ export class App {
     stats.querySelector('.an-evo')?.after(this.lab.el);
     // who needs help is part of how things stand now
     this.needs = createNeedsCard((id) => this.showAgent(id, true));
-    stats.querySelector('.an-now .an-block-body')?.append(this.needs.el);
+    stats.querySelector('.an-now .an-block-body')?.append(this.needs.el, storyButton(this));
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
     const show = (x: number, y: number): void => {
       this.bareMap();
@@ -1631,13 +1630,15 @@ export class App {
     this.toaster.show(text, { kind: o.short ? 'bad' : 'info', timeout: Math.max(3600, text.length * 85, stay), action: o.changed ? { label: 'Undo', run: () => this.undo() } : undefined });
     this.doneToast = this.toaster.el.lastElementChild;
   }
+  /** The restore points (their ids) before actions that touched creatures or what they live on: only those are worth comparing. */
+  private readonly touchedLife = new Set<number>();
   /** The notice about the user's latest action (with its Undo), and the timer that ends the Undo button's highlight. */
   private doneToast: Element | null = null;
   private freshTimer = 0;
 
   private updateUndo(): void {
     const p = this.history.undoPoint;
-    this.twin?.offer(p, this.history.branchPoint);
+    this.twin?.offer(p && this.touchedLife.has(p.id) ? p : null, this.history.branchPoint);
     const label = p ? `Undo: ${inSentence(p.label)} (Ctrl+Z)` : 'Nothing to undo yet';
     if (this.text.undo === label) return;
     this.text.undo = label;
@@ -1960,6 +1961,9 @@ export class App {
     } catch (err) {
       this.onSimError(err);
     }
+    const before = this.history.undoPoint;
+    const grown = !!before && this.outcome.touchedLife && !this.touchedLife.has(before.id);
+    if (grown) this.touchedLife.add(before.id);
     // a kindness shows on the map, wherever it was asked for (outcome.ts says it in words)
     if (iv.kind === 'boostAgent') this.renderer.care.heal(iv.id, performance.now());
     else if (iv.kind === 'addFood' && this.outcome.changed) this.renderer.care.food(iv.x, iv.y, iv.radius, performance.now());
@@ -1967,7 +1971,7 @@ export class App {
       this.updateUndo();
       // say what was done, with Undo at hand: a brush stroke says it when it ends, a setting shows its own value
       if (iv.kind !== 'setConfig' && !this.painter.painting) this.sayDone();
-    }
+    } else if (grown) this.updateUndo(); // a stroke that has become large enough to compare
     this.recheckStop();
     if (iv.kind === 'disaster' && this.tool.id === 'disaster') this.putAwayLater();
     // while paused no tick comes to refresh the panels: the frame loop does it for the edit
