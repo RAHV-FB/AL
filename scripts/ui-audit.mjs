@@ -1345,15 +1345,29 @@ try {
       }, before);
     }
     const designer = '.tool-panel .designer';
-    await check('add agents: a click adds the group size (default 20) as a new tribe', async () => {
+    /** The color that the designer's dot shows, or '' while it is hidden: with every tribe color in use nobody can say. */
+    const dot = () => ev(() => ((s) => (getComputedStyle(s).visibility === 'hidden' ? '' : s.style.background))(document.querySelector('.designer-swatch')));
+    /** The color of a living tribe, as the dot shows it for a group that joins it. */
+    async function dotOf(tribe) {
+      await openTool();
+      await ev(() => window.app.designer.refreshTribes());
+      await page.locator(`${designer} select`).selectOption(String(tribe));
+      const color = await dot();
+      await page.locator(`${designer} select`).selectOption('new');
+      return color;
+    }
+    await check('add agents: a click adds the group size (default 20) as a new tribe, in the color that the dot showed', async () => {
       await page.keyboard.press('2');
       assert(grass, 'no grass');
       const n0 = await pop();
+      const promised = await dot();
       const r = await spawnAt(grass.x, grass.y);
       assert(r.n === 20, `spawned ${r.n}`);
       assert((await pop()) >= n0 + 18, 'population did not increase');
       assert(r.newTribes.length === 1 && r.tribeIds.length === 1 && r.tribeIds[0] === r.newTribes[0].id, `tribes ${JSON.stringify(r.newTribes)} / ${r.tribeIds}`);
       assert(r.passable, 'spawned on impassable ground');
+      const got = await dotOf(r.newTribes[0].id);
+      assert(promised.startsWith('rgb') && got === promised, `the dot showed ${promised || 'nothing'}, the new tribe is ${got}`);
       return `+${r.n} agents, new tribe ${r.newTribes[0].name}`;
     });
     await check('add agents: group size slider', async () => {
@@ -1437,6 +1451,7 @@ try {
       return G.map((g) => `${g} ${r.mean[g].toFixed(2)}`).join(' ');
     });
     await check('add agents: the trait preview and colour swatch follow the genes', async () => {
+      await page.locator(`${designer} select`).selectOption('none'); // a tribe has one color for all, creatures without a tribe show their own
       const a = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.background }));
       await setRange(slider(designer, 'Speed'), 0.95);
       await setRange(slider(designer, 'Color marker'), 0.33);
@@ -1456,16 +1471,13 @@ try {
       await openTool();
       await page.locator(`${designer} select`).selectOption('new');
       await page.locator(`${designer} input[type=text]`).fill('Audit Clan');
-      const dot = () => ev(() => document.querySelector('.designer-swatch').style.background);
       const promised = await dot();
       const r = await spawnAt(grass.x + 40, grass.y - 30);
       assert(r.newTribes.length === 1 && r.newTribes[0].name === 'Audit Clan', `new tribes ${JSON.stringify(r.newTribes)}`);
       assert(r.tribeIds.length === 1 && r.tribeIds[0] === r.newTribes[0].id, 'members not in the new tribe');
-      await openTool();
-      await ev(() => window.app.designer.refreshTribes());
-      await page.locator(`${designer} select`).selectOption(String(r.newTribes[0].id));
-      assert(promised.startsWith('rgb') && (await dot()) === promised, `the dot showed ${promised}, the new tribe is ${await dot()}`);
-      await page.locator(`${designer} select`).selectOption('new');
+      const got = await dotOf(r.newTribes[0].id);
+      const colors = await ev((id) => new Set(window.app.sim.state.tribes.filter((t) => t.extinctTick === -1 && t.id !== id).map((t) => t.hue)).size, r.newTribes[0].id);
+      assert(promised ? got === promised : colors >= 12, `the dot showed ${promised || 'nothing'}, the new tribe is ${got}, with ${colors} colors in use before it`);
       await page.locator(`${designer} input[type=text]`).fill('');
     });
     await check('add agents: "Join <tribe>" reinforces a living tribe', async () => {
@@ -3420,7 +3432,8 @@ try {
       assert(await ev(() => window.app.followId === -1), 'Stop following went on following');
       const [heal, kill] = off.slice(-2);
       assert(kill.t === 'Kill' && kill.x - heal.r >= 10 && kill.h >= 24, `Kill is ${(kill.x - heal.r).toFixed(0)} px from Heal and ${kill.h.toFixed(0)} px high`);
-      const small = await ev(() => [...document.querySelectorAll('.pane-inspector button')].filter((b) => window.__ui.visible(b) && b.getBoundingClientRect().height < 24).map((b) => b.textContent));
+      // (a name in a sentence of the life story is as high as its line)
+      const small = await ev(() => [...document.querySelectorAll('.pane-inspector button:not(.insp-story .insp-person)')].filter((b) => window.__ui.visible(b) && b.getBoundingClientRect().height < 24).map((b) => b.textContent));
       assert(!small.length, `lower than 24 px: ${small.join(', ')}`);
       await page.locator('button[aria-label="Settings"]').click();
       await frames(2);
