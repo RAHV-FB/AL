@@ -2018,23 +2018,30 @@ try {
       await chip('.layers-menu .rows.radio', 'Color by gene').click();
       await chip('.layers-gene', 'Color marker').click();
       await closeLayers();
-      /** The colors at the middle of two members of one tribe, born red and blue. */
+      /** The body colors of two members of one tribe who stand apart from the others, born red and blue. */
       const pair = () =>
         ev(async () => {
           const app = window.app;
           const cv = app.renderer.canvas;
           const k = cv.width / cv.clientWidth;
-          const a = app.sim.state.agents.find((g) => g.alive && g.tribeId >= 0 && app.sim.state.agents.some((o) => o !== g && o.alive && o.tribeId === g.tribeId));
-          const b = app.sim.state.agents.find((g) => g !== a && g.alive && g.tribeId === a.tribeId);
+          const all = app.sim.state.agents.filter((g) => g.alive);
+          const apart = all.filter((g) => g.tribeId >= 0 && !all.some((o) => o !== g && Math.hypot(o.x - g.x, o.y - g.y) < 8));
+          const a = apart.find((g) => apart.some((o) => o !== g && o.tribeId === g.tribeId));
+          const b = apart.find((g) => g !== a && g.tribeId === a.tribeId);
+          const at = app.renderer.motion; // where they are drawn, which is on the way from their last place
           const born = [a.traits.hue, b.traits.hue];
           [a.traits.hue, b.traits.hue] = [15, 215];
           const out = [];
           for (const c of [a, b]) {
-            window.__ui.centre(c.x, c.y, 8);
+            window.__ui.centre(at.x(c), at.y(c), 8);
             await window.__ui.frames(3);
-            const p = window.__ui.screenOf(c.x, c.y);
+            const p = window.__ui.screenOf(at.x(c), at.y(c));
             const box = cv.getBoundingClientRect();
-            out.push([...cv.getContext('2d').getImageData(Math.round((p.x - box.left) * k), Math.round((p.y - box.top) * k), 1, 1).data].slice(0, 3));
+            const d = cv.getContext('2d').getImageData(Math.round((p.x - box.left) * k) - 7, Math.round((p.y - box.top) * k) - 7, 15, 15).data;
+            // the color most of its middle has: eyes and what it is doing are drawn over the body
+            const n = new Map();
+            for (let i = 0; i < d.length; i += 4) n.set(d.slice(i, i + 3).join(), (n.get(d.slice(i, i + 3).join()) ?? 0) + 1);
+            out.push([...n].sort((x, y) => y[1] - x[1])[0][0].split(',').map(Number));
           }
           [a.traits.hue, b.traits.hue] = born;
           return { out, gene: app.view.geneLayer, stored: localStorage.getItem('al:geneLayer'), legend: { ...app.renderer.legendRect } };
