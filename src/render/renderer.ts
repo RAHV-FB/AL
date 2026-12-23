@@ -336,7 +336,7 @@ export class Renderer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     const ins = view.insets ?? NO_INSETS;
-    this.care.draw(ctx, sim, this.motion, this.toSX, this.toSY, z, vw, vh, time, reducedMotion());
+    this.care.draw(ctx, sim, this.motion, this.toSX, this.toSY, z, vw, vh, sel ? sel.id : -1, time, reducedMotion());
     this.painter.beginLabels();
     this.painter.drawSelectedName(ctx, sim, z, cam.x, cam.y, vw, vh, view.showLabels, sel ? sel.id : -1);
     if (view.showCamps) this.campLabels.draw(ctx, sim, z, this.campSize(z) * z, this.toSX, this.toSY, vw, vh, this.reserveLabel);

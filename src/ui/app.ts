@@ -5,7 +5,7 @@ import { SCENARIOS } from '../sim/presets';
 import { DEFAULT_CONFIG } from '../sim/config';
 import { LIMITS, SEASON_NAMES, TERRAIN_INFO } from '../sim/constants';
 import { deserializeState, loadFailure, MAX_SAVE_CHARS, serializeSim, tooLarge } from '../sim/persistence';
-import type { Agent, DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType, Tribe } from '../sim/types';
+import type { Agent, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType, Tribe } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
 import { geneLayerIndex } from '../render/geneLayer';
@@ -30,6 +30,8 @@ import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, type RestorePoint } from './history';
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
 import { carryFavorites, isFavorite, setFavorite } from './favorites';
+import { FavoriteDesk } from './favnews';
+import { creatureStory, deathPhrase } from './story';
 import { createNeedsCard, type NeedsCard } from './needs';
 import { carryMyTribe } from './mytribe';
 import { MyTribe, tribeMarkEl } from './mytribeview';
@@ -77,16 +79,6 @@ const ZOOM_COL = 56;
 const LEGEND_ZONE = 120;
 
 type Tab = 'stats' | 'inspector' | 'events';
-
-const DEATH_LABEL: Record<DeathCause, string> = {
-  starvation: 'starved',
-  old_age: 'died of old age',
-  combat: 'was killed in a fight',
-  disease: 'died of disease',
-  disaster: 'was killed by a disaster',
-  removed: 'was removed',
-  smitten: 'was smitten',
-};
 
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 /** An error message as one sentence (exactly one final period). */
@@ -176,6 +168,8 @@ export class App {
   private twin: TwinCard | null = null;
   private lab: LabCard | null = null;
   private needs: NeedsCard | null = null;
+  /** What happens to the user's favorites. */
+  readonly favNews = new FavoriteDesk();
   /** The user's own tribe: how it stands, the news about it, and the buttons that choose it. */
   readonly mine: MyTribe;
   private readonly inspector: Inspector;
@@ -1376,7 +1370,7 @@ export class App {
       }
     }
     const now = performance.now();
-    if (this.tellTribeNews(now)) return;
+    if (this.tellFavoriteNews(now) || this.tellTribeNews(now)) return;
     const p = this.pendingEvent;
     if (!p) return;
     if (now - p.at > 20000) {
@@ -1387,6 +1381,28 @@ export class App {
       this.pendingEvent = null;
       this.showEvent(p.ev);
     }
+  }
+
+  /** News about a favorite, one piece at a time. True while some waits or was just told. */
+  private tellFavoriteNews(now: number): boolean {
+    const n = this.startOpen ? null : this.favNews.peek(this.sim, now);
+    if (!n) return false;
+    const dead = n.kind === 'death';
+    // a death does not wait until the last notice is long enough ago
+    if (this.toaster.visible || now - this.toaster.lastShown < 1500 || (!dead && now - this.lastEventToast < EVENT_TOAST_GAP)) return true;
+    this.favNews.take(n, now);
+    this.lastEventToast = now;
+    const read = () => this.showAgent(n.id, true);
+    const { heir } = n;
+    this.toaster.show(n.text, {
+      kind: n.good ? 'good' : 'major',
+      title: n.name,
+      mark: h('i', { class: 'fav-mark', 'aria-hidden': 'true' }, icon('star', 15)),
+      timeout: dead ? 20000 : 9000,
+      action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(n.id, heir.id) } : { label: dead ? 'Read its story' : `Go to ${n.name}`, run: read },
+      onClick: heir ? read : undefined,
+    });
+    return true;
   }
 
   /** News about the user's own tribe goes before all other events, one piece at a time. True while some waits or was just told. */
@@ -1468,13 +1484,23 @@ export class App {
 
   /** The star of a creature. It is part of the world, so the world is kept again even while the clock stands still. */
   private markFavorite(id: number, on: boolean): void {
-    if (setFavorite(this.sim, id, on)) this.keptTick = -1;
-    else if (on) this.confirm(`You can have ${LIMITS.favorites} favorites at most. Take the star off another creature first.`, { timeout: 5000 });
+    if (setFavorite(this.sim, id, on)) {
+      this.keptTick = -1;
+      this.favNews.tick(this.sim, false, 0); // from here on it is watched
+      const a = this.sim.getAgent(id);
+      if (on && a && !store.get('favorite')) {
+        // said once on this device: what a favorite is good for
+        store.set('favorite', '1');
+        this.confirm(`${a.name} is one of your favorites now. It has a star on the map${this.notices ? ', and you are told what happens to it' : ''}.`, { timeout: 7000 });
+      }
+    } else if (on) this.confirm(`You can have ${LIMITS.favorites} favorites at most. Take the star off another creature first.`, { timeout: 5000 });
     this.updatePanel('inspector', true);
   }
 
   /** After a death: follow its child (or a later descendant) instead. A favorite hands its star on. */
   private goOnWith(from: number, to: number): void {
+    // the notice may have waited: whoever it named can be gone as well by now
+    if (!this.sim.getAgent(to)) to = creatureStory(this.sim, from)?.heir?.id ?? to;
     if (isFavorite(this.sim, from) && !isFavorite(this.sim, to)) this.markFavorite(to, true);
     this.select(to);
     this.follow(to);
@@ -1634,6 +1660,7 @@ export class App {
         this.renderer.motion.capture(this.sim);
         this.sim.step();
         this.mine.tick(this.sim);
+        this.favNews.tick(this.sim, this.notices, performance.now());
       }
     } catch (err) {
       this.onSimError(err);
@@ -2589,6 +2616,7 @@ export class App {
           // the edit takes effect now, and the clock stays where it is
           this.sim.applyPending();
           this.mine.tick(this.sim);
+          this.favNews.tick(this.sim, this.notices, performance.now());
           this.renderer.invalidate();
           // the panels refresh on tick changes, and the tick did not change: refresh them for the edit
           this.panelsStale = true;
@@ -2608,6 +2636,7 @@ export class App {
     const t = performance.now();
     this.sim.step();
     this.mine.tick(this.sim);
+    this.favNews.tick(this.sim, this.notices, performance.now());
     const ms = performance.now() - t;
     this.tickCost += (Math.min(ms, 50) - this.tickCost) * 0.1;
   }
@@ -2631,8 +2660,13 @@ export class App {
         cam.x += (at.x(a) - cam.x) * k;
         cam.y += (at.y(a) - cam.y) * k;
       } else {
-        const rec = this.sim.lineageById.get(this.followId);
-        if (rec) this.confirm(`${rec.name} ${rec.deathCause ? DEATH_LABEL[rec.deathCause] : 'died'}. The camera stopped following.`, { timeout: 4000 });
+        const id = this.followId;
+        const story = creatureStory(this.sim, id);
+        const heir = story?.heir;
+        // (of a favorite its own notice says it)
+        if (story && !(this.notices && isFavorite(this.sim, id))) {
+          this.confirm(`${story.name} ${deathPhrase(story.cause)}, ${story.age}. The camera stopped following.`, { timeout: 9000, action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) } : undefined });
+        }
         this.followId = -1;
         this.updateFollowChip();
       }

@@ -504,7 +504,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
         bFav.setAttribute('aria-pressed', fav);
         bFav.dataset.tip = fav === 'true'
           ? 'One of your favorites. Click to take the star away.'
-          : 'Mark this creature as one of your favorites';
+          : 'Mark it as a favorite: it gets a star on the map, stands first in the list of creatures, and you are told what happens to it';
       }
       const tribe = story.tribe;
       if (tribe) paintTribeSwatch(sw, tribe.hue);

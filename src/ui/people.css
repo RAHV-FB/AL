@@ -1,0 +1,46 @@
+/* OWNER: people. Favorites, who needs help and the list of creatures. */
+
+/* the star of a favorite in a notice and in lists: the same shape and color as on the map */
+.fav-mark {
+  display: inline-block;
+  color: var(--ochre);
+}
+.fav-mark svg {
+  display: block;
+  fill: currentColor;
+}
+.toast-title .fav-mark {
+  margin-right: 5px;
+  vertical-align: -2px;
+}
+
+/* who needs help: a sentence whose numbers lead to the one worst off (needs.ts) */
+.needs-line {
+  margin: 0;
+  line-height: 1.55;
+}
+.needs-go {
+  font: inherit;
+  color: var(--text);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.needs-go:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
+}
+.needs-go:focus-visible {
+  outline: 2px solid var(--ochre);
+  outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+  .needs-go { min-height: 44px; }
+}

@@ -57,10 +57,10 @@ export class Care {
   }
 
   /**
-   * `sx`, `sy`: world to screen (CSS px), `z`: px per world unit, `now`: the frame's time (as performance.now()),
-   * `calm`: no movement.
+   * `sx`, `sy`: world to screen (CSS px), `z`: px per world unit, `ringed`: who has the ring of the selected creature,
+   * `now`: the frame's time (as performance.now()), `calm`: no movement.
    */
-  draw(ctx: CanvasRenderingContext2D, sim: Simulation, motion: Motion, sx: (x: number) => number, sy: (y: number) => number, z: number, vw: number, vh: number, now: number, calm: boolean): void {
+  draw(ctx: CanvasRenderingContext2D, sim: Simulation, motion: Motion, sx: (x: number) => number, sy: (y: number) => number, z: number, vw: number, vh: number, ringed: AgentId, now: number, calm: boolean): void {
     if (sim !== this.sim) {
       // another world (a new run, an undo): what was falling in the old one is gone
       this.sim = sim;
@@ -101,7 +101,7 @@ export class Care {
     for (const id of favorites ?? []) {
       const a = sim.getAgent(id);
       if (!a) continue;
-      const r = Math.max(MIN_DOT_PX, agentRadius(a) * z);
+      const r = Math.max(MIN_DOT_PX, agentRadius(a) * z) + (id === ringed ? 7 : 0);
       // up and to the left of the body: what it is doing is drawn on the other side
       const x = sx(motion.x(a)) - r * 0.72 - 4;
       const y = sy(motion.y(a)) - r * 0.72 - 4;

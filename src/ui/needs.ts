@@ -1,5 +1,6 @@
 // OWNER: people. "Who needs help" in the Overview: how many are starving, ill or badly hurt, each a way to the one
 // worst off. The counting has no DOM in it, so it is tested in Node.
+import './people.css';
 import { weakness } from '../sim/brain';
 import type { Simulation } from '../sim/simulation';
 import type { Agent, AgentId } from '../sim/types';
