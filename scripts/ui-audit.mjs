@@ -558,7 +558,7 @@ const TOOL_SLIDERS = {
   removeFood: ['Brush size'],
   fertilize: ['Fertility added', 'Brush size'],
   terrain: ['Brush size'],
-  disaster: ['Intensity', 'Duration', 'Brush size'],
+  disaster: ['Intensity', 'Brush size'], // it starts with the meteor, which has no duration
   bless: [],
 };
 
@@ -1218,7 +1218,7 @@ try {
         assert([...st.sliders].sort().join('|') === [...TOOL_SLIDERS[id]].sort().join('|'), `sliders ${st.sliders.join(', ')} (want ${TOOL_SLIDERS[id].join(', ')})`);
         assert(st.designer === (id === 'spawn'), `population designer shown: ${st.designer}`);
         if (id === 'terrain') assert(st.choices.length === 8, `${st.choices.length} terrains`);
-        else if (id === 'disaster') assert(st.choices.length === 6 && st.whole.length === 1, `${st.choices.length} types, whole map ${st.whole}`);
+        else if (id === 'disaster') assert(st.choices.length === 6 && !st.whole.length, `${st.choices.length} types, whole map ${st.whole}`); // a meteor strikes one spot
         else assert(!st.choices.length && !st.whole.length, `other choices shown: ${st.choices} ${st.whole}`);
         return [...st.sliders, ...(st.choices.length ? [`${st.choices.length} choices`] : []), ...st.whole].join(', ') || 'no settings';
       });
