@@ -2713,12 +2713,17 @@ try {
       await fresh('eden', 12345, 40);
       await mapFocus();
       await page.keyboard.press('8');
+      // where the chosen creature stands, noted as soon as it is chosen (the strike may kill it)
+      await ev(() => window.addEventListener('keyup', (e) => {
+        const a = e.key === 'n' && window.app.sim.getAgent(window.app.view.selectedId);
+        if (a) window.__aimed = { x: a.x, y: a.y };
+      }));
       await page.keyboard.press('n');
       await page.keyboard.press('Enter');
       const r = await ev(() => {
-        const a = window.app.sim.getAgent(window.app.view.selectedId);
+        const a = window.__aimed;
         const iv = window.app.sim.state.interventionLog.at(-1)?.intervention;
-        return { far: iv ? Math.hypot(iv.x - a.x, iv.y - a.y) : -1, r: iv?.radius };
+        return { far: iv && a ? Math.hypot(iv.x - a.x, iv.y - a.y) : -1, r: iv?.radius };
       });
       assert(r.far >= 0 && r.far < 5, `struck ${r.far.toFixed(1)} units from the creature (circle ${r.r})`);
       await page.keyboard.press('Escape');
