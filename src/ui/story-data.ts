@@ -622,8 +622,9 @@ export function headlineNow(sim: Simulation): string {
   // a meteor of the user's own is the news, also when the log has said since what became of those it hit
   const blows = beats.filter((b) => b.you && b.kind === 'meteor' && (b.dead ?? 0) > 0 && b.tick >= sim.state.tick - day / 2);
   const last = blows[blows.length - 1];
-  // unless everybody is gone or the user did something greater since
-  if (last && r.n.now > 0 && !beats.some((b) => b.you && b.tick > last.tick && b.weight > last.weight)) return `I dropped ${blows.length === 1 ? 'a meteor' : `${count(blows.length)} meteors`}: ${fmtInt(blows.reduce((a, b) => a + (b.dead ?? 0), 0))} killed.`;
+  const over = r.n.now === 0;
+  // unless the others died of something else, or the user did something greater since
+  if (last && (!over || lastOnes(r).tick - last.tick <= 1) && !beats.some((b) => b.you && b.tick > last.tick && b.weight > last.weight)) return `I dropped ${blows.length === 1 ? 'a meteor' : `${count(blows.length)} meteors`}: ${fmtInt(blows.reduce((a, b) => a + (b.dead ?? 0), 0))} killed.${over ? ' Nobody is left.' : ''}`;
   const news = beats
     .filter((b) => !past(b) && b.tick >= sim.state.tick - (/^The first child\b/.test(b.text) ? 0.5 : b.weight >= 40 ? 3 : 1) * day && (b.you || b.weight >= 24))
     .sort((a, b) => b.tick - a.tick || b.weight - a.weight)[0];
