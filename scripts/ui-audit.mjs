@@ -7103,13 +7103,17 @@ try {
       try {
         await waitFor(() => document.querySelector('.modal.confirm') && history.state === 'over the map');
         await ev(() => history.back());
-        await waitFor(() => !document.querySelector('.modal.confirm') && window.app.running);
-        const now = () => ev(() => ({ waiting: window.app.sim.state.pendingReplay?.length, running: window.app.running, rush: window.app.rushTo > 0, label: document.querySelector('.next-box').textContent }));
+        // (the step comes as soon as it is on its way: a quick computer would be there before a second look)
+        const way = await (await page.waitForFunction(() => {
+          const a = window.app;
+          const label = document.querySelector('.next-box').textContent;
+          if (document.querySelector('.modal.confirm') || !a.running || !(a.rushTo > 0) || !/Stop here$/.test(label)) return null;
+          const at = { waiting: a.sim.state.pendingReplay?.length, rush: true, label };
+          a.stepOnce();
+          return at;
+        })).jsonValue();
         await sleep(400);
-        const way = await now();
-        await ev(() => window.app.stepOnce());
-        await sleep(400);
-        const step = await now();
+        const step = await ev(() => ({ running: window.app.running, rush: window.app.rushTo > 0, label: document.querySelector('.next-box').textContent }));
         assert(way.waiting === 1 && way.rush && /Stop here$/.test(way.label), JSON.stringify(way));
         assert(!step.running && !step.rush && /Go there$/.test(step.label), JSON.stringify(step));
       } finally {
