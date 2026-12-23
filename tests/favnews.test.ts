@@ -24,17 +24,21 @@ describe('the watch', () => {
     const w = new FavoriteWatch();
     const news: FavoriteNews[] = [...w.step(sim)];
     expect(news).toEqual([]); // whatever was before is known
+    const at = new Map<FavoriteNews, number>();
     const deaths = (): number => news.filter((n) => n.kind === 'death').length;
     for (let i = 0; i < 1500 || (i < 5000 && deaths() < 4); i++) {
       sim.step();
-      news.push(...w.step(sim));
+      for (const n of w.step(sim)) {
+        news.push(n);
+        at.set(n, sim.tick);
+      }
     }
     expect(news.every((n) => ids.includes(n.id))).toBe(true);
     for (const id of ids) {
       const mine = news.filter((n) => n.id === id);
       const s = creatureStory(sim, id)!;
-      const times = (list: readonly { text: string }[], text: string): number => list.filter((x) => x.text === text).length;
-      for (const n of mine) if (n.kind !== 'starving') expect(times(mine, n.text), `${s.name}: ${n.text}`).toBeLessThanOrEqual(times(s.entries, n.text)); // nothing twice, unless it happened twice
+      // nothing twice: the same words come again only when it has happened again, some time later
+      mine.forEach((n, i) => expect(mine.slice(0, i).some((m) => m.text === n.text && at.get(n)! - at.get(m)! < 50), `${s.name}: ${n.text}`).toBe(false));
       expect(mine.filter((n) => n.kind === 'child').map((n) => n.text), s.name).toEqual(s.entries.filter((e) => e.kind === 'child').slice(before.get(id)).map((e) => e.text));
       expect(mine.filter((n) => n.kind === 'death').map((n) => n.text), s.name).toEqual(s.alive ? [] : [s.entries.at(-1)!.text]);
       if (!s.alive) expect(mine.at(-1)!.kind).toBe('death');
