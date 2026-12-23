@@ -106,11 +106,11 @@ const ZOOM_STEP = 1.5;
 const CLOSE_ZOOM = 5;
 /** The running world is kept on this device this often (ms), and whenever the page is hidden or left. */
 const KEEP_EVERY_MS = 20_000;
-/** Sooner when a day has passed since (at 16x that is a second), the user did something, or nothing of this world is kept yet. */
+/** Sooner when a day has passed since (at 16x that is a second), or nothing of this world is kept yet. */
 const KEEP_SOON_MS = 5_000;
 /** But a copy holds the picture for a moment, longer in a crowded world: this many times as long goes by before the next. */
 const KEEP_REST = 200;
-/** While time stands still there is nothing to hold up. */
+/** Soonest after the user did something, which no other run of the world would bring back; and while time stands still there is nothing to hold up. */
 const KEEP_PAUSED_MS = 1_000;
 const KEEP_PAUSED_REST = 20;
 /** Runs shorter than this (ticks) that nobody touched are not worth keeping. */
@@ -645,6 +645,7 @@ export class App {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.keepNow();
     });
+    window.addEventListener('beforeunload', () => this.leaving());
     window.addEventListener('pagehide', () => this.keepNow());
     window.addEventListener('beforeprint', () => !this.startOpen && printStory(() => this.openStory()));
     try {
@@ -1889,6 +1890,16 @@ export class App {
   }
 
   /**
+   * The page is about to go. It has a moment left now, and hardly any once it is hidden: the world is kept already here,
+   * and stands still until then, or there would be a last bit that is not kept. (When the page stays after all, a
+   * question of the browser was answered with no, time goes on.)
+   */
+  private leaving(): void {
+    this.waitUntil = Math.max(this.waitUntil, performance.now() + 1500);
+    void this.keepNow();
+  }
+
+  /**
    * Keep the current run on this device, when it has something worth keeping that is not kept yet. Resolves
    * true when nothing would be lost by leaving it now, false when this browser could not keep it.
    */
@@ -1941,8 +1952,9 @@ export class App {
     const since = now - this.lastKept;
     if (since >= KEEP_EVERY_MS) return true;
     const { sim, running } = this;
-    if (since < (running ? Math.max(KEEP_SOON_MS, this.keepCost * KEEP_REST) : Math.max(KEEP_PAUSED_MS, this.keepCost * KEEP_PAUSED_REST))) return false;
-    return this.keptTick === -1 || Math.abs(sim.tick - this.keptTick) >= (running ? sim.config.dayLength : 1) || userKey(sim.state) !== this.keptKey;
+    if (since < Math.max(KEEP_PAUSED_MS, this.keepCost * KEEP_PAUSED_REST)) return false;
+    if (!running || userKey(sim.state) !== this.keptKey) return sim.tick !== this.keptTick || userKey(sim.state) !== this.keptKey;
+    return since >= Math.max(KEEP_SOON_MS, this.keepCost * KEEP_REST) && (this.keptTick === -1 || Math.abs(sim.tick - this.keptTick) >= sim.config.dayLength);
   }
 
   /** A "Back to my world" button for the notice about a world that just replaced it (none: there was no run worth keeping). */

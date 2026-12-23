@@ -4710,7 +4710,7 @@ try {
       await page.locator(on ? '.st-goal-go' : '.st-start').click();
       await waitFor(() => !window.app.startOpen, null, 15_000);
       await ev(() => { window.app.setPaused(true); window.app.updatePanels(true); });
-      await frames(3); // (the label finds its place on the map with the next picture)
+      await sleep(320); // (the label finds its place on the map when the panels are refreshed, 4 times a second)
       return goal();
     };
     /** Move the clock to the last tick before a day begins, then let time run in the app. */
