@@ -1,0 +1,25 @@
+/* OWNER: saving and replay. The box that opens on a link somebody sent, and what a link asks of whoever opens it (Settings). */
+
+/* ---------------------------------------------------------------- the box */
+.confirm-big { padding: 20px 22px 14px; }
+.confirm-big h2 { font-size: 1.25rem; }
+.confirm-big .confirm-msg { color: var(--text); font-size: 1rem; }
+.confirm-big .confirm-actions .btn { flex: 1 1 100%; height: auto; min-height: 44px; padding: 8px 16px; white-space: normal; }
+.confirm-big .confirm-actions .btn.primary { font-size: 1rem; }
+.confirm .fold { margin-top: 14px; border-top: 0; }
+.confirm .fold-head { justify-content: flex-start; gap: 6px; min-height: 32px; padding: 0; color: var(--muted); }
+.confirm .fold-head:hover { color: var(--accent); }
+.confirm .fold-body { color: var(--muted); font-size: 0.8125rem; line-height: 1.5; }
+.confirm .fold-body p { margin: 0; }
+.confirm .fold-body ul { margin: 8px 0 0; padding-left: 1.2em; color: var(--text); }
+
+/* ---------------------------------------------------------------- beside "Copy a link to this world" */
+.link-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px; margin-top: 4px; }
+.link-row .ctl-toggle { flex: none; }
+.link-stop { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 0.8125rem; }
+.link-stop .link-day { flex: none; width: 64px; }
+
+@media (pointer: coarse) {
+  .confirm .fold-head { min-height: 44px; }
+  .link-stop { min-height: 44px; }
+}

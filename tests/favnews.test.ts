@@ -153,3 +153,70 @@ describe('the desk', () => {
     expect(d.peek(sim, 1)).toBeNull();
   });
 });
+
+describe('a creature without a star', () => {
+  const met = (sim: Simulation, d: FavoriteDesk): void => {
+    d.meet(sim, sim.state.agents[0].id);
+    d.tick(sim, true, 0);
+  };
+
+  it('its death is told once if it was the first one met or was helped, and nobody is asked to stop the clock', () => {
+    const sim = world();
+    const [a, b, c, e] = sim.state.agents;
+    const d = new FavoriteDesk();
+    let asked = 0;
+    d.onNews = () => ++asked > 0;
+    met(sim, d);
+    d.meet(sim, b.id); // the second one met
+    c.health *= 0.5;
+    e.food = e.traits.maxFood;
+    e.health = e.traits.maxHealth;
+    for (const x of [c, e]) sim.enqueue({ kind: 'boostAgent', id: x.id }); // e wants for nothing
+    sim.applyPending();
+    d.tick(sim, true, 0);
+    expect(d.peek(sim, 1)).toBeNull();
+    for (const x of [a, b, c, e]) x.health = 0;
+    sim.step();
+    d.tick(sim, true, 10);
+    const first = d.peek(sim, 20)!;
+    expect([first.name, first.bond, first.kind, first.text]).toEqual([a.name, 'whom you met on day 1', 'death', creatureStory(sim, a.id)!.entries.at(-1)!.text]);
+    d.take(first, 20);
+    expect(d.peek(sim, 30)).toBeNull(); // one at a time
+    const second = d.peek(sim, 60_000)!;
+    expect([second.name, second.bond]).toEqual([c.name, 'whom you helped on day 1']);
+    d.take(second, 60_000);
+    sim.step();
+    d.tick(sim, true, 60_010);
+    expect([d.peek(sim, 200_000), asked]).toEqual([null, 0]);
+  });
+
+  it('nothing is told when the user killed it, when its star tells it, or in another world', () => {
+    const sim = world();
+    const d = new FavoriteDesk();
+    met(sim, d);
+    sim.enqueue({ kind: 'killAgent', id: sim.state.agents[0].id });
+    sim.applyPending();
+    d.tick(sim, true, 0);
+    expect(d.peek(sim, 60_000)).toBeNull();
+    const starred = world();
+    const f = new FavoriteDesk();
+    met(starred, f);
+    const a = starred.state.agents[0];
+    setFavorite(starred, a.id, true);
+    f.tick(starred, true, 0);
+    a.health = 0;
+    starred.step();
+    f.tick(starred, true, 0);
+    const n = f.peek(starred, 1)!;
+    expect([n.name, n.bond]).toEqual([a.name, undefined]);
+    f.take(n, 1);
+    expect(f.peek(starred, 60_000)).toBeNull();
+    f.clear();
+    const other = world();
+    f.tick(other, true, 0);
+    other.state.agents[0].health = 0;
+    other.step();
+    f.tick(other, true, 0);
+    expect(f.peek(other, 60_000)).toBeNull();
+  });
+});

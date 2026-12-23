@@ -179,6 +179,7 @@ describe('the story of a world', () => {
     expect(s.startedWith).toMatch(/random disasters off/);
     expect(linkNote(s, null)).toBe(', without its settings and what you did');
     expect(linkNote(s, { url: 'x', changes: 3, short: null })).toBe(', with its settings and your 3 changes');
+    expect(linkNote(s, { url: 'x', changes: 1, short: null })).toBe(', with its settings and your change');
     expect(buildStory(short('eden')).you).toEqual(['You changed nothing. All of this happened by itself.']);
   });
 
@@ -440,21 +441,28 @@ describe('names, records and the user\'s own part', () => {
   });
 
   it('two meteors in one moment: the second finds those whom the first left alive, and the picture says who did it', () => {
-    const sim = start('two-civs', 7, { disasterRate: 0, dayLength: 120, maxAgents: 260 });
-    sim.run(200);
-    const alive = sim.population;
-    const [a, b] = sim.state.tribes.map((t) => ({ kind: 'disaster', disaster: 'meteor', x: t.homeX, y: t.homeY, radius: 260, intensity: 1, duration: 1 }) as const);
-    sim.enqueue(a);
-    sim.enqueue(b);
-    sim.run(20);
+    /** A meteor on each of the two camps at once. */
+    const hit = (radius: number): { sim: Simulation; alive: number } => {
+      const sim = start('two-civs', 7, { disasterRate: 0, dayLength: 120, maxAgents: 260 });
+      sim.run(200);
+      const alive = sim.population;
+      for (const t of sim.state.tribes.slice(0, 2)) sim.enqueue({ kind: 'disaster', disaster: 'meteor', x: t.homeX, y: t.homeY, radius, intensity: 1, duration: 1 });
+      sim.run(20);
+      return { sim, alive };
+    };
+    const { sim, alive } = hit(110);
     const dead = (sim.state.disasters.filter((d) => d.kind === 'meteor').map((d) => d.killed ?? 0));
     expect(dead.every((n) => n > 5)).toBe(true);
+    expect(sim.population).toBeGreaterThan(5);
     expect(headlineNow(sim)).toBe(`I dropped two meteors: ${dead[0] + dead[1]} killed.`);
     sim.run(130);
     const before = buildStory(sim).you.flatMap((t) => /There were (\d+) creatures just before/.exec(t)?.[1] ?? []).map(Number);
     expect(before).toHaveLength(2);
     expect(Math.abs(before[0] - alive)).toBeLessThan(6);
     expect(before[0] - before[1]).toBe(dead[0]);
+    const end = hit(260);
+    expect(end.sim.population).toBe(0);
+    expect(headlineNow(end.sim)).toBe(`I dropped two meteors: ${end.alive} killed. Nobody is left.`);
   });
 
   it('the title follows the biggest thing: tribes gone in a day, and a world is full only when it is', () => {

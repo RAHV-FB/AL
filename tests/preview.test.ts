@@ -101,6 +101,18 @@ describe('LivingPreview', () => {
     expect(p.living.sim!.tick).toBeLessThanOrEqual(t + 6);
   });
 
+  it('leaves a slow device as much time for the page as it takes itself', () => {
+    const shown = world();
+    const p = page();
+    p.run(shown, SETTLED + 5);
+    p.skip(200); // the frame before took this long
+    const t = p.living.sim!.tick;
+    p.run(shown, 6); // 200 ms
+    expect(p.living.sim!.tick).toBe(t);
+    p.run(shown, 4);
+    expect(p.living.sim!.tick).toBeGreaterThan(t);
+  });
+
   it('shows the first moment when the twin fails, and does not try again and again', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const p = page(() => {

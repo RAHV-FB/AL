@@ -8,6 +8,7 @@ import { exportActions } from './export';
 import { DialogFocus } from './a11y';
 import { chips, fmtInt, fmtNum, fold, h, icon, slider, toggle, type SliderCtl, type ToggleCtl } from './dom';
 import { lettersText } from './help';
+import { stopDayOf } from './link';
 import type { StopScope } from './moments';
 import { countActions, replayKey, replayLog } from './replay';
 import { parseSeed, SEED_RULE } from './start';
@@ -142,6 +143,26 @@ export function buildSettings(app: App): SettingsDrawer {
   const files = exportActions({ getSim: () => app.sim, notify: (m) => app.confirm(m) }).map((a, i) =>
     h('button', { type: 'button', class: i < 2 ? 'btn grow' : 'btn wide mt6', onclick: () => a.run(), tip: a.tip }, icon('chart', 15), a.label),
   );
+  // ---------------------------------------------------------------- what a link asks of whoever opens it
+  const waits = toggle({ label: 'Start paused', value: false, help: 'Whoever opens the link finds the world waiting on day 1 and starts it with Play: good for a class that begins together.', onChange: () => {} });
+  const stopInput = h('input', { type: 'text', inputmode: 'numeric', maxlength: '5', class: 'seed-input link-day', placeholder: 'none', 'aria-label': 'Stop on day, in the link', autocomplete: 'off' });
+  const badDay = () => stopInput.value.trim() !== '' && !stopDayOf(stopInput.value);
+  stopInput.addEventListener('input', () => stopInput.classList.toggle('bad', badDay()));
+  const copyLink = () => {
+    if (badDay()) {
+      app.toaster.show(`"${stopInput.value.trim()}" is not a day the link can stop on. Type 2 or a later day, or leave the box empty.`, { kind: 'bad', title: 'No link was copied.', timeout: 6000 });
+      stopInput.focus();
+      return;
+    }
+    app.copyLink({ paused: waits.input.checked, stopDay: stopDayOf(stopInput.value) });
+  };
+  stopInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      copyLink();
+    }
+  });
+  const linkRow = h('div', { class: 'link-row', role: 'group', 'aria-label': 'For whoever opens the link' }, waits.el, h('label', { class: 'link-stop', tip: 'Time stops by itself at the start of this day for whoever opens the link. They can go on with Play.' }, 'Stop on day', stopInput));
   const notices = toggle({ label: 'Pop-up notices', value: app.notices, help: 'Short notices for wars, tribes dying out, epidemics, big disasters, population crashes and what happens to your tribe.', onChange: (v) => app.setNotices(v) });
   // ---------------------------------------------------------------- time stops by itself
   const stopNote = h('p', { class: 'note', id: 'stops-note' });
@@ -195,7 +216,8 @@ export function buildSettings(app: App): SettingsDrawer {
           h('button', { type: 'button', class: 'btn grow', onclick: () => app.restart(Math.floor(Math.random() * 1e9)), tip: 'Start this experiment again in a new world.' }, icon('dice', 15), 'New seed'),
         ),
         replayBtn,
-        h('button', { type: 'button', class: 'btn wide mt6', onclick: () => app.copyLink(), tip: 'A link to this run: the experiment, the seed, the settings you started with and everything you did. Whoever opens it gets the same world from day 1, with your changes at the same moments.' }, icon('link', 15), 'Copy a link to this run'),
+        h('button', { type: 'button', class: 'btn wide mt6', onclick: copyLink, tip: 'A link to this world: the experiment, the seed, the settings you started with and everything you did. Whoever opens it gets the same world from day 1, and sees your changes happen at the same moments.' }, icon('link', 15), 'Copy a link to this world'),
+        linkRow,
       ),
       h(
         'section',

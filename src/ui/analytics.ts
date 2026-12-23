@@ -932,9 +932,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
 
   /**
    * A part that folds to one line with its name, closed at first. `say`: a word beside the name while it is
-   * folded, and whether it has something to tell: it then opens by itself, unless this person has chosen.
+   * folded, and whether it has something to tell: it then opens by itself, unless this person has chosen. It
+   * closes by itself only when another world comes on screen, or it would open and close with every sample.
    */
-  const foldable = (title: string, id: string, cls: string): { root: HTMLDetailsElement; body: HTMLElement; say(text: string, tell: boolean): void } => {
+  const foldable = (title: string, id: string, cls: string): { root: HTMLDetailsElement; body: HTMLElement; say(text: string, tell: boolean, fresh: boolean): void } => {
     const root = h('details', `an-fold ${cls}`);
     const sum = h('summary', 'an-fold-title', title);
     const note = h('span');
@@ -947,10 +948,9 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     return {
       root,
       body,
-      say(text, tell) {
+      say(text, tell, fresh) {
         setText(note, text);
-        // never closed under the pointer or the focus of somebody who reads it
-        if (!chosen() && root.open !== tell && (tell || !root.matches(':hover, :focus-within'))) root.open = tell;
+        if (!chosen() && (tell || (fresh && !root.matches(':focus-within')))) root.open = tell;
       },
     };
   };
@@ -1480,7 +1480,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     if (due) rows = samplesNow(s);
     evo.update(s, rows); // what it calls "Now" is what the charts below end with
     const told = evo.changes;
-    evoB.say(told ? `${told} clear ${told === 1 ? 'change' : 'changes'}` : s.population ? 'no clear change yet' : 'nobody is alive', told > 0);
+    evoB.say(told ? `${told} clear ${told === 1 ? 'change' : 'changes'}` : s.population ? 'no clear change yet' : 'nobody is alive', told > 0, fresh);
     if (!due) return;
     lastKey = key;
     const all = rows;

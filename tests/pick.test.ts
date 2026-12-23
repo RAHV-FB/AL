@@ -62,7 +62,7 @@ describe('pickAgents', () => {
     const sim = { state: { agents: crowd, tick: 1, tribes: [tribe(5, 0), tribe(7, 120)], world: { tileSize: 8 } } } as unknown as Simulation;
     const p = new AgentPainter(new Motion());
     p.collect(sim, 1, 0, 0, 1000, 1000, 10, 'tribe');
-    p.draw(ctx, sim, 1, false);
+    p.draw(ctx, sim, 1);
     const order = [1, 2, 3].sort((a, b) => p.drawnAt(a) - p.drawnAt(b));
     expect(order).toEqual([2, 1, 3]); // tribe by tribe
     expect(painted[painted.length - 1]).toBe(506);

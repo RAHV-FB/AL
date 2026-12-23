@@ -836,7 +836,16 @@ try {
       assert(st.sel === 'Two Civilizations' && st.seed === '4242', `selected ${st.sel}, seed box "${st.seed}"`);
     });
     await check('opened from a running world, "Back to my world" is the one filled button, and the page says that the world is kept', async () => {
+      // a world of a few seconds is not kept yet, and then the page does not say so
+      const young = await ev(() => document.querySelectorAll('.st-kept .st-note').length);
+      await ev(() => {
+        const a = window.app;
+        a.closeStart();
+        for (let i = 0; i < 200; i++) a.sim.step();
+        a.openStart();
+      });
       await page.locator('.st-kept .st-note').waitFor({ timeout: 5000 });
+      assert(!young, 'said to be kept before it was');
       const st = await ev(() => ({ filled: [...document.querySelectorAll('.start .btn.primary')].map((b) => b.innerText.replace(/\s+/g, ' ')), note: document.querySelector('.st-kept .st-note').textContent }));
       assert(st.filled.length === 1 && /^Back to my world Two Civilizations, day \d+, \d+ creatures$/.test(st.filled[0]) && st.note === 'Your world is kept, whatever you start here.', JSON.stringify(st));
     });
@@ -1123,6 +1132,7 @@ try {
       await page.locator('.modal-back.show').waitFor({ state: 'visible', timeout: 10_000 });
       const st = await ev(() => ({ rows: document.querySelectorAll('.modal .key-row').length, heads: [...document.querySelectorAll('.modal .key-grid h3')].map((x) => x.textContent), guide: [...document.querySelectorAll('.modal .help-h')].map((x) => x.textContent), title: document.querySelector('.modal h2').textContent }));
       assert(st.rows >= 25 && st.title === 'Help' && st.heads.join(',') === 'Mouse,Tools,Keyboard' && st.guide.join(',') === 'What am I looking at?,Map key,Things to try,A few words,Mouse and keyboard', JSON.stringify(st));
+      assert(/^Letters too small\? .*press plus/.test(await page.locator('.modal .help-guide > p').first().textContent()), 'Help does not begin with how to make the letters larger');
       await page.locator('.modal').getByRole('button', { name: 'Close' }).click();
       assert(!(await page.locator('.modal-back').isVisible()), 'overlay still visible after close');
       return `${st.rows} rows: ${st.heads.join(', ')}`;
@@ -1147,6 +1157,18 @@ try {
       await ev((zoom) => (window.app.camera.zoom = zoom), z);
       for (const w of ["Edge of a tribe's land", 'Friend', 'Enemy', 'Eating', 'Resting', 'Fleeing', 'Courting', 'Hurt', 'Carrying food']) assert(near.rows.includes(w), `"${w}" is missing close up: ${near.rows.join(', ')}`);
       assert(!near.far && !near.cut, JSON.stringify(near));
+      // with a layer on it says what the colors mean now
+      const under = async (layer) => {
+        await ev((k) => window.app.setOverlay(k), layer);
+        await sleep(400);
+        return key();
+      };
+      const sick = await under('disease');
+      const gene = await under('gene');
+      const plain = await under('none');
+      assert(sick.rows.includes('Disease: healthy to outbreak') && !sick.rows.includes('Plenty of food') && !sick.cut, `disease layer: ${JSON.stringify(sick)}`);
+      assert(gene.rows.some((r) => /^Creature, colored by (?!tribe)/.test(r)) && !gene.rows.includes('Creature, colored by tribe') && !gene.cut, `gene layer: ${JSON.stringify(gene)}`);
+      assert(plain.rows.join() === far.rows.join(), `after the layers: ${plain.rows.join(', ')}`);
       return `${far.rows.length} signs, ${near.rows.length} close up`;
     });
     await check('help overlay closes on a backdrop click', async () => {
@@ -1445,6 +1467,8 @@ try {
       await page.keyboard.press('2');
       assert(grass, 'no grass');
       const n0 = await pop();
+      assert((await dot()) === '' && (await page.locator(`${designer} select`).inputValue()) === 'fit', 'a color promised while the place decides which tribe they join');
+      await page.locator(`${designer} select`).selectOption('new');
       const promised = await dot();
       const r = await spawnAt(grass.x, grass.y);
       assert(r.n === 20, `spawned ${r.n}`);
@@ -1568,7 +1592,7 @@ try {
     });
     await check('add agents: "Join <tribe>" reinforces a living tribe', async () => {
       await ev(() => window.app.designer.refreshTribes());
-      const o = page.locator(`${designer} select option`).nth(2);
+      const o = page.locator(`${designer} select option`).nth(3);
       const val = await o.getAttribute('value');
       const label = await o.textContent();
       assert(val && /^\d+$/.test(val) && /^Join .+ \(\d+\)$/.test(label), `no tribe option (${val}, "${label}")`);
@@ -3184,6 +3208,23 @@ try {
       return `${healed} ${killed}`;
     });
 
+    await check('killing the creature that is followed leaves the notice with Undo on screen, and Undo brings it back', async () => {
+      await fresh('eden', 12345, 40);
+      const id = await ev(() => {
+        const a = window.app.sim.state.agents.find((x) => x.alive);
+        window.app.select(a.id, true);
+        window.app.follow(a.id);
+        return a.id;
+      });
+      await page.locator('.pane-inspector .insp-end .insp-btn').click();
+      await frames(4); // the camera notices that nobody is left to follow
+      const st = await ev((id) => ({ text: document.querySelector('.toast .toast-msg')?.textContent, act: document.querySelector('.toast .toast-act')?.textContent, alive: Boolean(window.app.sim.getAgent(id)), follow: window.app.followId }), id);
+      assert(/^Killed \S+\.$/.test(st.text) && st.act === 'Undo' && !st.alive && st.follow === -1, JSON.stringify(st));
+      await page.locator('.toast .toast-act').click();
+      assert(await ev((id) => Boolean(window.app.sim.getAgent(id)), id), 'Undo did not bring it back');
+      return st.text;
+    });
+
     /** What has the keyboard focus, in a few words, and whether its ring shows. */
     const focusNow = () =>
       ev(() => {
@@ -3338,6 +3379,86 @@ try {
         assert(!(await ev(() => document.querySelector('[inert]'))), 'something stayed switched off after Settings closed');
       }
       assert(!bad.length, `behind Settings: ${bad.join(', ')}`);
+    });
+
+    await check('nothing stays switched off: after every way of closing Settings, a page, a menu or a question, the tabs answer the mouse', async () => {
+      const { ctx, p } = await openPage(1366, 768, 'let-go', '#run=eden&seed=12345');
+      const main = page;
+      page = p;
+      const button = (name) => page.getByRole('button', { name, exact: true });
+      const esc = () => page.keyboard.press('Escape');
+      const settings = () => button('Settings').click();
+      const x = () => button('Close settings').click();
+      const story = () => ev(() => window.app.openStory());
+      const away = () => page.locator('.story-x').click();
+      const size = async (width, height) => {
+        await page.setViewportSize({ width, height });
+        await frames(3);
+      };
+      const print = () => ev(() => ['beforeprint', 'afterprint'].forEach((t) => window.dispatchEvent(new Event(t))));
+      const drought = () => ev(() => window.app.enqueue({ kind: 'disaster', disaster: 'drought', x: 300, y: 300, radius: 60, intensity: 0.5, duration: 60 }));
+      const ways = [
+        ['Settings, closed with its own button', settings, settings],
+        ['Settings, closed with the x', settings, x],
+        ['Settings, closed with Escape', settings, esc],
+        ['Settings, closed by the key of a tab', settings, () => page.keyboard.press('v')],
+        ['Settings, closed by the start screen', settings, () => ev(() => window.app.openStart()), esc],
+        ['Settings, closed after a step back in time', drought, settings, () => page.keyboard.press('Control+z'), x],
+        ['Settings, closed after a new world came', settings, () => ev(() => window.app.startScenario(window.app.scenarios[1], { seed: 5, quiet: true })), x],
+        ['Settings, closed in a smaller window', settings, () => size(820, 700), x, () => size(1366, 768)],
+        ['Settings, closed in a larger window', () => size(820, 700), settings, () => size(1366, 768), esc],
+        ['Settings, closed after printing', settings, print, x],
+        ['a page opened from Settings', settings, story, esc, x],
+        ['the story, closed with the x', story, away],
+        ['the story, closed with Escape after printing', story, print, esc],
+        ['the story, closed in a smaller window', story, () => size(820, 700), away, () => size(1366, 768)],
+        ['the story, closed after a new world came', story, () => ev(() => window.app.startScenario(window.app.scenarios[0], { seed: 6, quiet: true })), away],
+        ['the picture of this moment', () => button('Take a picture of this moment').click(), away],
+        ['the life of a creature', () => ev(() => (window.app.select(window.app.sim.state.agents[0].id), window.app.setTab('inspector'))), () => page.locator('.insp-more', { hasText: 'Its life on one page' }).click(), esc],
+        ['a chart, enlarged', () => ev(() => window.app.setTab('stats')), () => button('Enlarge: Population').click(), esc],
+        ['Help, closed with the x', () => page.keyboard.press('h'), () => page.getByRole('dialog', { name: 'Help' }).getByRole('button', { name: 'Close', exact: true }).click()],
+        ['Help, closed with Escape', () => page.keyboard.press('h'), esc],
+        ['the start screen', () => ev(() => window.app.openStart()), esc],
+        ['Layers', () => page.locator('.layers-btn').click(), esc],
+        ['the speeds', () => page.locator('.speed-label').click(), esc],
+        ['the way back in time', () => button('Go back in time').click(), esc],
+        ['Settings, closed after the button of a notice went back to the world before', drought, () => ev(async () => {
+          for (let i = 0; i < 60; i++) window.app.sim.step();
+          await window.app.keepNow();
+          window.app.startScenario(window.app.scenarios[1], { seed: 5 });
+        }), settings, () => page.locator('.toasts .toast-act').first().click(), x],
+        ['a question', () => ev(() => {
+          window.app.sim.step();
+          window.app.keepNow = () => Promise.resolve(false); // as in a private window: then it asks first
+          void window.app.confirmReplace('Load this world?', 'Load it');
+        }), () => page.locator('.modal.confirm button').first().click()],
+      ];
+      const bad = [];
+      let n = 0;
+      try {
+        for (const [what, ...steps] of ways) {
+          try {
+            for (const step of steps) {
+              await step();
+              await frames(2);
+            }
+            const off = await ev(() => [...document.querySelectorAll('[inert]')].map((e) => e.id || e.className));
+            const tab = page.locator('.side [role=tab][aria-selected=false]').nth(n++ % 3);
+            const id = await tab.getAttribute('id');
+            const b = await tab.boundingBox();
+            await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+            const on = await ev((id) => document.getElementById(id).getAttribute('aria-selected') === 'true', id);
+            if (off.length || !on) bad.push(`${what}: switched off "${off.join('", "')}", ${id} ${on ? 'answers' : 'is dead'}`);
+          } catch (e) {
+            bad.push(`${what}: ${String(e.message).split('\n')[0]}`);
+          }
+        }
+      } finally {
+        page = main;
+        await ctx.close();
+      }
+      assert(!bad.length, bad.join(' | '));
+      return `${ways.length} ways`;
     });
 
     await check('the focus ring belongs to the keyboard: none at load, none for a mouse user who presses Space, and Enter then presses no hidden control', async () => {
@@ -3520,9 +3641,9 @@ try {
       await press('Enter');
       assert(await ev(() => window.app.followId === -1), 'Stop following went on following');
       const kill = await ev(() => {
-        const all = [...document.querySelectorAll('.pane-inspector button')].filter((b) => window.__ui.visible(b));
+        const all = [...document.querySelectorAll('.pane-inspector button, .pane-inspector summary')].filter((b) => window.__ui.visible(b));
         const k = all.at(-1);
-        const near = all.at(-2).getBoundingClientRect(); // what stands before it: a fold's name, a button
+        const near = all.at(-2).getBoundingClientRect(); // what stands before it: the name of the last fold
         const [r, g, b] = getComputedStyle(k).color.match(/[\d.]+/g).map(Number);
         return { t: k.textContent, gap: k.getBoundingClientRect().top - near.bottom, h: k.getBoundingClientRect().height, red: r > g + 40 && r > b + 40 };
       });
@@ -3994,6 +4115,7 @@ try {
         }, buf.toString('base64'));
       const pane = page.locator('.pane-stats');
       const one = await save(pane.getByRole('button', { name: 'Save as a picture: Births and deaths' }));
+      if (!(await page.locator('#an-files').isVisible())) await pane.getByRole('button', { name: 'Download', exact: true }).click();
       const all = await save(pane.getByRole('button', { name: 'Charts PNG' }));
       const [a, b] = [await png(one.data), await png(all.data)];
       assert(/_births-and-deaths\.png$/.test(one.name) && a.w >= 1200 && a.h > 700 && a.corner === '255,255,255,255', `${one.name}: ${JSON.stringify(a)}`);
@@ -4106,6 +4228,7 @@ try {
         window.app.sim.run(31);
       });
       await sleep(1100);
+      assert(await ev(() => document.querySelector('.pane-stats .an-evo').open), 'the fold does not open by itself when a change is clear');
       await page.locator('.pane-stats .an-evo-numbers summary').click();
       const st = await evolution();
       assert(/^Since day 1, creatures are \d+% faster/.test(st.text), `headline "${st.text}"`);
@@ -4587,6 +4710,32 @@ try {
       assert((await eventsShown()).length === all && (await page.locator('.ev-search').inputValue()) === '', 'not emptied');
       return `"${word}": ${st.length} of ${all}`;
     });
+    await check('the search offers creatures and tribes above the events, dead ones too, and opens them by keyboard', async () => {
+      const [dead, tribe] = await ev(() => {
+        const s = window.app.sim.state;
+        const l = s.lineage.find((x) => x.deathTick !== -1 && !s.lineage.some((y) => y !== x && y.name === x.name));
+        const t = s.tribes.find((x) => x.extinctTick === -1);
+        return [l && { id: l.id, name: l.name }, { id: t.id, name: t.name }];
+      });
+      const first = () => ev(() => document.querySelector('.ev-names .find-item')?.textContent);
+      await page.locator('.ev-search').fill(tribe.name);
+      const t = await first();
+      assert(t.startsWith(`${tribe.name}, a tribe of `), `for "${tribe.name}": "${t}"`);
+      if (!dead) {
+        await page.locator('.ev-search').press('Escape');
+        return `${t}; nobody has died`;
+      }
+      await page.locator('.ev-search').fill(dead.name);
+      const d = await first();
+      assert(d.startsWith(`${dead.name}, died `), `for "${dead.name}": "${d}"`);
+      await page.locator('.ev-names .find-item').first().press('Enter');
+      const st = await ev(() => ({ sel: window.app.view.selectedId, tab: window.app.tab }));
+      assert(st.sel === dead.id && st.tab === 'inspector', JSON.stringify(st));
+      await setTab('Events');
+      await page.locator('.ev-search').press('Escape');
+      assert(!(await page.locator('.ev-names').isVisible()), 'names are offered although nothing is searched for');
+      return `${t}; ${d}`;
+    });
     await check('the filter works by keyboard, as one stop', async () => {
       await page.locator('.ev-search').focus();
       await page.keyboard.press('Tab');
@@ -4661,7 +4810,8 @@ try {
       'Population limit': 'maxAgents',
     };
     await check('the drawer: world rules, this run, save and load, notices, performance', async () => {
-      const st = await ev(() => ({ heads: [...document.querySelectorAll('.drawer .dsec h3')].map((x) => x.textContent), title: document.querySelector('.drawer h2').textContent, fold: document.querySelector('.drawer details.fold summary').textContent }));
+      const st = await ev(() => ({ heads: [...document.querySelectorAll('.drawer .dsec h3')].map((x) => x.textContent), title: document.querySelector('.drawer h2').textContent, fold: document.querySelector('.drawer details.fold summary').textContent, letters: document.querySelector('.drawer .letters').textContent }));
+      assert(/^Letters too small\? .*press plus/.test(st.letters), 'no word on how to make the letters larger');
       assert(st.title === 'Settings' && st.heads.join('|') === 'World rules|This run|Save and load|Notices|Performance' && st.fold === 'More settings', JSON.stringify(st));
     });
     await check('"Stop time at big moments" offers never, your own and everybody, says what each means, and is remembered', async () => {
@@ -5083,8 +5233,14 @@ try {
       const toast = page.locator('.toast', { hasText: 'Stopped on the way to day 2' });
       const words = await toast.textContent();
       assert(/You are still on day 2, \d\d:\d\d\./.test(words) && (await tick()) === 1000, `notice "${words}"`);
-      await ev(() => delete window.app.halted.trip.run);
+      // the same in the panel, where a button goes on
       await toast.getByRole('button', { name: 'Go on' }).click();
+      await clockBtn.click();
+      await page.locator('.tl-trip').getByRole('button', { name: 'Cancel' }).click();
+      const inPanel = await page.locator('.tl-halt').textContent();
+      assert(/^Stopped on the way to day 2, \d\d:\d\d\. You are still on day 2, \d\d:\d\d\.Go on$/.test(inPanel), `panel "${inPanel}"`);
+      await ev(() => delete window.app.halted.trip.run);
+      await page.locator('.tl-halt').getByRole('button', { name: 'Go on' }).click();
       await arrived();
       const there = await look();
       assert(there.tick === 520 && there.hash === want.early, `arrived at tick ${there.tick}, or in another world`);
@@ -5283,6 +5439,53 @@ try {
       return r.says;
     });
 
+    await check('comparison: two clicks while paused are one change, and a removal while time stands still shows at once', async () => {
+      await fresh('eden', 12345, 100);
+      await setTab('Overview');
+      const group = (x) => ev((x) => window.app.enqueue({ kind: 'spawn', x, y: 400, radius: 60, count: 20, tribe: 'new' }), x);
+      await group(400);
+      await waitFor(() => window.app.sim.state.interventionLog.length === 1);
+      await group(700);
+      await waitFor(() => window.app.sim.state.interventionLog.length === 2);
+      const go = page.locator('.twin-go');
+      await waitFor(() => /without the 40 creatures you added on day 1,/.test(document.querySelector('.twin').textContent), null, 15_000);
+      await go.click();
+      await ev(() => {
+        const a = window.app;
+        for (let i = 0; i < 100; i++) a.sim.step();
+        a.updatePanels(false);
+      });
+      const row = (name) => ev((name) => [...(document.querySelectorAll('.twin-table tbody tr') ?? [])].filter((t) => t.cells[0].textContent === name).map((t) => [t.cells[1].textContent, t.cells[2].textContent])[0], name);
+      const same = () =>
+        waitFor(
+          () => {
+            window.app.updatePanels(false);
+            const r = [...document.querySelectorAll('.twin-table tbody tr')].find((t) => t.cells[0].textContent === 'Creatures');
+            return r && Number(r.cells[1].textContent) === window.app.sim.population;
+          },
+          null,
+          40_000,
+        );
+      await same();
+      const says = await page.locator('.twin .twin-verdict').first().textContent();
+      assert(/^\d+ more creatures live here than would without the 40 creatures you added on day 1\.$/.test(says), says);
+      const tribe = await ev(() => window.app.sim.state.tribes.filter((t) => t.foundedTick >= 100 && t.members > 0)[0].name);
+      assert((await row(tribe))[1] === 'not there', `${tribe}: ${await row(tribe)}`);
+      // everybody goes while time stands still
+      await ev(() => {
+        const a = window.app;
+        const ids = a.sim.state.agents.map((g) => [g.x, g.y]);
+        for (const [x, y] of ids) a.sim.enqueue({ kind: 'remove', x, y, radius: 40, stroke: 99 });
+        a.needsApply = true;
+      });
+      await waitFor(() => window.app.sim.population === 0);
+      await same();
+      const last = await page.locator('.twin .twin-verdict').first().textContent();
+      assert((await row('Creatures'))[0] === '0' && /^Nobody is left here\./.test(last), last);
+      await page.locator('.twin').getByRole('button', { name: 'Stop comparing' }).click();
+      return says;
+    });
+
     await check('"Would it happen again?" repeats the experiment in other worlds, with and without the meteor, and leaves this world alone', async () => {
       await fresh('two-civs', 12345, 60);
       await setTab('Overview');
@@ -5299,7 +5502,7 @@ try {
       await lab.getByRole('button', { name: 'Repeat it in other worlds' }).click();
       await waitFor(() => /Sign test/.test(document.querySelector('.lab').textContent), null, 60_000);
       const says = await lab.locator('.twin-verdict').first().textContent();
-      assert(/^(With your changes there were fewer|No clear difference|Your changes made no difference)/.test(says) && /6 other worlds/.test(says), says);
+      assert(/^(With your meteor on day 1 there were fewer|No clear difference|Your meteor on day 1 made no difference)/.test(says) && /6 other worlds/.test(says), says);
       const [file] = await Promise.all([page.waitForEvent('download'), lab.getByRole('button', { name: 'Numbers (CSV)' }).click()]);
       const rows = readFileSync(await file.path(), 'utf8').trim().split('\r\n');
       // 6 worlds, each with and without the changes: the start and the last moment
@@ -6301,7 +6504,7 @@ try {
         app.showSettings(true);
         return { tick: s.tick, hash: s.hash() };
       });
-      await p.locator('.drawer button', { hasText: 'Copy a link to this run' }).click();
+      await p.locator('.drawer button', { hasText: 'Copy a link to this world' }).click();
       await waitFor(() => /Link copied/.test(document.querySelector('.toast')?.textContent ?? ''));
       const link = await ev(() => navigator.clipboard.readText());
       await ctx.close();
@@ -6318,8 +6521,50 @@ try {
         return { tick: app.sim.tick, hash: app.sim.hash() };
       }, made.tick);
       await again.ctx.close();
-      assert(/This link replays 3 changes/.test(said.text) && /added 9 creatures/.test(said.text) && said.tick === 0 && !said.running, JSON.stringify(said));
+      assert(/Somebody sent you this island/.test(said.text) && /They did 3 things to it\. First they added 9 creatures as a new tribe called Newcomers on day 1\./.test(said.text) && said.tick === 0 && !said.running, JSON.stringify(said));
       assert(got.tick === made.tick && got.hash === made.hash, `${JSON.stringify(got)} instead of ${JSON.stringify(made)}`);
+    });
+    await check('a link with a meteor in it: the map is there when it falls, and a notice says what the sender did', async () => {
+      const { ctx, p } = await openPage(390, 664, 'url', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
+      page = p;
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+      const at = await ev(() => {
+        const { app } = window;
+        const s = app.sim;
+        app.setPaused(true);
+        while (s.tick < 200) s.step();
+        const a = s.state.agents.filter((x) => x.alive).sort((x, y) => y.y - x.y)[0]; // the southernmost: not where the world opens
+        app.enqueue({ kind: 'disaster', disaster: 'meteor', x: a.x, y: a.y, radius: 90, intensity: 1, duration: 60 });
+        s.step();
+        app.copyLink();
+        return [a.x, a.y];
+      });
+      await waitFor(() => /Link copied/.test(document.querySelector('.toast')?.textContent ?? ''));
+      const link = await ev(() => navigator.clipboard.readText());
+      await ctx.close();
+      const friend = await openPage(390, 664, 'url', link.slice(link.indexOf('#')), { hasTouch: true, isMobile: true });
+      page = friend.p;
+      await waitFor(() => document.querySelector('.modal.confirm'));
+      const box = await ev(() => document.querySelector('.modal.confirm').innerText);
+      await page.locator('.modal.confirm .btn.primary').click();
+      await ev(() => { while (window.app.sim.tick < 105) window.app.sim.step(); }); // the start again, without waiting for it
+      await waitFor(() => /The sender/.test(document.querySelector('.toast')?.textContent ?? ''), null, 30_000);
+      const got = await ev(([x, y]) => {
+        const { app } = window;
+        const q = app.camera.worldToScreen(x, y);
+        return { text: document.querySelector('.toast').innerText, x: q.x / app.camera.viewW, y: q.y / app.camera.viewH, tick: app.sim.tick };
+      }, at);
+      await friend.ctx.close();
+      assert(/They dropped a meteor on it on day 1\. Watch what happens\./.test(box) && !/12345/.test(box), box);
+      assert(/The sender dropped a meteor here(: \d+ killed|\. Nobody was killed)\./.test(got.text) && got.x > 0.2 && got.x < 0.8 && got.y > 0.2 && got.y < 0.8, JSON.stringify(got));
+    });
+    await check('"Start paused" and "Stop on day" come with a link', async () => {
+      const { ctx, p } = await openPage(1280, 720, 'url', '#run=eden&seed=9&rules=2&paused=1&stop=3');
+      page = p;
+      await sleep(400);
+      const st = await ev(() => ({ running: window.app.running, t: window.app.sim.tick, stop: window.app.stopDay, label: window.app.el.pausedWhy.textContent }));
+      await ctx.close();
+      assert(!st.running && st.t === 0 && st.stop === 3 && /nothing has happened yet/.test(st.label), JSON.stringify(st));
     });
     await check('a damaged link is refused with a sentence, and the experiment starts without it', async () => {
       const { ctx, p } = await openPage(1280, 720, 'url', '#run=eden&seed=9&log=zThisIsNotALog');
@@ -6813,6 +7058,7 @@ try {
     });
     await check('phone: a tapped creature moves to the middle of the map above the sheet, and the sheet can be pulled up and down', async () => {
       await page.setViewportSize({ width: 390, height: 664 });
+      await waitFor(() => window.app.camera.viewW === 390, null, 3000); // the world opens with a view for the size the app knows
       await ev(() => window.app.startScenario(window.app.scenario, { seed: 12345 }));
       await sleep(400);
       const low = await ev(() => {
@@ -6833,7 +7079,7 @@ try {
       const half = await st();
       const mid = await ev(() => {
         const a = window.app.sim.getAgent(window.app.view.selectedId);
-        return a && window.__ui.screenOf(a.x, a.y);
+        return a ? window.__ui.screenOf(a.x, a.y) : { tab: window.app.tab, zoom: window.app.camera.zoom };
       });
       const cdp = await ctx.newCDPSession(p);
       const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 130, y }] });
@@ -6852,7 +7098,7 @@ try {
       const tab = await ev(() => window.app.tab);
       const down = await pull(up.top + 24, half.top + 10);
       const shut = await pull(down.top + 24, 650);
-      assert(mid && Math.abs(mid.x - 195) < 24 && Math.abs(mid.y - (half.free[0] + half.free[1]) / 2) < 24, `the creature stands at ${JSON.stringify(mid)}, the map is free from ${half.free}`);
+      assert(Math.abs(mid.x - 195) < 24 && Math.abs(mid.y - (half.free[0] + half.free[1]) / 2) < 24, `the creature stands at ${JSON.stringify(mid)}, the map is free from ${half.free}`);
       assert(half.open && up.open && up.top === half.free[0] && up.gap === 0 && tab === 'inspector' && down.open && down.top === half.top && !shut.open, `half ${JSON.stringify(half)}, up ${JSON.stringify(up)} (${tab}), down ${JSON.stringify(down)}, shut ${JSON.stringify(shut)}`);
     });
     await check('phone: a panel left full comes up over half of the map again after the window was wide in between', async () => {
@@ -6876,10 +7122,81 @@ try {
       await ev(() => window.app.showSide(false));
       assert(full.panel === full.map && again.panel > again.map + 100, JSON.stringify({ full, again }));
     });
+    await check('phone: "Show on map" and "Show their camp" make a tall panel small, and the first time it is closed its button says "Panel"', async () => {
+      await page.setViewportSize({ width: 390, height: 664 });
+      await waitFor(() => window.app.camera.viewW === 390, null, 3000);
+      await fresh('eden', 12345, 0);
+      const st = () => ev(() => ({ tall: window.app.sheet.full, open: !window.app.root.classList.contains('no-side'), cover: document.elementFromPoint(195, 221)?.className }));
+      const id = await ev(() => {
+        localStorage.removeItem('al:sideNamed');
+        const c = window.app.sim.state.agents[5];
+        window.app.select(c.id, true);
+        return c.id;
+      });
+      await page.locator('.side-grow').tap();
+      const tall = await st();
+      await page.locator('.insp-btn', { hasText: 'Show on map' }).tap();
+      await sleep(900);
+      const shown = await st();
+      const at = await ev((i) => window.__ui.screenOf(window.app.sim.getAgent(i).x, window.app.sim.getAgent(i).y), id);
+      await ev(() => window.app.openTribe(window.app.sim.state.tribes[1].id));
+      await page.locator('.side-grow').tap();
+      await page.locator('.insp-btn', { hasText: 'Show their camp' }).tap();
+      await sleep(900);
+      const camp = await st();
+      const word = () => ev(() => document.querySelector('.topbar [aria-label="Side panel"]').innerText.trim());
+      const before = await word();
+      await page.locator('.side-x').tap();
+      const after = await word();
+      assert(tall.tall && tall.cover !== 'world' && !shown.tall && shown.open && Math.abs(at.x - 195) < 24 && Math.abs(at.y - 221) < 24, `tall ${JSON.stringify(tall)}, then ${JSON.stringify(shown)}, the creature at ${JSON.stringify(at)}`);
+      assert(!camp.tall && camp.open, `their camp: ${JSON.stringify(camp)}`);
+      assert(before === '' && after === 'Panel', `the button said "${before}", then "${after}"`);
+    });
+    await check('phone: Add creatures starts with one line, joins the tribe that fits, and a tool never stands open with the panel', async () => {
+      await fresh('eden', 12345, 0);
+      const zoomAt = () => ev(() => Math.round(document.querySelector('.zoom').getBoundingClientRect().top));
+      const z0 = await zoomAt();
+      await page.locator('.rail-open').tap();
+      await page.locator('.rail-btn').nth(1).tap();
+      await sleep(300);
+      const line = () => ev(() => ({ folded: window.app.toolPanel.folded, says: document.querySelector('.tp-title').innerText.replace(/\s*\n\s*/g, ', ') }));
+      const first = await line();
+      const z1 = await zoomAt();
+      const home = (k) => ev((i) => ({ id: window.app.sim.state.tribes[i].id, ...window.__ui.screenOf(window.app.sim.state.tribes[i].homeX, window.app.sim.state.tribes[i].homeY) }), k);
+      const last = () => ev(() => window.app.sim.state.interventionLog.at(-1)?.intervention.tribe);
+      const k = await ev(() => window.app.sim.state.tribes.findIndex((t) => ((q) => q.x > 60 && q.x < 300 && q.y > 200 && q.y < 560)(window.__ui.screenOf(t.homeX, t.homeY))));
+      const there = await home(k);
+      await page.touchscreen.tap(there.x, there.y);
+      await sleep(400);
+      await ev(() => window.app.sim.step());
+      const joined = await last();
+      const mine = await ev((not) => {
+        const s = window.app.sim.state;
+        const t = s.tribes.find((q) => q.id !== not);
+        s.myTribe = t.id;
+        window.app.setTool('spawn');
+        return { id: t.id, name: t.name };
+      }, there.id);
+      const second = await line();
+      await page.touchscreen.tap(there.x, there.y);
+      await sleep(400);
+      await ev(() => window.app.sim.step());
+      const own = await last();
+      await page.locator('.topbar [aria-label="Side panel"]').tap();
+      await sleep(300);
+      const both = await ev(() => ({ tool: window.app.tool.id, open: !window.app.root.classList.contains('no-side') }));
+      await ev(() => window.app.showSide(false));
+      assert(first.folded && first.says === 'Add creatures, 20 creatures, Two fingers move the map' && z1 === z0, `${JSON.stringify(first)}, the buttons for zooming from ${z0} to ${z1}`);
+      assert(joined === there.id && own === mine.id && second.says.includes(`20 for the ${mine.name}`), `placed at the camp of ${there.id}: joined ${joined}; with a tribe of mine, ${mine.id}: joined ${own}, "${second.says}"`);
+      assert(both.open && both.tool === 'inspect', JSON.stringify(both));
+      return second.says;
+    });
     await check('phone: a world where everyone has died says so and offers three ways on', async () => {
       await ev(() => {
         const a = window.app;
         a.setPaused(true);
+        a.setTool('inspect');
+        a.showSide(false); // where the panel leaves half of a small map, the card waits
         a.sim.enqueue({ kind: 'remove', x: a.sim.worldW / 2, y: a.sim.worldH / 2, radius: 4000 });
         a.sim.step();
       });

@@ -4,11 +4,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createAgent, senescence } from '../src/sim/lifecycle';
+import { ageDays } from '../src/sim/logtext';
 import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { NONE, type Agent, type AgentId, type LineageRecord } from '../src/sim/types';
 import { setFavorite } from '../src/ui/favorites';
-import { EVERYBODY, SORTS, countText, find, livingDescendants, recordText, stillKnown, worldRecords, type Found, type Query } from '../src/ui/find';
+import { EVERYBODY, SORTS, countText, find, livingDescendants, named, recordText, stillKnown, worldRecords, type Found, type Query } from '../src/ui/find';
 import { hungerOf } from '../src/ui/kindness';
 import { descendantsOf } from '../src/ui/story';
 import { cpuMs, timeBudget } from './timing';
@@ -103,6 +104,25 @@ describe('find', () => {
     expect(countText(sim, q({ of: dead.id }), family)).toMatch(new RegExp(`^(No|\\d+) living descendants? of ${dead.name}\\.$`));
     for (const id of [...sim.state.favorites!]) setFavorite(sim, id, false);
     expect(find(sim, q({ who: 'favorites' }))).toEqual([]);
+  });
+});
+
+describe('what the search in Events offers', () => {
+  it('an exact name first, dead or alive, then tribes, then the others, and says how many there are', () => {
+    const sim = world();
+    const living = new Set(sim.state.agents.map((a) => a.name));
+    const dead = sim.state.lineage.find((l) => l.deathTick !== -1 && !living.has(l.name))!;
+    const { list, creatures } = named(sim, ` ${dead.name.toUpperCase()}`);
+    expect([list[0].id, list[0].alive, list[0].tribe]).toEqual([dead.id, false, false]);
+    expect(list[0].text).toBe(`died ${ageDays(dead.deathTick - dead.birthTick, sim.config.dayLength)} old, ${sim.getTribe(dead.tribeId)?.name ?? 'no tribe'}`);
+    expect(creatures).toBe(find(sim, q({ text: dead.name, who: 'all' })).length);
+    const a = sim.state.agents[3];
+    expect(named(sim, a.name).list.find((n) => n.id === a.id)!.text).toMatch(/ old, \S/);
+    const t = sim.state.tribes[0];
+    for (const text of [t.name, `the ${t.name.toLowerCase()}`]) expect(named(sim, text).list[0]).toMatchObject({ id: t.id, tribe: true, text: `a tribe of ${t.members}` });
+    const many = named(sim, a.name.slice(0, 2));
+    expect(many.list.length).toBeLessThanOrEqual(5);
+    for (const nothing of ['', ' ', a.name[0], 'nobody at all']) expect(named(sim, nothing)).toEqual({ list: [], creatures: 0, tribes: 0 });
   });
 });
 

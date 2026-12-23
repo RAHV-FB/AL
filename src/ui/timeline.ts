@@ -21,6 +21,8 @@ export interface TimeHost {
   readonly watching: ChartMark | null;
   /** Stay where the world is after all, or until the user goes on. */
   cancelTrip(): void;
+  /** On to the moment a stopped trip was for. */
+  goOnTrip(): void;
   /** Tell screen readers. */
   sayMoment(text: string): void;
   /** Go to a kept point at once (an action to take back, the end of a run). */
@@ -37,7 +39,7 @@ export interface TimePanel {
   open(): void;
   /** Call now and then while it shows. */
   update(): void;
-  /** A trip was stopped on the way: said here until another moment is chosen. */
+  /** A trip was stopped on the way: said here, with a button to go on, until another moment is chosen. */
   halt(text: string): void;
   /** Put the keyboard on "Pause on day". */
   toDay(): void;
@@ -61,7 +63,7 @@ const small = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
 
 /** An event of the log as something still to come: "just before the Dil-kin split from the Meadowkin". */
 export function justBefore(text: string, max = 140): string {
-  const t = plainText(shortText(text, max));
+  const t = plainText(shortText(text, max)).replace(/ ha(?:ve|s) died out/, ' died out');
   const war = /^War: (.+? and .+?) are now at war/.exec(t);
   if (war) return `just before the war between ${war[1]}${t.slice(war[0].length)}`;
   if (NO_NAME.test(t)) return `just before ${small(t)}`;
@@ -164,7 +166,13 @@ export function createTimePanel(host: TimeHost): TimePanel {
   const tripText = h('span');
   const cancel = h('button', { type: 'button', class: 'btn', onclick: () => host.cancelTrip() }, 'Cancel');
   const trip = h('div', { class: 'tl-trip' }, h('div', { class: 'tl-trip-row' }, tripText, cancel), bar);
-  const halted = h('p', { class: 'tl-halt' });
+  const halted = h('div', { class: 'tl-halt' });
+  const goOn = h('button', { type: 'button', class: 'btn' }, 'Go on');
+  goOn.addEventListener('click', () => {
+    host.goOnTrip();
+    (host.trip ? cancel : range).focus({ preventScroll: true });
+    halted.textContent = '';
+  });
 
   const key = h('p', { class: 'tl-key', 'aria-hidden': 'true' });
   const empty = h('p', { class: 'back-note' }, 'This world has only just begun. Let time run, then come back here to go to any moment of it.');
@@ -212,6 +220,8 @@ export function createTimePanel(host: TimeHost): TimePanel {
   let dragging = false;
   let whole: Simulation = host.sim;
   let marks: ChartMark[] = [];
+  /** Those the event buttons go to. */
+  let stops: ChartMark[] = [];
   let samples: readonly StatsSample[] = [];
   let scale = { from: 0, to: 0, now: 0 };
   let drawn = '';
@@ -286,10 +296,10 @@ export function createTimePanel(host: TimeHost): TimePanel {
   };
 
   const nextEvent = (dir: 1 | -1): ChartMark | null => {
-    const i = picked ? marks.indexOf(picked) : -1;
-    if (i >= 0) return marks[i + dir] ?? null;
-    if (dir > 0) return marks.find((m) => m.tick >= chosen && lead(m) !== chosen) ?? null;
-    for (let k = marks.length - 1; k >= 0; k--) if (marks[k].tick < chosen) return marks[k];
+    const i = picked ? stops.indexOf(picked) : -1;
+    if (i >= 0) return stops[i + dir] ?? null;
+    if (dir > 0) return stops.find((m) => m.tick >= chosen && lead(m) !== chosen) ?? null;
+    for (let k = stops.length - 1; k >= 0; k--) if (stops[k].tick < chosen) return stops[k];
     return null;
   };
   /** A step with a button: the keyboard stays on it, so the moment it leads to is said (the line says its own). */
@@ -466,6 +476,8 @@ export function createTimePanel(host: TimeHost): TimePanel {
       drawn = sig;
       whole = wholeRun(sim, history);
       marks = collectMarks(whole).marks.filter((m) => m.tick >= now.from && m.tick <= now.to);
+      // what came of the user's own action within the hour is no stop of its own: the action is
+      stops = marks.filter((m) => m.kind === 'you' || !marks.some((o) => o.kind === 'you' && o.tick <= m.tick && m.tick - o.tick < hour()));
       picked = same(picked);
       paintMarks();
       paintAxis();
@@ -485,7 +497,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
       return el.classList.contains('no-line') ? dayInput : range;
     },
     halt(text) {
-      halted.textContent = text;
+      fill(halted, h('span', null, text), goOn);
     },
     toDay() {
       const at = host.stopDay ? stopSet.querySelector('button')! : dayInput;

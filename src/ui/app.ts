@@ -14,7 +14,7 @@ import { ageDays } from '../sim/logtext';
 import { GENE_WORDS } from '../sim/words';
 import { GENES, NONE, type GeneName, type TribeId } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
-import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
+import { clockOfTick, createAnalyticsPanel, dayOfTick, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
 import { createInspector, describeAction, doingShort, nowLines, type Inspector, type InspectorHandlers } from './inspector';
 import type { NameOpener } from './namelinks';
@@ -24,7 +24,7 @@ import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h,
 import { pinchStep, type Pt } from './pinch';
 import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, isTapBeside, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type FingerAt, type TapAt } from './gesture';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
-import { Outcome } from './outcome';
+import { Outcome, insideText } from './outcome';
 import { PopulationDesigner } from './designer';
 import { OVERLAYS, VIEW_TOGGLES, applyConnections, brushText, buildLayersMenu, buildToolPanel, viewPrefs, type LayersMenu, type ToolPanel } from './controls';
 import { buildSettings, type SettingsDrawer } from './settings';
@@ -49,12 +49,13 @@ import { creatureStory } from './story';
 import { createNeedsCard, type NeedsCard } from './needs';
 import { carryGoal } from './goals';
 import { Goals } from './goalview';
-import { carryMyTribe } from './mytribe';
+import { carryMyTribe, myTribe, ownCount, withOwnLoss } from './mytribe';
 import { MyTribe, tribeMarkEl } from './mytribeview';
 import { createTwinCard, type TwinCard } from './twin';
 import { buildWelcome, type Welcome } from './welcome';
 import { createLabCard, type LabCard } from './lab';
-import { changesMade, linkRules, onGrid, OTHER_RULES, otherRules, readRecipe, type RunRecipe } from './link';
+import { changesMade, linkRules, NO_WISHES, onGrid, OTHER_RULES, otherRules, readRecipe, readWishes, type LinkWishes, type RunRecipe } from './link';
+import { LEAD_TICKS, LinkShow, type Stage } from './linkshow';
 import { askAboutLink, copyRunLink } from './share';
 import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
@@ -107,6 +108,8 @@ const KEEP_MIN_TICKS = 150;
 const EVENT_TOAST_GAP = 8000;
 /** How long the button of the side panel keeps its word after the panel was closed for the first time. */
 const SIDE_NAME_MS = 30_000;
+/** Width (px) the options of a tool may have, in full or as one line. */
+const OPTIONS_W = 330;
 /** Space on the right of the map kept for the zoom buttons (renderer legend stays clear). */
 const ZOOM_COL = 56;
 /** Room kept above the minimap for the renderer's map legend (connections and territory edges, 115 px with its gap). */
@@ -155,15 +158,15 @@ interface Finger extends FingerAt {
 }
 
 /** URL hash options: #run starts the default experiment at once; #run=<id>&seed=<n> picks one, &log= adds what was done in it (link.ts). */
-function readHash(): { run: string | null; seed: number | undefined; seedText: string | null; log: string | null; other: boolean } {
+function readHash(): { run: string | null; seed: number | undefined; seedText: string | null; log: string | null; other: boolean; wishes: LinkWishes } {
   try {
     const p = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const seedText = p.get('seed');
     const seed = parseSeed(seedText ?? '');
     // `other`: the link promises a certain world (it has a seed), but was made under other rules
-    return { run: p.has('run') ? (p.get('run') ?? '') : null, seed, seedText, log: p.get('log'), other: seed !== undefined && otherRules(linkRules(p.get('rules'))) };
+    return { run: p.has('run') ? (p.get('run') ?? '') : null, seed, seedText, log: p.get('log'), other: seed !== undefined && otherRules(linkRules(p.get('rules'))), wishes: readWishes(p) };
   } catch {
-    return { run: null, seed: undefined, seedText: null, log: null, other: false };
+    return { run: null, seed: undefined, seedText: null, log: null, other: false, wishes: NO_WISHES };
   }
 }
 
@@ -218,6 +221,8 @@ export class App {
   private mouseAt = { x: -1, y: -1 };
   /** What the user's latest action did (for the notice about it). */
   private outcome: Outcome | null = null;
+  /** How many of the user's own tribe it cost. */
+  private ownLost = 0;
   /** Keyboard agent selection (N, Shift+N): agents visited outward from an anchor point, and where we are. */
   private cycle: { ax: number; ay: number; seen: number[]; pos: number } | null = null;
   /** prefers-reduced-motion: camera moves jump instead of gliding (kept current by a media query listener). */
@@ -337,7 +342,9 @@ export class App {
   /** The part of the way last shown by the label on the map (percent). */
   private tripShown = -1;
   /** A trip that was stopped on the way, and the world it set out from: to choose the same moment again goes on from there. */
-  private halted: { trip: Trip; from: Simulation; done: string } | null = null;
+  private halted: { trip: Trip; mark: ChartMark | null; from: Simulation; done: string } | null = null;
+  /** Puts away the notice that says how far a trip is. */
+  private tripNote: (() => void) | null = null;
   /** The event the user went back to watch, until it has happened. */
   private toWatch: ChartMark | null = null;
   /** Time stops at the start of this day (0: on none). */
@@ -559,15 +566,15 @@ export class App {
     };
     const names: NameOpener = { onTribe: (id) => this.openTribe(id), onAgent: (id) => this.openAgent(id) };
     this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => show(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button() });
-    this.eventlog = createEventLog(this.panes.get('events')!, show, names);
+    this.eventlog = createEventLog(this.panes.get('events')!, show, names, (text) => this.findCreatures({ text, who: 'all' }));
 
     // ---------------------------------------------------------- input
     this.bindCanvas(top);
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
     for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel']) window.addEventListener(t, () => this.living.touch(performance.now()), { capture: true, passive: true });
     window.addEventListener('keyup', (e) => {
-      this.keys.delete(e.code);
-      if (e.key === 'Enter') this.endKeyStroke();
+      if (this.keys.delete(e.code) && !this.keys.size) this.tellAimSoon();
+      if (e.key === 'Enter') this.releaseEnter(e.timeStamp);
     });
     window.addEventListener('blur', () => {
       this.keys.clear();
@@ -613,10 +620,10 @@ export class App {
     this.updateTransport();
     if (hash.run !== null && hash.log !== null && first.id === hash.run && !badHashSeed(hash)) {
       this.hasRun = true;
-      void this.followLink(hash.log, first, this.sim.config.seed, true, hash.other);
+      void this.followLink(hash.log, first, this.sim.config.seed, true, hash.other, hash.wishes);
     } else if (hash.run !== null) {
       this.hasRun = true;
-      this.setPaused(false);
+      this.beginLinked(hash.wishes);
       this.welcome.open();
       void this.offerSameRun(hash.other);
     } else {
@@ -662,9 +669,11 @@ export class App {
       return;
     }
     const seed = hash.seed ?? defaultSeedOf(sc);
-    if (hash.log !== null) return this.followLink(hash.log, sc, seed, false, hash.other);
+    if (hash.log !== null) return this.followLink(hash.log, sc, seed, false, hash.other, hash.wishes);
     if (!(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it'))) return;
-    if (this.startScenario(sc, { seed, config: {}, quiet: hash.other }) && hash.other) this.confirm(OTHER_RULES, { title: `Started ${sc.name} with seed ${seed}.`, action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 12000 });
+    if (!this.startScenario(sc, { seed, config: {}, quiet: hash.other })) return;
+    this.beginLinked(hash.wishes);
+    if (hash.other) this.confirm(OTHER_RULES, { title: `Started ${sc.name} with seed ${seed}.`, action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 12000 });
   }
 
   /**
@@ -672,25 +681,71 @@ export class App {
    * said before it starts. `opening`: the page was opened on the link, so the world it begins with is on screen.
    * `other`: it was made under other rules.
    */
-  private async followLink(packed: string, sc: ScenarioDef, seed: number, opening: boolean, other: boolean): Promise<void> {
+  private async followLink(packed: string, sc: ScenarioDef, seed: number, opening: boolean, other: boolean, wishes: LinkWishes): Promise<void> {
     let recipe: RunRecipe;
     try {
       recipe = await readRecipe(packed, sc);
     } catch (err) {
       this.toaster.show(`${errMsg(err)} ${opening ? `${sc.name} starts without them.` : 'Your current run goes on.'}`, { kind: 'bad', title: 'The link was not understood.', timeout: 12000 });
-      if (opening) this.setPaused(false);
+      if (opening) this.beginLinked(wishes);
       return;
     }
     const n = changesMade(recipe.replay).length;
     const sim = Simulation.create({ scenario: sc, seed, config: recipe.config });
-    const choice = n ? await askAboutLink(recipe, sc, sim, opening, other) : 'ok';
-    if (!opening && (choice === 'cancel' || !(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it')))) return;
-    const all = choice === 'ok' && n > 0;
+    const choice = n ? await askAboutLink(recipe, sc, sim, opening, other, wishes) : 'ok';
+    if (choice === 'cancel' || (!opening && !(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it')))) return;
+    const all = choice !== 'without' && n > 0;
     if (!this.startScenario(sc, { seed, config: recipe.config, replay: all ? recipe.replay : [], quiet: true, keepLink: opening })) return;
     this.linked = all ? recipe.replay.length : 0;
-    this.setPaused(false);
-    this.confirm(`Started ${sc.name} with seed ${seed}.${all ? ` The link's ${plural(n, 'change')} will happen at the same moments as before.` : ''}${other && !n ? ` ${OTHER_RULES}` : ''}`, { action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 7000 });
+    this.beginLinked(wishes);
+    if (all) this.showChanges(recipe, choice === 'alt');
+    if (opening && n) return; // the box has said it all
+    this.confirm(`Started ${sc.name} with seed ${seed}.${other && !n ? ` ${OTHER_RULES}` : ''}`, { action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 7000 });
   }
+
+  /** A world that came as a link begins: time runs or waits, and stops on a day, as the link asks. */
+  private beginLinked(wishes: LinkWishes): void {
+    if (wishes.stopDay > this.today) this.stopDay = wishes.stopDay;
+    this.setPaused(wishes.paused);
+    if (wishes.paused) {
+      this.stopped = { text: `Paused. It is ${this.clockWords(this.sim.tick)}, and nothing has happened yet.`, untouched: true };
+      this.updateTransport();
+    }
+  }
+
+  /** What the maker of a link did is shown as it happens. `quick`: the days before the first of it go by quickly. */
+  private showChanges(recipe: RunRecipe, quick: boolean): void {
+    this.show = new LinkShow(recipe.replay);
+    const { tick } = this.show.scenes[0];
+    const sp = SPEEDS[this.speedIdx];
+    if (sp > 2 || sp === 0) this.setSpeed(2);
+    if (quick) {
+      this.rushTo = tick - LEAD_TICKS;
+      const day = fmtInt(dayOfTick(this.sim, tick));
+      this.toaster.show(`On the way to day ${day}. Time slows down shortly before the first change.`, { timeout: 120_000 });
+    } else if (this.running) this.waitUntil = performance.now() + Math.max(0, 2000 - (tick * 1000) / BASE_TPS); // time to look where it happens
+  }
+  /** Shows the changes of the link this world came from (null: it came from no link, or without its changes). */
+  private show: LinkShow | null = null;
+  /** The tick up to which the world runs as fast as it can (0: at its own speed), and the time (ms) before which it stands still. */
+  private rushTo = 0;
+  private waitUntil = 0;
+
+  private readonly linkStage: Stage = ((app: App): Stage => ({
+    get sim() { return app.sim; },
+    get cam() { return app.camera; },
+    get pace() { return BASE_TPS * (SPEEDS[app.speedIdx] || 16); },
+    get moving() { return app.flight !== null || app.arrival !== null; },
+    get inUse() { return app.followId !== -1 || app.drag?.moved === true || app.keys.size > 0; },
+    lookAt(p, zoom) {
+      app.flyTo(p.x, p.y, false);
+      app.camera.setZoom(zoom);
+      app.renderer.marks.ping(p.x, p.y);
+    },
+    tell(text, place) {
+      app.toaster.show(text, { kind: 'major', timeout: 9000, action: place ? { label: 'Take me there', run: () => app.goTo(place.x, place.y) } : undefined });
+    },
+  }))(this);
 
   /** How many entries of the intervention log came with the link this run was started from (0: all are the user's own). */
   linked = 0;
@@ -708,9 +763,9 @@ export class App {
     openMoment(this, this.canvas);
   }
 
-  /** Put a link to this run on the clipboard. */
-  copyLink(): void {
-    void copyRunLink(this);
+  /** Put a link to this world on the clipboard. */
+  copyLink(wishes: LinkWishes = NO_WISHES): void {
+    void copyRunLink(this, wishes);
   }
 
   /**
@@ -857,7 +912,7 @@ export class App {
     // status pills at the top centre
     el.pausedWhy = h('span', { class: 'pill-name' }, 'Paused');
     el.paused = h('button', { type: 'button', class: 'pill', onclick: () => { this.playPause(); this.toMap(); }, tip: 'Click or press Space to continue' }, icon('pause', 13), el.pausedWhy);
-    el.follow = h('button', { type: 'button', class: 'pill', onclick: () => { this.stopFollow(); this.toMap(); }, tip: 'Stop following (F, or move the map)' });
+    el.follow = h('button', { type: 'button', class: 'pill follow-pill', onclick: () => { this.stopFollow(); this.toMap(); }, tip: 'Stop following (F, or move the map)' });
     el.pausedGo = h('button', { type: 'button', class: 'pill-go', onclick: () => (this.trip ? this.cancelTrip() : this.stopped?.go?.run()) });
     el.pausedOn = h('button', { type: 'button', class: 'pill-on', onclick: () => { this.setPaused(false); this.toMap(); } });
     el.stopWays = h('div', { class: 'stop-ways' }, el.pausedGo, el.pausedOn);
@@ -922,7 +977,7 @@ export class App {
           row(['W', 'A', 'S', 'D'], 'Move the map (or the arrow keys)'),
           row(['N'], 'Select the creature nearest the center, then the next one out (Shift+N goes back)'),
           row(['Enter'], 'Open the selected creature in the side panel'),
-          row(['Enter'], 'With a tool: use it in the middle of the map. Arrow keys or N aim, and holding Enter keeps a brush painting.'),
+          row(['Enter'], 'With a tool: use it in the middle of the map. Arrow keys or N aim, and holding Enter keeps a brush painting. For a wall or other ground, Enter starts a line, the arrow keys draw it, and Enter ends it.'),
           row(['Shift', 'and', 'Enter'], 'Kill the selected creature (Feed and heal tool)'),
           row(['F'], 'Follow the selected creature'),
           row(['O'], 'Next data layer (Shift+O for the previous one)'),
@@ -1233,6 +1288,7 @@ export class App {
       this.history.start(sim);
       this.speaker.clear();
       this.linked = 0;
+      this.show = null;
       this.runId = slot;
       holdSlot(slot);
       this.keptTick = -1;
@@ -1242,6 +1298,8 @@ export class App {
     const same = open && sameRun ? sim.getTribe(open.id) : undefined;
     if (!open || same?.foundedTick !== open.foundedTick) this.tribeId = NONE;
     this.trip = this.halted = null;
+    this.rushTo = this.waitUntil = 0;
+    this.show?.goTo(sim.tick);
     this.toWatch = null;
     this.stopped = null;
     this.today = Math.floor(sim.state.env.day) + 1;
@@ -1263,7 +1321,7 @@ export class App {
     this.lastEventId = evs.length ? evs[evs.length - 1].id : 0;
     this.pendingEvent = null;
     this.mine.otherWorld();
-    this.favNews.clear(); // what waited to be told happened in the world that is left
+    this.favNews.clear(sameRun); // what waited to be told happened in the world that is left
     this.el.expName.textContent = sc.name;
     document.title = `Artificial Life: ${sc.name}`;
     this.openView();
@@ -1473,17 +1531,22 @@ export class App {
 
   /** Stay here, or until the user goes on: a trip never ends without a word. `why`: ", because ..." */
   cancelTrip(why = ''): void {
-    const { trip, tripMark: mark } = this;
+    const { trip } = this;
     if (!trip) return;
     this.trip = null;
-    this.halted = { trip, from: this.sim, done: userKey(this.sim.state) };
+    this.halted = { trip, mark: this.tripMark, from: this.sim, done: userKey(this.sim.state) };
+    this.tripNote?.();
     this.updateTransport();
     this.timePanel.update();
     const text = `Stopped on the way to ${this.clockWords(trip.route.tick)}${why}. You are still on ${this.clockWords(this.sim.tick)}.`;
     if (this.el.backMenu.classList.contains('show')) {
       this.timePanel.halt(text);
       this.speaker.say(text);
-    } else this.confirm(text, { timeout: 20000, action: { label: 'Go on', run: () => this.jumpTo(trip.route.tick, mark) } });
+    } else this.confirm(text, { timeout: 20000, action: { label: 'Go on', run: () => this.goOnTrip() } });
+  }
+
+  goOnTrip(): void {
+    if (this.halted) this.jumpTo(this.halted.trip.route.tick, this.halted.mark);
   }
 
   sayMoment(text: string): void {
@@ -1501,7 +1564,7 @@ export class App {
     if (!way) return false;
     const text = `${way}. Press Play when you are there.`;
     if (this.el.backMenu.classList.contains('show')) this.speaker.say(text, 'play');
-    else this.confirm(text, { action: { label: 'Cancel', run: () => this.cancelTrip() } });
+    else this.tripNote = this.toaster.show(text, { timeout: 3200, action: { label: 'Cancel', run: () => this.cancelTrip() } });
     return true;
   }
 
@@ -1566,7 +1629,7 @@ export class App {
     const { x, y, targetZoom } = cam;
     // back to before the compared action, or to another run, in which it was never done: nothing to compare any more
     const compared = this.twin?.point;
-    if (compared && !this.history.points.includes(compared)) this.twin!.stop();
+    if (compared && !this.history.points.some((q) => q.id === compared.id)) this.twin!.stop();
     const selected = this.view.selectedId;
     const followed = this.followId;
     const unknown = this.unknownScenario;
@@ -1603,7 +1666,7 @@ export class App {
   private sayDone(): void {
     const o = this.outcome;
     if (!o || !this.history.undoPoint) return;
-    const text = o.text(this.sim);
+    const text = withOwnLoss(o.text(this.sim), myTribe(this.sim), this.ownLost);
     if (!o.changed) {
       // nothing happened, so there is nothing to undo either, and an earlier moment is still only watched again
       const back = this.history.dropAction();
@@ -1614,7 +1677,7 @@ export class App {
       if (this.doneToast?.isConnected) this.toaster.clear();
       return;
     }
-    if (o.plain) {
+    if (o.plain && !this.ownLost) {
       // the map shows it: no notice over the place the user is busy with, only the Undo button lights up
       if (this.doneToast?.isConnected) this.toaster.clear(); // its Undo would take back this action, not the one it names
       this.speaker.say(text);
@@ -1636,9 +1699,17 @@ export class App {
   private doneToast: Element | null = null;
   private freshTimer = 0;
 
+  /** Asked again on each refresh: an action is in the log only once it has happened. */
+  private offerTwin(): void {
+    const p = this.history.undoPoint;
+    // all that was done at one moment is one change: worth comparing if any part of it touched life
+    const worth = !!p && this.history.actionsAt(p.tick).some((q) => this.touchedLife.has(q.id));
+    this.twin?.offer(p && worth ? this.history.momentOf(p, this.sim) : null, this.history.branchPoint, this.sim);
+  }
+
   private updateUndo(): void {
     const p = this.history.undoPoint;
-    this.twin?.offer(p && this.touchedLife.has(p.id) ? p : null, this.history.branchPoint);
+    this.offerTwin();
     const label = p ? `Undo: ${inSentence(p.label)} (Ctrl+Z)` : 'Nothing to undo yet';
     if (this.text.undo === label) return;
     this.text.undo = label;
@@ -1868,9 +1939,9 @@ export class App {
     const { heir } = n;
     this.toaster.show(afterName(n.text), {
       kind: n.good ? 'good' : 'major',
-      title: n.name,
-      mark: h('i', { class: 'fav-mark', 'aria-hidden': 'true' }, icon('star', 15)),
-      timeout: dead ? 20000 : 9000,
+      title: n.bond ? `${n.name}, ${n.bond},` : n.name, // "Tho, whom you met on day 1, died of old age"
+      mark: n.bond ? undefined : h('i', { class: 'fav-mark', 'aria-hidden': 'true' }, icon('star', 15)),
+      timeout: n.bond ? 12000 : dead ? 20000 : 9000,
       action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(n.id, heir.id) } : { label: dead ? 'Read its story' : `Go to ${n.name}`, run: read },
       onClick: heir ? read : undefined,
     });
@@ -1949,9 +2020,13 @@ export class App {
     const left = this.history.end;
     const fresh = this.history.before(this.sim, iv, performance.now());
     if (left && !this.history.end) this.branched();
-    if (fresh || !this.outcome) this.outcome = new Outcome(iv, label);
+    if (fresh || !this.outcome) {
+      this.outcome = new Outcome(iv, label);
+      this.ownLost = 0;
+    }
     if (fresh) this.welcome.acting(iv);
     this.keptTick = -1; // the world changes even if the clock stands still
+    const own = ownCount(this.sim);
     // it takes effect now, just as it would at the start of the next tick, so what it did can be said at once
     try {
       this.outcome.measure(this.sim, iv, () => {
@@ -1961,6 +2036,7 @@ export class App {
     } catch (err) {
       this.onSimError(err);
     }
+    if (iv.kind !== 'killAgent') this.ownLost += Math.max(0, own - ownCount(this.sim)); // (of one creature its name says it)
     const before = this.history.undoPoint;
     const grown = !!before && this.outcome.touchedLife && !this.touchedLife.has(before.id);
     if (grown) this.touchedLife.add(before.id);
@@ -2114,14 +2190,25 @@ export class App {
   // ============================================================== transport
   togglePause(): void {
     if (this.startOpen && !this.running) return; // nothing runs behind the start screen
+    this.endRush();
     this.running = !this.running;
     this.stopped = null;
     if (this.running) this.simError = false;
     // an edit made just before the pause has not been applied yet: show it now, not at the next play
     else if (this.sim.state.pendingQueue?.length) this.needsApply = true;
+    if (!this.running) this.twin?.update(this.sim); // the other world comes to this very moment, too
     this.perfDirty = true;
     this.limitedUntil = 0;
     this.updateTransport();
+  }
+
+  /** The quick way to the first change of a link ends: there, or because time or the speed was touched. */
+  private endRush(): void {
+    this.waitUntil = 0;
+    if (!this.rushTo) return;
+    this.rushTo = 0;
+    this.tickAcc = 0;
+    this.toaster.clear();
   }
 
   setPaused(paused: boolean): void {
@@ -2138,6 +2225,7 @@ export class App {
 
   /** The user changes the speed. A held key says only where it ends. */
   private pickSpeed(i: number): void {
+    this.endRush();
     this.setSpeed(i);
     this.speaker.say(`Speed ${SPEED_LABELS[this.speedIdx]}.`, 'speed', 350);
   }
@@ -2289,6 +2377,7 @@ export class App {
   /** Select an agent (-1 clears). `fromMap`: a click on the map, which also opens the side panel. */
   select(id: number, fromMap = false): void {
     this.view.selectedId = id;
+    if (id !== -1) this.favNews.meet(this.sim, id);
     this.inspector.showSelected();
     if (this.followId !== -1 && this.followId !== id) this.stopFollow();
     // not over the place a tool is being aimed at: on a phone the panel takes half of the map
@@ -2343,22 +2432,23 @@ export class App {
   }
 
   /** The box "Following …": whom, what it says it is doing, and since when. */
-  private chip = { id: -1, doing: '', at: 0 };
+  private chip = { who: '', doing: '', at: 0 };
 
   private updateFollowChip(): void {
     const a = this.followId !== -1 ? this.sim.getAgent(this.followId) : undefined;
     this.inspector?.setFollowed(a ? a.id : -1);
     this.el.follow.style.display = a ? '' : 'none';
-    // whom, and what it is doing. When the clock runs fast a word stays long enough to be read
-    const now = performance.now();
-    const doing = a ? doingShort(a) : '';
-    const same = a !== undefined && this.chip.id === a.id;
-    if (!same || (doing !== this.chip.doing && now - this.chip.at >= 1000)) this.chip = { id: a ? a.id : -1, doing, at: now };
-    const label = a ? `Following ${a.name}: ${this.chip.doing}` : '';
-    if (a && this.text.follow !== label) {
-      this.text.follow = label;
-      this.el.follow.replaceChildren(icon('target', 14), h('span', { class: 'pill-name' }, label), icon('x', 13, 'pill-x'));
+    if (!a) {
+      this.chip.who = '';
+      return;
     }
+    // while time runs a word stays long enough to be read; standing still, it says what the panel says
+    const now = performance.now();
+    const doing = doingShort(a);
+    const who = `${a.id} ${a.name}`;
+    if (who === this.chip.who && (doing === this.chip.doing || (this.running && now - this.chip.at < 1500))) return;
+    this.chip = { who, doing, at: now };
+    this.el.follow.replaceChildren(icon('target', 14), h('span', { class: 'pill-name' }, `Following ${a.name}: `, h('span', { class: 'follow-doing' }, doing)), icon('x', 13, 'pill-x'));
   }
 
   fitWorld(): void {
@@ -2677,8 +2767,9 @@ export class App {
    * map, puts the tool away, and at last lets go of the selected creature.
    */
   private stepBack(): void {
-    if (this.menuOpen) this.closeMenus();
-    else if (keyboardIn(this.mapKey.panel)) this.mapKey.set(false);
+    if (this.keyStroke && this.tool.id === 'terrain') this.cancelLine();
+    else if (this.menuOpen) this.closeMenus();
+    else if (keyboardIn(this.mapKey.panel) || (this.mapKey.isOpen && document.activeElement === this.mapKey.button)) this.mapKey.set(false);
     else if (this.drawer.isOpen) this.showSettings(false);
     else if (keyboardIn(this.extinct.el)) {
       this.extinct.close();
@@ -2688,6 +2779,7 @@ export class App {
       this.toMap();
       if (mediaMatches(SHEET_QUERY)) this.showSide(false); // there it covers half the map
     } else if (this.tool.id !== 'inspect') this.setTool('inspect');
+    else if (this.mapKey.isOpen && this.view.selectedId === -1 && this.followId === -1) this.mapKey.set(false);
     else {
       this.stopFollow();
       this.select(-1);
@@ -2811,8 +2903,14 @@ export class App {
   private placeToolPanel(): void {
     const rail = this.rail.el;
     if (!this.toolsFolded && !rail.offsetWidth) return;
-    this.stage.style.setProperty('--rail-r', this.toolsFolded ? '8px' : `${Math.round(rail.offsetLeft + rail.offsetWidth + 8)}px`);
+    const x = this.toolsFolded ? 8 : Math.round(rail.offsetLeft + rail.offsetWidth + 8);
+    this.stage.style.setProperty('--rail-r', `${x}px`);
+    // a tablet held upright with the panel open: no room beside the buttons at the top right, so the options stand below them
+    const tr = this.el.mapTr;
+    this.optionsLow = !mediaMatches(SHEET_QUERY) && x + OPTIONS_W > tr.offsetLeft - 6;
+    this.stage.style.setProperty('--tool-y', this.optionsLow ? `${tr.offsetTop + tr.offsetHeight + 8}px` : '10px');
   }
+  private optionsLow = false;
 
   /** Phones and small windows start with the side panel closed, and close it on turning small. */
   private watchCompact(): void {
@@ -3341,6 +3439,7 @@ export class App {
         break;
       case 'n':
       case 'N':
+        this.endKeyStroke(); // (the map goes somewhere else: a line does not follow it there)
         this.cycleAgent(e.shiftKey ? -1 : 1);
         break;
       case 'Enter':
@@ -3348,7 +3447,10 @@ export class App {
         if (t && t !== this.canvas && t !== document.body) handled = false;
         else if (e.repeat) break; // held down: a brush paints on by itself, and nothing else repeats
         else if (this.tool.id === 'inspect') this.openSelectedAgent();
-        else this.useTool(e.shiftKey);
+        else {
+          this.enterAt = e.timeStamp;
+          this.useTool(e.shiftKey);
+        }
         break;
       case 'Escape':
         if (this.trip && !this.el.backMenu.classList.contains('show')) this.cancelTrip();
@@ -3402,6 +3504,7 @@ export class App {
         this.zoomBy(1 / ZOOM_STEP);
         break;
       case '0':
+        this.endKeyStroke();
         this.fitWorld();
         break;
       default:
@@ -3474,8 +3577,11 @@ export class App {
     const aims = this.keyAim && this.tool.brush;
     if (aims) this.toolPanel.fold(true); // as with the arrow keys: nothing may cover the circle
     if (aims || s.x < ins.left + m || s.y < ins.top + m || s.x > cam.viewW - ins.right - m || s.y > cam.viewH - ins.bottom - m) this.flyTo(a.x, a.y, false);
-    const next = aims ? 'The circle is on it.' : this.tool.id === 'bless' ? 'Enter feeds and heals it, Shift and Enter kills it.' : 'Press Enter to open it, F to follow, N for the next creature.';
-    this.speaker.say(`${a.name} selected. ${describeAction(sim, a)} ${next}`, 'selected');
+    // what the keys do with it is said once: whoever goes on from creature to creature knows it
+    const keys = this.tool.id === 'bless' ? 'Enter feeds and heals it, Shift and Enter kills it.' : 'Press Enter to open it, F to follow, N for the next creature.';
+    const next = aims ? 'The circle is on it.' : this.hinted.has(keys) ? '' : keys;
+    if (!aims) this.hinted.add(keys);
+    this.speaker.say(`${a.name} selected. ${describeAction(sim, a)} ${next}`.trim(), 'selected');
   }
 
   /** Enter on the map: show the selected agent in the side panel and move focus there (selects one first if none). */
@@ -3527,6 +3633,7 @@ export class App {
 
   private setKeyAim(on: boolean): void {
     if (this.keyAim === on) return;
+    if (!on) this.endKeyStroke(); // the circle goes to the mouse: a line does not follow it there
     this.keyAim = on;
     this.toolPanel.sync(); // it says how to use the tool with the keys, or with the mouse
   }
@@ -3579,6 +3686,8 @@ export class App {
 
   /** Enter on the map: use the tool where its circle shows. A brush paints on until Enter is released. */
   private useTool(shift: boolean): void {
+    window.clearTimeout(this.aimTimer);
+    if (this.keyStroke && this.painter.painting) return this.endKeyStroke(); // the second Enter ends the line
     this.toolPanel.fold(true);
     this.arrive();
     const p = this.aimPoint() ?? (this.view.brush && this.pointer.inside ? this.pointer : null);
@@ -3602,7 +3711,39 @@ export class App {
     } else this.clickAt(p.x, p.y, false);
   }
 
-  /** While Enter is held: the brush paints on under the circle (the arrow keys move the map under it). */
+  /** When Enter went down (its time stamp), and which hints of the keys were said already. */
+  private enterAt = 0;
+  private readonly hinted = new Set<string>();
+  private aimTimer = 0;
+
+  /**
+   * Enter is released: the brush stops. After a short press a line of ground goes on, so that nobody has to hold two
+   * keys at once: the arrow keys draw it, the next Enter ends it and Escape takes it back.
+   */
+  private releaseEnter(t: number): void {
+    if (this.keyStroke && this.tool.id === 'terrain' && this.painter.painting && t - this.enterAt < 400) this.speaker.say('Drawing. The arrow keys draw, Enter ends the line, Escape cancels it.', 'tool');
+    else this.endKeyStroke();
+  }
+
+  /** Escape while a line is drawn: as if it had not begun. */
+  private cancelLine(): void {
+    const drawn = this.painted;
+    this.keyStroke = this.painted = false;
+    this.painter.end();
+    if (drawn) this.undo();
+  }
+
+  /** The arrow keys rest: half a second later, say who stands in the circle now. */
+  private tellAimSoon(): void {
+    window.clearTimeout(this.aimTimer);
+    if (!this.keyAim || !this.tool.brush) return;
+    this.aimTimer = window.setTimeout(() => {
+      const b = this.view.brush;
+      if (b && b.radius > 0 && !this.keys.size && !this.keyStroke && this.aimPoint() && document.activeElement === this.canvas) this.speaker.say(insideText(this.sim, b.x, b.y, b.radius), 'inside');
+    }, 500);
+  }
+
+  /** While Enter is held or a line goes on: the brush paints under the circle (the arrow keys move the map under it). */
   private paintByKey(): void {
     const b = this.view.brush;
     if (b) this.painter.move(b.x, b.y, this.settings.radius, performance.now(), this.tool.airbrush);
@@ -3623,6 +3764,7 @@ export class App {
       if (this.awayTimer) this.putAwayLater(); // the next strike is being aimed
     }
     if (this.keys.has(code)) return;
+    window.clearTimeout(this.aimTimer);
     if (!this.keys.size) this.panFrom = performance.now();
     this.keys.add(code);
     this.panByKeys(PAN_TAP, new Set([code]));
@@ -3690,6 +3832,7 @@ export class App {
     else this.living.end();
     this.renderer.motion.pose(this.drawnSim, this.living.sim ? this.living.part : this.tickAcc);
     this.updateCamera(now, dt);
+    if (!this.startOpen) this.show?.frame(now, this.linkStage);
     this.updateHover();
     this.updateBrush();
     this.renderSafe(now);
@@ -3740,6 +3883,7 @@ export class App {
     }
     let ticks = 0;
     const t0 = performance.now();
+    if (this.running && t0 < this.waitUntil) return;
     // Another tick is run only if it is expected to finish inside the budget. Checking only
     // "budget not yet exceeded" overshoots by up to one tick (several ms at ~1000 agents), which
     // pushes busy frames past the display refresh.
@@ -3747,7 +3891,13 @@ export class App {
     try {
       if (this.running) {
         const sp = SPEEDS[this.speedIdx];
-        if (sp === 0) {
+        if (this.rushTo) {
+          while (this.running && this.sim.tick < this.rushTo && performance.now() - t0 < TRIP_BUDGET_MS) {
+            this.stepTimed();
+            ticks++;
+          }
+          if (!this.running || this.sim.tick >= this.rushTo) this.endRush();
+        } else if (sp === 0) {
           do {
             this.stepTimed();
             ticks++;
@@ -3823,9 +3973,12 @@ export class App {
         const id = this.followId;
         const story = creatureStory(this.sim, id);
         const heir = story?.heir;
+        // the user did it: the notice about that is on screen, and its Undo must not be pushed away
+        const own = Boolean(this.doneToast?.isConnected && story?.how.endsWith(' by you'));
         // (of a favorite its own notice says it, or the label when time stopped for it)
-        if (story && !(this.notices && isFavorite(this.sim, id)) && !this.stopped?.text.includes(story.name)) {
+        if (story && !own && !(this.notices && isFavorite(this.sim, id)) && !this.stopped?.text.includes(story.name)) {
           this.confirm(`${story.name} ${story.how}, ${story.age}. The camera stopped following.`, { timeout: 9000, action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) } : undefined });
+          this.favNews.said(id);
         }
         this.followId = -1;
         this.updateFollowChip();
@@ -3913,7 +4066,7 @@ export class App {
     const x1 = vw - (zoom?.offsetWidth ? ZOOM_COL : 0);
     let y1 = vh;
     if (panel.offsetWidth && !this.toolPanel.folded) {
-      if (panel.offsetTop > 60) y1 = panel.offsetTop; // a strip along the bottom of a phone
+      if (panel.offsetTop > vh / 4) y1 = panel.offsetTop; // a strip along the bottom of a phone
       else x0 = Math.max(x0, panel.offsetLeft + panel.offsetWidth);
     }
     if (x1 - x0 < 80) x0 = 0;
@@ -4042,6 +4195,7 @@ export class App {
   /** The Map key explains what is on the map now. When the first world is shown it opens by itself, unless it would hide something, and not before the four first things to try are closed. */
   private paintMapKey(): void {
     this.mapKey.closeUp(this.camera.zoom >= DETAIL_ZOOM);
+    this.mapKey.follow(this.view.overlay, geneLayerIndex(this.view.geneLayer));
     if (this.keySettled || this.startOpen || this.welcome.isOpen) return;
     this.keySettled = true;
     this.mapKey.settle((r) => {
@@ -4231,7 +4385,8 @@ export class App {
     this.pillsKey = key;
     const st = this.stage.style;
     st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, this.camera.viewW / 2)) : right - Math.min(w, right - x0) / 2)}px`);
-    st.setProperty('--pills-y', `${Math.max(this.goalFoot, fits ? 10 : tr.offsetTop + tr.offsetHeight + 6)}px`);
+    const above = this.optionsLow && this.toolPanel.el.offsetWidth ? this.toolPanel.el : tr;
+    st.setProperty('--pills-y', `${Math.max(this.goalFoot, fits ? 10 : above.offsetTop + above.offsetHeight + 6)}px`);
     st.setProperty('--pills-w', `${fits && why ? x1 - x0 : Math.max(100, right - x0)}px`);
   }
   private pillsKey = '';
@@ -4338,6 +4493,7 @@ export class App {
       if (t === 'stats') {
         this.analytics?.update(sim, force);
         this.needs?.update(sim, this.view.selectedId, force);
+        this.offerTwin();
         this.twin?.update(sim);
         this.lab?.update(sim, this.unknownScenario ? null : this.scenario);
       }
