@@ -352,7 +352,10 @@ export const SCENARIOS: ScenarioDef[] = [
       reproductionRate: 1.2,
       maxAgents: 1000,
     },
-    world: { waterLevel: 0.5, noiseScale: 22, island: true, mountainLevel: 0.05, desertLevel: 0.04, fertility: 1.2 },
+    world: {
+      waterLevel: 0.5, noiseScale: 22, island: true, mountainLevel: 0.05, desertLevel: 0.04, fertility: 1.2,
+      islands: [{ x: 800, y: 500 }, { x: 430, y: 330 }, { x: 1170, y: 330 }, { x: 430, y: 690 }, { x: 1170, y: 690 }],
+    },
     populations: [
       { x: 800, y: 500, count: 45, radius: 55, template: ISLANDERS(0.58), tribe: 'new', tribeName: 'Harbourfolk' },
       { x: 430, y: 330, count: 40, radius: 55, template: ISLANDERS(0.3), tribe: 'new', tribeName: 'Reefkin' },

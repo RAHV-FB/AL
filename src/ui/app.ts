@@ -18,7 +18,7 @@ import { createInspector, describeAction, type Inspector, type InspectorHandlers
 import { createEventLog, type EventLogPanel } from './eventlog';
 import { COMPACT_QUERY, SHEET_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
-import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
+import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, setSize, takeSize, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
 import { PopulationDesigner } from './designer';
 import { OVERLAYS, VIEW_TOGGLES, applyConnections, buildLayersMenu, buildToolPanel, viewPrefs, type LayersMenu, type ToolPanel } from './controls';
 import { buildSettings, type SettingsDrawer } from './settings';
@@ -110,7 +110,7 @@ export class App {
   scenario!: ScenarioDef;
   readonly renderer: Renderer;
   readonly view: ViewOptions;
-  readonly settings: ToolSettings = { ...DEFAULT_SETTINGS };
+  readonly settings: ToolSettings = { ...DEFAULT_SETTINGS, sizes: { ...DEFAULT_SETTINGS.sizes } };
   readonly designer: PopulationDesigner;
   readonly toaster: Toaster;
   readonly supportsMinimap: boolean;
@@ -1586,6 +1586,7 @@ export class App {
 
   setTool(id: ToolId): void {
     this.tool = toolById(id);
+    takeSize(id, this.settings);
     for (const [tid, b] of this.railBtns) {
       b.classList.toggle('on', tid === id);
       b.setAttribute('aria-pressed', String(tid === id));
@@ -1908,7 +1909,7 @@ export class App {
   }
 
   setRadius(r: number): void {
-    this.settings.radius = Math.max(6, Math.min(320, Math.round(r)));
+    setSize(this.tool.id, this.settings, r);
     this.toolPanel.sync();
   }
 

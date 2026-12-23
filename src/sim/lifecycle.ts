@@ -17,7 +17,7 @@
 import type { Simulation } from './simulation';
 import { LIMITS } from './constants';
 import { basalBurn, expressTraits, sanitizeGenome } from './genetics';
-import { temperatureAt } from './disasters';
+import { plentyAt, temperatureAt, thirstAt } from './disasters';
 import { NONE, type Agent, type AgentId, type DeathCause, type TribeId } from './types';
 
 export interface CreateAgentOpts {
@@ -186,7 +186,10 @@ export function updateVitals(sim: Simulation, a: Agent): void {
   // ---- ageing & timers
   const prevAge = a.age;
   a.age = prevAge + 1;
-  a.reproCooldown = a.reproCooldown > 1 ? a.reproCooldown - 1 : 0;
+  if (a.reproCooldown > 0) {
+    const pass = 1 + plentyAt(sim, a.x, a.y);
+    a.reproCooldown = a.reproCooldown > pass ? a.reproCooldown - pass : 0;
+  }
   if (a.sinceMeal !== undefined) a.sinceMeal++;
   if (prevAge < t.maturityAge && a.age >= t.maturityAge) addHistory(sim, a, 'Came of age');
   const senStart = t.longevity * VITALS.senescenceStart;
@@ -223,7 +226,7 @@ export function updateVitals(sim: Simulation, a: Agent): void {
     }
     if (Number.isFinite(cold)) burn += cold;
   }
-  burn *= difficulty;
+  burn *= difficulty * (1 + thirstAt(sim, a.x, a.y));
   a.food -= burn;
 
   // ---- stamina

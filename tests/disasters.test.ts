@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
-import { createAgent } from '../src/sim/lifecycle';
+import { createAgent, updateVitals } from '../src/sim/lifecycle';
 import { randomGenes } from '../src/sim/genetics';
+import { foundTribe } from '../src/sim/social';
 import { tileCapacity } from '../src/sim/ecology';
-import { DISASTER_INFO, DISASTER_TUNING, activeDisasterAt, startDisaster, temperatureAt, updateDisasters } from '../src/sim/disasters';
+import { DISASTER_INFO, DISASTER_TUNING, activeDisasterAt, disasterForce, startDisaster, temperatureAt, updateDisasters } from '../src/sim/disasters';
 import { DISASTER_KINDS, TERRAIN, type Agent, type Disaster, type ScenarioDef, type SimConfig } from '../src/sim/types';
 
 const SCENARIO: ScenarioDef = {
@@ -56,7 +57,7 @@ describe('disasters: climate effects', () => {
     const centre = idx(sim, 800, 500);
     const edge = idx(sim, 980, 500); // 0.9·radius → falloff band
     const outside = idx(sim, 100, 100);
-    expect(w.climateMod[centre]).toBeCloseTo(0.1, 5);
+    expect(w.climateMod[centre]).toBeCloseTo(0.1 * 0.15, 5);
     expect(w.climateMod[edge]).toBeGreaterThan(0.15);
     expect(w.climateMod[edge]).toBeLessThan(0.95);
     expect(w.climateMod[outside]).toBe(1);
@@ -64,7 +65,7 @@ describe('disasters: climate effects', () => {
 
     at(sim, 300);
     expect(d.active).toBe(true);
-    expect(w.climateMod[centre]).toBeCloseTo(0.1, 5);
+    expect(w.climateMod[centre]).toBeCloseTo(0.1 * 0.15, 5);
     at(sim, 570); // gradual recovery near the end
     expect(w.climateMod[centre]).toBeGreaterThan(0.5);
     expect(w.climateMod[centre]).toBeLessThan(1);
@@ -121,7 +122,7 @@ describe('disasters: climate effects', () => {
     expect(sim.state.events.some((e) => e.severity === 'good')).toBe(true);
   });
 
-  it('cold snaps lower temperature (global everywhere, local only in their area) and halve regrowth while active', () => {
+  it('cold snaps lower temperature (global everywhere, local only in their area) and slow regrowth by their strength', () => {
     const sim = makeSim();
     const w = sim.state.world;
     startDisaster(sim, 'coldsnap', 0, 0, 0, 1, 600);
@@ -135,8 +136,13 @@ describe('disasters: climate effects', () => {
     expect(temperatureAt(sim, 100, 100)).toBeCloseTo(T0, 5);
     at(sim, 300);
     expect(sim.state.env.tempOffset).toBeCloseTo(-20, 5);
-    expect(w.climateMod[idx(sim, 800, 500)]).toBeCloseTo(0.25, 5);
-    expect(w.climateMod[idx(sim, 100, 100)]).toBeCloseTo(0.5, 5);
+    // the snap at 100% on the whole map alone, and with the local one at 50% on top (it used to be x0.5 for each, however mild)
+    const everywhere = disasterForce('coldsnap', 1, 0).growth;
+    const local = disasterForce('coldsnap', 0.5, 200).growth;
+    expect(everywhere).toBeLessThan(0.3);
+    expect(local).toBeGreaterThan(0.6);
+    expect(w.climateMod[idx(sim, 100, 100)]).toBeCloseTo(everywhere, 5);
+    expect(w.climateMod[idx(sim, 800, 500)]).toBeCloseTo(everywhere * local, 5);
     at(sim, 600);
     expect(sim.state.env.tempOffset).toBe(0);
     expect(temperatureAt(sim, 800, 500)).toBe(sim.state.env.temperature);
@@ -144,7 +150,79 @@ describe('disasters: climate effects', () => {
   });
 });
 
+describe('disasters: what is there suffers too', () => {
+  /** Share of the standing plants left at the centre after a day of it (no regrowth: only the disaster system runs). */
+  const leftAfterADay = (kind: 'drought' | 'blight' | 'coldsnap', intensity: number, radius: number): number => {
+    const sim = makeSim();
+    startDisaster(sim, kind, 800, 500, radius, intensity, 1200);
+    const c = idx(sim, 800, 500);
+    const start = sim.state.world.food[c];
+    for (let t = 1; t <= 600; t++) at(sim, t);
+    expect(radius > 0 ? sim.state.world.food[idx(sim, 100, 100)] : 5).toBe(5); // nothing withers outside
+    return sim.state.world.food[c] / start;
+  };
+
+  it('a drought or a cold snap at the tool\'s 70% withers most standing plants within a day, a mild one none', () => {
+    for (const kind of ['drought', 'coldsnap'] as const) {
+      expect(leftAfterADay(kind, 0.3, 160)).toBe(1);
+      expect(leftAfterADay(kind, 0.5, 160)).toBeGreaterThan(0.8);
+      const usual = leftAfterADay(kind, 0.7, 160);
+      expect(usual).toBeLessThan(0.25);
+      expect(usual).toBeCloseTo(1 - disasterForce(kind, 0.7, 160).lostPerDay, 2);
+      // nobody can walk away from one on the whole map: it bites half as hard
+      expect(leftAfterADay(kind, 0.7, 0)).toBeGreaterThan(0.5);
+    }
+    // a blight takes nearly everything at once and most of what grows back
+    expect(leftAfterADay('blight', 0.7, 160)).toBeLessThan(0.25);
+  });
+
+  it('thirst: a body uses about twice as much food in a severe drought, and no more in a mild one', () => {
+    const used = (intensity: number): number => {
+      const sim = makeSim();
+      const a = addAgent(sim, 800, 500);
+      if (intensity > 0) startDisaster(sim, 'drought', 800, 500, 160, intensity, 1200);
+      const before = a.food;
+      updateVitals(sim, a);
+      return before - a.food;
+    };
+    expect(used(0.3)).toBeCloseTo(used(0), 9);
+    expect(used(1) / used(0)).toBeCloseTo(2, 5);
+  });
+
+  it('abundance: the pause between births passes faster, inside the area only', () => {
+    const sim = makeSim();
+    const here = addAgent(sim, 800, 500);
+    const there = addAgent(sim, 1400, 500);
+    startDisaster(sim, 'bloom', 800, 500, 160, 0.8, 1200);
+    here.reproCooldown = there.reproCooldown = 100;
+    for (let i = 0; i < 10; i++) for (const a of [here, there]) updateVitals(sim, a);
+    expect(there.reproCooldown).toBe(90);
+    expect(here.reproCooldown).toBeCloseTo(100 - 10 * disasterForce('bloom', 0.8, 160).births, 5);
+    here.reproCooldown = 1.5;
+    updateVitals(sim, here);
+    expect(here.reproCooldown).toBe(0); // never below 0
+  });
+});
+
 describe('disasters: agents', () => {
+  it('a meteor on a camp burns half to all of its store, one next to it burns less', () => {
+    const left = (intensity: number, distance: number): number => {
+      const sim = makeSim();
+      const a = addAgent(sim, 300, 300);
+      const tribe = foundTribe(sim, a);
+      tribe.homeX = 800;
+      tribe.homeY = 500;
+      tribe.stockpile = 1000;
+      startDisaster(sim, 'meteor', 800 + distance, 500, 90, intensity, 1);
+      return tribe.stockpile;
+    };
+    expect(left(1, 0)).toBeCloseTo(0, 5);
+    expect(left(0.7, 0)).toBeCloseTo(150, 5);
+    expect(left(0.7, 100)).toBeGreaterThan(400);
+    expect(left(0.7, 100)).toBeLessThan(900);
+    expect(left(0.7, 200)).toBe(1000);
+  });
+
   it('meteor at 100% kills inside 0.8·radius, injures the blast zone out to 1.5·radius, craters terrain', () => {
     const sim = makeSim();
     const w = sim.state.world;
@@ -226,16 +304,24 @@ describe('disasters: agents', () => {
     expect(sim.state.events.some((e) => e.category === 'disease' && e.message.startsWith('Plague outbreak'))).toBe(true);
   });
 
-  it('global plague infects ~6% of agents (at least 3)', () => {
-    const sim = makeSim();
-    for (let i = 0; i < 100; i++) addAgent(sim, 20 + (i % 20) * 70, 20 + Math.floor(i / 20) * 150);
-    startDisaster(sim, 'plague', 0, 0, 0, 0.8, 600);
-    expect(sim.state.agents.filter((a) => a.infection > 0).length).toBe(6);
-
-    const small = makeSim();
-    for (let i = 0; i < 20; i++) addAgent(small, 20 + i * 70, 300);
-    startDisaster(small, 'plague', 0, 0, 0, 0.8, 600);
-    expect(small.state.agents.filter((a) => a.infection > 0).length).toBe(3);
+  it('a plague on the whole map: strength sets how many catch it at once (at least 3), duration how many more', () => {
+    // creatures far apart, disaster system only: every later case comes from the plague itself, not from a neighbor
+    const outbreak = (n: number, intensity: number, days: number): [first: number, all: number] => {
+      const sim = makeSim();
+      for (let i = 0; i < n; i++) addAgent(sim, 20 + (i % 20) * 70, 20 + Math.floor(i / 20) * 150);
+      const ill = () => sim.state.agents.filter((a) => a.infection > 0).length;
+      startDisaster(sim, 'plague', 0, 0, 0, intensity, days * 600);
+      const first = ill();
+      for (let t = 1; t <= 5 * 600; t++) at(sim, t);
+      return [first, ill()];
+    };
+    const [mild] = outbreak(100, 0.3, 1);
+    const [severe, afterOneDay] = outbreak(100, 1, 1);
+    expect(mild).toBe(11); // a quarter of the 45% inside a circle
+    expect(severe).toBe(20);
+    expect(afterOneDay).toBeGreaterThan(severe);
+    expect(outbreak(100, 1, 4)[1]).toBeGreaterThan(afterOneDay + 5);
+    expect(outbreak(6, 0.3, 1)[0]).toBe(3);
   });
 
   it('activeDisasterAt prefers local disasters and ignores finished ones', () => {

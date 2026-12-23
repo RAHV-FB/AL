@@ -6,7 +6,7 @@ import { DISASTER_KINDS, type DisasterKind } from '../sim/types';
 import type { OverlayKind, ViewOptions } from '../render/renderer';
 import type { App } from './app';
 import { chips, forPointer, h, icon, slider, toggle, type ToggleCtl } from './dom';
-import { TERRAIN_ORDER, choiceHelp, effectiveRadius, terrainColor, type ToolId } from './tools';
+import { MAX_RADIUS, MIN_RADIUS, TERRAIN_ORDER, choiceHelp, maxRadius, takeSize, terrainColor, type ToolId } from './tools';
 import { GENES } from '../sim/types';
 import { EVOLVING_GENES, GENE_WORDS } from './evolution';
 
@@ -79,16 +79,17 @@ export function buildToolPanel(app: App): ToolPanel {
   const body = h('div', { class: 'tp-body' });
   el.append(body);
 
-  const radius = slider({
+  const sizeOpts = {
     label: 'Brush size',
-    min: 6,
-    max: 320,
+    min: MIN_RADIUS,
+    max: MAX_RADIUS, // sync() lowers it for a meteor
     step: 1,
     value: app.settings.radius,
     help: `How wide the circle is, in tiles (the small squares of the map). Exactly: its radius in world units, a tile being ${app.sim.state.world.tileSize} units. Keys [ and ], or Alt and the mouse wheel.`,
-    fmt: (v) => brushText(v, app.sim.state.world.tileSize),
-    onInput: (v) => app.setRadius(v),
-  });
+    fmt: (v: number) => brushText(v, app.sim.state.world.tileSize),
+    onInput: (v: number) => app.setRadius(v),
+  };
+  const radius = slider(sizeOpts);
 
   // one line about the current choice; each tool has its own element so blocks never share a node
   const notes: Partial<Record<ToolId, HTMLElement>> = { terrain: h('p', { class: 'tp-note' }), disaster: h('p', { class: 'tp-note' }), remove: h('p', { class: 'tp-note' }) };
@@ -119,8 +120,10 @@ export function buildToolPanel(app: App): ToolPanel {
     app.settings.disaster,
     (k) => {
       app.settings.disaster = k;
+      takeSize('disaster', app.settings); // the meteor has a size of its own
       refreshChoice();
       refreshDisaster();
+      sync();
     },
     'rows two',
   );
@@ -172,11 +175,9 @@ export function buildToolPanel(app: App): ToolPanel {
   };
 
   const sync = () => {
+    sizeOpts.max = maxRadius(app.tool.id, app.settings);
+    radius.input.max = String(sizeOpts.max);
     radius.set(app.settings.radius);
-    const eff = Math.round(effectiveRadius(app.tool.id, app.settings));
-    const capped = eff < Math.round(app.settings.radius);
-    const tile = app.sim.state.world.tileSize;
-    radius.el.querySelector('.ctl-val')!.textContent = capped ? `${brushText(eff, tile)} (meteor limit)` : brushText(app.settings.radius, tile);
   };
 
   return { el, onToolChanged, sync };
