@@ -85,7 +85,7 @@ describe('what a creature is doing, told as a sentence about it', () => {
     ['Hungry and aggressive, hunting Ada of the Edenites', 'It is hungry and aggressive, hunting Ada of the Edenites.'],
     ['Frail with age (41% health), resting', 'It is frail with age and resting.'],
     ['At war, raiding the camp of the Edenites with 3 others', 'It is at war and raiding the camp of the Edenites with 3 others.'],
-    ['Carrying 4 food to the stockpile of the Edenites', 'It is carrying 4 food to the store of the Edenites.'],
+    ['Carrying 4 food to the store of the Edenites', 'It is carrying 4 food to the store of the Edenites.'],
     ['Became a parent with Ada', 'It became a parent with Ada.'],
   ])('%s', (thought, sentence) => {
     expect(told(thought)).toBe(sentence);

@@ -40,15 +40,16 @@ import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc,
 import { GENE_WORDS, describeEvolution, type EvolutionRow, type EvolutionSummary } from './evolution';
 import { lastDeaths } from '../sim/chronicle';
 import { CAUSE_WORDS } from '../sim/words';
-import { buildExportBar, downloadBlob, exportFileName, runInWords } from './export';
+import { store } from './dom';
+import { buildDownload, downloadBlob, exportFileName, runInWords } from './export';
 import { createChoice, createFigures } from './figures';
 import { createMarkList, renderMarkKey, type EventMark } from './marklist';
 import { collectMarks, shortText } from './marks';
-import { isMine } from './mytribe';
-import type { MineButton } from './mytribeview';
+import { isMine, ordinal } from './mytribe';
 import { chartsPicture, type LegendItem } from './picture';
 import { eventLine, linkNames, writeLine, type NameOpener } from './namelinks';
 import { samplesNow } from './samples';
+import { inUse, mineMark, tribesToShow, whenLeft } from './tribelist';
 
 export interface AnalyticsPanel {
   /** Refresh from the simulation (called a few times a second by the app; cheap when nothing changed). */
@@ -68,8 +69,6 @@ export interface AnalyticsPanelOptions {
   geneShown?(): number;
   /** Short confirmation (e.g. after an export download). */
   onNotify?(message: string): void;
-  /** The button that makes the tribe of a row the user's own (mytribeview.ts). */
-  mineButton?(): MineButton;
 }
 
 // ------------------------------------------------------------------ shared labels and colours
@@ -386,6 +385,8 @@ export interface TribeSummary {
   hue: number;
   /** Living members. */
   members: number;
+  /** 1 for the largest; tribes of the same size share a place, as in "9th of 11" at the top (standing in mytribe.ts). */
+  place: number;
   /** Food in the camp store. */
   stored: number;
   /** Camp position (world units). */
@@ -414,9 +415,10 @@ export function tribeSummaries(sim: Simulation): TribeSummary[] {
     relations = relations[0].toUpperCase() + relations.slice(1);
     const stored = Number.isFinite(t.stockpile) ? Math.max(0, t.stockpile) : 0;
     const { tiles, share } = landShare(sim, t);
-    out.push({ id, name: t.name, hue: t.hue, members: members.get(id) ?? 0, stored, x: t.homeX, y: t.homeY, tiles, share, relations });
+    out.push({ id, name: t.name, hue: t.hue, members: members.get(id) ?? 0, place: 1, stored, x: t.homeX, y: t.homeY, tiles, share, relations });
   }
   out.sort((a, b) => b.members - a.members || a.id - b.id);
+  out.forEach((t, i) => (t.place = i && out[i - 1].members === t.members ? out[i - 1].place : i + 1));
   return out;
 }
 
@@ -771,13 +773,22 @@ interface KeyRow {
 
 interface TribeRow {
   el: HTMLButtonElement;
+  place: HTMLElement;
   sw: HTMLElement;
   name: HTMLElement;
   count: HTMLElement;
+  mine: HTMLElement;
   rel: HTMLElement;
-  /** The row: the button that opens the tribe's page and, beside it, the one that makes this tribe the user's. */
   box: HTMLElement;
-  mine?: MineButton;
+}
+
+/** A fold opens the way this person left it. Returns whether they have chosen: what the app opens is no choice. */
+function rememberFold(d: HTMLDetailsElement, id: string): () => boolean {
+  const key = `fold:${id}`;
+  let was = store.get(key);
+  if (was !== null) d.open = was === '1';
+  d.querySelector('summary')?.addEventListener('click', () => store.set(key, (was = d.open ? '0' : '1'))); // it turns after the click
+  return () => was !== null;
 }
 
 // ------------------------------------------------------------------ evolution headline
@@ -791,7 +802,7 @@ const GENERATION_TIP =
  * chart), what the newest generation is, and a button that colours the creatures on the map by the trait that
  * changed most. The DOM is rebuilt only when the text changes.
  */
-function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, onShowGene?: (gene: number) => void, geneShown?: () => number): { update(sim: Simulation, samples: readonly StatsSample[]): void } {
+function createEvolutionView(body: HTMLElement, genBody: HTMLElement, onGene: (gene: number) => void, onShowGene?: (gene: number) => void, geneShown?: () => number): { update(sim: Simulation, samples: readonly StatsSample[]): void; changes: number } {
   // not a live region: its percentages change with every sample, and a screen reader would never be silent
   const head = h('p', 'an-evo-text');
   const yard = h('p', 'an-evo-gen');
@@ -800,9 +811,12 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
   numbers.append(h('summary', 'an-link', 'The numbers behind this'), numbersBody);
   const gen = h('p', 'an-evo-gen');
   const actions = h('div', 'an-evo-actions');
-  body.append(head, yard, numbers, gen, actions);
+  body.append(head, yard, numbers, actions);
+  genBody.append(gen); // it explains "Highest generation" there
   let key = '';
   const view = {
+    /** Clear changes told now. */
+    changes: 0,
     update(sim: Simulation, samples: readonly StatsSample[]): void {
       let e: ReturnType<typeof describeEvolution>;
       try {
@@ -811,6 +825,7 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
         return;
       }
       const top = e.changes[0];
+      view.changes = e.changes.length;
       const shown = geneShown?.() ?? -1;
       const table = e.rows.map((r) => evolutionRow(r).join('|')).join('/');
       const k = `${e.text}|${e.yardstick}|${table}|${e.generation}|${top ? top.index : -1}|${shown}`;
@@ -838,9 +853,9 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
       const hadFocus = actions.firstChild !== null && actions.firstChild === document.activeElement;
       actions.textContent = '';
       const show = top ?? null;
-      if (onShowGene && sim.population > 0) {
+      if (onShowGene && sim.population > 0 && (show || shown >= 0)) {
         // while the map is coloured by a trait, the same button takes the colours off again
-        const gi = shown >= 0 ? shown : show ? show.index : GENES.indexOf('speed');
+        const gi = shown >= 0 ? shown : show!.index;
         const name = (isColorMarker(gi) ? MARKER_NAME : GENE_WORDS[GENES[gi]].name).toLowerCase();
         const b = h('button', 'an-chip', shown >= 0 ? `Stop coloring the map by ${name}` : `Color the map by ${name}`);
         b.type = 'button';
@@ -915,6 +930,31 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     return { root, head, body };
   };
 
+  /**
+   * A part that folds to one line with its name, closed at first. `say`: a word beside the name while it is
+   * folded, and whether it has something to tell: it then opens by itself, unless this person has chosen.
+   */
+  const foldable = (title: string, id: string, cls: string): { root: HTMLDetailsElement; body: HTMLElement; say(text: string, tell: boolean): void } => {
+    const root = h('details', `an-fold ${cls}`);
+    const sum = h('summary', 'an-fold-title', title);
+    const note = h('span');
+    const beside = h('span', 'an-fold-note');
+    beside.append(h('span', 'sr-only', ', '), note); // a pause for the ear, a gap for the eye
+    const body = h('div', 'an-fold-body');
+    sum.append(beside);
+    root.append(sum, body);
+    const chosen = rememberFold(root, id);
+    return {
+      root,
+      body,
+      say(text, tell) {
+        setText(note, text);
+        // never closed under the pointer or the focus of somebody who reads it
+        if (!chosen() && root.open !== tell && (tell || !root.matches(':hover, :focus-within'))) root.open = tell;
+      },
+    };
+  };
+
   // --- now
   const nowB = block('Now', 'an-now');
   const nowText = h('div', 'an-now-text');
@@ -922,13 +962,13 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const names: NameOpener = { onTribe: (id) => opts.onTribe?.(id), onAgent: (id) => opts.onAgent?.(id) };
 
   // --- how they're changing (evolution headline; each changed trait opens its Genes chart)
-  const evoB = block("How they're changing", 'an-evo');
-  const evo = createEvolutionView(evoB.body, (g) => openGene(g), opts.onShowGene, opts.geneShown);
+  const evoB = foldable("How they're changing", 'evolution', 'an-evo');
 
   // --- key numbers
-  const keyB = block('Key numbers');
+  const keyB = foldable('Key numbers', 'key-numbers', 'an-key-fold');
   const keys = h('div', 'an-keys');
   keyB.body.append(keys);
+  const evo = createEvolutionView(evoB.body, keyB.body, (g) => openGene(g), opts.onShowGene, opts.geneShown);
   const keyRow = (label: string, title: string, color: string = COLORS.sand): KeyRow => {
     const root = h('div', 'an-key');
     root.dataset.tip = title;
@@ -980,14 +1020,11 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       const picture = await chartsPicture(c.title, `${run.title}. ${run.about}`, [c]);
       if (!picture) return false;
       downloadBlob(name, picture);
-      opts.onNotify?.(`Saved ${name}.`);
+      opts.onNotify?.(`The picture goes to your Downloads folder as ${name}.`);
       return true;
     },
   });
   figures.add(popChart, { title: () => 'Population' });
-  // data export (CSV of the history and the creatures, the open charts as a PNG): see export.ts
-  popB.body.append(buildExportBar({ getSim: () => sim, charts: () => figures.shown(), notify: (m) => opts.onNotify?.(m) }));
-
   // --- tribes
   const triB = block('Tribes', 'an-tribes-block');
   const triCount = h('span', 'an-h-n', '');
@@ -1015,25 +1052,34 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const makeTribeRow = (id: TribeId): TribeRow => {
     const el = h('button', 'an-tribe');
     el.type = 'button';
+    const place = h('span', 'an-place');
     const sw = h('i', 'an-sw');
     const name = h('span', 'an-tribe-name');
     const count = h('span', 'an-tribe-n');
-    const rel = h('span', 'an-tribe-rel');
+    const mine = mineMark();
+    const rel = h('span');
     const top = h('span', 'an-tribe-top');
-    top.append(sw, name, count);
-    el.append(top, rel);
-    const mine = opts.mineButton?.();
+    top.append(place, sw, name, count);
+    const below = h('span', 'an-tribe-rel');
+    below.append(mine, rel);
+    el.append(top, below);
     const box = h('div', 'an-tribe-row');
-    box.append(el, ...(mine ? [mine.el] : []));
+    box.append(el);
     el.addEventListener('click', () => opts.onTribe?.(id));
-    return { el, sw, name, count, rel, box, mine };
+    return { el, place, sw, name, count, mine, rel, box };
   };
+  /** The tribes in the list now, in its order. */
+  let triShown: TribeId[] = [];
+  whenLeft(triList, () => sim && updateTribes(sim));
 
   // --- more charts (folded)
   const more = h('details', 'an-more');
   const moreSum = h('summary', 'an-more-title', 'More charts');
   more.append(moreSum);
-  container.append(more);
+  rememberFold(more, 'more-charts');
+  // the order on screen: how things stand first, what explains it folded below, the files last (export.ts)
+  const files = buildDownload({ getSim: () => sim, charts: () => figures.shown(), notify: (m) => opts.onNotify?.(m) });
+  container.append(nowB.root, popB.root, triB.root, evoB.root, keyB.root, more, files);
   const bar = h('div', 'an-toolbar');
   bar.append(h('span', 'an-toolbar-label', 'Time range'), range.control());
   more.append(bar);
@@ -1046,6 +1092,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const body = h('div', 'an-sec-body');
     d.append(body);
     more.append(d);
+    rememberFold(d, `chart-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`);
     sections.push(d);
     return body;
   };
@@ -1328,24 +1375,27 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     updateTribeLegend(now);
     triLoners.hidden = !list.length || loners === 0;
     setText(triLoners, loners ? `Plus ${plural(loners, 'creature')} on ${loners === 1 ? 'its' : 'their'} own, in no tribe.` : '');
-    const shown = showAllTribes ? list : list.slice(0, TRIBES_SHOWN);
-    triMore.hidden = list.length <= TRIBES_SHOWN;
+    const living = new Map(list.map((t) => [t.id, t]));
+    const held = inUse(triList) ? triShown.filter((id) => s.getTribe(id)) : undefined;
+    triShown = tribesToShow([...living.keys()], showAllTribes ? Infinity : TRIBES_SHOWN, s.state.myTribe, held);
+    triMore.hidden = list.length <= (showAllTribes ? TRIBES_SHOWN : triShown.length);
     setText(triMore, showAllTribes ? 'Show fewer' : `Show all ${list.length} tribes`);
-    const seen = new Set<TribeId>();
-    shown.forEach((t, i) => {
-      seen.add(t.id);
-      let row = triRows.get(t.id);
-      if (!row) triRows.set(t.id, (row = makeTribeRow(t.id)));
-      paintTribeSwatch(row.sw, t.hue);
-      setText(row.name, t.name);
-      setText(row.count, `${plural(t.members, 'member')}, ${fmtInt(t.stored)} food`);
-      setText(row.rel, `${isMine(s, t.id) ? 'My tribe. ' : ''}${t.tiles ? `Holds ${shareText(t.share)} of the land` : 'Holds no land yet'}. ${t.relations}`);
-      row.mine?.update(s.getTribe(t.id));
-      row.el.dataset.tip = `${t.name}: ${plural(t.members, 'member')}, ${fmtInt(t.stored)} food stored at the camp, ${plural(t.tiles, 'tile')} of land.${opts.onTribe ? ' Click to read about them.' : ''}`;
+    triShown.forEach((id, i) => {
+      let row = triRows.get(id);
+      if (!row) triRows.set(id, (row = makeTribeRow(id)));
+      const { name, hue } = s.getTribe(id)!;
+      const t = living.get(id); // none: they died out while somebody was in the list
+      paintTribeSwatch(row.sw, hue);
+      setText(row.place, t && list.length > 1 ? String(t.place) : '');
+      setText(row.name, name);
+      setText(row.count, t ? `${plural(t.members, 'member')}, ${fmtInt(t.stored)} food` : 'died out');
+      row.mine.hidden = !isMine(s, id);
+      setText(row.rel, t ? `${t.tiles ? `Holds ${shareText(t.share)} of the land` : 'Holds no land yet'}. ${t.relations}` : 'See what became of them');
+      row.el.dataset.tip = `${name}: ${t ? `${list.length > 1 ? `${ordinal(t.place)} of ${list.length}, ` : ''}${plural(t.members, 'member')}, ${fmtInt(t.stored)} food stored at the camp, ${plural(t.tiles, 'tile')} of land` : 'died out'}.${opts.onTribe ? ' Click to read about them.' : ''}`;
       if (triList.children[i] !== row.box) triList.insertBefore(row.box, triList.children[i] ?? null);
     });
     for (const [id, row] of triRows) {
-      if (!seen.has(id)) {
+      if (!triShown.includes(id)) {
         row.box.remove();
         triRows.delete(id);
       }
@@ -1429,6 +1479,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const due = force || key !== lastKey;
     if (due) rows = samplesNow(s);
     evo.update(s, rows); // what it calls "Now" is what the charts below end with
+    const told = evo.changes;
+    evoB.say(told ? `${told} clear ${told === 1 ? 'change' : 'changes'}` : s.population ? 'no clear change yet' : 'nobody is alive', told > 0);
     if (!due) return;
     lastKey = key;
     const all = rows;

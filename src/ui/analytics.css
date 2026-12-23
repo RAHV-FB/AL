@@ -12,8 +12,8 @@
   --_border: var(--border, #302e29);
   --_border2: var(--border-2, #3e3b34);
   --_text: var(--text, #e8e3d8);
-  --_muted: var(--muted, #aba596);
-  --_faint: var(--faint, #938d7f);
+  --_muted: var(--muted, #b8b2a3);
+  --_faint: var(--faint, #a8a293);
   --_accent: var(--accent, #8fb573);
   --_ochre: var(--ochre, #d6a648);
   --_rust: var(--rust, #cf5b45);
@@ -374,7 +374,18 @@ button.an-ml-r:hover,
 .an-link[hidden] {
   display: none;
 }
-/* data export row under the population chart (export.ts) */
+/* the files behind "Download", at the end of the Overview (export.ts) */
+.an-download {
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--_border);
+}
+.an-download-btn {
+  width: 100%;
+  justify-content: center;
+}
+.an-export[hidden] {
+  display: none;
+}
 .an-export {
   display: flex;
   flex-wrap: wrap;
@@ -394,6 +405,7 @@ button.an-ml-r:hover,
 .an-tribe:focus-visible,
 .an-sec-title:focus-visible,
 .an-more-title:focus-visible,
+.an-fold-title:focus-visible,
 .insp-btn:focus-visible,
 .insp-person:focus-visible,
 .insp-sec-title:focus-visible {
@@ -404,6 +416,8 @@ button.an-ml-r:hover,
 /* disclosure marker drawn as a small chevron (no glyphs) */
 .an-sec-title,
 .an-more-title,
+.an-fold-title,
+.an-root > .lab > .fold-head,
 .insp-sec-title {
   list-style: none;
   cursor: pointer;
@@ -414,11 +428,14 @@ button.an-ml-r:hover,
 }
 .an-sec-title::-webkit-details-marker,
 .an-more-title::-webkit-details-marker,
+.an-fold-title::-webkit-details-marker,
 .insp-sec-title::-webkit-details-marker {
   display: none;
 }
 .an-sec-title::before,
 .an-more-title::before,
+.an-fold-title::before,
+.an-root > .lab > .fold-head::before,
 .insp-sec-title::before {
   content: '';
   flex: none;
@@ -432,6 +449,8 @@ button.an-ml-r:hover,
 }
 details[open] > .an-sec-title::before,
 details[open] > .an-more-title::before,
+details[open] > .an-fold-title::before,
+.an-root > .lab[open] > .fold-head::before,
 details[open] > .insp-sec-title::before {
   transform: rotate(45deg) translate(-1px, -1px);
 }
@@ -450,7 +469,7 @@ details[open] > .insp-sec-title::before {
   padding-top: 4px;
 }
 /* also the first that is not hidden (a goal's line and a comparison stand before it) */
-.an-root > .an-block:nth-child(1 of :not([hidden])) {
+.an-root > .an-block:nth-child(1 of :not([hidden], [style*='display: none'])) {
   border-top: 0;
   padding-top: 4px;
 }
@@ -555,9 +574,28 @@ details[open] > .insp-sec-title::before {
   min-width: 0;
 }
 .an-tribe-rel {
-  padding-left: 18px;
+  padding-left: calc(1.125rem + 24px);
   color: var(--_muted);
   font-size: 0.75rem;
+}
+/* the place in the order of size; two digits fit */
+.an-place {
+  flex: none;
+  width: 1.125rem;
+  margin-right: -2px;
+  text-align: right;
+  color: var(--_muted);
+  font-variant-numeric: tabular-nums;
+}
+.an-mine {
+  color: var(--_ochre);
+  font-weight: 600;
+}
+.an-mine .ic {
+  display: inline-block;
+  margin-right: 3px;
+  vertical-align: -1px;
+  fill: currentColor;
 }
 .an-sw {
   flex: none;
@@ -578,15 +616,41 @@ details[open] > .insp-sec-title::before {
   white-space: nowrap;
 }
 
-/* more charts */
-.an-more {
+/* the parts that fold to one line: how they're changing, other worlds (lab.ts), key numbers, more charts */
+.an-more,
+.an-fold,
+.an-root > .lab {
+  margin: 0;
   border-top: 1px solid var(--_border);
-  padding: 4px 0 8px;
+  padding: 4px 0;
 }
-.an-more-title {
+.an-more-title,
+.an-fold-title,
+.an-root > .lab > .fold-head {
   padding: 8px 0;
   font-weight: 600;
   font-size: 0.8125rem;
+}
+.an-fold-body {
+  padding: 2px 0 8px;
+}
+.an-key-fold .an-evo-gen {
+  margin-top: 8px;
+}
+.an-root > .lab > .fold-head {
+  flex-direction: row;
+  justify-content: flex-start;
+}
+.an-root > .lab .fold-chev {
+  display: none;
+}
+/* a word beside the name, while it is folded */
+.an-fold-note {
+  color: var(--_muted);
+  font-weight: 400;
+}
+.an-fold[open] > .an-fold-title > .an-fold-note {
+  display: none;
 }
 .an-toolbar {
   display: flex;

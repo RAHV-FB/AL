@@ -5,8 +5,10 @@
 // with everything the user did at the same ticks (Route, Trip), and it is the same world again to the last bit.
 // No DOM in here, so it is tested in Node.
 import { PARAM_SPECS } from '../sim/config';
-import { TERRAIN_INFO } from '../sim/constants';
+import { careAt, careDone, landDone } from '../sim/deeds';
 import { DISASTER_INFO } from '../sim/disasters';
+import { kindnesses } from '../sim/interventions';
+import { cap } from '../sim/logtext';
 import { simFromClone } from '../sim/persistence';
 import type { Simulation } from '../sim/simulation';
 import type { Intervention, InterventionRecord, SimState } from '../sim/types';
@@ -68,8 +70,11 @@ export function copyState(sim: Simulation): SimState {
   return copy;
 }
 
-/** What an intervention does, in a few plain words, for "Undo: …" and the go-back list. */
-export function actionLabel(iv: Intervention, sim: Simulation): string {
+/**
+ * What an intervention does, in a few plain words, for "Undo: …" and the go-back list. `tick`: when it was done;
+ * without one it is about to be done now.
+ */
+export function actionLabel(iv: Intervention, sim: Simulation, tick?: number): string {
   switch (iv.kind) {
     case 'spawn':
       return iv.count === 1 ? 'Added a creature' : 'Added creatures';
@@ -77,18 +82,20 @@ export function actionLabel(iv: Intervention, sim: Simulation): string {
       return 'Removed creatures';
     case 'killAgent':
       return `Killed ${sim.getAgent(iv.id)?.name ?? 'a creature'}`;
-    case 'boostAgent':
-      return `Fed and healed ${sim.getAgent(iv.id)?.name ?? 'a creature'}`;
+    case 'boostAgent': {
+      const a = sim.getAgent(iv.id);
+      const name = a?.name ?? sim.lineageById.get(iv.id)?.name;
+      if (!name) return 'Fed and healed a creature'; // as the tool is called
+      return cap(careDone(tick !== undefined ? careAt(sim.state, iv.id, tick) : a ? [...kindnesses(a), a.infection > 0 ? 'cured' : ''].join(' ') : '', name));
+    }
     case 'addFood':
       return 'Added food';
     case 'removeFood':
       return 'Removed food';
     case 'fertilize':
       return iv.amount < 0 ? 'Drained the soil' : 'Enriched the soil';
-    case 'paintTerrain': {
-      const t = TERRAIN_INFO[iv.terrain];
-      return t ? `Painted ${t.name.toLowerCase()}` : 'Painted the land';
-    }
+    case 'paintTerrain':
+      return cap(landDone(iv.terrain));
     case 'disaster':
       return DISASTER_INFO[iv.disaster]?.label ?? 'Disaster';
     case 'setConfig': {
@@ -99,8 +106,21 @@ export function actionLabel(iv: Intervention, sim: Simulation): string {
   }
 }
 
-/** Such a label inside a sentence: "Undone: killed Bein". Only its first letter changes, never a name. */
+/** Such a label inside a sentence: "Undone: added food". Only its first letter changes, never a name. */
 export const inSentence = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
+
+/**
+ * What Undo brought back, counted on the world it leads to: "all 14 are alive again", "Bein is alive again". Where
+ * the action (`label`) had cost no lives, what was taken back: "added food".
+ */
+export function undoneWords(left: Simulation, back: Simulation, label: string): string {
+  const dead = back.state.agents.filter((a) => {
+    const r = a.alive && left.lineageById.get(a.id);
+    return r && r.deathTick === back.tick && (r.deathCause === 'disaster' || r.deathCause === 'smitten' || r.deathCause === 'removed');
+  });
+  if (!dead.length) return inSentence(label);
+  return dead.length === 1 ? `${dead[0].name} is alive again` : `all ${dead.length.toLocaleString('en-US')} are alive again`;
+}
 
 /**
  * Interventions with the same key belong to one action and share one restore point: every stamp of a brush
