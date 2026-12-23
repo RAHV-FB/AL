@@ -15,9 +15,8 @@
 }
 
 /* who needs help: a sentence whose numbers lead to the one worst off (needs.ts) */
-.needs-line {
-  margin: 0;
-  line-height: 1.55;
+.needs {
+  margin: 4px 0 0;
 }
 .needs-go {
   font: inherit;

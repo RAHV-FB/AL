@@ -1,5 +1,5 @@
-// OWNER: people. "Who needs help" in the Overview: how many are starving, ill or badly hurt, each a way to the one
-// worst off. The counting has no DOM in it, so it is tested in Node.
+// OWNER: people. "Who needs help", the last line of "Now" in the Overview: how many are starving, ill or badly hurt,
+// each a way to the one worst off. The counting has no DOM in it, so it is tested in Node.
 import './people.css';
 import { weakness } from '../sim/brain';
 import type { Simulation } from '../sim/simulation';
@@ -35,8 +35,7 @@ export interface NeedsCard {
 
 /** `go`: open this creature and show it on the map. */
 export function createNeedsCard(go: (id: AgentId) => void): NeedsCard {
-  const line = h('p', { class: 'needs-line' });
-  const el = h('section', { class: 'an-block needs', 'aria-label': 'Who needs help' }, h('h3', { class: 'an-h' }, 'Who needs help'), line);
+  const el = h('p', { class: 'needs' });
   const target = new Map<Need, AgentId>();
   let shown = '';
   let last = 0;
@@ -51,16 +50,17 @@ export function createNeedsCard(go: (id: AgentId) => void): NeedsCard {
       last = now;
       const found = NEEDS.map((need) => ({ need, who: inNeed(sim, need) })).filter((x) => x.who.length);
       const pattern = found.map((x) => x.need).join();
-      if (pattern !== shown || !line.firstChild) {
+      if (pattern !== shown || !el.firstChild) {
         // the buttons stay the same elements while their numbers change, so the keyboard keeps its place
         shown = pattern;
-        line.replaceChildren();
-        if (!found.length) line.append('Nobody is starving, ill or badly hurt.');
+        const held = el.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.need : undefined;
+        el.replaceChildren(found.length ? 'Who needs help: ' : 'Nobody is starving, ill or badly hurt.');
         found.forEach(({ need }, i) => {
-          if (i) line.append(i === found.length - 1 ? ' and ' : ', ');
-          line.append(h('button', { type: 'button', class: 'needs-go', 'data-need': need, onclick: () => { const id = target.get(need); if (id !== undefined) go(id); } }));
+          if (i) el.append(i === found.length - 1 ? ' and ' : ', ');
+          el.append(h('button', { type: 'button', class: 'needs-go', 'data-need': need, onclick: () => { const id = target.get(need); if (id !== undefined) go(id); } }));
         });
-        if (found.length) line.append('.');
+        if (found.length) el.append('.');
+        if (held) (el.querySelector<HTMLElement>(`[data-need="${held}"]`) ?? el.querySelector<HTMLElement>('.needs-go'))?.focus();
       }
       found.forEach(({ need, who }, i) => {
         // whoever is open already is being cared for: the next one in need is the way on
@@ -68,7 +68,7 @@ export function createNeedsCard(go: (id: AgentId) => void): NeedsCard {
         target.set(need, next.id);
         const n = who.length;
         const text = `${fmtInt(n)} ${i ? '' : n === 1 ? 'creature ' : 'creatures '}${n === 1 ? 'is' : 'are'} ${need}`;
-        const b = line.querySelectorAll<HTMLButtonElement>('.needs-go')[i];
+        const b = el.querySelectorAll<HTMLButtonElement>('.needs-go')[i];
         if (b.textContent !== text) b.textContent = text;
         b.dataset.tip = `Go to ${next.name}, who is worst off (health ${Math.round(healthOf(next) * 100)}%, hunger ${Math.round(hungerOf(next) * 100)}%)`;
       });

@@ -2608,7 +2608,7 @@ try {
       await frames(2);
       const killed = await page.locator('.toast .toast-msg').textContent();
       const alive = await ev((id) => Boolean(window.app.sim.getAgent(id)), id);
-      assert(healed === `Healed ${name}.` && killed === `Killed ${name}.` && !alive, `"${healed}", then "${killed}", alive ${alive}`);
+      assert(new RegExp(`^${name} (is (healed|fed|rested)|was well, full and rested already)`).test(healed) && killed === `Killed ${name}.` && !alive, `"${healed}", then "${killed}", alive ${alive}`);
       await page.keyboard.press('Escape');
       return `${healed} ${killed}`;
     });
