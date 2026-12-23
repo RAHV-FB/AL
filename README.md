@@ -106,7 +106,7 @@ How far back you can go depends on the device: up to 12 actions and 10 days on a
 
 The top bar shows the Experiments button with the experiment name, play/pause, single step, the speed control (¼× to 64×, and Max), Undo and Go back in time, then the calendar and the population. Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
 
-Creatures move in steps, one per tick, and the map draws them gliding from each step to the next, at every speed except Max. Clicks, the rings and the follow view go by the place where a creature is drawn.
+Creatures move in steps, one per tick, and the map draws them gliding from each step to the next, at every speed except Max. Clicks, the rings and the follow view go by the place where a creature is drawn. While the world is paused and nothing on the map changes, the map is not drawn again, which saves battery.
 
 Night darkens the map. Above 8×, where nights would pass as flashes, and when the device is set to reduce motion, the map keeps an even daylight; the sun or moon next to the calendar still shows the time of day.
 

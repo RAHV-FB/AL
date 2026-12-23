@@ -102,3 +102,87 @@ describe('steady light', () => {
     expect(night(canvas)).toBe(0);
   });
 });
+
+describe('a world that stands still', () => {
+  /** A paused world whose picture is complete. */
+  const still = (view: Partial<ViewOptions> = {}) => {
+    const s = setup(60, view);
+    s.frames(200);
+    /** Frames drawn during the next `n`. */
+    const drawn = (n: number): number => {
+      const d = s.renderer.stats.drawn;
+      s.frames(n);
+      return s.renderer.stats.drawn - d;
+    };
+    return { ...s, drawn };
+  };
+
+  it('is drawn once a second only', () => {
+    for (const overlay of ['none', 'food', 'territory', 'density', 'gene'] as const) {
+      const { canvas, drawn } = still({ overlay });
+      const ops = canvas.context.ops;
+      const n = drawn(600);
+      expect(n, overlay).toBeGreaterThanOrEqual(9);
+      expect(n, overlay).toBeLessThanOrEqual(11);
+      expect(canvas.context.ops).toBeGreaterThan(ops);
+      expect(drawn(20), overlay).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('is drawn at the next frame after anything a frame shows has changed', () => {
+    const { canvas, renderer, sim, view, drawn } = still();
+    const id = sim.state.agents[5].id;
+    const changes: Record<string, () => void> = {
+      hover: () => (view.hoverId = id),
+      selection: () => (view.selectedId = id),
+      'a layer': () => (view.overlay = 'food'),
+      'an option': () => (view.showVision = true),
+      'the brush appears': () => (view.brush = { x: 500, y: 500, radius: 40, color: '#fff' }),
+      'the brush moves': () => (view.brush!.x = 510),
+      'room taken by panels': () => (view.insets = { top: 0, right: 300, bottom: 0, left: 0 }),
+      'more room taken': () => (view.insets!.right = 320),
+      'the camera moves': () => renderer.camera.panBy(3, 0),
+      'the canvas changes size': () => (canvas.width = 790),
+      'a tick': () => sim.step(),
+      'an edit without a tick': () => renderer.invalidate(),
+    };
+    for (const [what, change] of Object.entries(changes)) {
+      drawn(200);
+      change();
+      expect(drawn(1), what).toBe(1);
+    }
+    // a zoom glides on for a while
+    drawn(200);
+    renderer.camera.setZoom(renderer.camera.zoom * 2);
+    expect(drawn(12)).toBe(12);
+  });
+
+  it('is drawn while a disaster mark fades in or out, and while creatures finish their step', () => {
+    const { renderer, sim, drawn, view, frames } = still();
+    renderer.motion.capture(sim);
+    sim.step();
+    for (let i = 0; i <= 10; i++) {
+      renderer.motion.pose(sim, i / 10);
+      expect(drawn(1)).toBe(1);
+    }
+    drawn(200);
+    sim.enqueue({ kind: 'disaster', disaster: 'meteor', x: 700, y: 500, radius: 60, intensity: 1, duration: 1 });
+    sim.applyPending();
+    renderer.invalidate();
+    expect(drawn(300)).toBe(300); // the crater glows and cools for about 7 s
+    drawn(300);
+    expect(drawn(120)).toBeLessThanOrEqual(3);
+    // steady light comes in gradually
+    view.steadyLight = true;
+    expect(drawn(30)).toBe(30);
+    frames(200);
+  });
+
+  it('is drawn at once when the page comes back after a while', () => {
+    const { renderer, sim, view, drawn } = still();
+    drawn(1);
+    const d = renderer.stats.drawn;
+    renderer.render(sim, view, 1e7);
+    expect(renderer.stats.drawn).toBe(d + 1);
+  });
+});

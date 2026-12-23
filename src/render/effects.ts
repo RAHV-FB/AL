@@ -194,6 +194,12 @@ export class DisasterFx {
     }
   }
 
+  /** True while a mark or label changes with time alone: fading in or out, or a fresh impact. */
+  moving(time: number): boolean {
+    for (const t of this.tracked.values()) if (t.endedAt >= 0 || time - t.firstSeen <= FADE_IN || this.impactLeft(t, time)) return true;
+    return false;
+  }
+
   /** Disasters currently tracked (drawn or fading), for tests and debugging. */
   get trackedCount(): number {
     return this.tracked.size;

@@ -61,6 +61,8 @@ export interface ViewOptions {
 }
 
 export interface RenderStats {
+  /** Frames drawn so far; those that would have looked the same as the one before are skipped. */
+  drawn: number;
   /** Smoothed frames per second (from the `time` passed to render). */
   fps: number;
   /** Smoothed CPU time spent inside render() in ms. */
@@ -76,6 +78,10 @@ export interface RenderStats {
 const TAU = Math.PI * 2;
 const TRAIL_N = 240;
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+/** Frames drawn after the last change: the ground, the data layers and the minimap catch up within 60 frames. */
+const SETTLE_FRAMES = 64;
+/** A world that stands still is drawn this often (ms) all the same, in case a change went unnoticed. */
+const STILL_MS = 1000;
 /** Time (ms) in which the map's light goes over to the even daylight of ViewOptions.steadyLight, or back. */
 const LIGHT_MS = 500;
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -103,7 +109,7 @@ export class Renderer {
   readonly canvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
   readonly camera = new Camera();
-  readonly stats: RenderStats = { fps: 0, drawMs: 0, agentsDrawn: 0, connections: 0, labels: 0 };
+  readonly stats: RenderStats = { drawn: 0, fps: 0, drawMs: 0, agentsDrawn: 0, connections: 0, labels: 0 };
   /** Effective device pixel ratio (capped at 2). */
   dpr = 1;
   /** Where creatures are drawn between two ticks: the app captures and poses it, everything here reads it. */
@@ -117,6 +123,11 @@ export class Renderer {
   private frame = 0;
   private lastTime = -1;
   private lastSim: Simulation | null = null;
+  // what the last frame showed, to skip the ones that would look the same (see due)
+  private shown: unknown[] = [];
+  private settle = 0;
+  private drawnAt = -Infinity;
+  private outdated = true;
   /** How even the light is: 0 follows day and night, 1 is steady daylight (-1: nothing drawn yet). */
   private steady = -1;
   /** Opacity of the night over the map in the last frame. */
@@ -229,12 +240,35 @@ export class Renderer {
    * minimap look for changes once per tick, so without this they would show the old world until the next one.
    */
   invalidate(): void {
+    this.outdated = true;
     this.terrain.vegTick = -1;
     this.overlays.invalidate();
     this.minimap.invalidate();
   }
 
-  /** Draw one frame. `time` is a monotonically increasing ms clock for animation only. */
+  /**
+   * Whether the next frame would look different from the last one. It compares the tick, the moment between
+   * ticks, the camera, the canvas size and every value of `view`, and goes on while something moves with time
+   * alone. A new kind of animation has to be named here; whoever changes the world without a tick calls
+   * invalidate().
+   */
+  private due(sim: Simulation, view: ViewOptions, time: number, moving: boolean): boolean {
+    const cam = this.camera;
+    const now: unknown[] = [sim, sim.state.tick, this.motion.moment, cam.x, cam.y, cam.zoom, cam.viewW, cam.viewH, this.canvas.width, this.canvas.height];
+    for (const v of Object.values(view)) {
+      if (v !== null && typeof v === 'object') now.push(...Object.values(v));
+      else now.push(v);
+    }
+    const was = this.shown;
+    this.shown = now;
+    const same = now.length === was.length && now.every((v, i) => Object.is(v, was[i]));
+    if (!same || moving || this.outdated || this.terrain.busy || this.fx.moving(time)) this.settle = SETTLE_FRAMES;
+    else if (this.settle > 0) this.settle--;
+    this.outdated = false;
+    return this.settle > 0 || !(time >= this.drawnAt && time - this.drawnAt < STILL_MS);
+  }
+
+  /** Draw one frame, unless it would look like the last one. `time` is a monotonically increasing ms clock for animation only. */
   render(sim: Simulation, view: ViewOptions, time: number): void {
     const t0 = performance.now();
     const ctx = this.ctx;
@@ -252,14 +286,19 @@ export class Renderer {
       const inst = 1000 / dt;
       this.stats.fps = this.stats.fps > 0 ? this.stats.fps * 0.93 + inst * 0.07 : inst;
     }
-    this.frame++;
     if (cam.viewW <= 1 || this.canvas.width <= 1) this.resize();
 
+    const zooming = cam.animating;
     cam.setWorld(sim.worldW, sim.worldH);
     cam.update(dt);
     const even = view.steadyLight ? 1 : 0;
+    const lighting = this.steady !== even;
     if (this.steady < 0) this.steady = even;
-    else if (this.steady !== even) this.steady = even ? Math.min(1, this.steady + dt / LIGHT_MS) : Math.max(0, this.steady - dt / LIGHT_MS);
+    else if (lighting) this.steady = even ? Math.min(1, this.steady + dt / LIGHT_MS) : Math.max(0, this.steady - dt / LIGHT_MS);
+    if (!this.due(sim, view, time, zooming || lighting)) return;
+    this.drawnAt = time;
+    this.stats.drawn++;
+    this.frame++;
     const dpr = this.canvas.width / Math.max(1, cam.viewW);
     const z = cam.zoom;
     const vw = cam.viewW;
