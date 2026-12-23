@@ -217,6 +217,7 @@ describe('combat', () => {
     const sim = makeSim();
     const att = spawn(sim, 100, 100);
     const def = spawn(sim, 104, 100);
+    att.food = 10; // hungry: a full stomach would leave the body
     def.carried = 12;
     def.health = 0.5;
     sim.spatial.rebuild(sim.state.agents);
