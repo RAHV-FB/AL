@@ -3,6 +3,7 @@
 // and nothing here changes the world or draws from its random numbers. No DOM in here, so it is tested in Node.
 import { DISASTER_TUNING } from '../sim/disasters';
 import { isAdult } from '../sim/lifecycle';
+import { ageDays } from '../sim/logtext';
 import { sameRegion } from '../sim/pathfinding';
 import { theTribe } from '../sim/social';
 import type { Simulation } from '../sim/simulation';
@@ -24,8 +25,7 @@ const aliveTribe = (sim: Simulation, id: number): Tribe | undefined => {
 // ================================================================ one creature in words
 /** Its age as the Creature tab gives it: "5.6 days old". */
 export function ageText(sim: Simulation, a: Agent): string {
-  const days = a.age / Math.max(1, sim.config.dayLength);
-  return days < 1 ? 'less than a day old' : `${days.toFixed(1)} days old`;
+  return `${ageDays(a.age, sim.config.dayLength)} old`;
 }
 
 /** Thoughts that do not simply continue "It is …". */
