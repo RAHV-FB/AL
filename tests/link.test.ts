@@ -6,7 +6,7 @@ import { Simulation } from '../src/sim/simulation';
 import type { Intervention, InterventionRecord, SimConfig } from '../src/sim/types';
 import { MAX_LINK, PUBLIC_URL, changesMade, changesOf, LinkError, linkRules, NO_WISHES, onGrid, otherRules, packLog, plainLink, readRecipe, readWishes, runLink, stopDayOf, unpackLog } from '../src/ui/link';
 import type { History } from '../src/ui/history';
-import { collectMarks } from '../src/ui/marks';
+import { collectMarks, markWord } from '../src/ui/marks';
 import { markSent, ownDeeds, sentOf, whoDid } from '../src/ui/sender';
 import { creatureStory } from '../src/ui/story';
 import { wholeRun } from '../src/ui/timeline';
@@ -424,6 +424,8 @@ describe('a link shows what was done', () => {
     const log = (s: Simulation): string[] => s.state.events.map((e) => whoDid(s, e, e.message)).filter((t) => / dropped a meteor /.test(t));
     const said = log(sim);
     expect(said).toEqual([expect.stringMatching(/^The sender dropped a meteor in the center/), expect.stringMatching(/^You dropped a meteor in the north-west/)]);
+    const { marks } = collectMarks(sim); // (and the key of the marks)
+    expect([marks.slice(0, 1), marks.slice(1), marks].map((m) => markWord('you', m))).toEqual(["the sender's action", 'your action', "your action or the sender's"]);
 
     const text = serializeSim(sim, { savedAt: '', sent: sentOf(sim) });
     const { sent: kept, ...rest } = JSON.parse(text) as { sent: unknown };

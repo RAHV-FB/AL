@@ -1492,7 +1492,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const { marks, logFrom } = collectMarks(s);
     const onAxis: EventMark[] = marks.map((m) => {
       const text = plainText(m.text);
-      return { pos: dayPosOfTick(s, m.tick), kind: m.kind, major: m.major, text: shortText(text), event: { ...m, text } };
+      return { pos: dayPosOfTick(s, m.tick), kind: m.kind, major: m.major, sender: m.sender, text: shortText(text), event: { ...m, text } };
     });
     for (const [c] of axes) c.setMarks(onAxis);
 
