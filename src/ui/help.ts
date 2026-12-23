@@ -1,9 +1,14 @@
 // OWNER: UI shell (plain-language help). The content of the Help dialog ("What am I looking at?", the map
 // key, "Things to try", a few words explained, gestures) and the small Map key panel on the map. Content only: the
 // dialog itself (opening, closing, focus) lives in app.ts.
-import { INFECTED_COLOR } from '../render/agents';
+import { SICK_COLOR } from '../render/agents';
 import { PAL, TIE } from '../render/colors';
+import { isColorMarker } from '../render/geneLayer';
 import { LIFE_COLORS } from '../render/marks';
+import { layerScale } from '../render/overlays';
+import type { OverlayKind } from '../render/renderer';
+import { GENES } from '../sim/types';
+import { GENE_WORDS } from '../sim/words';
 import { usingPointer } from './a11y';
 import { COMPACT_QUERY, forPointer, h, icon, isCoarsePointer, mediaMatches, store } from './dom';
 import './help.css';
@@ -22,12 +27,14 @@ const ground = (color: string, extra = ''): string => svg(`<rect x="3" y="3" wid
 /** One entry of the map key: its picture, what it means, and a little more for Help. */
 type KeyEntry = [picture: string, means: string, more?: string];
 
+const BY_TRIBE = 'Creature, colored by tribe';
+
 /** What is on the map at any zoom; entries in one array share a line of the panel. */
 const KEY_ALWAYS: KeyEntry[][] = [
-  [[dot(4.4), 'Creature, colored by tribe', 'Small dots are young ones.']],
+  [[dot(4.4), BY_TRIBE, 'Small dots are young ones.']],
   [[dot(2.6, `<circle cx="14" cy="8" r="6.4" stroke="${PAL.ochre}" stroke-width="2.2"/>`), 'Selected creature', 'All about it is in the Creature tab.']],
   [[svg(`<circle cx="14" cy="8" r="6.8" stroke="${PAL.text}" stroke-opacity="0.8" stroke-dasharray="3 2.5"/>`), 'How far it can see']],
-  [[dot(3.4, `<circle class="mk-sick" cx="14" cy="8" r="6.2" stroke="${INFECTED_COLOR}" stroke-width="1.6"/>`), 'Sick creature', 'It can infect others until it recovers or dies. Up close its ring is dashed.']],
+  [[dot(6.8, `<path d="M14 3.4V12.6M9.4 8H18.6" stroke="${DOT_LINE}" stroke-width="5"/><path d="M14 4.2V11.8M10.2 8H17.8" stroke="${SICK_COLOR}" stroke-width="3"/>`), 'Sick creature', 'It can infect others until it recovers or dies.']],
   [
     [dot(1.9, `<circle cx="9" cy="8" r="4.6" stroke="${LIFE_COLORS.birth}" stroke-width="1.6"/>`, 9), 'Born'],
     [svg(`<circle cx="9" cy="8" r="2.8" fill="${LIFE_COLORS.death}"/><circle cx="9" cy="8" r="5" stroke="${LIFE_COLORS.death}" stroke-width="1.2"/>`, 18), 'Died'],
@@ -179,6 +186,8 @@ export interface MapKey {
   settle(hides: (panel: DOMRect) => boolean): void;
   /** Whether the map is close enough for the marks on creatures: the key explains what is on the map now. */
   closeUp(v: boolean): void;
+  /** The layer that is on (and the gene it shows): the key says what the colors mean now. */
+  follow(layer: OverlayKind, gene: number): void;
 }
 
 /** Small "Map key" button for the top right of the map, and its panel. The user's choice (open or closed) is remembered. */
@@ -198,11 +207,18 @@ export function buildMapKey(onHelp: () => void): MapKey {
     show(v);
     if (!mediaMatches(COMPACT_QUERY)) store.set('mapkey', v ? '1' : '0');
   };
+  const always = keyList(KEY_ALWAYS, false);
+  const lineOf = (means: string) => always.children[KEY_ALWAYS.findIndex((l) => l[0][1] === means)] as HTMLElement;
+  const who = lineOf(BY_TRIBE).querySelector('.mk-label')!;
+  const food = lineOf('Plenty of food');
+  const scale = h('li', { class: 'mk-row', hidden: true });
+  food.after(scale);
+  let followed = '';
   const panel = h(
     'div',
     { class: 'map-key', role: 'region', 'aria-label': 'Map key' },
     h('div', { class: 'mk-head' }, h('span', null, 'Map key'), h('button', { type: 'button', class: 'btn icon ghost mk-x', 'aria-label': 'Close the map key', onclick: () => set(false) }, icon('x', 14))),
-    keyList(KEY_ALWAYS, false),
+    always,
     h('p', { class: 'mk-far' }, 'Zoom in to see who is eating, resting, fleeing, courting, hurt or carrying food.'),
     h('div', { class: 'mk-near' }, h('p', { class: 'mk-title' }, 'Close up'), keyList(KEY_CLOSE, false)),
     h('button', { type: 'button', class: 'link mk-more', onclick: onHelp }, 'More in Help'),
@@ -229,5 +245,16 @@ export function buildMapKey(onHelp: () => void): MapKey {
       if (chosen === null && open && hides(panel.getBoundingClientRect())) show(false);
     },
     closeUp: (v) => void panel.classList.toggle('near', v),
+    follow(layer, gene) {
+      if (followed === `${layer} ${gene}`) return;
+      followed = `${layer} ${gene}`;
+      who.textContent = layer !== 'gene' ? BY_TRIBE : isColorMarker(gene) ? 'Creature, in its inherited color' : `Creature, colored by ${GENE_WORDS[GENES[gene]].name.toLowerCase()}`;
+      const s = layerScale(layer);
+      food.hidden = layer !== 'none';
+      scale.hidden = !s && layer !== 'territory';
+      const w = s ? 24 / s.colors.length : 24;
+      const colors = s ? s.colors.map((c, i) => `<rect x="${2 + i * w}" y="3" width="${w}" height="10" fill="${c}"/>`).join('') : `<rect x="2" y="3" width="24" height="10" fill="${DOT}" fill-opacity="0.55"/>`;
+      scale.replaceChildren(h('span', { class: 'mk-item' }, h('span', { class: 'mk-sw', html: svg(colors) }), h('span', { class: 'mk-label' }, s ? `${s.title}: ${s.lo} to ${s.hi}` : 'Land of a tribe')));
+    },
   };
 }

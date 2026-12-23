@@ -42,8 +42,9 @@ describe('collectMarks', () => {
       for (const d of sim.state.disasters) if (!seen.has(d.id)) (seen.add(d.id), starts.push({ tick: d.startTick, x: d.x, y: d.y }));
     }
     expect(sim.state.events.filter((e) => /is over/.test(e.message)).length).toBeGreaterThanOrEqual(4); // they did end
-    const marks = collectMarks(sim).marks.filter((m) => m.kind === 'disaster');
+    const marks = collectMarks(sim).marks.filter((m) => m.kind === 'disaster' || m.kind === 'plenty');
     expect(marks.map((m) => ({ tick: m.tick, x: m.x, y: m.y }))).toEqual(starts);
+    expect(marks.map((m) => m.kind)).toEqual(['disaster', 'disaster', 'disaster', 'plenty']); // a feast is no disaster
   });
 
   it('marks every split and every extinction of a run, and the wars', () => {

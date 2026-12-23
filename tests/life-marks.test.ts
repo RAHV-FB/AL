@@ -156,7 +156,7 @@ describe('creatures up close', () => {
     const p = new AgentPainter(new Motion());
     p.collect(sim, zoom, -1000, -1000, 1000, 1000, 0, 'tribe');
     const g = canvas();
-    p.draw(g.ctx, sim, zoom, false);
+    p.draw(g.ctx, sim, zoom);
     return g;
   };
 
@@ -171,6 +171,26 @@ describe('creatures up close', () => {
     expect(draw(creature(1, 0, 0, { action: 'rest' }), EYE_ZOOM).curves()).toBe(4);
     expect(draw(creature(1, 0, 0), DETAIL_ZOOM).done.filter((c) => c.r < r * 0.4).length).toBe(0);
     expect(ACTIONS).toContain('rest');
+  });
+
+  it('has a cross when it is sick, large enough to see at every zoom, and no ring', () => {
+    const marks = (infection: number, zoom: number) => {
+      const sim = world([creature(1, 0, 0, { infection })]);
+      const p = new AgentPainter(new Motion());
+      p.collect(sim, zoom, -1000, -1000, 1000, 1000, 0, 'tribe');
+      const g = canvas();
+      const bars: number[] = [];
+      (g.ctx as unknown as { rect: unknown }).rect = (_x: number, _y: number, w: number, h: number) => void bars.push(Math.max(w, h) * zoom);
+      p.draw(g.ctx, sim, zoom);
+      return { bars, rings: g.done.filter((c) => !c.fill).length };
+    };
+    for (const zoom of [0.24, 1, DETAIL_ZOOM, 8]) {
+      expect(marks(0, zoom).bars).toEqual([]);
+      const { bars, rings } = marks(0.5, zoom);
+      expect(bars.length).toBe(4); // two bars, each with its dark rim
+      expect(Math.min(...bars)).toBeGreaterThanOrEqual(9);
+      expect(rings).toBe(marks(0, zoom).rings);
+    }
   });
 
   it('carries food outside its body, more of it as a bigger bundle', () => {

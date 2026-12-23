@@ -43,7 +43,7 @@ interface Cover {
 /** The note of a whole-map disaster, placed before the names so that they keep clear of it. */
 interface Note {
   text: string;
-  color: string;
+  kind: DisasterKind;
   alpha: number;
   x: number;
   y: number;
@@ -65,6 +65,10 @@ const CASUALTY_MS = 4500;
 const CASUALTY_FADE = 1200;
 const TAU = Math.PI * 2;
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+/** The dark box in which every note about a disaster stands: its height, what it needs beside the words, its letters. */
+const NOTE_H = 26;
+const NOTE_PAD = 36;
+const NOTE_FONT = `600 13px ${FONT}`;
 
 function h(id: number, i: number, k: number): number {
   let x = Math.imul(id + 1, 0x9e3779b1) ^ Math.imul(i + 1, 0x85ebca6b) ^ Math.imul(k + 1, 0xc2b2ae35);
@@ -638,10 +642,7 @@ export class DisasterFx {
     top = 0,
     reserve?: (x0: number, y0: number, x1: number, y1: number) => boolean | void,
   ): void {
-    if (!this.tracked.size || zoom < 0.3) return;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.lineJoin = 'round';
+    if (!this.tracked.size) return;
     const calm = reducedMotion();
     // casualty counts first, so the names make room for them
     for (const t of this.tracked.values()) {
@@ -651,41 +652,42 @@ export class DisasterFx {
       const age = time - t.firstSeen;
       const A = age < CASUALTY_MS ? 1 : 1 - (age - CASUALTY_MS) / CASUALTY_FADE;
       if (A <= 0.02) continue;
-      const sx = toSX(d.x);
-      // over the crater, clear of the camp name a strike on a camp would put just below it
-      const sy = toSY(d.y) - 22 - (calm ? 0 : 12 * Math.min(1, age / 700));
-      if (sx < -100 || sx > viewW + 100 || sy < top || sy > viewH + 40) continue;
+      const cx = toSX(d.x);
+      const cy = toSY(d.y);
+      if (cx < -40 || cx > viewW + 40 || cy < top - 40 || cy > viewH + 40) continue;
       const killed = count(d.killed);
       const injured = count(d.injured);
       const big = killed > 0 ? `${killed} killed` : 'No one killed';
       const small = injured > 0 ? `${injured} injured` : '';
       ctx.font = `700 17px ${FONT}`;
-      let w = ctx.measureText(big).width / 2 + 3;
+      let w = ctx.measureText(big).width / 2 + 11;
       ctx.font = `500 12px ${FONT}`;
-      if (small) w = Math.max(w, ctx.measureText(small).width / 2 + 3);
-      // without room for it the label below tells the toll
-      if (reserve && reserve(sx - w, sy - 20, sx + w, sy + (small ? 17 : 1)) === false) continue;
+      if (small) w = Math.max(w, ctx.measureText(small).width / 2 + 11);
+      const hh = small ? 45 : 29;
+      const x = Math.max(4, Math.min(viewW - 4 - 2 * w, cx - w));
+      // over the crater, clear of the camp name a strike on a camp would put just below it, or a little higher or lower
+      const y0 = Math.max(top + 4, Math.min(viewH - 4 - hh, cy - 44 - (calm ? 0 : 12 * Math.min(1, age / 700))));
+      const y = [y0, y0 - 30, y0 + 40].find((v) => v >= top && v + hh <= viewH && (!reserve || reserve(x, v, x + 2 * w, v + hh) !== false));
+      if (y === undefined) continue; // the label below tells the toll
       t.counted = true;
       ctx.globalAlpha = Math.min(1, A);
+      flatPanel(ctx, x, y, 2 * w, hh);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       ctx.font = `700 17px ${FONT}`;
-      ctx.strokeStyle = PAL.ink;
-      ctx.lineWidth = 4.5;
-      ctx.strokeText(big, sx, sy);
       ctx.fillStyle = killed > 0 ? IMPACT.toll : PAL.text;
-      ctx.fillText(big, sx, sy);
+      ctx.fillText(big, x + w, y + 15.5);
       if (small) {
         ctx.font = `500 12px ${FONT}`;
-        ctx.lineWidth = 3.2;
-        ctx.strokeText(small, sx, sy + 16);
         ctx.fillStyle = PAL.text;
-        ctx.fillText(small, sx, sy + 16);
+        ctx.fillText(small, x + w, y + 33.5);
       }
     }
-    ctx.font = `500 12px ${FONT}`;
+    ctx.font = NOTE_FONT;
     // inside labels go below the controls at the top of the map and below any whole-map notes
     let notes = 0;
     for (const t of this.tracked.values()) if (!(t.d.radius > 0) && this.labelAlpha(t, time) >= 0.05) notes++;
-    const inside = top + 62 + 32 * notes;
+    const inside = top + 62 + NOTE_H + 32 * notes;
     for (const t of this.tracked.values()) {
       const d = t.d;
       const R = d.radius;
@@ -693,21 +695,23 @@ export class DisasterFx {
       const A = this.labelAlpha(t, time);
       if (A < 0.05) continue;
       const text = t.counted ? DISASTER_LABEL[d.kind] : disasterText(d, t.endedAt >= 0, false, t.sick);
-      const w = ctx.measureText(text).width / 2 + 3;
+      const w = (ctx.measureText(text).width + NOTE_PAD) / 2;
+      let row = -NOTE_H - 3;
       // the top of the mark inside the world
       let sx = toSX(Math.max(0, Math.min(worldW, d.x)));
       let sy = toSY(Math.max(0, d.y - R)) - 5;
       // how far it may slide sideways and still belong to the mark
       let x0 = sx;
       let x1 = sx;
-      if (sy < top + 14) {
+      if (sy < top + NOTE_H + 4) {
         // the top is above the map area: write the label inside the mark, at the top of the map area
         if (!view) continue;
         sy = inside;
-        const wy = view.y0 + (sy - 14) / zoom;
+        row = -row; // more room further down
+        const wy = view.y0 + (sy - NOTE_H) / zoom;
         const dy = wy - d.y;
         if (Math.abs(dy) >= R || wy < 0 || wy > worldH) continue;
-        const half = (ctx.measureText(text).width / 2 + 10) / zoom;
+        const half = (w + 4) / zoom;
         const hw = Math.sqrt(R * R - dy * dy);
         const lo = Math.max(d.x - hw + half, view.x0 + half + 8 / zoom, half);
         const hi = Math.min(d.x + hw - half, view.x1 - half - 8 / zoom, worldW - half);
@@ -716,33 +720,30 @@ export class DisasterFx {
         x0 = toSX(lo);
         x1 = toSX(hi);
       } else {
-        if (sx < -80 || sx > viewW + 80 || sy > viewH + 40) continue;
-        // keep the label on the canvas, still above the mark
-        const half = ctx.measureText(text).width / 2 + 4;
-        const lo = Math.max(half, toSX(d.x - R));
-        const hi = Math.min(viewW - half, toSX(d.x + R));
-        if (lo <= hi) {
-          sx = Math.max(lo, Math.min(hi, sx));
-          x0 = lo;
-          x1 = hi;
-        }
+        const left = toSX(d.x - R);
+        const right = toSX(d.x + R);
+        if (right < 0 || left > viewW || sy > viewH + 40) continue;
+        // keep the label on the canvas, still above the mark; above a small one at the edge as well as it goes
+        const half = w + 4;
+        const lo = Math.max(half, left);
+        const hi = Math.min(viewW - half, right);
+        sx = lo <= hi ? Math.max(lo, Math.min(hi, sx)) : Math.max(half, Math.min(viewW - half, sx));
+        x0 = lo <= hi ? lo : sx;
+        x1 = lo <= hi ? hi : sx;
       }
       if (reserve) {
-        // while the place is taken (another label, a control over the map) move aside, then up; give up after a few rows
+        // while the place is taken (another label, a control over the map) move aside, then a row on; give up after a few rows
         let x: number | null = null;
         for (let k = 0; k < 4 && x === null; k++) {
-          if (k) sy -= 17;
-          x = slide(sx, x0, x1, (c) => reserve(c - w, sy - 16, c + w, sy + 1) !== false);
+          if (k) sy += row;
+          if (sy - NOTE_H - 2 < top) break;
+          x = slide(sx, x0, x1, (c) => reserve(c - w - 2, sy - NOTE_H - 2, c + w + 2, sy + 2) !== false);
         }
         if (x === null) continue;
         sx = x;
       }
       ctx.globalAlpha = Math.min(1, A * 1.2);
-      ctx.strokeStyle = PAL.ink;
-      ctx.lineWidth = 3.2;
-      ctx.strokeText(text, sx, sy);
-      ctx.fillStyle = PAL.text;
-      ctx.fillText(text, sx, sy);
+      drawNote(ctx, d.kind, text, Math.round(sx - w) + 0.5, Math.round(sy - NOTE_H) + 0.5, 2 * w);
     }
     ctx.globalAlpha = 1;
     ctx.textAlign = 'left';
@@ -758,36 +759,31 @@ export class DisasterFx {
     if (!this.tracked.size) return;
     let y = insets.top + 48;
     const cx = (insets.left + viewW - insets.right) / 2;
-    ctx.font = `500 12px ${FONT}`;
+    ctx.font = NOTE_FONT;
     for (const t of this.tracked.values()) {
       const d = t.d;
       if (d.radius > 0) continue;
       const A = this.labelAlpha(t, time);
       if (A < 0.05) continue;
       const text = disasterText(d, t.endedAt >= 0, true, t.sick);
-      const w = ctx.measureText(text).width + 34;
+      const w = ctx.measureText(text).width + NOTE_PAD;
       let x: number | null = null;
       for (; x === null && y < viewH * 0.6; y += 32) x = slide(Math.round(cx - w / 2), 8, viewW - 8 - w, (c) => reserve(c, y, c + w, y + 27));
       if (x === null) return;
-      this.notes.push({ text, color: DISASTER_COLOR[d.kind] ?? PAL.ochre, alpha: Math.min(1, A * 1.3), x: x + 0.5, y: y - 32, w });
+      this.notes.push({ text, kind: d.kind, alpha: Math.min(1, A * 1.3), x: x + 0.5, y: y - 32, w });
     }
   }
 
   /** Draw the notes of whole-map disasters where placeNotes put them (screen space, CSS px). */
   drawScreen(ctx: CanvasRenderingContext2D): void {
     if (!this.notes.length) return;
-    ctx.font = `500 12px ${FONT}`;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
+    ctx.font = NOTE_FONT;
     for (const n of this.notes) {
       ctx.globalAlpha = n.alpha;
-      flatPanel(ctx, n.x, n.y + 0.5, n.w, 26);
-      ctx.fillStyle = n.color;
-      ctx.fillRect(n.x + 11, n.y + 9.5, 8, 8);
-      ctx.fillStyle = PAL.text;
-      ctx.fillText(n.text, n.x + 25, n.y + 14);
+      drawNote(ctx, n.kind, n.text, n.x, n.y + 0.5, n.w);
     }
     ctx.globalAlpha = 1;
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
   }
 
@@ -795,6 +791,30 @@ export class DisasterFx {
   forEach(cb: (d: Disaster, alpha: number) => void, time: number): void {
     for (const t of this.tracked.values()) cb(t.d, this.alphaOf(t, time));
   }
+}
+
+/** A note in its dark box (font set by the caller): the triangle of a disaster, or a leaf for a time of plenty (as in ui/marks.ts), then the words. */
+function drawNote(ctx: CanvasRenderingContext2D, kind: DisasterKind, text: string, x: number, y: number, w: number): void {
+  flatPanel(ctx, x, y, w, NOTE_H);
+  const mx = x + 10;
+  const my = y + NOTE_H / 2 - 5;
+  ctx.beginPath();
+  if (kind === 'bloom') {
+    ctx.moveTo(mx + 0.8, my + 9.2);
+    ctx.bezierCurveTo(mx + 0.2, my + 3.4, mx + 3.4, my + 0.6, mx + 9.4, my + 0.6);
+    ctx.bezierCurveTo(mx + 9.8, my + 6.4, mx + 6.6, my + 9.8, mx + 0.8, my + 9.2);
+  } else {
+    ctx.moveTo(mx + 5, my + 0.4);
+    ctx.lineTo(mx + 10, my + 9.4);
+    ctx.lineTo(mx, my + 9.4);
+  }
+  ctx.closePath();
+  ctx.fillStyle = DISASTER_COLOR[kind] ?? PAL.ochre;
+  ctx.fill();
+  ctx.fillStyle = PAL.text;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + 26, y + NOTE_H / 2 + 1);
 }
 
 /**

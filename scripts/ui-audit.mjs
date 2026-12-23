@@ -1065,6 +1065,18 @@ try {
       await ev((zoom) => (window.app.camera.zoom = zoom), z);
       for (const w of ["Edge of a tribe's land", 'Friend', 'Enemy', 'Eating', 'Resting', 'Fleeing', 'Courting', 'Hurt', 'Carrying food']) assert(near.rows.includes(w), `"${w}" is missing close up: ${near.rows.join(', ')}`);
       assert(!near.far && !near.cut, JSON.stringify(near));
+      // with a layer on it says what the colors mean now
+      const under = async (layer) => {
+        await ev((k) => window.app.setOverlay(k), layer);
+        await sleep(400);
+        return key();
+      };
+      const sick = await under('disease');
+      const gene = await under('gene');
+      const plain = await under('none');
+      assert(sick.rows.includes('Disease: healthy to outbreak') && !sick.rows.includes('Plenty of food') && !sick.cut, `disease layer: ${JSON.stringify(sick)}`);
+      assert(gene.rows.some((r) => /^Creature, colored by (?!tribe)/.test(r)) && !gene.rows.includes('Creature, colored by tribe') && !gene.cut, `gene layer: ${JSON.stringify(gene)}`);
+      assert(plain.rows.join() === far.rows.join(), `after the layers: ${plain.rows.join(', ')}`);
       return `${far.rows.length} signs, ${near.rows.length} close up`;
     });
     await check('help overlay closes on a backdrop click', async () => {

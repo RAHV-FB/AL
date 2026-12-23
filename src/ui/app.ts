@@ -3830,6 +3830,7 @@ export class App {
   /** The Map key explains what is on the map now. When the first world is shown it opens by itself, unless it would hide something, and not before the four first things to try are closed. */
   private paintMapKey(): void {
     this.mapKey.closeUp(this.camera.zoom >= DETAIL_ZOOM);
+    this.mapKey.follow(this.view.overlay, geneLayerIndex(this.view.geneLayer));
     if (this.keySettled || this.startOpen || this.welcome.isOpen) return;
     this.keySettled = true;
     this.mapKey.settle((r) => {

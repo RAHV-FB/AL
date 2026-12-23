@@ -387,7 +387,7 @@ export class Renderer {
     const campsUnder = z >= DETAIL_ZOOM;
     if (view.showCamps && campsUnder) this.drawCamps(ctx, sim, z);
     const lines = this.drawConnections(ctx, sim, view, sel, z);
-    this.painter.draw(ctx, sim, z, view.overlay === 'disease');
+    this.painter.draw(ctx, sim, z);
     this.stats.agentsDrawn = this.painter.visN;
     this.stats.connections = lines;
     if (sel && this.tieAgents.length) this.drawPartnerRings(ctx, z);

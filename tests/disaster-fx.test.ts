@@ -82,6 +82,17 @@ describe('words of a disaster on the map', () => {
     expect(labels(fast, 1000).said()).toEqual(['76 killed', '105 injured', 'Meteor strike']);
   });
 
+  it('counts the dead of a meteor at every zoom, inside the picture', () => {
+    const fx = new DisasterFx();
+    fx.sync(world([{ id: 1, kind: 'meteor', x: 20, y: 300, radius: 60, startTick: 98, duration: 60, intensity: 1, active: true, killed: 75, deaths: 75 } as Disaster]), 0);
+    const taken: Box[] = [];
+    const p = paper(taken);
+    const z = 0.24; // the whole island on a phone
+    fx.drawLabels(p.ctx, 1000, (x) => x * z, (y) => y * z, z, 390, 244, { x0: 0, y0: 0, x1: 1600, y1: 1000 }, 1600, 1000, 0, p.reserve);
+    expect(p.said()[0]).toBe('75 killed');
+    for (const b of taken) expect(b[0] >= 0 && b[1] >= 0 && b[2] <= 390 && b[3] <= 244).toBe(true);
+  });
+
   it('counts the creatures a plague infects now, and says nothing of them when there are none', () => {
     const plague = { id: 2, kind: 'plague', x: 400, y: 300, radius: 80, startTick: 90, duration: 500, intensity: 1, active: true, infected: 27 } as Disaster;
     const at = (x: number, infection: number, alive = true) => ({ x, y: 300, infection, alive });
@@ -98,11 +109,13 @@ describe('words of a disaster on the map', () => {
   it('writes beside what covers the map: a label over its mark, the note of a whole-map disaster near the top', () => {
     const fx = new DisasterFx();
     fx.sync(world([{ id: 3, kind: 'blight', x: 400, y: 300, radius: 100, startTick: 90, duration: 500, intensity: 1, active: true } as Disaster, { id: 4, kind: 'drought', x: 500, y: 350, radius: 0, startTick: 90, duration: 500, intensity: 1, active: true } as Disaster]), 0);
-    const free = labels(fx, 1000).words[0];
-    const aside = labels(fx, 1000, [[300, 150, 410, 210]]).words[0];
-    expect(free.x).toBe(400);
-    expect(aside).toMatchObject({ s: 'Blight', y: free.y });
-    expect(aside.x - 18).toBeGreaterThanOrEqual(410);
+    const free: Box[] = [];
+    labels(fx, 1000, free);
+    const taken: Box[] = [[300, 150, 410, 210]];
+    expect(labels(fx, 1000, taken).said()).toEqual(['Blight']);
+    expect((free[0][0] + free[0][2]) / 2).toBe(400);
+    expect(taken[1][1]).toBe(free[0][1]);
+    expect(taken[1][0]).toBeGreaterThanOrEqual(410);
     const p = paper([[0, 0, 620, 600]]);
     fx.placeNotes(p.ctx, 1000, 1000, 700, INSETS, p.reserve);
     fx.drawScreen(p.ctx);
