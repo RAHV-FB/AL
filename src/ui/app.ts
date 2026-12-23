@@ -58,6 +58,8 @@ import { WhereMap } from './where';
 import { openWorldStory, storyButton } from './story-page';
 import { openMoment } from './moment';
 import { Sheet } from './sheet';
+import { sideEdge } from './sideedge';
+import './phone.css';
 import { ExtinctCard } from './extinct';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
@@ -790,6 +792,7 @@ export class App {
     this.el.side = h('aside', { class: 'side', 'data-tip-side': 'left', 'aria-label': 'What is happening' }, bar, close, panesEl);
     this.sheet = new Sheet(this.root, this.el.side, bar, () => this.showSide(false));
     close.before(this.sheet.button);
+    this.el.side.append(sideEdge(this.root, this.el.side));
     this.applyTab();
     return this.el.side;
   }
@@ -2382,6 +2385,7 @@ export class App {
   showSide(show: boolean): void {
     this.root.classList.toggle('no-side', !show);
     if (!show) this.sheet.setFull(false);
+    if (show && mediaMatches(SHEET_QUERY)) this.mapKey.hide(); // it would cover what the sheet leaves of the map
     // a phone or small window always starts with the panel closed: keep the desktop choice
     if (!mediaMatches(COMPACT_QUERY)) store.set('hideSide', show ? '0' : '1');
     this.markSide();
@@ -2398,6 +2402,7 @@ export class App {
   showSettings(show: boolean): void {
     if (show) this.closeMenus();
     this.drawer.open(show);
+    this.root.classList.toggle('settings-open', show);
     this.el.settingsBtn.classList.toggle('on', show);
     this.el.settingsBtn.setAttribute('aria-expanded', String(show));
     this.shutBehindSettings();

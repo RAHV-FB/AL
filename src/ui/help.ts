@@ -167,6 +167,8 @@ export interface MapKey {
   panel: HTMLElement;
   set(open: boolean): void;
   readonly isOpen: boolean;
+  /** Close it to make room, which is not the user's choice: nothing is remembered. */
+  hide(): void;
   /** Until the user opens or closes the key: open on large screens where it hides nothing that matters. */
   settle(hides: (panel: DOMRect) => boolean): void;
   /** Whether the map is close enough for the marks on creatures: the key explains what is on the map now. */
@@ -212,6 +214,7 @@ export function buildMapKey(onHelp: () => void): MapKey {
     get isOpen() {
       return open;
     },
+    hide: () => show(false),
     settle(hides) {
       const chosen = store.get('mapkey');
       if (touched) return;

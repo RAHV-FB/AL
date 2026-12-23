@@ -41,8 +41,11 @@
 @media (max-width: 1360px) {
   :root { --side-w: 320px; --start-w: 400px; }
 }
+@media (min-width: 1600px) {
+  :root { --side-w: 400px; }
+}
 @media (min-width: 1900px) {
-  :root { --side-w: 380px; }
+  :root { --side-w: 440px; }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -375,6 +378,8 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
 .pane.on { visibility: visible; }
 
 /* ================================================================ settings drawer */
+/* "Saved" and the like are answers to what was pressed in there: over the panel, not behind it */
+.settings-open .toasts { z-index: 21; }
 .drawer {
   position: absolute;
   top: var(--top-h);
