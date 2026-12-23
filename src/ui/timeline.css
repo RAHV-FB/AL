@@ -75,7 +75,8 @@
 /* what the chosen moment is, and beside it the small steps and the way there */
 .tl-foot { display: flex; flex-direction: column; }
 .tl-read { min-height: 2.9rem; margin: 6px 0 0; }
-.tl-halt { margin: 0 0 6px; padding-left: 9px; border-left: 3px solid var(--ochre); line-height: 1.45; text-wrap: pretty; }
+.tl-halt { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 0 0 8px; padding-left: 9px; border-left: 3px solid var(--ochre); line-height: 1.45; text-wrap: pretty; }
+.tl-halt .btn { flex: none; }
 .tl-halt:empty { display: none; }
 .tl-read-row { display: flex; align-items: baseline; gap: 12px; }
 .tl-when { font-size: 0.9375rem; font-variant-numeric: tabular-nums; }

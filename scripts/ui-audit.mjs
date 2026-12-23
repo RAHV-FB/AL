@@ -4928,8 +4928,14 @@ try {
       const toast = page.locator('.toast', { hasText: 'Stopped on the way to day 2' });
       const words = await toast.textContent();
       assert(/You are still on day 2, \d\d:\d\d\./.test(words) && (await tick()) === 1000, `notice "${words}"`);
-      await ev(() => delete window.app.halted.trip.run);
+      // the same in the panel, where a button goes on
       await toast.getByRole('button', { name: 'Go on' }).click();
+      await clockBtn.click();
+      await page.locator('.tl-trip').getByRole('button', { name: 'Cancel' }).click();
+      const inPanel = await page.locator('.tl-halt').textContent();
+      assert(/^Stopped on the way to day 2, \d\d:\d\d\. You are still on day 2, \d\d:\d\d\.Go on$/.test(inPanel), `panel "${inPanel}"`);
+      await ev(() => delete window.app.halted.trip.run);
+      await page.locator('.tl-halt').getByRole('button', { name: 'Go on' }).click();
       await arrived();
       const there = await look();
       assert(there.tick === 520 && there.hash === want.early, `arrived at tick ${there.tick}, or in another world`);

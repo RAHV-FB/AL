@@ -323,7 +323,9 @@ export class App {
   /** The part of the way last shown by the label on the map (percent). */
   private tripShown = -1;
   /** A trip that was stopped on the way, and the world it set out from: to choose the same moment again goes on from there. */
-  private halted: { trip: Trip; from: Simulation; done: string } | null = null;
+  private halted: { trip: Trip; mark: ChartMark | null; from: Simulation; done: string } | null = null;
+  /** Puts away the notice that says how far a trip is. */
+  private tripNote: (() => void) | null = null;
   /** The event the user went back to watch, until it has happened. */
   private toWatch: ChartMark | null = null;
   /** Time stops at the start of this day (0: on none). */
@@ -1434,17 +1436,22 @@ export class App {
 
   /** Stay here, or until the user goes on: a trip never ends without a word. `why`: ", because ..." */
   cancelTrip(why = ''): void {
-    const { trip, tripMark: mark } = this;
+    const { trip } = this;
     if (!trip) return;
     this.trip = null;
-    this.halted = { trip, from: this.sim, done: userKey(this.sim.state) };
+    this.halted = { trip, mark: this.tripMark, from: this.sim, done: userKey(this.sim.state) };
+    this.tripNote?.();
     this.updateTransport();
     this.timePanel.update();
     const text = `Stopped on the way to ${this.clockWords(trip.route.tick)}${why}. You are still on ${this.clockWords(this.sim.tick)}.`;
     if (this.el.backMenu.classList.contains('show')) {
       this.timePanel.halt(text);
       this.speaker.say(text);
-    } else this.confirm(text, { timeout: 20000, action: { label: 'Go on', run: () => this.jumpTo(trip.route.tick, mark) } });
+    } else this.confirm(text, { timeout: 20000, action: { label: 'Go on', run: () => this.goOnTrip() } });
+  }
+
+  goOnTrip(): void {
+    if (this.halted) this.jumpTo(this.halted.trip.route.tick, this.halted.mark);
   }
 
   sayMoment(text: string): void {
@@ -1462,7 +1469,7 @@ export class App {
     if (!way) return false;
     const text = `${way}. Press Play when you are there.`;
     if (this.el.backMenu.classList.contains('show')) this.speaker.say(text, 'play');
-    else this.confirm(text, { action: { label: 'Cancel', run: () => this.cancelTrip() } });
+    else this.tripNote = this.toaster.show(text, { timeout: 3200, action: { label: 'Cancel', run: () => this.cancelTrip() } });
     return true;
   }
 
