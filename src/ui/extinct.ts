@@ -9,6 +9,8 @@ export interface ExtinctActions {
   back(): void;
   add(): void;
   again(): void;
+  /** Read it to a screen reader: the card comes up by itself, and who cannot see it would not know. */
+  say(text: string): void;
 }
 
 /** The day (from 1) the last creature died, or -1 when nobody has lived here yet. */
@@ -24,8 +26,10 @@ export class ExtinctCard {
   private closed = false;
   /** The world the card speaks of (null: somebody lives in the one on screen). */
   private about: Simulation | null = null;
+  /** Screen readers have heard that nobody is left: from the card, or from the pause or the notice that came before it. */
+  told = false;
 
-  constructor(act: ExtinctActions) {
+  constructor(private readonly act: ExtinctActions) {
     const btn = (name: string, label: string, onclick: () => void): HTMLElement => h('button', { type: 'button', class: 'btn', onclick }, icon(name, 16), h('span', null, label));
     this.el = h(
       'section',
@@ -50,11 +54,17 @@ export class ExtinctCard {
   update(sim: Simulation, free: boolean): void {
     const over = sim.tick > 0 && !sim.state.agents.some((a) => a.alive);
     if (this.about !== (over ? sim : null)) {
+      if (this.about) this.told = false;
       this.about = over ? sim : null;
       this.closed = false;
       const day = over ? lastDay(sim) : -1;
       this.when.textContent = `${day > 0 ? `The last creature died on day ${fmtInt(day)}. ` : ''}You can bring life back.`;
     }
-    this.show(over && free && !this.closed);
+    const up = over && free && !this.closed;
+    if (up && !this.told) {
+      this.told = true;
+      this.act.say(`Everyone has died. ${this.when.textContent} Buttons: Go back in time, Add creatures, Start again from day 1.`);
+    }
+    this.show(up);
   }
 }

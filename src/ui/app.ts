@@ -16,7 +16,7 @@ import { GENES, NONE, type GeneName, type TribeId } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
 import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
-import { createInspector, describeAction, type Inspector, type InspectorHandlers } from './inspector';
+import { createInspector, describeAction, doingShort, nowLines, type Inspector, type InspectorHandlers } from './inspector';
 import type { NameOpener } from './namelinks';
 import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
@@ -29,7 +29,8 @@ import { PopulationDesigner } from './designer';
 import { OVERLAYS, VIEW_TOGGLES, applyConnections, brushText, buildLayersMenu, buildToolPanel, viewPrefs, type LayersMenu, type ToolPanel } from './controls';
 import { buildSettings, type SettingsDrawer } from './settings';
 import { buildStartScreen, defaultDisasterRateOf, defaultSeedOf, parseSeed, SEED_RULE, type StartScreen } from './start';
-import { askConfirm, confirmOpen } from './confirm';
+import { BackButton } from './backbutton';
+import { askConfirm, cancelConfirm, confirmOpen } from './confirm';
 import { closeOnLeave, DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, scrollByKey, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
 import { buildMapKey, helpGestures, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSentence, type RestorePoint } from './history';
@@ -41,7 +42,7 @@ import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touche
 import { openedWords } from './loadnote';
 import { StepBudget } from './budget';
 import { carryFavorites, isFavorite, setFavorite } from './favorites';
-import { FavoriteDesk } from './favnews';
+import { FavoriteDesk, afterName } from './favnews';
 import type { Query } from './find';
 import { creatureStory } from './story';
 import { createNeedsCard, type NeedsCard } from './needs';
@@ -57,12 +58,13 @@ import { askAboutLink, copyRunLink } from './share';
 import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
 import { WhereMap } from './where';
-import { openWorldStory, storyButton } from './story-page';
+import { closeStory, openWorldStory, storyButton, storyOpen } from './story-page';
 import { openMoment } from './moment';
 import { Sheet } from './sheet';
 import { sideEdge } from './sideedge';
 import './phone.css';
 import { ExtinctCard } from './extinct';
+import { chartEnlarged, closeChart } from './figures';
 import { openLife } from './life';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
@@ -247,7 +249,8 @@ export class App {
   private readonly rail = new ToolRail((id, ready) => this.pressTool(id, ready), () => this.beforeTools());
   private readonly where = new WhereMap();
   private sheet!: Sheet;
-  private readonly extinct = new ExtinctCard({ back: () => this.toggleBackMenu(true), add: () => this.pickTool('spawn'), again: () => this.restart() });
+  private readonly extinct = new ExtinctCard({ back: () => this.toggleBackMenu(true), add: () => this.pickTool('spawn'), again: () => this.restart(), say: (text) => this.speaker.say(text) });
+  private readonly backButton = new BackButton(() => this.overMap());
   private readonly tabBtns = new Map<Tab, HTMLButtonElement>();
   private readonly panes = new Map<Tab, HTMLElement>();
   private tab: Tab = 'stats';
@@ -422,7 +425,7 @@ export class App {
     const first = byId(hash.run) ?? byId(store.get('lastScenario')) ?? SCENARIOS.find((s) => s.id === 'eden') ?? SCENARIOS[0];
     this.scenario = first;
     this.sim = Simulation.create({ scenario: first, seed: hash.seed });
-    this.designer = new PopulationDesigner(() => this.sim);
+    this.designer = new PopulationDesigner(() => this.sim, (text) => this.confirm(text, { timeout: 6000 }));
     this.mine = new MyTribe({
       sim: () => this.sim,
       show: (t) => this.showTribe(t),
@@ -863,7 +866,7 @@ export class App {
           row(['Click'], 'Select a creature (Inspect tool)'),
           row(['Double-click'], 'On a creature: follow it up close. On the ground: zoom in there.'),
           row(['Alt', 'and', 'Scroll'], 'Brush size'),
-          row(['Shift', 'and', 'Click'], 'Kill a creature (Heal or kill tool)'),
+          row(['Shift', 'and', 'Click'], 'Kill a creature (Feed and heal tool)'),
           h('h3', null, 'Tools'),
           ...TOOLS.map((t) => row([t.key], t.name)),
         ),
@@ -882,7 +885,7 @@ export class App {
           row(['N'], 'Select the creature nearest the center, then the next one out (Shift+N goes back)'),
           row(['Enter'], 'Open the selected creature in the side panel'),
           row(['Enter'], 'With a tool: use it in the middle of the map. Arrow keys or N aim, and holding Enter keeps a brush painting.'),
-          row(['Shift', 'and', 'Enter'], 'Kill the selected creature (Heal or kill tool)'),
+          row(['Shift', 'and', 'Enter'], 'Kill the selected creature (Feed and heal tool)'),
           row(['F'], 'Follow the selected creature'),
           row(['O'], 'Next data layer (Shift+O for the previous one)'),
           row(['Ctrl', 'and', 'Z'], 'Undo what you did last'),
@@ -1124,7 +1127,7 @@ export class App {
 
   /** Another world than the one in the address is on screen: drop #run=… so that a reload does not bring that one back. */
   private forgetLink(): void {
-    if (/[#&]run=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+    if (/[#&]run=/.test(location.hash)) history.replaceState(history.state, '', location.pathname + location.search);
   }
 
   /** True when the loaded save names an experiment this app does not know (restart and replay cannot rebuild it). */
@@ -1532,7 +1535,10 @@ export class App {
       this.freshTimer = window.setTimeout(() => b.classList.remove('fresh'), 4000);
       return;
     }
-    this.toaster.show(text, { kind: o.short ? 'bad' : 'info', timeout: Math.max(3600, text.length * 85), action: o.changed ? { label: 'Undo', run: () => this.undo() } : undefined });
+    // long enough to be read. Undo must still be there when somebody reaches for it: a finger needs longer, a life taken by mistake longest
+    const touch = isCoarsePointer();
+    const stay = !o.changed ? 0 : o.killed ? (touch ? 30000 : 15000) : touch ? 12000 : 0;
+    this.toaster.show(text, { kind: o.short ? 'bad' : 'info', timeout: Math.max(3600, text.length * 85, stay), action: o.changed ? { label: 'Undo', run: () => this.undo() } : undefined });
     this.doneToast = this.toaster.el.lastElementChild;
   }
   /** The notice about the user's latest action (with its Undo), and the timer that ends the Undo button's highlight. */
@@ -1709,8 +1715,12 @@ export class App {
 
   private showEvent(ev: SimEvent): void {
     this.lastEventToast = performance.now();
+    const end = !this.sim.population && /^Extinction\b/.test(ev.message);
+    const quiet = end && this.extinct.told; // (the card was there first)
+    if (end) this.extinct.told = true;
     this.toaster.show(plainText(ev.message), {
       kind: ev.severity === 'good' ? 'good' : 'major',
+      quiet,
       ...(this.sim.population === 0 ? { timeout: 20000, ...this.afterTheEnd() } : { timeout: 5500 }),
       onClick: () => {
         if (ev.agentId !== undefined && this.sim.getAgent(ev.agentId)) this.showAgent(ev.agentId, true);
@@ -1763,7 +1773,7 @@ export class App {
     this.lastEventToast = now;
     const read = () => this.showAgent(n.id, true);
     const { heir } = n;
-    this.toaster.show(n.text, {
+    this.toaster.show(afterName(n.text), {
       kind: n.good ? 'good' : 'major',
       title: n.name,
       mark: h('i', { class: 'fav-mark', 'aria-hidden': 'true' }, icon('star', 15)),
@@ -1943,7 +1953,7 @@ export class App {
       case 'bless': {
         const a = this.agentAtClick(sx, sy, false, reach);
         if (!a) {
-          if (!this.welcome.missed()) this.confirm(isCoarsePointer() ? 'Tap a creature to heal it.' : 'Click a creature to heal it, or Shift-click it to kill it.', { timeout: 2500 });
+          if (!this.welcome.missed()) this.confirm(isCoarsePointer() ? 'Tap a creature to feed and heal it.' : 'Click a creature to feed and heal it, or Shift-click it to kill it.', { timeout: 2500 });
           return;
         }
         const at = this.renderer.motion.sync(sim);
@@ -2076,6 +2086,7 @@ export class App {
     this.perfDirty = true;
     this.stopFor(why);
     this.speaker.say(`${this.stopped!.text}${isCoarsePointer() ? '' : ' Space goes on.'}`);
+    if (!this.sim.population) this.extinct.told = true;
   }
 
   /** What the label says and offers while time stands still for these moments. */
@@ -2230,11 +2241,19 @@ export class App {
     } else this.confirm('Select a creature first (Inspect tool), then press F.', { timeout: 2600 });
   }
 
+  /** The box "Following …": whom, what it says it is doing, and since when. */
+  private chip = { id: -1, doing: '', at: 0 };
+
   private updateFollowChip(): void {
     const a = this.followId !== -1 ? this.sim.getAgent(this.followId) : undefined;
     this.inspector?.setFollowed(a ? a.id : -1);
     this.el.follow.style.display = a ? '' : 'none';
-    const label = a ? `Following ${a.name}` : '';
+    // whom, and what it is doing. When the clock runs fast a word stays long enough to be read
+    const now = performance.now();
+    const doing = a ? doingShort(a) : '';
+    const same = a !== undefined && this.chip.id === a.id;
+    if (!same || (doing !== this.chip.doing && now - this.chip.at >= 1000)) this.chip = { id: a ? a.id : -1, doing, at: now };
+    const label = a ? `Following ${a.name}: ${this.chip.doing}` : '';
     if (a && this.text.follow !== label) {
       this.text.follow = label;
       this.el.follow.replaceChildren(icon('target', 14), h('span', { class: 'pill-name' }, label), icon('x', 13, 'pill-x'));
@@ -2418,8 +2437,9 @@ export class App {
 
   /** A tool's button in the rail. The active one again: with a finger its options open and close, else it goes back to Inspect. `ready`: with its options folded. */
   private pressTool(id: ToolId, ready = this.putAway && id === 'disaster' && isCoarsePointer()): void {
-    const again = this.tool.id === id && id !== 'inspect';
-    if (again && isCoarsePointer() && usingPointer() && this.toolPanel.el.offsetWidth) this.toolPanel.fold(!this.toolPanel.folded);
+    // (one of the first things to try holds its tool without the options: a press then takes the tool up, with them)
+    const again = this.tool.id === id && id !== 'inspect' && this.toolPanel.el.offsetWidth > 0;
+    if (again && isCoarsePointer() && usingPointer()) this.toolPanel.fold(!this.toolPanel.folded);
     else this.pickTool(again ? 'inspect' : id);
     if (ready) this.toolPanel.fold(true);
   }
@@ -2527,7 +2547,7 @@ export class App {
    * map, puts the tool away, and at last lets go of the selected creature.
    */
   private stepBack(): void {
-    if (this.rail.isOpen || this.layers.isOpen || this.el.speedMenu.classList.contains('show') || this.el.backMenu.classList.contains('show')) this.closeMenus();
+    if (this.menuOpen) this.closeMenus();
     else if (keyboardIn(this.mapKey.panel)) this.mapKey.set(false);
     else if (this.drawer.isOpen) this.showSettings(false);
     else if (keyboardIn(this.extinct.el)) {
@@ -2542,6 +2562,25 @@ export class App {
       this.stopFollow();
       this.select(-1);
     }
+  }
+
+  private get menuOpen(): boolean {
+    return this.rail.isOpen || this.layers.isOpen || this.el.speedMenu.classList.contains('show') || this.el.backMenu.classList.contains('show');
+  }
+
+  /** What lies over the map of a touch screen now, the topmost first: how the phone's back button closes it (null: nothing does). */
+  private overMap(): (() => void) | null {
+    if (!isCoarsePointer()) return null;
+    if (confirmOpen()) return cancelConfirm;
+    if (storyOpen()) return closeStory;
+    if (chartEnlarged()) return closeChart;
+    if (this.helpOpen) return () => this.showHelp(false);
+    if (this.startOpen) return this.hasRun ? () => this.closeStart() : null;
+    if (this.menuOpen) return () => this.closeMenus();
+    if (this.drawer.isOpen) return () => this.showSettings(false);
+    if (!mediaMatches(COMPACT_QUERY)) return null;
+    if (this.mapKey.isOpen) return () => this.mapKey.set(false);
+    return this.root.classList.contains('no-side') ? null : () => this.showSide(false);
   }
 
   setTab(t: Tab): void {
@@ -3296,7 +3335,7 @@ export class App {
     const aims = this.keyAim && this.tool.brush;
     if (aims) this.toolPanel.fold(true); // as with the arrow keys: nothing may cover the circle
     if (aims || s.x < ins.left + m || s.y < ins.top + m || s.x > cam.viewW - ins.right - m || s.y > cam.viewH - ins.bottom - m) this.flyTo(a.x, a.y, false);
-    const next = aims ? 'The circle is on it.' : this.tool.id === 'bless' ? 'Enter heals it, Shift and Enter kills it.' : 'Press Enter to open it, F to follow, N for the next creature.';
+    const next = aims ? 'The circle is on it.' : this.tool.id === 'bless' ? 'Enter feeds and heals it, Shift and Enter kills it.' : 'Press Enter to open it, F to follow, N for the next creature.';
     this.speaker.say(`${a.name} selected. ${describeAction(sim, a)} ${next}`, 'selected');
   }
 
@@ -3381,7 +3420,7 @@ export class App {
     return { x: this.camera.viewW / 2, y: this.camera.viewH / 2 };
   }
 
-  /** The creature that Heal or kill acts on from the keyboard: the selected one, else the one nearest the middle of the map. */
+  /** The creature that Feed and heal acts on from the keyboard: the selected one, else the one nearest the middle of the map. */
   private aimedCreature(): Agent | null {
     if (this.tool.id !== 'bless' || !this.aimPoint()) return null;
     const cam = this.camera;
@@ -3750,7 +3789,7 @@ export class App {
       a = this.renderer.pickAgent(this.sim, this.pointer.x, this.pointer.y);
       this.hoverAt = { x: this.pointer.x, y: this.pointer.y };
     }
-    if (!a) a = this.aimedCreature(); // Heal or kill from the keyboard: the creature Enter would heal
+    if (!a) a = this.aimedCreature(); // Feed and heal from the keyboard: the creature Enter would heal
     const id = a ? a.id : -1;
     if (id !== this.view.hoverId) {
       this.view.hoverId = id;
@@ -3781,9 +3820,8 @@ export class App {
     if (a) {
       const tribe = sim.getTribe(a.tribeId);
       const age = `${ageDays(a.age, sim.config.dayLength)} old`; // as in the Creature tab
-      // the same sentence and thought text as the Agent tab
-      const doing = describeAction(sim, a);
-      const said = a.thought ? plainText(a.thought) : '';
+      // the same two lines as in the Creature tab
+      const { doing, why: said } = nowLines(sim, a);
       const thought = said.length > 80 ? `${said.slice(0, 78).trimEnd()}...` : said;
       // while the creatures are colored by a gene, the hovered one's value of it
       const gi = this.view.overlay === 'gene' ? geneLayerIndex(this.view.geneLayer) : -1;
@@ -4162,6 +4200,7 @@ export class App {
     if (force) for (const t of this.panes.keys()) this.updatePanel(t, true);
     else if (!this.startOpen && !this.root.classList.contains('no-side')) this.updatePanel(this.tab, false);
     this.checkEvents();
+    this.backButton.sync();
     if (this.drawer.isOpen) this.drawer.sync();
     if (this.history.end) this.updateUndo(); // what is done again can be undone again
     if (this.el.backMenu.classList.contains('show')) this.timePanel.update();
