@@ -604,7 +604,7 @@ export function mediaMatches(query: string): boolean {
 const TOUCH_WORDS: [RegExp, string][] = [
   [/Scroll to zoom, drag to move\./g, 'Pinch to zoom, drag to move.'],
   [/Scroll to zoom/g, 'Pinch to zoom'],
-  [/ Shift-click a creature to kill it \(smite\)\./g, ' To kill one (smite), select it with Inspect and press Kill.'],
+  [/ Shift-click a creature to kill it\./g, ' To kill one, select it with Inspect and press Kill.'],
   [/Hold the button still/g, 'Hold your finger still'],
   [/\b([Dd])ouble-click/g, '$1ouble-tap'],
   [/\bClick(s|ed|ing)?\b/g, 'Tap$1'],

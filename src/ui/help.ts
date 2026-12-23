@@ -100,7 +100,7 @@ export function helpGuide(): HTMLElement {
         h('dt', null, 'On bad terms, at war'),
         h('dd', null, "Two tribes are on bad terms when their members treat each other as enemies. If it gets worse they go to war: they fight and raid each other's camps. Allies help each other."),
         h('dt', null, 'Heal, kill'),
-        h('dd', null, 'The hand tool (key 9) heals and feeds a creature (bless), or with Shift kills it (smite).'),
+        h('dd', null, 'The hand tool (key 9) heals and feeds a creature, or with Shift kills it.'),
       ),
     ),
   );

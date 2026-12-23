@@ -5,36 +5,7 @@ import { expressTraits } from '../sim/genetics';
 import { GENES, type GeneName, type GenomeTemplate, type SpawnSpec } from '../sim/types';
 import { chips, fmtInt, fold, h, slider, type SliderCtl } from './dom';
 import { tribeColor } from '../render/colors';
-
-export const GENE_LABEL: Record<GeneName, string> = {
-  speed: 'Speed',
-  size: 'Size',
-  perception: 'Perception',
-  metabolism: 'Metabolism',
-  aggression: 'Aggression',
-  sociability: 'Sociability',
-  altruism: 'Altruism',
-  fertility: 'Fertility',
-  longevity: 'Longevity',
-  immunity: 'Immunity',
-  efficiency: 'Efficiency',
-  hue: 'Color',
-};
-
-export const GENE_HELP: Record<GeneName, string> = {
-  speed: 'How fast it moves. Fast creatures reach food and escape danger first, but every stride costs energy.',
-  size: 'Body size: more strength and health, and a hungrier body.',
-  perception: 'How far away it notices food, mates and threats. Slightly costly.',
-  metabolism: 'Heals and recovers faster, and burns food faster.',
-  aggression: 'How readily it fights rivals and takes their food.',
-  sociability: 'How much it wants company. Holds tribes together.',
-  altruism: 'How readily it shares food with hungry friends and family.',
-  fertility: 'High: many children that each get little. Low: few children that each get more.',
-  longevity: 'How long it can live. Costs upkeep.',
-  immunity: 'Resistance to disease. Costs upkeep.',
-  efficiency: 'How much food it gets from each bite.',
-  hue: 'A color with no effect on survival, passed on to the children. To follow this group and its descendants on the map, choose Color by gene, Color marker in the Layers menu. The color drifts over the generations.',
-};
+import { GENE_WORDS } from '../sim/words';
 
 interface Preset {
   id: string;
@@ -84,12 +55,12 @@ export class PopulationDesigner {
     const grid = h('div', { class: 'gene-grid' });
     for (const g of GENES) {
       const s = slider({
-        label: GENE_LABEL[g],
+        label: GENE_WORDS[g].name,
         min: 0,
         max: 1,
         step: 0.01,
         value: 0.5,
-        help: GENE_HELP[g],
+        help: GENE_WORDS[g].about,
         cls: g === 'hue' ? 'wide' : '',
         fmt: g === 'hue' ? (v) => `${Math.round(v * 360)}` : undefined,
         onInput: (v) => {
@@ -105,7 +76,7 @@ export class PopulationDesigner {
     this.tribeSelect = h('select', { class: 'select', 'aria-label': 'Tribe', onchange: () => this.readTribe() });
     this.nameInput = h('input', { type: 'text', class: 'text', placeholder: 'Tribe name (optional)', maxlength: 24, 'aria-label': 'New tribe name', oninput: () => (this.tribeName = this.nameInput.value.trim()) });
     this.swatch = h('span', { class: 'designer-swatch', 'aria-hidden': 'true' });
-    this.preview = h('div', { class: 'designer-preview', tip: 'Traits of an average creature from this group: speed in world units per tick, vision radius in world units, maximum health and maximum lifespan in ticks.' });
+    this.preview = h('div', { class: 'designer-preview', tip: 'Traits of an average creature from this group: speed in world units per tick, how far it sees in world units, maximum health and maximum lifespan in ticks.' });
     const genes = fold('Customize genes', 'genes');
     genes.body.append(grid, this.spreadSlider.el);
     this.el = h(
@@ -188,10 +159,10 @@ export class PopulationDesigner {
     try {
       const t = expressTraits(GENES.map((g) => this.genes[g]));
       const items: [string, string][] = [
-        ['Speed', t.speed.toFixed(2)],
-        ['Vision', t.perception.toFixed(0)],
+        [GENE_WORDS.speed.name, t.speed.toFixed(2)],
+        [GENE_WORDS.perception.name, t.perception.toFixed(0)],
         ['Health', t.maxHealth.toFixed(0)],
-        ['Lifespan', fmtInt(t.longevity)],
+        [GENE_WORDS.longevity.name, fmtInt(t.longevity)],
       ];
       this.preview.replaceChildren(...items.map(([k, v]) => h('span', { class: 'pv' }, h('span', { class: 'pv-k' }, k), h('span', { class: 'pv-v' }, v))));
     } catch {

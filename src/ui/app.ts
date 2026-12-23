@@ -5,11 +5,11 @@ import { SCENARIOS } from '../sim/presets';
 import { DEFAULT_CONFIG } from '../sim/config';
 import { SEASON_NAMES, TERRAIN_INFO } from '../sim/constants';
 import { deserializeState, loadFailure, MAX_SAVE_CHARS, saveFileName, serializeSim, tooLarge, type LoadOptions } from '../sim/persistence';
-import type { Agent, DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType, Tribe } from '../sim/types';
+import type { Agent, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType, Tribe } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
 import { geneLayerIndex, isColorMarker } from '../render/geneLayer';
-import { GENE_WORDS } from './evolution';
+import { CAUSE_WORDS, GENE_WORDS } from '../sim/words';
 import { GENES, type GeneName } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
 import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
@@ -83,16 +83,6 @@ const ZOOM_COL = 56;
 const LEGEND_ZONE = 120;
 
 type Tab = 'stats' | 'inspector' | 'events';
-
-const DEATH_LABEL: Record<DeathCause, string> = {
-  starvation: 'starved',
-  old_age: 'died of old age',
-  combat: 'was killed in a fight',
-  disease: 'died of disease',
-  disaster: 'was killed by a disaster',
-  removed: 'was removed',
-  smitten: 'was smitten',
-};
 
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 /** An error message as one sentence (exactly one final period). */
@@ -3138,7 +3128,7 @@ export class App {
         cam.y += (at.y(a) - cam.y) * k;
       } else {
         const rec = this.sim.lineageById.get(this.followId);
-        if (rec) this.confirm(`${rec.name} ${rec.deathCause ? DEATH_LABEL[rec.deathCause] : 'died'}. The camera stopped following.`, { timeout: 4000 });
+        if (rec) this.confirm(`${rec.name} ${rec.deathCause ? CAUSE_WORDS[rec.deathCause].one : 'died'}. The camera stopped following.`, { timeout: 4000 });
         this.followId = -1;
         this.updateFollowChip();
       }

@@ -1363,7 +1363,7 @@ try {
       await setRange(slider(designer, 'Variation'), 0.08);
     });
     await check('add agents: all 12 gene sliders set the spawned genome', async () => {
-      const LABELS = ['Speed', 'Size', 'Perception', 'Metabolism', 'Aggression', 'Sociability', 'Altruism', 'Fertility', 'Longevity', 'Immunity', 'Efficiency', 'Color'];
+      const LABELS = ['Speed', 'Body size', 'Eyesight', 'Hunger rate', 'Aggression', 'Friendliness', 'Generosity', 'Breeding drive', 'Lifespan', 'Immunity', 'Food per bite', 'Color'];
       const G = ['speed', 'size', 'perception', 'metabolism', 'aggression', 'sociability', 'altruism', 'fertility', 'longevity', 'immunity', 'efficiency', 'hue'];
       const want = LABELS.map((_, i) => Number((0.13 + i * 0.07).toFixed(2)));
       for (let i = 0; i < LABELS.length; i++) await setRange(slider(designer, LABELS[i]), want[i]);
@@ -1379,7 +1379,7 @@ try {
       await setRange(slider(designer, 'Speed'), 0.95);
       await setRange(slider(designer, 'Color'), 0.33);
       const b = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.background, keys: [...document.querySelectorAll('.designer-preview .pv-k')].map((k) => k.textContent) }));
-      assert(a.t !== b.t && b.keys.join(',') === 'Speed,Vision,Health,Lifespan', `preview "${a.t}" then "${b.t}"`);
+      assert(a.t !== b.t && b.keys.join(',') === 'Speed,Eyesight,Health,Lifespan', `preview "${a.t}" then "${b.t}"`);
       assert(a.c !== b.c && b.c.startsWith('rgb'), `swatch ${a.c} then ${b.c}`);
     });
     await check('add agents: "No tribe" spawns loners', async () => {
@@ -2010,10 +2010,10 @@ try {
         return `${((n / total) * 100).toFixed(1)}% of pixels changed, legend ${lg.w}x${lg.h}`;
       });
     }
-    await check('Color by gene, Color marker: two of one tribe show the colors they were born with, with a legend', async () => {
+    await check('Color by gene, Color: two of one tribe show the colors they were born with, with a legend', async () => {
       await openLayers();
       await chip('.layers-menu .rows.radio', 'Color by gene').click();
-      await chip('.layers-gene', 'Color marker').click();
+      await chip('.layers-gene', 'Color').click();
       await closeLayers();
       /** The colors at the middle of two members of one tribe, born red and blue. */
       const pair = () =>
@@ -3416,7 +3416,7 @@ try {
         }),
         id,
       );
-      assert(!st.alive && st.badge === 'Dead' && /^Smitten by you/.test(st.banner ?? '') && st.disabled && !st.now, JSON.stringify(st));
+      assert(!st.alive && st.badge === 'Dead' && /^Killed by you on day \d+, aged /.test(st.banner ?? '') && st.disabled && !st.now, JSON.stringify(st));
       return st.banner;
     });
     await check('genes, skills and life story fold and unfold', async () => {

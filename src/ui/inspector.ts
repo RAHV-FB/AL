@@ -12,7 +12,8 @@ import { forPointer, isCoarsePointer } from './dom';
 import type { MineButton } from './mytribeview';
 import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type LineageRecord, type Relationship, type Traits } from '../sim/types';
-import { ACTION_LABELS, OPTION_LABELS, GENE_DESCRIPTIONS, GENE_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, plainText } from './analytics';
+import { ACTION_LABELS, OPTION_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, plainText } from './analytics';
+import { CAUSE_WORDS, GENE_WORDS } from '../sim/words';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 import { REPRO, mateFoodThreshold, rangeFoodThreshold } from '../sim/genetics';
 import { localFoodFraction } from '../sim/ecology';
@@ -283,14 +284,6 @@ function countDescendants(sim: Simulation, idx: Map<AgentId, AgentId[]>, root: A
   return { living, total };
 }
 
-const CAUSE_PHRASE: Record<string, string> = {
-  starvation: 'of starvation',
-  old_age: 'of old age',
-  combat: 'in a fight',
-  disease: 'of disease',
-  disaster: 'in a disaster',
-};
-
 // ------------------------------------------------------------------ inspector
 
 interface View {
@@ -402,8 +395,8 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     };
     showFollow();
     bShow.dataset.tip = 'Move the camera to this creature';
-    bBoost.dataset.tip = 'Fully heal, feed and rest this creature (bless it)';
-    bKill.dataset.tip = 'Kill this creature (smite it)';
+    bBoost.dataset.tip = 'Fully heal, feed and rest this creature';
+    bKill.dataset.tip = 'Kill this creature';
     bFollow.addEventListener('click', () => handlers.onFollow(id));
     bShow.addEventListener('click', () => (handlers.onShowOnMap ? handlers.onShowOnMap(id) : handlers.onSelect(id)));
     bBoost.addEventListener('click', () => handlers.onBoost(id));
@@ -433,7 +426,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     const navLine = h('p', 'insp-status');
     navLine.hidden = true;
     repro.dataset.tip =
-      'To breed, a creature must be an adult and not too old, past the rest after its last birth, well fed (how full depends on its fertility gene), rested and healthy, with a willing partner nearby.';
+      'To breed, a creature must be an adult and not too old, past the rest after its last birth, well fed (how full depends on its breeding drive), rested and healthy, with a willing partner nearby.';
     nowB.append(disease, repro, navLine);
 
     // ---------------------------------------------------------------- why
@@ -475,8 +468,8 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     traitSec.append(traitTable);
     const traitRows = GENES.map((g) => {
       const row = h('div', 'insp-trait');
-      row.dataset.tip = GENE_DESCRIPTIONS[g];
-      const lab = h('span', 'insp-trait-name', GENE_LABELS[g]);
+      row.dataset.tip = GENE_WORDS[g].about;
+      const lab = h('span', 'insp-trait-name', GENE_WORDS[g].name);
       const track = h('span', 'insp-track insp-track-thin');
       const fill = h('span', 'insp-fill insp-fill-gene');
       track.append(fill);
@@ -544,9 +537,8 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       if (!alive) {
         const day = deathTick >= 0 ? dayOfTick(s2, deathTick) : NaN;
         const on = Number.isFinite(day) ? ` on day ${day}` : '';
-        if (cause === 'removed') setText(deathLine, `Removed by you${on}, aged ${days(ageTicks, dl)}.`);
-        else if (cause === 'smitten') setText(deathLine, `Smitten by you${on}, aged ${days(ageTicks, dl)}.`);
-        else setText(deathLine, `Died${on}${cause ? ` ${CAUSE_PHRASE[cause] ?? ''}` : ''}, aged ${days(ageTicks, dl)}.`);
+        const how = cause ? CAUSE_WORDS[cause].one.replace(/^was /, '') : 'died'; // "Killed by you on day 5, aged 3 days."
+        setText(deathLine, `${how[0].toUpperCase()}${how.slice(1)}${on}, aged ${days(ageTicks, dl)}.`);
       }
       for (const b of [bFollow, bShow, bBoost, bKill]) b.disabled = !alive;
 
