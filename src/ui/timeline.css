@@ -17,6 +17,8 @@
 }
 .tl-head { margin: 0 -6px 6px 0; color: var(--text); font-size: 0.875rem; font-weight: 600; }
 .back-note { margin: 2px 0 6px; color: var(--muted); font-size: 0.75rem; line-height: 1.5; text-wrap: pretty; }
+.tl-opened { margin: 6px 0; color: var(--muted); font-size: 0.75rem; line-height: 1.5; text-wrap: pretty; }
+.tl-opened:empty { display: none; }
 .no-line .tl-line, .no-line .tl-foot, .no-line .tl-key, .back-menu:not(.no-line) > .back-note { display: none; }
 
 /* notices of the map would otherwise lie on it, and the "Paused" label stick out behind it */
@@ -109,7 +111,8 @@
 .back-menu .menu-item { margin: 0 -8px; width: calc(100% + 16px); }
 .back-menu .menu-item > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .back-menu .menu-sub { flex: none; }
-.back-left > span:first-child { color: var(--accent); }
+.back-left { flex-wrap: wrap; gap: 0 12px; }
+.back-menu .back-left > span:first-child { color: var(--accent); white-space: normal; }
 .tl-more { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 36px; align-items: start; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .tl-more .fold { margin: 0; border: 0; }
 .tl-more .fold-head { min-height: max(30px, 1.875rem); padding: 0; color: var(--muted); font-weight: 400; }

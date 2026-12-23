@@ -86,8 +86,8 @@ export function formatNum(v: number): string {
   if (!Number.isFinite(v)) return 'n/a';
   const a = Math.abs(v);
   if (a >= 1e6) return (v / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M';
-  if (a >= 1e4) return (v / 1e3).toFixed(0) + 'k';
-  if (a >= 1e3) return (v / 1e3).toFixed(1) + 'k';
+  if (a >= 1e4) return (v / 1e3).toFixed(a % 1000 === 500 ? 1 : 0) + 'k'; // an axis line at 12,500 or 1,250 is not one at 13k or 1.3k
+  if (a >= 1e3) return (v / 1e3).toFixed(a % 100 === 50 ? 2 : 1) + 'k';
   if (Number.isInteger(v)) return String(v);
   if (a >= 100) return v.toFixed(0);
   if (a >= 10) return v.toFixed(1);

@@ -6,20 +6,20 @@ import './story.css';
 import type { Simulation } from '../sim/simulation';
 import { placeName } from '../sim/logtext';
 import { tribeColor, tribeMark, tribeMarkPath } from '../render/colors';
-import { pageSpeaker, trapTab } from './a11y';
+import { DialogFocus, pageSpeaker, trapTab, usingPointer } from './a11y';
 import { clockOfTick, dayOfTick, dayPosOfTick } from './analytics';
 import type { App } from './app';
 import { nearestIndex } from './charts';
 import { confirmOpen } from './confirm';
 import { fmtInt, h, icon, plural, Toaster } from './dom';
 import { downloadBlob, exportFileName } from './export';
-import { runLink } from './link';
+import { runLink, type RunLink } from './link';
 import { lineText, linkNames, writeLine, type Line, type NameOpener } from './namelinks';
 import { copyRunLink, copyText } from './share';
 import { buildStory, linkNote, madeWith, storyLine, storyText, type WorldStory } from './story-data';
 import { chartShape, mapPicture, NUMBER_R, PAPER, paintChart, paintMark, paintNumber, tallHeight, tallPicture, type ChartShape, type Run, type Sheet } from './story-draw';
 
-export type Host = Pick<App, 'sim' | 'running' | 'setPaused' | 'save' | 'linked' | 'openAgent' | 'openTribe'>;
+export type Host = Pick<App, 'sim' | 'running' | 'setPaused' | 'save' | 'linked' | 'openAgent' | 'openTribe' | 'way'>;
 /** Something to do next, offered at the end of the page. */
 export interface NextStep {
   label: string;
@@ -30,6 +30,10 @@ export interface NextStep {
 export interface Doc {
   /** Name of the page, for the bar and for screen readers. */
   name: string;
+  /** Its name in "Back to the story", for a page whose names can be followed. */
+  back?: string;
+  /** It is to be printed on one sheet of paper. */
+  oneSheet?: boolean;
   /** Title of the browser window meanwhile: browsers offer it as the name of the PDF. */
   windowTitle: string;
   file: string;
@@ -43,16 +47,16 @@ export interface Doc {
   layout(paper?: number): void;
 }
 
-let current: { close(): void; print(): void } | null = null;
+let current: { close(follow?: boolean): void; print(): void } | null = null;
 /** True while a story is on screen. */
 export const storyOpen = (): boolean => current !== null;
 export const closeStory = (): void => current?.close();
 
-/** A name on the sheet closes it and opens that creature or tribe. In the story of a world that was left nobody can be opened. */
+/** A name on the sheet closes it and opens that creature or tribe, with a way back (wayback.ts). In the story of a world that was left nobody can be opened. */
 export function openerOn(app: Host, sim: Simulation): NameOpener | null {
   if (sim !== app.sim) return null;
   const go = (run: () => void): void => {
-    closeStory();
+    current?.close(true);
     run();
   };
   return { onTribe: (id) => go(() => app.openTribe(id)), onAgent: (id) => go(() => app.openAgent(id)) };
@@ -243,12 +247,18 @@ function worldDoc(app: Host, sim: Simulation, linked: number, steps: NextStep[])
     section(TITLES.you, h('ul', { class: 'paper-you' }, ...s.you.map((t) => say(h('li', null), t))), note(fromLink)),
     h('footer', null, h('p', { class: 'paper-link' }, about, address)),
   );
+  // the link behind the address brings the changes too, but on paper there is only the address: say what that one brings
+  let full: RunLink | null = null;
+  let onPaper = false;
+  const foot = (): void => void (about.textContent = footLine(s, linkNote(s, onPaper ? null : full)));
   void link.then((l) => {
     if (l && !l.short) address.href = l.url;
-    about.textContent = footLine(s, linkNote(s, l));
+    full = l;
+    foot();
   });
   return {
     name: 'The story of this world',
+    back: 'the story',
     windowTitle: `${s.title}. ${s.experiment}, day ${s.day}`,
     file: exportFileName(sim, 'story', 'png'),
     body,
@@ -257,6 +267,8 @@ function worldDoc(app: Host, sim: Simulation, linked: number, steps: NextStep[])
     next: steps.length ? { text: 'This world is empty now. What would you like to do?', steps } : null,
     layout: (paper) => {
       chart?.layout(paper);
+      onPaper = !!paper;
+      foot();
       if (!paper || printed) return;
       // paper is smaller than the screen: a map with larger names. A canvas, as it is there at once.
       const c = mapPicture(sim, 1800, 540);
@@ -392,6 +404,8 @@ function canSharePictures(): boolean {
 const PAPERS: [width: number, height: number][] = [[680, 1020], [702, 953]];
 /** Tried in this order until the story fits on two pages: height of the map in millimeters, size of the type in points. */
 const PRINT_SIZES: [map: number, type: number][] = [[112, 11], [104, 11], [104, 10.5], [94, 10.5], [90, 10], [80, 10], [70, 9.5]];
+/** The same for a page that is to hang on a wall: one sheet of paper, if it can be. */
+const ONE_SHEET: typeof PRINT_SIZES = [[112, 11], [58, 11], [58, 10.5], [52, 10], [46, 10], [46, 9.5]];
 
 /** True when the story takes two pages at the most: the first one ends before the block that its lower edge would cut. */
 function fitsTwoPages(paper: HTMLElement, height: number): boolean {
@@ -406,19 +420,20 @@ function fitsTwoPages(paper: HTMLElement, height: number): boolean {
   return paper.offsetHeight - end <= height - 8;
 }
 
-/** Give the printed page the largest map and type that leave the story on two pages. */
-function fitPrint(paper: HTMLElement): void {
+/** Give the printed page the largest map and type that leave the story on two pages; `one`: on a single one, if that is possible. */
+function fitPrint(paper: HTMLElement, one = false): void {
   // the rules for paper as a copy that also holds on screen, for the moment of measuring (the real ones stay untouched:
   // a browser that sees their medium change here may leave them out when it prints)
   const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((r): r is CSSMediaRule => r instanceof CSSMediaRule && r.media.mediaText === 'print' && r.cssText.includes('.paper'));
   const copy = h('style', null, rules.flatMap((r) => [...r.cssRules]).map((r) => r.cssText).join('\n'));
   document.head.append(copy);
-  for (const [map, type] of PRINT_SIZES) {
+  for (const [i, [map, type]] of [...(one ? ONE_SHEET : []), ...PRINT_SIZES].entries()) {
+    const single = one && i < ONE_SHEET.length;
     paper.style.setProperty('--map-h', `${map}mm`);
     paper.style.setProperty('--type', `${type}pt`);
     const fits = PAPERS.every(([width, height]) => {
       paper.style.width = `${width}px`;
-      return fitsTwoPages(paper, height);
+      return single ? paper.offsetHeight <= height - 8 : fitsTwoPages(paper, height);
     });
     if (fits) break;
   }
@@ -428,11 +443,23 @@ function fitPrint(paper: HTMLElement): void {
 
 const toPng = (c: HTMLCanvasElement): Promise<Blob | null> => new Promise((resolve) => c.toBlob(resolve, 'image/png'));
 
-/** Lay a sheet over the app, with its buttons. */
-export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
+/** Where a sheet was left through one of its names. */
+interface Place {
+  /** That name, and how far from the top of the window it stood. */
+  link: HTMLElement;
+  top: number;
+  /** What had the focus before the sheet was opened first. */
+  before: HTMLElement | null;
+}
+
+/** Lay a sheet over the app, with its buttons. `goOn`: the world stands still for a sheet that was left, and runs again when this one is closed. */
+export function openPaper(app: Host, sim: Simulation, doc: Doc, goOn = false, place: Place | null = null): void {
   closeStory();
-  const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const wasRunning = app.running;
+  const before = place ? place.before : document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (place && before?.isConnected) before.focus({ preventScroll: true }); // it goes back there when the sheet is closed
+  const focus = new DialogFocus();
+  focus.opened(null);
+  const wasRunning = goOn || app.running;
   app.setPaused(true);
   const root = document.documentElement;
   const appEl = document.getElementById('app');
@@ -440,6 +467,8 @@ export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
 
   const next = doc.next && h('div', { class: 'story-next' }, h('p', null, doc.next.text), h('div', null, ...doc.next.steps.map((n) => h('button', { type: 'button', class: 'btn', onclick: () => (close(), n.run()) }, n.label))));
   const scroll = h('div', { class: 'story-scroll', tabindex: 0, role: 'document', 'aria-label': doc.name }, doc.body, next);
+  let link: HTMLElement | null = null; // the name that is being followed
+  scroll.addEventListener('click', (e) => (link = (e.target as Element).closest('.name-link')), true);
   const bar = h('div', { class: 'story-bar', role: 'toolbar', 'aria-label': 'What to do with this page' });
   const layer = h('div', { class: 'story', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'story-title' }, bar, scroll);
   const speaker = pageSpeaker(layer); // the app's own is out of reach while this page is modal
@@ -483,8 +512,9 @@ export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
       }, 'primary'),
     );
   }
-  const close = (): void => {
+  const close = (follow = false): void => {
     if (current?.close !== close) return;
+    const top = link?.getBoundingClientRect().top ?? 0;
     current = null;
     window.clearTimeout(idle);
     window.removeEventListener('keydown', onKey, true);
@@ -495,10 +525,11 @@ export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
     root.classList.remove('story-open');
     appEl?.removeAttribute('inert');
     document.title = oldTitle;
-    if (before?.isConnected) before.focus({ preventScroll: true });
-    if (wasRunning) app.setPaused(false);
+    focus.closed(layer);
+    if (follow) app.way.leave({ name: doc.back ?? doc.name, open: (run) => openPaper(app, sim, doc, run, link && { link, top, before }) }, wasRunning);
+    else if (wasRunning) app.setPaused(false);
   };
-  bar.append(h('span', { class: 'story-name' }, icon('book', 17), doc.name), h('div', { class: 'story-acts' }, ...actions), h('button', { type: 'button', class: 'btn icon story-x', 'aria-label': 'Close', onclick: close }, icon('x', 18)));
+  bar.append(h('span', { class: 'story-name' }, icon('book', 17), doc.name), h('div', { class: 'story-acts' }, ...actions), h('button', { type: 'button', class: 'btn icon story-x', 'aria-label': 'Close', onclick: () => close() }, icon('x', 18)));
 
   const onKey = (e: KeyboardEvent): void => {
     if (confirmOpen()) return; // a question on top answers its own keys
@@ -518,7 +549,7 @@ export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
   const onPrint = (): void => {
     scrolled = scroll.scrollTop;
     doc.layout(PAPERS[0][0]);
-    fitPrint(doc.body);
+    fitPrint(doc.body, doc.oneSheet);
   };
   const printed = (): void => {
     doc.layout();
@@ -535,12 +566,14 @@ export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
   document.body.append(layer);
   appEl?.setAttribute('inert', '');
   doc.layout();
-  scroll.focus({ preventScroll: true });
+  if (place) scroll.scrollTop += place.link.getBoundingClientRect().top - Math.min(place.top, window.innerHeight - 80); // (the phone may have been turned meanwhile)
+  (place && !usingPointer() ? place.link : scroll).focus({ preventScroll: true });
 }
 
 /** Open the story of a world: of the one on screen, or of one that was just left. `steps`: what to offer at its end. */
 export function openWorldStory(app: Host, sim: Simulation, steps: NextStep[] = []): void {
-  openPaper(app, sim, worldDoc(app, sim, sim === app.sim ? app.linked : 0, steps));
+  const goOn = app.way.forget(); // it is read from its beginning
+  openPaper(app, sim, worldDoc(app, sim, sim === app.sim ? app.linked : 0, steps), goOn);
 }
 
 /** The browser's own print command: a page that is open prints itself, and otherwise the story of the world goes on paper, not the dark map. */

@@ -40,6 +40,8 @@ export interface GroundView {
   x1: number;
   y1: number;
   zoom: number;
+  /** For a picture, which is drawn only once: paint all of the ground now, however long it takes. */
+  whole?: boolean;
 }
 
 const LEVELS = [16, 32, 64, 128];
@@ -1587,11 +1589,12 @@ export class TerrainLayer {
     const H = this.H;
     const ts = worldW / W;
     const S = a * ts;
-    this.deadline = performance.now() + BUDGET_MS;
+    const whole = view?.whole === true;
+    this.deadline = whole ? Infinity : performance.now() + BUDGET_MS;
     this.area = 0;
     this.cacheLimit = Math.max(CACHE_MIN, Math.min(CACHE_MAX, ctx.canvas.width * ctx.canvas.height * 8));
     // larger screens get a proportionally larger area budget (up to 2.5x)
-    this.areaBudget = BUDGET_AREA * Math.max(1, Math.min(2.5, (ctx.canvas.width * ctx.canvas.height) / 1e6));
+    this.areaBudget = whole ? Infinity : BUDGET_AREA * Math.max(1, Math.min(2.5, (ctx.canvas.width * ctx.canvas.height) / 1e6));
     let x0: number;
     let y0: number;
     let x1: number;

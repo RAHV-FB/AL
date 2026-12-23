@@ -34,7 +34,7 @@ describe('disaster marks', () => {
     const whole = new DisasterFx();
     whole.sync(fakeSim(many.map((d) => ({ ...d, radius: 0 })), 100), 0);
     let notes = 0;
-    whole.placeNotes({ measureText: () => ({ width: 50 }) } as unknown as CanvasRenderingContext2D, 1000, 1000, 800, { top: 0, right: 0, bottom: 0, left: 0 }, () => ++notes > 0);
+    whole.placeNotes({ measureText: () => ({ width: 50 }) } as unknown as CanvasRenderingContext2D, 1000, 1000, 800, { top: 0, right: 0, bottom: 0, left: 0 }, 48, () => ++notes > 0);
     expect(notes).toBe(1);
   });
 
@@ -74,7 +74,7 @@ describe('words of a disaster on the map', () => {
   };
   const labels = (fx: DisasterFx, time: number, taken: Box[] = []) => {
     const p = paper(taken);
-    fx.drawLabels(p.ctx, time, (x) => x, (y) => y, 1, 1000, 700, { x0: 0, y0: 0, x1: 1000, y1: 700 }, 1000, 700, 0, p.reserve);
+    fx.drawLabels(p.ctx, time, (x) => x, (y) => y, 1, 1000, 700, 1000, 700, 0, p.reserve);
     return p;
   };
   const INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -86,7 +86,8 @@ describe('words of a disaster on the map', () => {
     const sim = world([meteor]);
     fx.sync(sim, 0);
     expect(labels(fx, 1000).said()).toEqual(['76 killed', '105 injured', 'Meteor']);
-    expect(labels(fx, 1000, [[300, 250, 500, 320]]).said()).toEqual(['Meteor: 76 killed']);
+    // (names above and below leave one row over the crater: too low for the count, high enough for the label)
+    expect(labels(fx, 1000, [[0, 0, 1000, 205], [0, 240, 1000, 700]]).said()).toEqual(['Meteor: 76 killed']);
     sim.state.disasters = [over];
     fx.sync(sim, 3000);
     expect(labels(fx, 6000).said()).toEqual(['Meteor: 76 killed']);
@@ -102,7 +103,7 @@ describe('words of a disaster on the map', () => {
     const taken: Box[] = [];
     const p = paper(taken);
     const z = 0.24; // the whole island on a phone
-    fx.drawLabels(p.ctx, 1000, (x) => x * z, (y) => y * z, z, 390, 244, { x0: 0, y0: 0, x1: 1600, y1: 1000 }, 1600, 1000, 0, p.reserve);
+    fx.drawLabels(p.ctx, 1000, (x) => x * z, (y) => y * z, z, 390, 244, 1600, 1000, 0, p.reserve);
     expect(p.said()[0]).toBe('75 killed');
     for (const b of taken) expect(b[0] >= 0 && b[1] >= 0 && b[2] <= 390 && b[3] <= 244).toBe(true);
   });
@@ -131,14 +132,75 @@ describe('words of a disaster on the map', () => {
     expect(taken[1][1]).toBe(free[0][1]);
     expect(taken[1][0]).toBeGreaterThanOrEqual(410);
     const p = paper([[0, 0, 620, 600]]);
-    fx.placeNotes(p.ctx, 1000, 1000, 700, INSETS, p.reserve);
+    fx.placeNotes(p.ctx, 1000, 1000, 700, INSETS, 48, p.reserve);
     fx.drawScreen(p.ctx);
     expect(p.said()).toEqual(['Drought across the whole map']);
     expect(p.words[0].x).toBeGreaterThan(620);
     const full = paper([[0, 0, 1000, 700]]);
-    fx.placeNotes(full.ctx, 1000, 1000, 700, INSETS, full.reserve);
+    fx.placeNotes(full.ctx, 1000, 1000, 700, INSETS, 48, full.reserve);
     fx.drawScreen(full.ctx);
     expect(full.said()).toEqual([]);
+  });
+
+  /** The place that the last sign took, or null. */
+  const sign = (fx: DisasterFx, taken: Box[]) => {
+    const n = taken.length;
+    const said = labels(fx, 1000, taken).said();
+    return taken.length > n ? { said, box: taken[n] } : null;
+  };
+  const plague = (radius: number) => {
+    const fx = new DisasterFx();
+    const sick = Array.from({ length: 12 }, () => ({ x: 400, y: 300, infection: 1, alive: true }));
+    fx.sync(world([{ id: 2, kind: 'plague', x: 400, y: 300, radius, startTick: 90, duration: 500, intensity: 1, active: true } as Disaster], sick), 0);
+    return fx;
+  };
+
+  it('has its sign over its area, else under it, beside it or in it, and never on what is there', () => {
+    const fx = plague(60);
+    const [over, under, right] = [[0, 0, 1000, 240], [0, 360, 1000, 700], [460, 240, 1000, 360]] as Box[];
+    expect(sign(fx, [])!.box[3]).toBeLessThanOrEqual(240);
+    expect(sign(fx, [over])!.box[1]).toBeGreaterThanOrEqual(360);
+    expect(sign(fx, [over, under])!.box[0]).toBeGreaterThanOrEqual(460);
+    expect(sign(fx, [over, under, right])!.box[2]).toBeLessThanOrEqual(340);
+    // with something on every side and a camp in the middle it has room inside only without its toll, then as its triangle alone
+    const around: Box[] = [over, under, right, [0, 240, 340, 360]];
+    const name = sign(fx, [...around, [385, 292, 415, 312]])!;
+    expect(name.said).toEqual(['Plague']);
+    expect(name.box[0] >= 340 && name.box[2] <= 460).toBe(true);
+    expect(sign(fx, [...around, [340, 285, 460, 330]])!.said).toEqual(['']);
+    expect(sign(fx, [[0, 0, 1000, 700]])).toBe(null);
+  });
+
+  it('keeps its sign where it is while the camera stands still, and gives it its words back when there is room', () => {
+    const fx = plague(60);
+    const passer: Box = [390, 200, 410, 240]; // a favorite on its way
+    const aside = sign(fx, [passer])!.box;
+    expect(aside[0] >= 410 || aside[2] <= 390 || aside[1] >= 240 || aside[3] <= 200).toBe(true);
+    fx.still = true;
+    expect(sign(fx, [])!.box).toEqual(aside);
+    expect(sign(fx, [aside])!.box).not.toEqual(aside);
+    fx.still = false;
+    const home = sign(fx, [])!.box;
+    expect((home[0] + home[2]) / 2).toBe(400);
+    fx.still = true;
+    expect(sign(fx, [[0, 0, 1000, 278], [0, 322, 1000, 700], [0, 0, 380, 700], [420, 0, 1000, 700]])!.said).toEqual(['']);
+    expect(sign(fx, [])!.said).toEqual(['Plague: 12 infected']);
+  });
+
+  it('writes the short form of a whole-map disaster where the sentence has no room, the triangle at last, near the top', () => {
+    const fx = new DisasterFx();
+    fx.sync(world([{ id: 4, kind: 'drought', x: 500, y: 350, radius: 0, startTick: 90, duration: 500, intensity: 1, active: true } as Disaster]), 0);
+    const note = (taken: Box[]) => {
+      const p = paper(taken);
+      const n = taken.length;
+      fx.placeNotes(p.ctx, 1000, 390, 640, INSETS, 48, p.reserve);
+      fx.drawScreen(p.ctx);
+      return { said: p.said(), y: taken[n]?.[1] };
+    };
+    expect(note([])).toEqual({ said: ['Drought across the whole map'], y: 46 });
+    const names: Box[] = [[0, 90, 390, 640], [0, 40, 120, 90], [260, 40, 390, 90]]; // buttons at the top, camps below them
+    expect(note([...names])).toEqual({ said: ['Drought'], y: 46 });
+    expect(note([...names, [120, 40, 150, 90], [190, 40, 260, 90]])).toEqual({ said: [''], y: 46 });
   });
 });
 

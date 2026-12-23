@@ -5,10 +5,13 @@
 import './timeline.css';
 import type { Simulation } from '../sim/simulation';
 import type { SimEvent, SimState, StatsSample, Tribe } from '../sim/types';
+import { restFocus } from './a11y';
 import { clockOfTick, dayOfTick, dayPosOfTick, dayTickLabel, dayTicks, plainText } from './analytics';
 import { fill, fmtInt, fold, h, icon, isCoarsePointer, plural } from './dom';
-import type { History, RestorePoint, Trip } from './history';
+import { inSentence, type History, type RestorePoint, type Trip } from './history';
 import { collectMarks, groupMarks, MARK_KINDS, MARK_LABELS, MARK_SHAPES, markWeight, shortText, type ChartMark, type MarkKind } from './marks';
+import { sameSender } from './sender';
+import { scenarioName } from './story-data';
 
 export interface TimeHost {
   readonly sim: Simulation;
@@ -27,6 +30,8 @@ export interface TimeHost {
   sayMoment(text: string): void;
   /** Go to a kept point at once (an action to take back, the end of a run). */
   goBackTo(id: number): void;
+  /** Take back what the user did at this tick, for which no point is kept: the world first runs to just before it. */
+  takeBack(tick: number, label: string): void;
   /** Time stops at the start of this day (0: on none). */
   readonly stopDay: number;
   setStopDay(day: number): void;
@@ -40,7 +45,7 @@ export interface TimePanel {
   /** Call now and then while it shows. */
   update(): void;
   /** A trip was stopped on the way: said here, with a button to go on, until another moment is chosen. */
-  halt(text: string): void;
+  halt(text: string, on: boolean): void;
   /** Put the keyboard on "Pause on day". */
   toDay(): void;
   /** The control that takes keyboard focus. */
@@ -52,9 +57,12 @@ export const LEAD_TICKS = 75;
 /** Arrow keys and the small steps: an hour of the world's clock. */
 const HOURS_PER_DAY = 24;
 
-/** "day 4, 14:10": the clock of a world that stands at `tick` (the last moment that has passed). */
+/**
+ * "day 4, 14:10": the clock of a world that stands at `tick`. It is the clock of the log (clockOfTick), so what is
+ * done now happens now: an action has the tick at which the world stands, never a later one.
+ */
 export function momentWords(sim: Simulation, tick: number): string {
-  return clockOfTick(sim, Math.max(0, tick - 1)).replace(/^Day/, 'day');
+  return clockOfTick(sim, tick).replace(/^Day/, 'day');
 }
 
 /** Who or what a sentence of the log starts with when it is no name: small inside another sentence. */
@@ -113,9 +121,22 @@ export function wholeRun(sim: Simulation, history: History): Simulation {
   }
   if (last === sim.state && events === last.events) return sim;
   const byId = new Map(tribes.map((t) => [t.id, t]));
-  const whole = { state: { ...last, events, tribes }, config: last.config, tick: last.tick, getTribe: (id: number) => byId.get(id), getAgent: () => undefined };
-  return whole as unknown as Simulation; // only read
+  const whole = { state: { ...last, events, tribes }, config: last.config, tick: last.tick, getTribe: (id: number) => byId.get(id), getAgent: () => undefined } as unknown as Simulation; // only read
+  sameSender(sim, whole);
+  return whole;
 }
+
+/** For a world that was opened again: why the way back takes longer now, or ends there (empty for one that began here). */
+export function openedNote(sim: Simulation, history: History): string {
+  const at = history.opened;
+  if (at === null) return '';
+  const all = history.span(sim).from < at;
+  return `Earlier moments are kept only while a world is on screen. You opened this one on ${momentWords(sim, at)}${all ? ': any moment before that is worked out again from day 1, which can take a while.' : ', and that is as far back as you can go.'}`;
+}
+
+const write = (el: HTMLElement, text: string): void => {
+  if (el.textContent !== text) el.textContent = text;
+};
 
 /** Whether the user did something in the run after the moment on screen. */
 function repeats(sim: Simulation, end: RestorePoint): boolean {
@@ -170,12 +191,13 @@ export function createTimePanel(host: TimeHost): TimePanel {
   const goOn = h('button', { type: 'button', class: 'btn' }, 'Go on');
   goOn.addEventListener('click', () => {
     host.goOnTrip();
-    (host.trip ? cancel : range).focus({ preventScroll: true });
+    restFocus(host.trip ? cancel : range);
     halted.textContent = '';
   });
 
   const key = h('p', { class: 'tl-key', 'aria-hidden': 'true' });
-  const empty = h('p', { class: 'back-note' }, 'This world has only just begun. Let time run, then come back here to go to any moment of it.');
+  const empty = h('p', { class: 'back-note' });
+  const opened = h('p', { class: 'tl-opened' });
   const again = h('div', { class: 'tl-again' });
   const read = h('div', { class: 'tl-read' }, halted, h('div', { class: 'tl-read-row' }, when, count), what);
 
@@ -187,14 +209,14 @@ export function createTimePanel(host: TimeHost): TimePanel {
   stopForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const day = Number(dayInput.value);
-    const today = dayOfTick(host.sim, Math.max(0, host.sim.tick - 1));
+    const today = dayOfTick(host.sim, host.sim.tick);
     if (!Number.isInteger(day) || day < 1 || day > 1e6) dayNote.textContent = `Give the number of a day, ${fmtInt(today + 1)} or later.`;
     else if (day <= today) dayNote.textContent = `Day ${fmtInt(day)} has already begun. Choose day ${fmtInt(today + 1)} or later.`;
     else {
       dayNote.textContent = '';
       host.setStopDay(day);
       paintStop();
-      stopSet.querySelector('button')?.focus({ preventScroll: true });
+      restFocus(stopSet.querySelector('button')!); // Space now starts time, and does not cancel what was just set
     }
   });
 
@@ -208,6 +230,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
     line,
     h('div', { class: 'tl-foot' }, read, steps, trip),
     key,
+    opened,
     runs,
     h('div', { class: 'tl-more' }, h('div', { class: 'tl-stops' }, stopForm, stopSet, dayNote), undo.el),
   );
@@ -295,11 +318,13 @@ export function createTimePanel(host: TimeHost): TimePanel {
     if (held instanceof HTMLButtonElement && held.disabled) range.focus({ preventScroll: true });
   };
 
+  /** Has it happened at the chosen moment? At an earlier one the world stands just before what happens then, but what the user did right now is done. */
+  const isDone = (m: ChartMark) => m.tick < chosen || (m.tick === chosen && chosen === scale.now && !host.history.end);
   const nextEvent = (dir: 1 | -1): ChartMark | null => {
     const i = picked ? stops.indexOf(picked) : -1;
     if (i >= 0) return stops[i + dir] ?? null;
-    if (dir > 0) return stops.find((m) => m.tick >= chosen && lead(m) !== chosen) ?? null;
-    for (let k = stops.length - 1; k >= 0; k--) if (stops[k].tick < chosen) return stops[k];
+    if (dir > 0) return stops.find((m) => !isDone(m) && lead(m) !== chosen) ?? null;
+    for (let k = stops.length - 1; k >= 0; k--) if (isDone(stops[k])) return stops[k];
     return null;
   };
   /** A step with a button: the keyboard stays on it, so the moment it leads to is said (the line says its own). */
@@ -402,25 +427,28 @@ export function createTimePanel(host: TimeHost): TimePanel {
     for (const x of points) x.b.style.left = pct(x.tick);
   };
 
-  const row = (p: RestorePoint, main: string, sub: string, cls: string) =>
-    h('button', { type: 'button', class: `menu-item ${cls}`, onclick: () => host.goBackTo(p.id) }, h('span', null, main), h('span', { class: 'menu-sub' }, sub));
+  const row = (go: () => void, main: string, sub: string, cls: string) =>
+    h('button', { type: 'button', class: `menu-item ${cls}`, onclick: go }, h('span', null, main), h('span', { class: 'menu-sub' }, sub));
 
   const paintLists = () => {
     const { history, sim } = host;
     const left = history.left;
     const acts = history.points.filter((p) => p.kind === 'action').slice(0, 6);
-    const id = `${[...left, ...acts].map((p) => p.id).join()}|${history.end?.id ?? 0}|${history.end ? momentWords(sim, sim.tick) : ''}`;
+    const older = history.olderDeeds(sim, 6 - acts.length);
+    const id = `${[...left, ...acts].map((p) => p.id).join()}|${older.map((d) => d.tick).join()}|${history.end?.id ?? 0}|${history.end ? momentWords(sim, sim.tick) : ''}`;
     if (id === listed) return;
     listed = id;
     fill(
       runs,
       left.length ? h('div', { class: 'menu-title' }, left.length > 1 ? 'Worlds you left' : 'The world you left') : null,
-      ...left.map((p, i) => row(p, i ? 'Back to another world' : 'Back to my world', `${momentWords(sim, p.tick)}, ${plural(p.population, 'creature')}`, 'back-left')),
+      ...left.map((p) => row(() => host.goBackTo(p.id), `Back to ${scenarioName(sim)}, ${momentWords(sim, p.tick)}`, `${plural(p.population, 'creature')}${p.label && `, last action: ${inSentence(p.label)}`}`, 'back-left')),
     );
-    undo.el.style.display = acts.length ? '' : 'none';
+    undo.el.style.display = acts.length || older.length ? '' : 'none';
     fill(
       undo.body,
-      ...acts.map((p) => row(p, `Before: ${p.label}`, momentWords(sim, p.tick), 'back-action')),
+      ...[...acts.map((p) => ({ ...p, go: () => host.goBackTo(p.id) })), ...older.map((d) => ({ ...d, go: () => host.takeBack(d.tick, d.label) }))]
+        .sort((a, b) => b.tick - a.tick)
+        .map((d) => row(d.go, `Before: ${d.label}`, momentWords(sim, d.tick), 'back-action')),
       h('p', { class: 'back-note' }, 'The world returns to just before it. It does not happen again, nor does what you did after it.'),
     );
     const end = history.end;
@@ -442,7 +470,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
       const from = t ? steps : trip;
       const held = from.contains(document.activeElement);
       el.classList.toggle('traveling', Boolean(t));
-      if (held) (t ? cancel : range).focus({ preventScroll: true });
+      if (held) restFocus(t ? cancel : range);
     }
     if (!t) return;
     const n = Math.round(t.part * 100);
@@ -461,6 +489,9 @@ export function createTimePanel(host: TimeHost): TimePanel {
     const now = history.span(sim);
     const some = now.to > now.from;
     el.classList.toggle('no-line', !some);
+    const note = openedNote(sim, history);
+    write(empty, note || 'This world has only just begun. Let time run, then come back here to go to any moment of it.');
+    write(opened, some ? note : '');
     if (!some) return;
     // new events, points or days: draw the line anew, but not while a mark is about to be pressed
     const last = history.end?.state ?? sim.state;
@@ -496,8 +527,8 @@ export function createTimePanel(host: TimeHost): TimePanel {
     get first() {
       return el.classList.contains('no-line') ? dayInput : range;
     },
-    halt(text) {
-      fill(halted, h('span', null, text), goOn);
+    halt(text, on) {
+      fill(halted, h('span', null, text), on ? goOn : null);
     },
     toDay() {
       const at = host.stopDay ? stopSet.querySelector('button')! : dayInput;
@@ -513,7 +544,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
       drawn = '';
       listed = '';
       dayNote.textContent = '';
-      dayInput.value = String(dayOfTick(host.sim, Math.max(0, host.sim.tick - 1)) + 1);
+      dayInput.value = String(dayOfTick(host.sim, host.sim.tick) + 1);
       update();
     },
     update,
