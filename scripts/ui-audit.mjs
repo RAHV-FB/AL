@@ -110,7 +110,7 @@ async function check(name, fn) {
  * --part: each group goes, in the order of this file, to the part with the least to do so far, so every group is in
  * exactly one part. Seconds that a group took in CI where that is far from 5.
  */
-const GROUP_SECONDS = { topbar: 20, notices: 15, tools: 15, 'save and load': 30, 'time machine': 25, layers: 8, settings: 8 };
+const GROUP_SECONDS = { topbar: 20, notices: 15, tools: 15, 'save and load': 30, 'time machine': 25, layers: 8, settings: 8, 'small links': 20 };
 const partSeconds = new Array(parts).fill(0);
 function inMyPart(name) {
   const k = partSeconds.indexOf(Math.min(...partSeconds));
@@ -7245,6 +7245,142 @@ try {
         assert(!bad.length, `${w} x ${h}: ${bad.slice(0, 4).join('; ')}`);
       }
       return 'at 844 x 390, 768 x 1024 and 1024 x 768';
+    });
+  });
+
+  // =================================================================== small links
+  // Names in sentences, Save, Enlarge, Find another and the like are only as high as their words. An area around them takes
+  // a press as well (styles.css, "What a press can hit"): 24 px for a mouse (WCAG 2.5.8), 44 px for a finger.
+  await section('small links', async () => {
+    const openWorld = async (w, h, device) => {
+      const { ctx, p } = await openPage(w, h, 'small links', '#run=two-civs&seed=12345', device);
+      page = p;
+      await ev(() => {
+        const a = window.app;
+        a.setPaused(true);
+        while (a.sim.tick < 2000) a.sim.step();
+        a.toaster.clear();
+        a.showSide(true);
+        // which control gets a press at (x, y), asked through the app's own handlers; while `spy` is on, nothing opens
+        window.__links = { spy: false, got: null };
+        document.addEventListener('click', (e) => {
+          window.__links.got = e.target.closest?.('button, a[href], summary, input') ?? null;
+          if (!window.__links.spy) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }, true);
+        const press = (x, y) => {
+          window.__links.got = null;
+          document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y }));
+          return window.__links.got;
+        };
+        /** The controls in `root` that take a press on less than `need` px, and those whose words open another one. */
+        window.__links.look = (root, need) => {
+          const bad = [];
+          let n = 0;
+          window.__links.spy = true;
+          for (const el of document.querySelector(root).querySelectorAll('button:enabled, a[href], summary')) {
+            if (!window.__ui.visible(el)) continue;
+            n++;
+            el.scrollIntoView({ block: 'center', inline: 'nearest' });
+            const name = (el.getAttribute('aria-label') || el.textContent).trim().slice(0, 24);
+            const r = el.getClientRects()[0];
+            for (const [dx, dy] of [[0, 1], [1, 0]]) {
+              // from its middle both ways: how far it goes, and whether it ends where another control is nearer
+              const ends = [-1, 1].map((way) => {
+                let k = 0;
+                while (k < need && press(r.left + r.width / 2 + dx * way * (k + 1), r.top + r.height / 2 + dy * way * (k + 1)) === el) k++;
+                return { k, other: !!window.__links.got };
+              });
+              const size = ends[0].k + ends[1].k + 1;
+              if (size < need - 1 && ends.some((e) => e.k < need / 2 - 1 && !e.other)) bad.push(`"${name}" is ${size} px ${dx ? 'wide' : 'high'}`);
+            }
+            const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            const range = document.createRange();
+            while (words.nextNode()) {
+              range.selectNodeContents(words.currentNode);
+              for (const t of range.getClientRects()) for (const x of [t.left + 1, t.right - 1]) for (const y of [t.top + 1, t.bottom - 1]) if (t.width > 2 && press(x, y) !== el) bad.push(`"${name}" opens "${window.__links.got?.textContent.trim().slice(0, 24) ?? 'nothing'}"`);
+            }
+          }
+          window.__links.spy = false;
+          return { n, bad };
+        };
+      });
+      return ctx;
+    };
+    const lookAtAll = async (need) => {
+      const seen = [];
+      const look = async (name, root, open) => {
+        await ev(open);
+        await ev(async (root) => {
+          await window.__ui.frames(3);
+          for (const d of document.querySelectorAll(`${root} details`)) d.open = true;
+          await window.__ui.frames(3);
+        }, root);
+        const { n, bad } = await ev(({ root, need }) => window.__links.look(root, need), { root, need });
+        assert(!bad.length, `${name}: ${bad.slice(0, 5).join(', ')}`);
+        seen.push(`${name} ${n}`);
+      };
+      await look('Overview', '.pane.on', () => window.app.setTab('stats'));
+      await look('Creature', '.pane.on', () => window.app.showAgent(window.app.sim.state.agents.filter((a) => a.alive).sort((a, b) => b.offspring - a.offspring)[0].id, false));
+      await look('Tribe', '.pane.on', () => window.app.openTribe(window.app.sim.state.tribes[0].id));
+      await look('Events', '.pane.on', () => window.app.setTab('events'));
+      await look('Story', '.story', async () => {
+        window.app.openStory();
+        await window.__ui.frames(10);
+      });
+      await page.keyboard.press('Escape');
+      await look('Life', '.story', async () => {
+        window.app.showAgent(window.app.view.selectedId, false);
+        await window.__ui.frames(3);
+        [...document.querySelectorAll('.pane.on button')].find((b) => b.textContent === 'Its life on one page').click();
+        await window.__ui.frames(10);
+      });
+      await page.keyboard.press('Escape');
+      await look('Help', '.modal', () => window.app.showHelp(true));
+      await look('Start', '.start', () => {
+        window.app.showHelp(false);
+        document.querySelector('.exp-btn').click();
+      });
+      return seen.join(', ');
+    };
+    await check('with a mouse each takes a press on 24 px, less only where another is nearer, and none lies on the words of another', async () => {
+      const ctx = await openWorld(1366, 768, {});
+      const seen = await lookAtAll(24);
+      await ctx.close();
+      return seen;
+    });
+    await check('with a finger each takes a press on 44 px, and between the names of two lines the nearer one opens', async () => {
+      const ctx = await openWorld(390, 664, { hasTouch: true, isMobile: true });
+      await ev(() => window.app.setTab('events'));
+      await frames(4);
+      // two names, one below the other
+      const two = await ev(() => {
+        const names = [...document.querySelectorAll('.pane.on .ev-msg .name-link')].filter((b) => window.__ui.visible(b));
+        for (const a of names) {
+          for (const b of names) {
+            a.scrollIntoView({ block: 'center' });
+            const [q, r] = [a.getBoundingClientRect(), b.getBoundingClientRect()];
+            const [left, right] = [Math.max(q.left, r.left), Math.min(q.right, r.right)];
+            if (Math.abs(r.top - q.bottom) < 2 && right - left > 20 && a.textContent !== b.textContent) return { x: (left + right) / 2, y: (q.bottom + r.top) / 2, top: q.top, upper: a.textContent, lower: b.textContent };
+          }
+        }
+        return null;
+      });
+      assert(two, 'no names in neighboring lines of the log');
+      const tapped = async (y, spy) => {
+        await ev((spy) => Object.assign(window.__links, { spy, got: null }), spy);
+        await page.touchscreen.tap(two.x, y);
+        await waitFor(() => window.__links.got);
+        return ev(() => window.__links.got.textContent);
+      };
+      const got = [await tapped(two.y - 4, true), await tapped(two.y + 4, true)];
+      assert(got[0] === two.upper && got[1] === two.lower, `4 px above and below the line between ${two.upper} and ${two.lower}: ${got}`);
+      await tapped(two.top - 10, false); // above its words
+      await waitFor((name) => !document.querySelector('.pane-events.on') && document.querySelector('.pane.on').innerText.includes(name), two.upper);
+      const seen = await lookAtAll(44);
+      await ctx.close();
+      return seen;
     });
   });
 
