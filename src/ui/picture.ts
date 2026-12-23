@@ -100,8 +100,8 @@ export function wrapText(text: string, width: number, measure: (s: string) => nu
 }
 
 /**
- * One picture of these charts. `title`: the large line on top; `about`: the run, in sentences. Null when no chart
- * has anything to show.
+ * One picture of these charts. `title`: the large line on top; `about`: the run, in sentences. Null without charts;
+ * a chart that has nothing to show says so.
  */
 export function chartsPicture(title: string, about: string, charts: readonly PictureChart[]): Promise<Blob | null> {
   const out = document.createElement('canvas');

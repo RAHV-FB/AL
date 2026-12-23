@@ -151,6 +151,8 @@ export function collectMarks(sim: Simulation): ChartMarks {
     }
     if (entry) {
       told.add(entry);
+      const list = byTick.get(entry.tick)!; // out of the search: thousands of actions at one moment stay quick
+      list.splice(list.indexOf(entry), 1);
       marks.push({ tick: entry.tick, kind: 'you', text: entry.message, x: entry.x, y: entry.y });
       // the other entries of a dragged slider are steps on the way
       if (a.iv.kind === 'setConfig') for (const p of a.at) for (const e of byTick.get(p.tick) ?? []) if (fits(e)) told.add(e);
