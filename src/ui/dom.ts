@@ -253,6 +253,8 @@ export type ToastKind = 'info' | 'good' | 'bad' | 'major' | 'error';
 export interface ToastOpts {
   kind?: ToastKind;
   title?: string;
+  /** A small mark before the title (a tribe's shape). */
+  mark?: HTMLElement;
   timeout?: number;
   onClick?: () => void;
   /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. */
@@ -283,7 +285,7 @@ export class Toaster {
     const el = h(
       'div',
       { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}`, role: kind === 'error' ? 'alert' : 'status' },
-      h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
+      h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
       opts.action
         ? h(
             'button',
