@@ -6259,6 +6259,7 @@ try {
       await sleep(300);
       const st = await ev(() => ({ tool: window.app.tool.id, open: window.__ui.visible(document.querySelector('.rail')) }));
       assert(st.tool === 'addFood' && !st.open && (await log()) === n, `after the tap ${JSON.stringify(st)}, ${(await log()) - n} changes to the world`);
+      await page.locator('.tp-fold', { hasText: 'Done' }).tap(); // the cross that puts the tool away is on the folded line
       await page.locator('.tp-x').tap();
       await page.locator('[aria-label="Add food again"]').tap();
       const again = await ev(() => ({ tool: window.app.tool.id, folded: window.app.toolPanel.folded }));
@@ -6296,6 +6297,7 @@ try {
       const c = await ev(() => window.__ui.canvasRect());
       await page.touchscreen.tap(Math.max(at.x, c.x + 90), Math.min(at.y, c.y + c.h * 0.3));
       await sleep(300);
+      await ev(() => window.clearTimeout(window.app.awayTimer)); // after a strike the tool goes away by itself (a check of the touch group); a slow machine would meet that here
       const used = await strip();
       const n = await ev(() => window.app.sim.state.interventionLog.length);
       await page.locator('.tp-fold', { hasText: 'Options' }).tap();
@@ -6357,6 +6359,8 @@ try {
         const at = (a) => ({ id: a.id, ...window.__ui.screenOf(a.x, a.y) });
         return sim.state.agents.map(at).filter((a) => a.x > 60 && a.x < 320 && a.y > 400 && a.y < 600).sort((p, q) => q.y - p.y)[0];
       });
+      const over = await ev(({ x, y }) => document.elementFromPoint(x, y)?.className, low);
+      assert(over === 'world', `the creature at ${Math.round(low.x)}, ${Math.round(low.y)} lies under "${over}"`);
       await page.touchscreen.tap(low.x, low.y);
       await sleep(900);
       const st = () =>
