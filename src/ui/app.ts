@@ -4130,7 +4130,7 @@ export class App {
   /** Right edge (px) of the tools and, while a tool other than Inspect is active, of its options. */
   private toolsRight(): number {
     const panel = this.toolPanel.el;
-    const e = panel.offsetWidth ? panel : this.toolsFolded ? this.rail.fold : this.rail.el;
+    const e = panel.offsetWidth && !this.optionsLow ? panel : this.toolsFolded ? this.rail.fold : this.rail.el;
     return e.offsetLeft + e.offsetWidth;
   }
 

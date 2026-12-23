@@ -180,7 +180,7 @@ export class PopulationDesigner {
     }
     const cur = this.tribeSelect.value || String(this.tribe);
     const mine = sim && myTribe(sim);
-    const fit = mine && mine.extinctTick === -1 ? `Join my tribe, ${theTribe(mine)}` : 'Tribe in the circle, or a new one';
+    const fit = mine && mine.extinctTick === -1 ? `Join my tribe, ${theTribe(mine)}` : 'In the circle, or a new one';
     const opts: HTMLOptionElement[] = [h('option', { value: 'fit' }, fit), h('option', { value: 'new' }, 'Found a new tribe'), h('option', { value: 'none' }, 'No tribe')];
     if (sim) {
       const members = new Map<number, number>();
