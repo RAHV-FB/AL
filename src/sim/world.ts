@@ -21,6 +21,7 @@
 import type { Rng } from './rng';
 import type { Simulation } from './simulation';
 import { TERRAIN_INFO } from './constants';
+import { hypot, sq } from './math';
 import { TERRAIN, type SimConfig, type TerrainType, type WorldGenOptions, type WorldState } from './types';
 
 export function createEmptyWorld(width: number, height: number, tileSize: number): WorldState {
@@ -407,7 +408,7 @@ function shapeIslands(points: { x: number; y: number }[], elev: Float64Array, W:
   const px = points.map((p) => p.x / ts);
   const py = points.map((p) => p.y / ts);
   let spacing = Infinity;
-  for (let a = 0; a < px.length; a++) for (let b = 0; b < a; b++) spacing = Math.min(spacing, Math.sqrt((px[a] - px[b]) ** 2 + (py[a] - py[b]) ** 2));
+  for (let a = 0; a < px.length; a++) for (let b = 0; b < a; b++) spacing = Math.min(spacing, hypot(px[a] - px[b], py[a] - py[b]));
   const bend = spacing * 0.14;
   const slope = spacing * 0.3;
   const wave = 4 / Math.max(4, spacing);
@@ -419,7 +420,7 @@ function shapeIslands(points: { x: number; y: number }[], elev: Float64Array, W:
       let d1 = Infinity;
       let d2 = Infinity;
       for (let k = 0; k < px.length; k++) {
-        const d = Math.sqrt((wx - px[k]) ** 2 + (wy - py[k]) ** 2);
+        const d = hypot(wx - px[k], wy - py[k]);
         if (d < d1) {
           d2 = d1;
           d1 = d;
@@ -432,7 +433,7 @@ function shapeIslands(points: { x: number; y: number }[], elev: Float64Array, W:
   }
   // crossings: straight from the first island's point to each of the others
   for (let k = 1; k < px.length; k++) {
-    const len = Math.sqrt((px[k] - px[0]) ** 2 + (py[k] - py[0]) ** 2);
+    const len = hypot(px[k] - px[0], py[k] - py[0]);
     const reach = Math.ceil(CROSSING_HW);
     for (let s = 0; s <= len; s += 0.5) {
       const cx = px[0] + ((px[k] - px[0]) * s) / len;
@@ -441,7 +442,7 @@ function shapeIslands(points: { x: number; y: number }[], elev: Float64Array, W:
         for (let tx = Math.floor(cx) - reach; tx <= Math.floor(cx) + reach; tx++) {
           if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
           const i = ty * W + tx;
-          if ((tx + 0.5 - cx) ** 2 + (ty + 0.5 - cy) ** 2 <= CROSSING_HW * CROSSING_HW) channel[i] = channel[i] === 1 || channel[i] === 2 ? 2 : 3;
+          if (sq(tx + 0.5 - cx) + sq(ty + 0.5 - cy) <= CROSSING_HW * CROSSING_HW) channel[i] = channel[i] === 1 || channel[i] === 2 ? 2 : 3;
         }
       }
     }

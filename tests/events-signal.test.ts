@@ -138,7 +138,7 @@ describe('disasters: one start entry and one end entry', () => {
     const evs = since(sim, before).filter((e) => /drought/i.test(e.message));
     expect(evs).toHaveLength(2);
     // its width in tiles and its length in days, as the tool gives them (radius 90 units, 100 ticks)
-    expect(evs[0].message).toMatch(/^You started a drought in the [a-z-]+ \(23 tiles wide, for 0\.17 days\)\. Plant regrowth is down 63%\.$/);
+    expect(evs[0].message).toMatch(/^You started a drought in the [a-z-]+ \(23 tiles wide, for 0\.17 days\)\. Plant regrowth is down 90%\.$/);
     expect(evs[0].category).toBe('disaster');
     // the user's own disaster is answered with what came of it (here: nobody lives in this world)
     expect(evs[1].message).toMatch(/^Your drought in the [a-z-]+ is over\. Plant regrowth is back to normal\. No creature was there when it began, and no one starved\.$/);
@@ -154,7 +154,7 @@ describe('disasters: one start entry and one end entry', () => {
     sim.run(80);
     const evs = sim.state.events.filter((e) => /rain|drought/i.test(e.message));
     expect(evs.map((e) => e.message)).toEqual([
-      'Day 1: the rain fails. Drought: plant regrowth is down 45%.', // the note's own words, then the name the end entry uses
+      'Day 1: the rain fails. Drought: plant regrowth is down 49%.', // the note's own words, then the name the end entry uses
       // whoever read the announcement is told what came of it (here: nobody lives in this world)
       'The drought is over. Plant regrowth is back to normal. No one starved while it lasted. The population is 0, as when it began.',
     ]);

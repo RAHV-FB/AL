@@ -34,6 +34,7 @@ import type { Simulation } from './simulation';
 import { LIMITS, MAX_TRIBE_ID, TERRAIN_INFO } from './constants';
 import { addHistory, growthFactor, isAdult } from './lifecycle';
 import { daysText, listText, numberWord } from './logtext';
+import { pow } from './math';
 import { foundedBy, haveMet, markSplit, ofWeight, rootOf, sameRoot, tellBeats, tellDeath, tellEnds, tellKills, tellMeeting, toldKilled, toldOf, type Ended } from './beats';
 import { noteEnd, noteJoin, noteKill, noteLeave, notePeace, noteWar } from './tribeBooks';
 import {
@@ -1238,7 +1239,7 @@ function tribePass(sim: Simulation, c: SocialCache): void {
     t.roles[a.role] = (t.roles[a.role] ?? 0) + 1;
   }
 
-  const spoil = Math.pow(1 - K.stockSpoil, K.tribePeriod);
+  const spoil = pow(1 - K.stockSpoil, K.tribePeriod);
   const grown = new Map<number, Tribe[]>();
   const most = tribes.reduce((n, t) => Math.max(n, t.peakMembers), 0); // the largest tribe there has been so far
   const gone: Ended[] = [];

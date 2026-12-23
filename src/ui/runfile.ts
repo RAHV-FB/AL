@@ -54,7 +54,7 @@ const actionsOf = (sim: Simulation) => changesMade(sim.state.interventionLog).fi
 export function changesInWords(sim: Simulation): string[] {
   const out = changedSettings(sim).map((c) => `${c.name.toLowerCase()} ${valueText(c.value)}`);
   const acts = actionsOf(sim).length;
-  if (acts) out.push(`${acts} ${acts === 1 ? 'action' : 'actions'}`);
+  if (acts) out.push(`${sim.state.interventionLogDropped ? 'at least ' : ''}${acts} ${acts === 1 ? 'action' : 'actions'}`);
   return out;
 }
 
@@ -70,22 +70,31 @@ export function runHeader(): string[] {
   return ['experiment', 'seed', 'your_actions_so_far', ...PARAM_SPECS.map((p) => `setting_${slug(p.label, '_')}`)];
 }
 
-/** The values of those columns at each of these ticks (rising). */
+/**
+ * The values of those columns at each of these ticks (rising). Where the oldest entries are no longer on record, the
+ * number of actions and what a setting had been before the entries that are left cannot be told: empty.
+ */
 export function runColumns(sim: Simulation, ticks: readonly number[]): unknown[][] {
   const log = sim.state.interventionLog;
   const acts = actionsOf(sim);
   const changed = new Set(log.flatMap((r) => (r.intervention.kind === 'setConfig' ? Object.keys(r.intervention.patch) : [])));
   const start: SimConfig = { ...ownSettings(sim), ...sim.state.startConfig };
-  const at = Object.fromEntries(PARAM_SPECS.map((p) => [p.key, changed.has(p.key) ? start[p.key] : sim.config[p.key]]));
+  const lost = !!sim.state.interventionLogDropped;
+  const at: Partial<Record<string, unknown>> = {};
+  for (const { key } of PARAM_SPECS) {
+    const first = changed.has(key) ? start[key] : sim.config[key];
+    at[key] = lost && (changed.has(key) || start[key] !== first) ? '' : first;
+  }
   let i = 0;
   let n = 0;
   return ticks.map((tick) => {
     for (; i < log.length && log[i].tick <= tick; i++) {
       const iv = log[i].intervention;
+      if (lost && i === 0) for (const { key } of PARAM_SPECS) if (!changed.has(key)) at[key] = sim.config[key];
       if (iv.kind === 'setConfig') Object.assign(at, iv.patch);
     }
     while (n < acts.length && acts[n].tick <= tick) n++;
-    return [sim.state.scenarioId, sim.config.seed, n + (sim.state.interventionLogDropped ?? 0), ...PARAM_SPECS.map((p) => at[p.key])];
+    return [sim.state.scenarioId, sim.config.seed, lost ? '' : n, ...PARAM_SPECS.map((p) => at[p.key])];
   });
 }
 
