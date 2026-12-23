@@ -36,12 +36,13 @@ import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc,
 import { GENE_WORDS, describeEvolution, type EvolutionRow, type EvolutionSummary } from './evolution';
 import { lastDeaths } from '../sim/chronicle';
 import { CAUSE_WORDS } from '../sim/words';
-import { buildExportBar } from './export';
+import { buildExportBar, downloadBlob, exportFileName, runInWords } from './export';
 import { createChoice, createFigures } from './figures';
 import { createMarkList, renderMarkKey, type EventMark } from './marklist';
 import { collectMarks, shortText } from './marks';
 import { isMine } from './mytribe';
 import type { MineButton } from './mytribeview';
+import { chartsPicture, type LegendItem } from './picture';
 import { samplesNow } from './samples';
 
 export interface AnalyticsPanel {
@@ -106,11 +107,17 @@ export const OPTION_LABELS: Record<ActionKind, string> = {
 /** The one name of each cause of death and of each gene, shared with the event log (src/sim/words.ts). */
 const names = <K extends string>(words: Record<K, { name: string }>) => Object.fromEntries((Object.keys(words) as K[]).map((k) => [k, words[k].name])) as Record<K, string>;
 export const CAUSE_LABELS: Record<DeathCause, string> = names(CAUSE_WORDS);
+/** Births and deaths differ in lightness and by a dashed line, so they can be told apart without seeing red and green. */
+const BIRTHS = '#b9d79f';
+const DEATHS = '#d4604a';
+const DEATHS_DASH = [5, 3];
+
+/** Neighbors in the stack stay apart for color-blind readers, too (checked pair by pair). */
 export const CAUSE_COLORS: Record<DeathCause, string> = {
   starvation: COLORS.ochre,
   old_age: COLORS.slate,
   combat: COLORS.rust,
-  disease: COLORS.moss,
+  disease: '#bcd8a3',
   disaster: COLORS.water,
   removed: COLORS.sand,
   smitten: COLORS.clay,
@@ -614,9 +621,14 @@ function setText(el: HTMLElement, text: string): void {
 }
 
 const legendCache = new WeakMap<HTMLElement, string>();
-function renderLegend(el: HTMLElement, items: { name: string; color: string; value?: string }[], empty?: string): void {
+const legendItems = new WeakMap<HTMLElement, LegendItem[]>();
+
+function renderLegend(el: HTMLElement, items: LegendItem[], empty?: string): void {
+  legendItems.set(el, items);
+  // a line is shown as a line, with its dashes; an area as a square
+  const swatch = (it: LegendItem): string => (it.line ? `<i class="an-leg-l" style="border-top:2px ${it.dash ? 'dashed' : 'solid'} ${it.color}"></i>` : `<i style="background:${it.color}"></i>`);
   const html = items.length
-    ? items.map((it) => `<span class="an-leg-item"><i style="background:${it.color}"></i>${esc(it.name)}${it.value !== undefined ? ` <b>${esc(it.value)}</b>` : ''}</span>`).join('')
+    ? items.map((it) => `<span class="an-leg-item">${swatch(it)}${esc(it.name)}${it.value !== undefined ? ` <b>${esc(it.value)}</b>` : ''}</span>`).join('')
     : `<span class="an-leg-empty">${esc(empty ?? '')}</span>`;
   if (legendCache.get(el) === html) return;
   legendCache.set(el, html);
@@ -881,10 +893,24 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       opts.onJump?.(x, y);
     },
   });
-  const figures = createFigures({ range: range.control(), below: markKey, onClose: () => markList.hide() });
+  const figures = createFigures({
+    range: range.control(),
+    below: markKey,
+    onClose: () => markList.hide(),
+    async save(c) {
+      if (!sim) return false;
+      const name = exportFileName(sim, c.title.toLowerCase().replace(/[^a-z0-9]+/g, '-'), 'png');
+      const run = runInWords(sim);
+      const picture = await chartsPicture(c.title, `${run.title}. ${run.about}`, [c]);
+      if (!picture) return false;
+      downloadBlob(name, picture);
+      opts.onNotify?.(`Saved ${name}.`);
+      return true;
+    },
+  });
   figures.add(popChart, { title: () => 'Population' });
   // data export (CSV of the history and the creatures, the open charts as a PNG): see export.ts
-  popB.body.append(buildExportBar({ getSim: () => sim, charts: container, notify: (m) => opts.onNotify?.(m) }));
+  popB.body.append(buildExportBar({ getSim: () => sim, charts: () => figures.shown(), notify: (m) => opts.onNotify?.(m) }));
 
   // --- tribes
   const triB = block('Tribes', 'an-tribes-block');
@@ -965,8 +991,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   secBD.append(bdLegend);
   const bdChart = new LineChart(secBD, { height: 110, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Births and deaths over the last day' });
   renderLegend(bdLegend, [
-    { name: 'Births, last day', color: COLORS.sage },
-    { name: 'Deaths, last day', color: COLORS.rust },
+    { name: 'Births, last day', color: BIRTHS, line: true },
+    { name: 'Deaths, last day', color: DEATHS, line: true, dash: DEATHS_DASH },
   ]);
 
   // vitals
@@ -974,9 +1000,9 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const vitLegend = h('div', 'an-legend');
   secVit.append(vitLegend);
   renderLegend(vitLegend, [
-    { name: 'Health', color: COLORS.sage },
-    { name: 'Energy', color: COLORS.water },
-    { name: 'Hunger', color: COLORS.ochre },
+    { name: 'Health', color: COLORS.moss, line: true },
+    { name: 'Energy', color: COLORS.water, line: true },
+    { name: 'Hunger', color: COLORS.ochre, line: true },
   ]);
   const vitChart = new LineChart(secVit, { height: 120, yMin: 0, yMax: 1, yFormat: pctFmt, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Average health, energy and hunger' });
 
@@ -1090,17 +1116,18 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   });
   const part = (body: HTMLElement, name: () => string) => ({ title: () => `${inSection(body).title()}: ${name()}` });
   const geneName = () => GENE_LABELS[GENES[gene]].toLowerCase();
-  figures.add(tribeChart, { ...inSection(secTribes), legend: tribeLegend });
-  figures.add(bdChart, { ...inSection(secBD), legend: bdLegend });
-  figures.add(vitChart, { ...inSection(secVit), legend: vitLegend });
+  const withLegend = (legend: HTMLElement) => ({ legend, items: () => legendItems.get(legend) ?? [] });
+  figures.add(tribeChart, { ...inSection(secTribes), ...withLegend(tribeLegend) });
+  figures.add(bdChart, { ...inSection(secBD), ...withLegend(bdLegend) });
+  figures.add(vitChart, { ...inSection(secVit), ...withLegend(vitLegend) });
   figures.add(foodChart, part(secRes, () => 'food on the map'));
   figures.add(fertChart, part(secRes, () => 'average fertility'));
-  figures.add(deathChart, { ...inSection(secDeaths), legend: deathLegend });
+  figures.add(deathChart, { ...inSection(secDeaths), ...withLegend(deathLegend) });
   figures.add(geneLine, { ...part(secGen, () => `${geneName()}, average and spread`), note: 'The line is the average creature. The band around it shows how much creatures differ from each other.' });
   figures.add(geneHeat, { ...part(secGen, () => `${geneName()}, who has which value over time`), note: 'Brightest: the most common value at that moment. The line is the average.' });
-  figures.add(geneHist, { ...part(secGen, () => `${geneName()}, who has which value now`), note: 'Number of creatures by gene value, from 0 to 1.' });
-  figures.add(actChart, { ...part(secBeh, () => 'doing now'), row: true });
-  figures.add(roleChart, { ...part(secBeh, () => 'roles over time'), legend: roleLegend });
+  figures.add(geneHist, { ...part(secGen, () => `${geneName()}, who has which value now`), note: 'Number of creatures by gene value, from 0 to 1.', now: true });
+  figures.add(actChart, { ...part(secBeh, () => 'doing now'), row: true, now: true });
+  figures.add(roleChart, { ...part(secBeh, () => 'roles over time'), ...withLegend(roleLegend) });
 
   // ------------------------------------------------------------------ state
   let sim: Simulation | null = null;
@@ -1366,8 +1393,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       {
         x,
         series: [
-          { name: 'Births, last day', color: COLORS.sage, values: birthsAll.subarray(start) },
-          { name: 'Deaths, last day', color: COLORS.rust, values: deathsAll.subarray(start) },
+          { name: 'Births, last day', color: BIRTHS, values: birthsAll.subarray(start), width: 2 },
+          { name: 'Deaths, last day', color: DEATHS, values: deathsAll.subarray(start), width: 2, dash: DEATHS_DASH },
         ],
       },
       key,
@@ -1377,7 +1404,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       {
         x,
         series: [
-          { name: 'Health', color: COLORS.sage, values: series((v) => v.avgHealth) },
+          { name: 'Health', color: COLORS.moss, values: series((v) => v.avgHealth) },
           { name: 'Energy', color: COLORS.water, values: series((v) => v.avgEnergy) },
           { name: 'Hunger', color: COLORS.ochre, values: series((v) => v.avgHunger) },
         ],
