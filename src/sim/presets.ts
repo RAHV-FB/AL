@@ -138,9 +138,9 @@ export const SCENARIOS: ScenarioDef[] = [
       'The run shows which genes come through such a life, and whether the loners still band together.',
     lookFor: [
       'A short boom, then a crash: the founders grow old together, and hungry creatures have too few children to replace them',
-      'Genes shifting fast: within two weeks the survivors are faster, burn less food and have more children than the founders',
+      'Genes shifting fast: within two weeks the survivors are clearly faster and more fertile than the founders were',
       'Fights over food on every day of the first week',
-      'Loners founding tribes after all: several of them usually exist by day 5',
+      'Loners founding tribes after all: the first ones usually appear within five days',
     ],
     config: {
       foodRegen: 0.55,
@@ -170,7 +170,7 @@ export const SCENARIOS: ScenarioDef[] = [
       },
       {
         tick: 7 * DAY,
-        intervention: { kind: 'disaster', disaster: 'coldsnap', x: 800, y: 500, radius: 0, intensity: 0.6, duration: 1.5 * DAY },
+        intervention: { kind: 'disaster', disaster: 'coldsnap', x: 800, y: 500, radius: 0, intensity: 0.5, duration: 1.5 * DAY },
         note: 'Day 8: a hard frost. Large, well-fed bodies resist the cold best.',
       },
       {
@@ -264,13 +264,13 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 2 * DAY,
         repeat: 8 * DAY,
-        intervention: { kind: 'disaster', disaster: 'drought', x: 400, y: 260, radius: 420, intensity: 0.6, duration: 1100 },
+        intervention: { kind: 'disaster', disaster: 'drought', x: 400, y: 260, radius: 420, intensity: 0.65, duration: 1100 },
         note: 'Climate shift: drought in the north-west.',
       },
       {
         tick: 4 * DAY,
         repeat: 8 * DAY,
-        intervention: { kind: 'disaster', disaster: 'coldsnap', x: 1200, y: 260, radius: 420, intensity: 0.6, duration: 1100 },
+        intervention: { kind: 'disaster', disaster: 'coldsnap', x: 1200, y: 260, radius: 420, intensity: 0.65, duration: 1100 },
         note: 'Climate shift: a cold snap in the north-east.',
       },
       {
@@ -282,7 +282,7 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 8 * DAY,
         repeat: 8 * DAY,
-        intervention: { kind: 'disaster', disaster: 'drought', x: 1200, y: 740, radius: 420, intensity: 0.6, duration: 1100 },
+        intervention: { kind: 'disaster', disaster: 'drought', x: 1200, y: 740, radius: 420, intensity: 0.65, duration: 1100 },
         note: 'Climate shift: drought in the south-east.',
       },
     ],
@@ -352,7 +352,7 @@ export const SCENARIOS: ScenarioDef[] = [
       'Some die, most recover and stay immune for about five days. The run shows how a crowd spreads a disease, what water does to stop it, and how fast a population becomes resistant.',
     lookFor: [
       'Each outbreak racing through one crowded camp, while the islands next door stay healthy: few creatures wade across while they are ill',
-      'Who dies: mostly creatures with a weak immune system, about one in three of the ill',
+      'Who dies: about one in four of the ill, mostly creatures with a weak immune system',
       'Immunity rising in the gene charts from outbreak to outbreak, because the survivors are the parents of the next generation',
       'The population growing back within days, until winter (days 10 to 12) or the next outbreak cuts it down again',
     ],

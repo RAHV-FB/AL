@@ -71,7 +71,7 @@ export const DISASTER_TUNING = {
   randomMeteorRadius: [50, 130] as [number, number],
   randomIntensity: [0.4, 1] as [number, number],
   /** The world's own droughts, blights and cold snaps are milder: they strike anywhere, often several in a few days. */
-  randomHunger: [0.4, 0.7] as [number, number],
+  randomHunger: [0.4, 0.6] as [number, number],
   randomDays: [1, 3] as [number, number],
   /** Chance a random cold snap is global. */
   randomGlobalColdsnap: 0.3,
