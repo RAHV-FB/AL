@@ -108,7 +108,9 @@ export interface Welcome {
 
 const SVG = 'http://www.w3.org/2000/svg';
 const nothing = (): string => '';
-const IDLE = 'Four things to try, in any order. Scroll to zoom, drag to move.';
+const HINT = 'Four things to try, in any order.';
+/** What the box says at rest, and how to move the map, for the hand that is in use: keys, mouse or fingers. */
+const idleText = (): string => (usingPointer() ? forPointer(`${HINT} Scroll to zoom, drag to move.`) : `${HINT} Arrow keys move the map, plus and minus zoom.`);
 
 /** Write an attribute only when it changes: the mark is placed at every frame, and a page at rest should stay at rest. */
 const write = (e: Element, name: string, value: string): void => void (e.getAttribute(name) === value || e.setAttribute(name, value));
@@ -121,7 +123,9 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   let done = new Set<StepId>((store.get('welcome') ?? '').split(',').filter((s): s is StepId => STEPS.some((x) => x.id === s)));
 
   // what the box says: the sentence, what to look at next (it follows the world), and one button beside it
-  let said: () => string = () => forPointer(IDLE);
+  let said: () => string = nothing;
+  /** The words at rest were read out: from now on they are only shown when the box goes back to them. */
+  let hinted = false;
   let next: () => string = nothing;
   let offer: () => Offer | null = () => null;
   let mark: Mark | null = null;
@@ -176,6 +180,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('class', 'wl-mark');
   svg.setAttribute('aria-hidden', 'true');
+  svg.style.display = 'none'; // (a line of no length still shows its round ends: a dot in the corner of the map)
   const pair = (tag: 'circle' | 'line'): SVGElement[] =>
     ['wl-halo', 'wl-dash'].map((cls) => {
       const e = document.createElementNS(SVG, tag);
@@ -205,7 +210,13 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     const first = said();
     const second = app.running ? next() : pausedText(app.sim, next());
     const fresh = first !== sentence.textContent;
-    if (fresh) sentence.textContent = first;
+    if (fresh) {
+      const hint = first.startsWith(HINT);
+      if (hint && hinted) sentence.setAttribute('aria-live', 'off');
+      else sentence.removeAttribute('aria-live');
+      hinted ||= hint;
+      sentence.textContent = first;
+    }
     if (second !== follow.textContent && (fresh || all || now - followedAt >= 800)) {
       follow.textContent = second;
       followedAt = now;
@@ -254,7 +265,8 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     letGo(keep);
     deed = null;
     mark = null;
-    say(() => forPointer(IDLE));
+    const words = idleText(); // (it stays as it is when the mouse is touched meanwhile: nothing is said again)
+    say(() => words);
   };
 
   /** Give up the step chosen: the map is the user's again. */
@@ -405,13 +417,14 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         else lookAt((l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2, 190, 190, false);
       }
       const arrow = p && Math.abs(p.line.x1 - p.line.x0) < 1 ? 'down' : 'right';
-      begin(id, () => (app.keyAim ? `Hold Enter and the ${arrow} arrow key to build a wall.` : p && inView() ? 'Drag along the dashed line to build a wall.' : 'Drag across the map to build a wall.'), p ? p.line : null, keys);
+      begin(id, () => (app.keyAim ? `Press Enter, draw a wall with the ${arrow} arrow key, and press Enter again.` : p && inView() ? 'Drag along the dashed line to build a wall.' : 'Drag across the map to build a wall.'), p ? p.line : null, keys);
     }
   };
 
   const nobody = (): void => {
     idle();
-    say(() => (app.sim.state.agents.some((a) => a.alive) ? forPointer(IDLE) : 'Nobody is alive in this world any more.'));
+    const words = idleText();
+    say(() => (app.sim.state.agents.some((a) => a.alive) ? words : 'Nobody is alive in this world any more.'));
   };
 
   const doing = (id: AgentId): string => {
@@ -645,7 +658,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     },
 
     frame(now) {
-      if (!isOpen || app.startOpen) return;
+      if (!isOpen || app.startOpen) return void (svg.style.display === 'none' || (svg.style.display = 'none'));
       if (app.view.selectedId !== lastSelected) {
         lastSelected = app.view.selectedId;
         if (lastSelected !== NONE) meet(lastSelected);

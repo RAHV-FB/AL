@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { DEATH_CAUSES, TERRAIN, type SimConfig, type SimEvent, type Tribe } from '../src/sim/types';
-import { buildStory, headlineNow, linkNote, storyText, type WorldStory } from '../src/ui/story-data';
+import { find, worldRecords } from '../src/ui/find';
+import { buildStory, headlineNow, linkNote, storyLine, storyText, type WorldStory } from '../src/ui/story-data';
 import { chooseBeats, disasterBeats, epidemicBeats, EVENTS_MAX, worldBeats, type Beat } from '../src/ui/story-events';
 import { deepestFall, listOf, readWorld } from '../src/ui/story-base';
 
@@ -67,7 +68,7 @@ const touched = (): Simulation =>
   });
 
 /** Every sentence a story shows. */
-const sentences = (s: WorldStory): string[] => [s.headline, ...s.events.map((e) => e.text), ...(s.eventsNote ? [s.eventsNote] : []), ...s.tribes.map((t) => t.text), ...(s.tribesNote ? [s.tribesNote] : []), ...s.people.map((p) => p.text), ...(s.changed ? [s.changed] : []), ...s.you, linkNote(s, null)];
+const sentences = (s: WorldStory): string[] => [s.headline, ...s.events.map((e) => e.text), ...(s.eventsNote ? [s.eventsNote] : []), ...s.tribes.map((t) => t.text), ...(s.tribesNote ? [s.tribesNote] : []), ...s.people.map((p) => p.text), ...(s.changed ? [s.changed] : []), ...s.you, `The same world from its first day${linkNote(s, null)}.`];
 
 /** The rules every text in the app keeps. */
 function checkWords(s: WorldStory): void {
@@ -176,8 +177,8 @@ describe('the story of a world', () => {
     expect(s.you.length).toBeLessThanOrEqual(7);
     if (s.you.length === 7) expect(s.you[6]).toBe('You did more than this. Only what mattered most is listed.');
     expect(s.startedWith).toMatch(/random disasters off/);
-    expect(linkNote(s, null)).toMatch(/without its settings from the start .*and what you did\.$/);
-    expect(linkNote(s, { url: 'x', changes: 3, short: null })).toMatch(/brings its settings from the start and your 3 changes, each at the same moment\.$/);
+    expect(linkNote(s, null)).toBe(', without its settings and what you did');
+    expect(linkNote(s, { url: 'x', changes: 3, short: null })).toBe(', with its settings and your 3 changes');
     expect(buildStory(short('eden')).you).toEqual(['You changed nothing. All of this happened by itself.']);
   });
 
@@ -340,7 +341,7 @@ describe('no sentence claims what did not happen', () => {
     expect(trapped).toBe(5);
     const you = buildStory(sim).you.join(' ');
     expect(you).toContain(`On day 1 you killed ${name}, who was `);
-    expect(you).toMatch(new RegExp(`You painted \\w+ onto the map on day 1, and ${trapped} creatures died because of it\\.`));
+    expect(you).toMatch(new RegExp(`You (?:built a wall|turned land into [a-z ]+) on day 1, and ${trapped} creatures died because of it\\.`));
     expect(you).not.toMatch(/by hand/);
   });
 
@@ -388,6 +389,103 @@ describe('no sentence claims what did not happen', () => {
   });
 });
 
+describe('names, records and the user\'s own part', () => {
+  const link = (line: ReturnType<typeof storyLine>) => line.filter((p) => p.agent !== undefined || p.tribe !== undefined);
+
+  it('every name opens the creature or tribe that is meant', () => {
+    for (const sim of [short('eden'), touched(), sixtyDays()]) {
+      const s = buildStory(sim);
+      for (const p of s.people) {
+        const [who] = link(storyLine(sim, p.name, [p.id]));
+        expect([who.agent, who.text]).toEqual([p.id, sim.lineageById.get(p.id)!.name]);
+      }
+      // the first child and its parents, by the ids of the log and not by a name that others may have, too
+      const first = s.events.find((e) => /^The first child/.test(e.text));
+      if (first && / to .+ and /.test(first.text)) {
+        const ev = sim.state.events.find((e) => e.tick === first.tick && /^First birth/.test(e.message))!;
+        expect(link(storyLine(sim, first.text, [], first.tick)).map((p) => p.agent)).toEqual([ev.agentId, ...sim.lineageById.get(ev.agentId!)!.parents]);
+      }
+      for (const t of s.tribes) for (const p of link(storyLine(sim, t.text))) if (p.tribe !== undefined) expect(sim.getTribe(p.tribe)!.name.replace(/^the /i, '')).toBe(p.text);
+    }
+    const sim = touched();
+    const healed = sim.state.interventionLog.find((x) => x.intervention.kind === 'boostAgent')!.intervention as { id: number };
+    const line = buildStory(sim).you.find((t) => t.includes(` ${sim.lineageById.get(healed.id)!.name}`))!;
+    expect(link(storyLine(sim, line)).map((p) => p.agent)).toContain(healed.id);
+  });
+
+  it('names the same creatures as the records of this world and the list of creatures', () => {
+    for (const sim of [short('eden'), short('plague-island'), sixtyDays()]) {
+      const records = worldRecords(sim);
+      for (const [title, kind, sort] of [[/oldest/i, 'life', 'age'], [/most children/i, 'children', 'children']] as const) {
+        const told = buildStory(sim).people.find((p) => title.test(p.title));
+        const record = records.find((x) => x.kind === kind)!;
+        if (!told) continue;
+        expect(told.id).toBe(record.id);
+        expect(find(sim, { text: '', tribe: null, who: 'all', sort, of: null })[0].id).toBe(record.id);
+        if (kind === 'children' && record.others) expect(told.text).toMatch(/ others? had as many\./);
+      }
+    }
+  });
+
+  it("the user's own tribe is always listed, and marked", () => {
+    const sim = short('plague-island');
+    const own = [...sim.state.tribes].sort((a, b) => a.peakMembers - b.peakMembers)[0];
+    sim.state.myTribe = own.id;
+    const { tribes } = buildStory(sim);
+    delete sim.state.myTribe;
+    expect(tribes.filter((t) => t.mine).map((t) => t.id)).toEqual([own.id]);
+    expect(tribes.find((t) => t.mine)!.text).toMatch(own.extinctTick === -1 ? /^Your tribe, (?:the largest|\d+\w\w in size) of \d+\. / : /^Your tribe\. /);
+    expect(tribes.length).toBeLessThanOrEqual(8);
+    expect(buildStory(sim).tribes.some((t) => t.mine)).toBe(false);
+  });
+
+  it('two meteors in one moment: the second finds those whom the first left alive, and the picture says who did it', () => {
+    const sim = start('two-civs', 7, { disasterRate: 0, dayLength: 120, maxAgents: 260 });
+    sim.run(200);
+    const alive = sim.population;
+    const [a, b] = sim.state.tribes.map((t) => ({ kind: 'disaster', disaster: 'meteor', x: t.homeX, y: t.homeY, radius: 110, intensity: 1, duration: 1 }) as const);
+    sim.enqueue(a);
+    sim.enqueue(b);
+    sim.run(20);
+    const dead = (sim.state.disasters.filter((d) => d.kind === 'meteor').map((d) => d.killed ?? 0));
+    expect(dead.every((n) => n > 5)).toBe(true);
+    expect(sim.population).toBeGreaterThan(5);
+    expect(headlineNow(sim)).toBe(`I dropped two meteors: ${dead[0] + dead[1]} killed.`);
+    sim.run(130);
+    const before = buildStory(sim).you.flatMap((t) => /There were (\d+) creatures just before/.exec(t)?.[1] ?? []).map(Number);
+    expect(before).toHaveLength(2);
+    expect(Math.abs(before[0] - alive)).toBeLessThan(6);
+    expect(before[0] - before[1]).toBe(dead[0]);
+    sim.enqueue({ kind: 'disaster', disaster: 'meteor', x: 800, y: 500, radius: 5000, intensity: 1, duration: 1 });
+    sim.run(3);
+    expect(sim.population).toBe(0);
+    expect(headlineNow(sim)).toMatch(/^I dropped a meteor: \d+ killed\. Nobody is left\.$/);
+  });
+
+  it('the title follows the biggest thing: tribes gone in a day, and a world is full only when it is', () => {
+    const sim = start('two-civs', 7, { disasterRate: 0, dayLength: 120, maxAgents: 260 });
+    sim.run(200);
+    for (const t of sim.state.tribes.slice(0, 2)) sim.enqueue({ kind: 'disaster', disaster: 'meteor', x: t.homeX, y: t.homeY, radius: 4000, intensity: 1, duration: 1 });
+    sim.enqueue({ kind: 'spawn', x: 800, y: 500, count: 60, radius: 200, tribe: 'new', tribeName: 'Newcomers' });
+    sim.run(60);
+    const gone = sim.state.tribes.filter((t) => t.extinctTick !== -1).length;
+    if (gone >= 2) expect(buildStory(sim).title).toMatch(/tribes gone in one day$/);
+    const young = start('eden', 12345, { dayLength: 100 });
+    young.run(130);
+    const s = buildStory(young);
+    expect(s.title).not.toBe('A world that filled up');
+    expect(s.events.some((e) => /than ever before/.test(e.text))).toBe(false);
+  });
+
+  it('"you" becomes "I" on a picture, but not inside a tribe\'s name', () => {
+    const sim = start('two-civs', 7, { disasterRate: 0, maxAgents: 260 });
+    sim.run(3);
+    sim.enqueue({ kind: 'spawn', x: 800, y: 500, count: 14, radius: 40, tribe: 'new', tribeName: 'You and Me' });
+    sim.run(3);
+    expect(headlineNow(sim)).toMatch(/^I added 14 creatures, and they founded the You and Me\.$/);
+  });
+});
+
 describe('choosing and wording', () => {
   const beat = (tick: number, weight: number, group = `g${tick}`): Beat => ({ tick, weight, group, text: `T${tick}.` });
 
@@ -421,7 +519,7 @@ describe('choosing and wording', () => {
     const home = hit.state.tribes[0];
     hit.enqueue({ kind: 'disaster', disaster: 'meteor', x: home.homeX, y: home.homeY, radius: 140, intensity: 1, duration: 1 });
     hit.run(3);
-    expect(headlineNow(hit)).toMatch(/^I dropped a meteor in the .+\. It killed \d+ creatures?/);
+    expect(headlineNow(hit)).toMatch(/^I dropped a meteor: \d+ killed\.$/);
     hit.enqueue({ kind: 'remove', x: 800, y: 500, radius: 2000 });
     hit.run(40);
     expect(hit.population).toBe(0);
@@ -433,7 +531,7 @@ describe('choosing and wording', () => {
     sim.state.goal = { id: 'winter', first: sim.state.nextAgentId };
     sim.run(30);
     expect(buildStory(sim).you).toEqual(['Your goal was to bring them through the first winter. It is not decided yet.', expect.stringMatching(/^You changed nothing\b/)]);
-    expect(linkNote(buildStory(sim), null)).toBe('This address starts the same world again from its first day.');
+    expect(linkNote(buildStory(sim), null)).toBe('');
     sim.state.goal.end = { won: true, tick: 30, why: 'Spring has come and 90 creatures are alive. It took 85.' };
     expect(buildStory(sim).you[0]).toBe('Your goal was to bring them through the first winter. You reached it on day 1. Spring has come and 90 creatures are alive. It took 85.');
   });

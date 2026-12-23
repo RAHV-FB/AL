@@ -27,3 +27,10 @@
   .stage.tools-folded .toast { position: relative; flex-wrap: wrap; gap: 4px 10px; padding-right: 46px; }
   .stage.tools-folded .toast-x { position: absolute; top: 0; right: 0; }
 }
+/* the folded line of a tool in hand says how to move the map, where one finger may paint */
+.tp-move { display: none; }
+@media (pointer: coarse) {
+  .al.al .tool-panel.folded .tp-title { line-height: 1.25; }
+  .al.al .tool-panel.folded .tp-title svg { grid-row: 1 / span 3; }
+  .al.al .tool-panel.folded :is(.tp-sum, .tp-move) { display: block; color: var(--muted); font-size: 0.75rem; font-weight: 400; }
+}

@@ -130,7 +130,7 @@ export function readyText(tool: ToolDef, s: ToolSettings): string {
     case 'fertilize':
       return `${tool.name} ready. ${aim} enriches the soil. ${hold}`;
     case 'terrain':
-      return `${TERRAIN_INFO[s.terrain].name} ready. ${aim} paints it. Hold Enter and move to paint a line.`;
+      return `${TERRAIN_INFO[s.terrain].name} ready. Arrow keys aim. Enter starts a line, the arrow keys draw it, Enter ends it, Escape cancels it.`;
     case 'disaster':
       return `${DISASTER_INFO[s.disaster].label} ready. ${aim} ${s.disaster === 'meteor' ? 'drops' : 'starts'} it.`;
     case 'bless':
