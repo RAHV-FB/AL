@@ -560,7 +560,7 @@ Recorded results are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 
 CI runs on pushes to every branch except `main` and on pull requests from forks (a pull request from a branch of this repository is already checked by the push).
 
-`.github/workflows/pages.yml` runs on every push to `main` (or when started manually). Its `ci` job calls `ci.yml`, and its `deploy` job deploys `dist/` to GitHub Pages only after every CI job has passed. Only the `deploy` job gets the `pages` and `id-token` write permissions. Every action in both workflows is pinned to a full commit SHA, with the release in a comment.
+`.github/workflows/pages.yml` runs on every push to `main`. It can also be started by hand; on any other branch it then only runs the checks. Its `ci` job calls `ci.yml`, and its `deploy` job deploys `dist/` to GitHub Pages only after every CI job has passed. Only the `deploy` job gets the `pages` and `id-token` write permissions. Every action in both workflows is pinned to a full commit SHA, with the release in a comment.
 
 The site shows `main` and nothing else. `main` is not the repository's default branch today, so merging a pull request into the default branch does not change the site: to publish, push the same commit to `main` too. If a deploy fails in its `deploy` job, check that the repository's Pages source is set to GitHub Actions, and that the `github-pages` environment allows `main` to deploy. In a copy (fork) of the repository the checks run and the `deploy` job is skipped.
 

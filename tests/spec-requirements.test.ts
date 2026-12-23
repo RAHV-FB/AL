@@ -306,7 +306,8 @@ describe('README matches the code', () => {
     const pages = read('.github/workflows/pages.yml');
     // only main is deployed, whatever the default branch is: a deploy from the default branch of 2026 was rejected
     expect(pages).toMatch(/^\s+branches: \[main\]$/m);
-    expect(pages).toMatch(/^\s+if: github\.repository == 'rahv-fb\/AL'$/m); // not in a fork, which has no site
+    // not in a fork, which has no site, and not from another branch, which a run started by hand can be on
+    expect(pages).toMatch(/^\s+if: github\.repository == 'rahv-fb\/AL' && github\.ref == 'refs\/heads\/main'$/m);
     expect(README).toContain('on every push to `main`');
     expect(README).toContain('`main` is not the repository\'s default branch');
     // deploy only after CI passes: pages.yml calls ci.yml and its deploy job needs it
