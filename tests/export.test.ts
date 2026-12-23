@@ -83,10 +83,14 @@ describe('time-series CSV', () => {
   });
 
   it('matches the samples: day as a decimal, population, gene means', () => {
-    const s = sim.state.stats.samples;
-    const last = s[s.length - 1];
+    // the last row is this very moment, the one before it the last sample the world recorded
+    const recorded = sim.state.stats.samples;
+    const last = samplesNow(sim)[body.length - 1];
     const r = body[body.length - 1];
-    expect(Number(r[col('tick')])).toBe(last.tick);
+    expect(Number(r[col('tick')])).toBe(sim.tick);
+    expect(last.tick).toBe(sim.tick);
+    expect(Number(body[body.length - 2][col('tick')])).toBe(recorded[recorded.length - 1].tick);
+    expect(Number(body[body.length - 2][col('population')])).toBeCloseTo(recorded[recorded.length - 1].population, 3);
     expect(Number(r[col('population')])).toBeCloseTo(last.population, 3);
     expect(Number(r[col('gene_speed_mean_0to1')])).toBeCloseTo(last.geneMeans[0], 3);
     const day = Number(r[col('day')]);

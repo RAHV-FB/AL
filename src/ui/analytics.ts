@@ -1177,7 +1177,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   figures.add(fertChart, part(secRes, () => 'average fertility'));
   figures.add(deathChart, { ...inSection(secDeaths), ...withLegend(deathLegend) });
   figures.add(geneLine, { ...part(secGen, () => `${geneName()}, average and spread`), note: 'The line is the average creature. The band around it shows how much creatures differ from each other.' });
-  figures.add(geneHeat, { ...part(secGen, () => `${geneName()}, who has which value over time`), note: 'Brightest: the most common value at that moment. The line is the average.' });
+  figures.add(geneHeat, { ...part(secGen, () => `${geneName()}, who has which value over time`), note: 'Brightest: the most common value at that moment. The line is the average.', paper: 'Darkest: the most common value at that moment. The line is the average.' });
   figures.add(geneHist, { ...part(secGen, () => `${geneName()}, who has which value now`), note: 'Number of creatures by gene value, from 0 to 1.', now: true });
   figures.add(actChart, { ...part(secBeh, () => 'doing now'), row: true, now: true });
   figures.add(roleChart, { ...part(secBeh, () => 'roles over time'), ...withLegend(roleLegend) });
