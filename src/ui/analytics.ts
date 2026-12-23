@@ -769,7 +769,7 @@ const GENERATION_TIP =
  * chart), what the newest generation is, and a button that colours the creatures on the map by the trait that
  * changed most. The DOM is rebuilt only when the text changes.
  */
-function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, onShowGene?: (gene: number) => void, geneShown?: () => number): { update(sim: Simulation): void } {
+function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, onShowGene?: (gene: number) => void, geneShown?: () => number): { update(sim: Simulation, samples: readonly StatsSample[]): void } {
   // not a live region: its percentages change with every sample, and a screen reader would never be silent
   const head = h('p', 'an-evo-text');
   const yard = h('p', 'an-evo-gen');
@@ -781,10 +781,10 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
   body.append(head, yard, numbers, gen, actions);
   let key = '';
   const view = {
-    update(sim: Simulation): void {
+    update(sim: Simulation, samples: readonly StatsSample[]): void {
       let e: ReturnType<typeof describeEvolution>;
       try {
-        e = describeEvolution(sim);
+        e = describeEvolution(sim, samples);
       } catch {
         return;
       }
@@ -828,7 +828,7 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
             : `Color every creature on the map by its ${name}, from low (dark blue) to high (yellow). Layers, Color by gene, picks another trait.`;
         b.addEventListener('click', () => {
           onShowGene(shown >= 0 ? -1 : gi);
-          view.update(sim);
+          view.update(sim, samples);
         });
         actions.append(b);
         if (hadFocus) b.focus({ preventScroll: true });
@@ -936,7 +936,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const popHead = h('div', 'an-h-row');
   popB.head.before(popHead);
   popHead.append(popB.head, range.control());
-  const popChart = new LineChart(popB.body, { height: 120, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Population over time' });
+  const popChart = new LineChart(popB.body, { whole: true, height: 120, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Population over time' });
   // what happened (marks.ts), on the time axis of this and every other time chart, and its key
   const markKey = h('p', 'an-mkey');
   popB.body.append(markKey);
@@ -1036,7 +1036,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
 
   // tribes
   const secTribes = section('Tribe sizes', 'Members per tribe, stacked, in the tribe colors of the map. Tribes beyond the 8 largest are grouped as other tribes.', true);
-  const tribeChart = new StackedAreaChart(secTribes, { height: 140, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Tribe sizes' });
+  const tribeChart = new StackedAreaChart(secTribes, { whole: true, height: 140, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Tribe sizes' });
   const tribeLegend = h('div', 'an-legend');
   secTribes.append(tribeLegend);
 
@@ -1044,7 +1044,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const secBD = section('Births and deaths', 'Births and deaths over the last day, counted anew at every moment. While births are above deaths, the population grows.', true);
   const bdLegend = h('div', 'an-legend');
   secBD.append(bdLegend);
-  const bdChart = new LineChart(secBD, { height: 110, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Births and deaths over the last day' });
+  const bdChart = new LineChart(secBD, { whole: true, height: 110, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Births and deaths over the last day' });
   renderLegend(bdLegend, [
     { name: 'Births, last day', color: BIRTHS, line: true },
     { name: 'Deaths, last day', color: DEATHS, line: true, dash: DEATHS_DASH },
@@ -1073,6 +1073,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     xFormat: dayFmt,
     xHoverFormat: dayHover,
     emptyText: 'No deaths in this time range',
+    whole: true,
     ariaLabel: 'Deaths by cause',
   });
   const deathLegend = h('div', 'an-legend');
@@ -1145,7 +1146,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const secBeh = section('Behavior', 'What the creatures are doing right now, and how many hold each role over time.');
   const actChart = new BarChart(sub(secBeh, 'Doing now'), { height: 190, orientation: 'horizontal', color: COLORS.sage, showShare: true, emptyText: NOBODY, ariaLabel: 'What creatures are doing now' });
   const roleWrap = sub(secBeh, 'Roles over time');
-  const roleChart = new StackedAreaChart(roleWrap, { height: 130, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Roles over time' });
+  const roleChart = new StackedAreaChart(roleWrap, { whole: true, height: 130, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Roles over time' });
   const roleLegend = h('div', 'an-legend');
   roleWrap.append(roleLegend);
 
@@ -1194,6 +1195,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   /** The charts show the world as it stands now, not as it was at the last sample (see update). */
   let settled = false;
   let lastKey = '';
+  /** The history up to now, as the charts show it. */
+  let rows: StatsSample[] = [];
   let view: { samples: StatsSample[]; x: Float64Array; key: string } | null = null;
 
   function selectGene(i: number): void {
@@ -1398,13 +1401,15 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     updateSlow(s);
     updateKeys(s);
     updateTribes(s);
-    evo.update(s);
     const st = s.state.stats;
     const taken = st.samples.length;
     const key = `${world}|${taken}|${taken ? st.samples[taken - 1].tick : -1}|${still ? tick : ''}|${rangeIdx}|${s.config.maxAgents}|${edits}`;
-    if (!force && key === lastKey) return;
+    const due = force || key !== lastKey;
+    if (due) rows = samplesNow(s);
+    evo.update(s, rows); // what it calls "Now" is what the charts below end with
+    if (!due) return;
     lastKey = key;
-    const all = samplesNow(s);
+    const all = rows;
     const n0 = all.length;
     const lastSample = all[n0 - 1];
 
