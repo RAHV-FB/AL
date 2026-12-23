@@ -4071,13 +4071,14 @@ try {
 
   // =================================================================== my tribe
   await section('my tribe', async () => {
+    const LINE = '.mt-line:not(.gl-line)'; // the line about a goal looks the same and stands above it
     const mine = () =>
-      ev(() => {
+      ev((line) => {
         const s = window.app.sim.state;
         const n = s.agents.filter((a) => a.alive && a.tribeId === s.myTribe).length;
         const vis = (q) => window.__ui.visible(document.querySelector(q));
-        return { id: s.myTribe, n, line: vis('.mt-line') ? window.__ui.text('.mt-text').replace(/\u00a0/g, ' ') : '', chip: vis('.mt-chip') ? window.__ui.text('.mt-chip-n') : '', label: document.querySelector('.mt-chip').getAttribute('aria-label') };
-      });
+        return { id: s.myTribe, n, line: vis(line) ? window.__ui.text(`${line} .mt-text`).replace(/\u00a0/g, ' ') : '', chip: vis('.mt-chip') ? window.__ui.text('.mt-chip-n') : '', label: document.querySelector('.mt-chip').getAttribute('aria-label') };
+      }, LINE);
     /** Kill members through the simulation, as anything in the world would, and let `ticks` pass in the app. */
     const lose = async (keep, ticks = 35) => {
       await ev((keep) => {
@@ -4158,7 +4159,7 @@ try {
       await setTab('Overview');
       const st = await mine();
       assert(/, gone since day 1: .*killed by you\.$/.test(st.line) && st.chip === 'gone', JSON.stringify(st));
-      await page.locator('.mt-x').click();
+      await page.locator(`${LINE} .mt-x`).click();
       await frames(2);
       const after = await mine();
       assert(after.id === undefined && !after.line && !after.chip, JSON.stringify(after));
@@ -4171,7 +4172,8 @@ try {
       await clickWorld(spot.x, spot.y, { zoom: 1.2 });
       await waitFor(() => /are your tribe now\./.test(window.__ui.text('.toasts .toast')), null, 4000);
       const st = await mine();
-      assert(st.id !== undefined && st.n === 20 && st.line.startsWith('My tribe: '), JSON.stringify(st));
+      const size = await ev(() => window.app.designer.count); // as the checks of the tools left it
+      assert(st.id !== undefined && st.n === size && st.line.startsWith('My tribe: '), `${size} placed: ${JSON.stringify(st)}`);
       await page.locator('.toasts .toast button', { hasText: 'Not mine' }).click();
       await frames(2);
       assert((await mine()).id === undefined, 'still the user\'s after "Not mine"');
