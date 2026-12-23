@@ -350,7 +350,7 @@ export const SCENARIOS: ScenarioDef[] = [
       'On day 4 a plague breaks out in the central harbor. Every three days it comes to another island: north-west, south-east, north-east, south-west, and then to all of them again. ' +
       'Some die, most recover and cannot catch it again for about five days. See how a crowd spreads a disease, how water stops it, and how a people becomes resistant.',
     lookFor: [
-      'Each outbreak racing through one crowded camp while the islands next door stay healthy, because few creatures wade across while they are ill',
+      'Each outbreak racing through one crowded island while the islands next door stay healthy, because hardly anyone ever wades across',
       'Who dies: about one in four of the sick, mostly creatures with a weak immune system',
       'Immunity rising in the gene charts from outbreak to outbreak, because the survivors are the parents of the next generation',
       'The number of creatures recovering within days, until winter (days 10 to 12) or the next outbreak cuts it down again',

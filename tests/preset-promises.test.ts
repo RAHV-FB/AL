@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import { getScenario } from '../src/sim/presets';
-import { GENES, NONE, type Agent, type AgentId, type DeathCause, type GeneName, type ScenarioDef } from '../src/sim/types';
+import { GENES, NONE, type Agent, type AgentId, type DeathCause, type GeneName, type ScenarioDef, type Tribe } from '../src/sim/types';
 
 const DAY = 600;
 const SEEDS = [12345, 42];
@@ -56,7 +56,11 @@ function told(numbers: string): string {
 
 /** The founding tribe a creature's tribe goes back to ('' for loners). */
 function people(sim: Simulation, a: Agent): string {
-  let t = a.tribeId === NONE ? undefined : sim.getTribe(a.tribeId);
+  return a.tribeId === NONE ? '' : origin(sim, sim.getTribe(a.tribeId));
+}
+
+/** The founding tribe that a tribe split off from, by itself or through others: its own name if it did not. */
+function origin(sim: Simulation, t: Tribe | undefined): string {
   while (t && t.parentTribeId !== NONE) {
     const parent = sim.getTribe(t.parentTribeId);
     if (!parent) break;
@@ -104,7 +108,10 @@ describe('every experiment does what its description says', () => {
       w.run(3);
       const still = w.sim.state.agents.filter((a) => there.has(a.id) && inside(sc.scheduled[1].intervention as { x: number; y: number; radius: number }, a)).length;
       const label = told(`two-civs, seed ${seed}: ${w.pop.join(' ')}, deaths ${JSON.stringify(w.deaths)}, in the drought ${there.size} then ${still}`);
-      expect(said(w.sim, / plundered the stockpile of the Verdant Foragers/).length, label).toBeGreaterThan(0);
+      // the foragers, or a tribe that split off from them
+      const foragers = w.sim.state.tribes.filter((t) => origin(w.sim, t) === 'Verdant Foragers').map((t) => t.name);
+      const robbed = said(w.sim, /^The Crimson Raiders plundered the stockpile of /).filter((m) => foragers.some((n) => m.includes(n)));
+      expect(robbed.length, label).toBeGreaterThan(0);
       expect(w.deaths.combat ?? 0, label).toBeGreaterThan(0);
       expect(there.size, label).toBeGreaterThan(40);
       expect(still, label).toBeLessThan(there.size * 0.5);
