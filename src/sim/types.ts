@@ -692,9 +692,15 @@ export interface SimState {
   };
   /**
    * Creatures the user marked as favorites, in the order they were marked (absent = none), at most
-   * LIMITS.favorites. Kept with the world and in saves; the simulation only spares their records and stories.
+   * LIMITS.favorites. Kept with the world and in saves; the simulation keeps the stories of them and their families.
    */
   favorites?: AgentId[];
+  /**
+   * Records of dead favorites, their parents and their children that the full lineage registry has let go of, the
+   * oldest first (absent = none). For the user only: no part of the simulation reads them, so a world goes on, and
+   * hash() stays, the same with and without favorites.
+   */
+  remembered?: LineageRecord[];
   /**
    * Epidemic log bookkeeping (disease.ts): saved so a loaded run reports the same deaths and peak. `cases` and
    * `recovered` count who caught it and who got over it since the last time nobody was ill; absent while an
