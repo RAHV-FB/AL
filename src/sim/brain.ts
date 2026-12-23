@@ -528,6 +528,20 @@ function pace(a: Agent): number {
   return 0.65 * a.traits.speed * growthFactor(a) * (0.35 + 0.65 * clamp01(a.energy - 0.1));
 }
 
+/**
+ * How likely a catches b, `d` away, once b runs for it (0..1): a must be the faster one right now, and close the gap
+ * before it is out of breath. Whoever sleeps or eats starts to run late.
+ */
+function canCatch(a: Agent, b: Agent, d: number): number {
+  const gap = d - 8; // an arm's reach
+  if (!(gap > 0)) return 1;
+  const late = b.action === 'rest' ? 0.4 : b.action === 'eat' ? 0.8 : 1;
+  const closing = a.traits.speed * growthFactor(a) * (0.35 + 0.65 * clamp01(a.energy)) - late * b.traits.speed * growthFactor(b) * (0.35 + 0.65 * clamp01(b.energy));
+  if (!(closing > 0)) return 0;
+  const breath = Math.max(1, (a.energy - 0.15) / (VITALS.energyBase + VITALS.energyMove)); // ticks at full stride
+  return clamp01(1.25 - gap / closing / breath);
+}
+
 /** Offer a food target; the FOOD_CANDS best (food / distance, minus remembered danger) are kept, best first. */
 function considerFood(a: Agent, x: number, y: number, food: number, bonus: number, fromMemory: boolean, tick: number): void {
   if (!(food >= 0.75) || !Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -1493,7 +1507,8 @@ export function think(sim: Simulation, a: Agent): void {
       let foodWhy = 4;
       if (hunger > 0.2) {
         const stealable = Math.max(0, b.carried) + (odds < decisive ? 0.45 * b.food : 0);
-        const lootQ = clamp01(Math.min(stealable, room) / 15) * (bAdult ? 1 : 0.5);
+        // nobody runs after a meal that gets away
+        const lootQ = clamp01(Math.min(stealable, room) / 15) * (bAdult ? 1 : 0.5) * canCatch(a, b, (1 - candProx[k]) * P.r);
         let patchQ = 0;
         if (scarcity > 0.05 && (b.action === 'eat' || b.action === 'forage')) patchQ = clamp01(foodAt(sim, b.x, b.y) / 6) * scarcity;
         food = foodDrive * Math.max(lootQ, patchQ) * relF;
