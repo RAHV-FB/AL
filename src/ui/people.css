@@ -47,6 +47,7 @@
 }
 .find-back,
 .insp-find {
+  min-height: 24px;
   font: inherit;
   color: var(--muted);
   background: none;
