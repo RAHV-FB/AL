@@ -286,6 +286,8 @@ export function updateResources(sim: Simulation): void {
         food[i] = 0;
         continue;
       }
+      // full, on soil at its best: neither growth nor soil nor ceiling would change what is stored
+      if (base && fe === base[i] && fe === fert[i] && f === Math.fround(cap)) continue;
       let c = cm ? cm[i] : 1;
       if (!(c >= 0)) c = c < 0 ? 0 : 1;
       else if (c > 20) c = 20;
