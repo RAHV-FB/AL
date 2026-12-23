@@ -6482,7 +6482,9 @@ try {
       });
       await sleep(600);
       await check(`${where}: Drop a meteor, and Undo brings everybody back`, async () => {
-        const own = await ev(() => ({ ...window.app.settings }));
+        // what every tool does when it is taken next (`radius` is only the size of the one in hand, and here that is none)
+        const tools = () => ev(() => JSON.stringify({ ...window.app.settings, radius: 0 }));
+        const own = await tools();
         await pick(2);
         const a = await state();
         tidy(a, 'asked');
@@ -6493,7 +6495,7 @@ try {
         tidy(b, 'struck');
         const dead = Number(/^The meteor killed (\d+) /.exec(b.text)?.[1] ?? 0);
         assert(b.done === a.done + 1 && dead > 0 && a.pop - b.pop === dead && b.act === 'Undo' && b.tool === 'inspect', `${a.pop} then ${b.pop}: ${JSON.stringify(b)}`);
-        assert(JSON.stringify(await ev(() => ({ ...window.app.settings }))) === JSON.stringify(own), "the user's own tool settings were changed");
+        assert((await tools()) === own, "the user's own tool settings were changed");
         await page.locator('.wl-act').click();
         await frames(3);
         const c = await state();
@@ -6526,6 +6528,25 @@ try {
         const n1 = await walls();
         assert(b.done === a.done + 1 && /^Your wall (went up between|shut|is \d+ tiles long)/.test(b.text) && b.act === 'Undo' && b.tool === 'inspect' && n1 > n0, JSON.stringify(b));
         return b.text;
+      });
+      await check(`${where}: the box and the legend of a data layer make room for each other`, async () => {
+        const seen = [];
+        for (const layer of ['territory', 'disease', 'none']) {
+          await ev((k) => window.app.setOverlay(k), layer);
+          await sleep(400);
+          await frames(4);
+          const m = await ev(() => {
+            const c = window.__ui.canvasRect();
+            const l = window.app.renderer.legendRect;
+            const b = document.querySelector('.hint-box').getBoundingClientRect();
+            const box = b.width > 0;
+            return { box, legend: l.visible, apart: !box || !l.visible || c.x + l.x >= b.right || c.y + l.y + l.h <= b.top, top: Math.round(l.y) };
+          });
+          seen.push(`${layer}: ${m.box ? 'box' : 'no box'}`);
+          assert(m.legend === (layer !== 'none') && m.apart && (m.box || touch) && (!m.legend || m.top >= 52), `${layer}: ${JSON.stringify(m)}`);
+        }
+        assert((await state()).shown, 'the box does not come back when the layer is off');
+        return seen.join(', ');
       });
       return ctx;
     };

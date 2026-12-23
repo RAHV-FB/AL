@@ -60,8 +60,8 @@ export interface ViewOptions {
   steadyLight?: boolean;
   /** Legend of the connection lines at the left edge (default true; off where the tools need the room). */
   tiesLegend?: boolean;
-  /** Screen areas (CSS px) covered by UI panels; minimap & legends stay clear of them. */
-  insets?: { top: number; right: number; bottom: number; left: number };
+  /** Screen areas (CSS px) covered by UI panels; minimap & legends stay clear of them (`legend`: at the bottom, for the legend of the data layer alone). */
+  insets?: { top: number; right: number; bottom: number; left: number; legend?: number };
   /** Parts of the map under controls and open panels (x0, y0, x1, y1 in CSS px, one after the other): no names there. */
   covers?: readonly number[];
 }
@@ -83,7 +83,7 @@ export interface RenderStats {
 
 const TAU = Math.PI * 2;
 const TRAIL_N = 240;
-const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+const NO_INSETS: NonNullable<ViewOptions['insets']> = { top: 0, right: 0, bottom: 0, left: 0 };
 /** Frames drawn after the last change: the ground, the data layers and the minimap catch up within 60 frames. */
 const SETTLE_FRAMES = 64;
 /** A world that stands still is drawn this often (ms) all the same, in case a change went unnoticed. */
@@ -418,7 +418,7 @@ export class Renderer {
       lr.w = geneOn ? GENE_LEGEND_WIDTH : LEGEND_WIDTH;
       lr.h = geneOn ? GENE_LEGEND_HEIGHT : this.overlays.legendHeight(sim, ground);
       lr.x = vw - ins.right - 12 - lr.w;
-      lr.y = vh - ins.bottom - 12 - lr.h;
+      lr.y = vh - Math.max(ins.bottom, ins.legend ?? 0) - 12 - lr.h;
       if (mm.visible && lr.x < mm.x + mm.w + 12) lr.y = Math.min(lr.y, mm.y - 12 - lr.h); // a narrow map: above the minimap
       this.painter.block(lr.x, lr.y, lr.x + lr.w, lr.y + lr.h);
     }
