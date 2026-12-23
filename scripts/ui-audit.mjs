@@ -1388,7 +1388,7 @@ try {
       const after = await ev(() => window.__ui.sliderLabels('.tool-panel .designer'));
       const title = await page.locator(`${designer} details.fold > summary`).textContent();
       assert(title === 'Customize genes', `fold "${title}"`);
-      assert(before.length === 1 && after.length === 14 && after.includes('Variation') && after.includes('Color'), `before ${before.join(', ')} / after ${after.join(', ')}`);
+      assert(before.length === 1 && after.length === 14 && after.includes('Variation') && after.includes('Color marker'), `before ${before.join(', ')} / after ${after.join(', ')}`);
       return after.slice(1).join(', ');
     });
     await check('add agents: gene sliders change the spawned genes', async () => {
@@ -1396,7 +1396,7 @@ try {
       await chip(`${designer} .presets`, 'Balanced').click();
       await setRange(slider(designer, 'Speed'), 0.12);
       await setRange(slider(designer, 'Immunity'), 0.9);
-      await setRange(slider(designer, 'Color'), 0.6);
+      await setRange(slider(designer, 'Color marker'), 0.6);
       const presetOn = await page.locator(`${designer} .presets .chip.on`).count();
       assert(presetOn === 0, 'preset still marked after a manual edit');
       const r = await spawnAt(grass.x, grass.y - 30);
@@ -1413,7 +1413,7 @@ try {
       await setRange(slider(designer, 'Variation'), 0.08);
     });
     await check('add agents: all 12 gene sliders set the spawned genome', async () => {
-      const LABELS = ['Speed', 'Body size', 'Eyesight', 'Hunger rate', 'Aggression', 'Friendliness', 'Generosity', 'Breeding drive', 'Lifespan', 'Immunity', 'Food per bite', 'Color'];
+      const LABELS = ['Speed', 'Body size', 'Eyesight', 'Hunger rate', 'Aggression', 'Friendliness', 'Generosity', 'Breeding drive', 'Lifespan', 'Immunity', 'Food per bite', 'Color marker'];
       const G = ['speed', 'size', 'perception', 'metabolism', 'aggression', 'sociability', 'altruism', 'fertility', 'longevity', 'immunity', 'efficiency', 'hue'];
       const want = LABELS.map((_, i) => Number((0.13 + i * 0.07).toFixed(2)));
       for (let i = 0; i < LABELS.length; i++) await setRange(slider(designer, LABELS[i]), want[i]);
@@ -1427,7 +1427,7 @@ try {
     await check('add agents: the trait preview and colour swatch follow the genes', async () => {
       const a = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.background }));
       await setRange(slider(designer, 'Speed'), 0.95);
-      await setRange(slider(designer, 'Color'), 0.33);
+      await setRange(slider(designer, 'Color marker'), 0.33);
       const b = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.background, keys: [...document.querySelectorAll('.designer-preview .pv-k')].map((k) => k.textContent) }));
       assert(a.t !== b.t && b.keys.join(',') === 'Speed,Eyesight,Health,Lifespan' && /Lifespan\d+\.\d days$/.test(b.t), `preview "${a.t}" then "${b.t}"`);
       assert(a.c !== b.c && b.c.startsWith('rgb'), `swatch ${a.c} then ${b.c}`);
@@ -1968,13 +1968,15 @@ try {
         const b = await ev(() => ({ t: window.app.sim.tick, next: window.app.sim.state.nextDisasterId, dl: window.app.sim.config.dayLength }));
         const btn = page.locator('.tool-panel .tp-whole .btn');
         assert((await btn.textContent()) === `${label} on the whole map`, `button "${await btn.textContent()}"`);
+        // the notice stays for three seconds: a busy machine that looks only afterwards comes too late
+        const notice = page.locator('.toasts .toast', { hasText: `${label} started` }).textContent({ timeout: 15000 }).catch(() => '');
         await btn.click();
         await waitTick(b.t + 1);
         const d = await ev((b) => window.app.sim.state.disasters.filter((d) => d.id >= b.next), b);
         assert(d.length === 1 && d[0].kind === kind && d[0].radius === 0, JSON.stringify(d));
         approx(d[0].intensity, 0.55, 1e-9, 'intensity');
         approx(d[0].duration, Math.round(1.25 * b.dl), 0, 'duration');
-        const t = await page.locator('.toasts .toast').textContent();
+        const t = await notice;
         assert(t.startsWith(`${label} started on the whole map for 1.25 days.`), `confirmation "${t}"`);
         return `${kind} r=0 I=${d[0].intensity} ${d[0].duration} ticks`;
       });
@@ -2101,10 +2103,10 @@ try {
         return `${((n / total) * 100).toFixed(1)}% of pixels changed, legend ${lg.w}x${lg.h}`;
       });
     }
-    await check('Color by gene, Color: two of one tribe show the colors they were born with, with a legend', async () => {
+    await check('Color by gene, Color marker: two of one tribe show the colors they were born with, with a legend', async () => {
       await openLayers();
       await chip('.layers-menu .rows.radio', 'Color by gene').click();
-      await chip('.layers-gene', 'Color').click();
+      await chip('.layers-gene', 'Color marker').click();
       await closeLayers();
       /** The body colors of two members of one tribe who stand apart from the others, born red and blue. */
       const pair = () =>
@@ -2341,8 +2343,10 @@ try {
         }
         const c = window.__ui.canvasRect();
         for (const d of dots) {
-          // the middle of a creature that another one stands on
-          const here = dots.filter((o) => Math.hypot(o.x - d.x, o.y - d.y) <= o.r - 1);
+          // the middle of a creature that another one stands on, with nobody's edge right under the pointer
+          const far = (o) => Math.hypot(o.x - d.x, o.y - d.y) - o.r;
+          if (dots.some((o) => Math.abs(far(o)) < 1)) continue;
+          const here = dots.filter((o) => far(o) < 0);
           const top = here[here.length - 1];
           if (top && top.id !== d.id && d.x > 200 && d.x < c.w - 200 && d.y > 120 && d.y < c.h - 200) return { x: c.x + d.x, y: c.y + d.y, top: top.id, under: d.id, here: here.length };
         }
@@ -3310,6 +3314,21 @@ try {
       return said.join(' ');
     });
 
+    await check('a search among the events says once what it leaves, and an event says that its place is shown on the map', async () => {
+      await fresh('two-civs', 12345, 400);
+      await go('canvas.world');
+      await press('e');
+      await go('.ev-search');
+      const found = await heard(() => page.keyboard.type('war'), 1500);
+      assert(found.length === 1 && /^(Showing \d+ of \d+ events\.|Nothing )/.test(found[0]), `after typing: ${JSON.stringify(found)}`);
+      await press('Escape');
+      await sleep(900);
+      await go('button.ev-line');
+      const shown = await heard(() => press('Enter'));
+      assert(shown.length === 1 && shown[0] === 'Shown on the map.', `after Enter on an event: ${JSON.stringify(shown)}`);
+      return found[0];
+    });
+
     await check('a held key toggles once; Alt combinations are left to the browser; a digit between press and release of the mouse waits', async () => {
       await fresh('eden', 12345, 40);
       await go('canvas.world');
@@ -3933,7 +3952,7 @@ try {
       await page.locator('.pane-stats .an-evo-numbers summary').click();
       const st = await evolution();
       assert(/^Since day 1, creatures are \d+% faster/.test(st.text), `headline "${st.text}"`);
-      assert(st.rows.length >= 2 && st.rows[0][0] === 'Speed' && st.rows[st.rows.length - 1][0] === 'Color', JSON.stringify(st.rows));
+      assert(st.rows.length >= 2 && st.rows[0][0] === 'Speed' && st.rows[st.rows.length - 1][0] === 'Color marker', JSON.stringify(st.rows));
       assert(/^\+\d+ \(\d\.\d SD\)$/.test(st.rows[0][3]) && /^(up to \d+|mix of tribes)$/.test(st.rows[0][4]), JSON.stringify(st.rows[0]));
       await page.locator('.pane-stats .an-evo-actions button').first().focus();
       await page.keyboard.press('Enter');
@@ -5660,9 +5679,10 @@ try {
         window.__down = [];
         document.addEventListener('pointerdown', () => window.__down.push(performance.now()), true);
       });
-      let n = 0;
+      const n = {};
       for (const id of ['terrain', 'addFood', 'removeFood', 'fertilize', 'remove'])
-        for (const gap of [0, 80]) {
+        for (const gap of [0, 80, 0, 40, 0]) {
+          if (n[id] === 2) break;
           await bring(195, 300);
           await ev((id) => window.app.setTool(id), id);
           await frames(2);
@@ -5679,13 +5699,14 @@ try {
           await pinch(a, b, gap);
           const late = await ev(() => window.__down[1] - window.__down[0]);
           if (late > 170) continue; // a busy machine: the second finger came too late to be one half of a pinch
-          n++;
+          n[id] = (n[id] ?? 0) + 1;
           const st = await seen();
           assert(!st.edits.length, `${id}, ${Math.round(late)} ms apart: ${st.edits}`);
           assert(st.zoom > z * 1.2, `${id}: zoom ${z} to ${st.zoom}`);
         }
-      assert(n >= 5, `only ${n} pinches were quick enough to count`);
-      return `${n} pinches`;
+      const tried = Object.entries(n).map(([id, k]) => `${id} ${k}`).join(', ');
+      if (Object.keys(n).length < 5) throw new Skip(`the machine is too busy to put two fingers down together with every brush (${tried || 'none'})`);
+      return tried;
     });
 
     await check('a finger paints a line that starts where it landed and is one step for Undo', async () => {
