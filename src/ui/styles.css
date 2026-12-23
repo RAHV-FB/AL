@@ -790,6 +790,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
   .pill-go { min-height: 44px; margin: -1px 0 0; border-radius: 0 0 var(--r) var(--r); }
   .tool-panel.show:not(.folded) ~ .pills, .tool-panel.show:not(.folded) ~ .zoom { display: none; }
   .tool-panel.show.folded ~ .pills, .tool-panel.show.folded ~ .zoom { bottom: calc(16px + var(--strip-h)); }
+  .zoom { bottom: calc(16px + var(--strip-h)); } /* above that line also without a tool: a button must not move away under a finger */
 }
 /* touch screens: every control at least 44 px (Apple's minimum touch target) */
 @media (pointer: coarse) {
@@ -832,7 +833,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
   .speed > .btn.icon, .step-btn { display: none; }
 }
 @media (pointer: coarse) and (max-width: 43.75em) {
-  :root { --strip-h: max(48px, 3rem); }
+  :root { --strip-h: max(56px, 3.5rem); }
 }
 @media (pointer: coarse) and (max-width: 43.75em) and (min-height: 31.3125em), (pointer: coarse) and (max-width: 35em) {
   :root { --top-h: max(98px, 6.125rem); }
