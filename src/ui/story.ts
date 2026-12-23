@@ -6,7 +6,7 @@ import { NONE, type AgentId, type DeathCause, type KeptStory, type LifeEvent, ty
 import { expressTraits } from '../sim/genetics';
 import { recordOf } from '../sim/lifelog';
 import { ageDays } from '../sim/logtext';
-import { SOCIAL_TUNING } from '../sim/social';
+import { SOCIAL_TUNING, theTribe } from '../sim/social';
 import { CAUSE_WORDS } from '../sim/words';
 import { dayOfTick, plainText } from './analytics';
 
@@ -78,6 +78,8 @@ export interface CreatureStory {
   died: number | null;
   diedOnDay: number | null;
   cause: DeathCause | null;
+  /** How it died, to follow its name: "died of old age", "was killed by your meteor". */
+  how: string;
   ageTicks: number;
   /** Its age now or at its death: "4.9 days old", "11 days old". */
   age: string;
@@ -250,22 +252,26 @@ const KINDS: [RegExp, StoryKind][] = [
 const kindOf = (text: string): StoryKind => KINDS.find(([re]) => re.test(text))?.[1] ?? 'other';
 
 /**
- * The log names others by name only. A capital letter inside the sentence (not after "the", which introduces a
- * tribe) that is the name of a creature alive at that moment means that creature: family first, then its tribe.
+ * The sentence in pieces: the name of the creature the log means (`e.who`) can be opened. Older saves have no ids. There
+ * a capital letter inside the sentence (not after "the", which introduces a tribe) means the creature of that name, if
+ * only one of them lived at that moment: names repeat, and a name that cannot be opened is better than the wrong one.
  */
-function withPeople(sim: Simulation, text: string, tick: number, self: LineageRecord): StoryPart[] {
+function withPeople(sim: Simulation, text: string, e: LifeEvent, self: LineageRecord): StoryPart[] {
   const { byName } = registryOf(sim);
+  const known = e.who === undefined ? undefined : recordOf(sim, e.who);
   const parts: StoryPart[] = [];
   let from = 0;
   for (const m of text.matchAll(/\p{Lu}[\p{L}'’-]*/gu)) {
     if (m.index === 0 || /\bthe $/i.test(text.slice(0, m.index))) continue;
-    const there = byName.get(m[0])?.filter((l) => l.id !== self.id && l.birthTick <= tick && (l.deathTick === -1 || l.deathTick >= tick - 1));
-    if (!there?.length) continue;
-    const near = (l: LineageRecord): number =>
-      (self.parents.includes(l.id) || l.parents.includes(self.id) ? 2 : 0) + (l.tribeId === self.tribeId && l.tribeId !== NONE ? 1 : 0);
-    const who = there.reduce((best, l) => (near(l) > near(best) ? l : best));
+    const there =
+      e.who === undefined
+        ? (byName.get(m[0]) ?? []).filter((l) => l.id !== self.id && l.birthTick <= e.tick && (l.deathTick === -1 || l.deathTick >= e.tick - 1))
+        : known?.name === m[0] && !parts.some((p) => p.who)
+          ? [known]
+          : [];
+    if (there.length !== 1) continue;
     if (m.index > from) parts.push({ text: text.slice(from, m.index) });
-    parts.push({ text: m[0], who: storyPerson(sim, who.id) });
+    parts.push({ text: m[0], who: storyPerson(sim, there[0].id) });
     from = m.index + m[0].length;
   }
   if (from < text.length) parts.push({ text: text.slice(from) });
@@ -342,7 +348,10 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     let text = e.text;
     for (const [re, to] of REWORDED) text = text.replace(re, to);
     text = plainText(kind === 'disaster' ? text.replace('a meteor strike', meteorOf(sim, e.tick)) : text);
-    const parts = withPeople(sim, text, e.tick, rec);
+    // a group that came as a new tribe has it in every log, and its page names the one who founded it
+    const own = /^Founded (.+)$/.exec(text);
+    if (own && sim.state.tribes.some((t) => t.founderId !== id && Math.abs(t.foundedTick - e.tick) <= 1 && theTribe(t) === own[1])) text = `Helped found ${own[1]}`;
+    const parts = withPeople(sim, text, e, rec);
     const named = parts.find((p) => p.who);
     if (kind === 'death') {
       if (/^Killed by/.test(text)) killer = named ?? { text: text.slice('Killed by '.length) };
@@ -361,7 +370,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
       continue;
     }
     before.times++;
-    if (attacker && !before.attackers.some((p) => p.text === attacker.text)) before.attackers.push(attacker);
+    if (attacker && !before.attackers.some((p) => (p.who?.id ?? p.text) === (attacker.who?.id ?? attacker.text))) before.attackers.push(attacker);
     if (attacker) before.entry.parts = [{ text: 'Attacked by ' }, ...nameList(before.attackers), { text: '.' }];
     else if (kind === 'kindness') before.entry.parts = [{ text: `${text}, ${before.times} times.` }];
     before.entry.text = before.entry.parts.map((p) => p.text).join('');
@@ -413,7 +422,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     const later = kids.filter((c) => c.birthTick > e.tick);
     const since = end - e.tick;
     if (alive && since < dl) continue;
-    const had = later.length ? ` and had ${later.length} more ${later.length === 1 ? 'child' : 'children'}` : '';
+    const had = later.length ? ` and had ${later.length} ${later.length < kids.length ? 'more ' : ''}${later.length === 1 ? 'child' : 'children'}` : '';
     if (alive) e.then = `Has lived ${stretch(since, dl)} since${had}.`;
     else {
       const outlived = later.filter((c) => c.deathTick === -1 || c.deathTick > end).length;
@@ -449,6 +458,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     died,
     diedOnDay: died === null ? null : dayOfTick(sim, died),
     cause: rec.deathCause,
+    how: howItDied(sim, rec),
     ageTicks,
     age: `${ageDays(ageTicks, dl)} old`,
     death,

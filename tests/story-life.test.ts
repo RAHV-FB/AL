@@ -9,6 +9,15 @@ describe('the life of one creature on a page', () => {
   const sim = Simulation.create({ scenario: getScenario('two-civs'), seed: 7, config: { disasterRate: 0 } });
   sim.run(2400);
 
+  it('says "both" of two, and whose meteor it was', () => {
+    const st = creatureStory(sim, sim.state.agents[0].id)!;
+    const two = { ...st, alive: true, childCount: 2, descendants: { living: 2, total: 2, ids: [] } };
+    expect(lifeLead(two)).toContain('It has 2 children, both alive.');
+    expect(lifeLead({ ...two, childCount: 1 })).toContain('It has 1 child. Both of its descendants are alive.');
+    expect(lifeLead({ ...two, descendants: { living: 3, total: 3, ids: [] } })).toContain('It has 2 children. All 3 of its descendants are alive.');
+    expect(lifeLead({ ...two, alive: false, how: 'was killed by your meteor', diedOnDay: 6 })).toContain(`${st.name} was killed by your meteor on day 6, `);
+  });
+
   it('says who it is and what became of its family, for the living and the dead', () => {
     let parents = 0;
     let dead = 0;
