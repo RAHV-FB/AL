@@ -4,6 +4,7 @@
 import { PARAM_SPECS } from '../sim/config';
 import { GENES } from '../sim/types';
 import type { DeathCause, GeneName, InterventionRecord, StatsSample } from '../sim/types';
+import { CAUSE_WORDS } from '../sim/words';
 import { GENE_LABELS } from './analytics';
 import { fmtInt } from './dom';
 import { toCsv } from './export';
@@ -28,13 +29,20 @@ export interface LabOutcome {
   when: 'on' | 'by';
   value(p: LabPoint): number;
 }
+
+/** Deaths of one cause, in the words the rest of the app uses for it: "deaths of hunger", "deaths in fights". */
+function deathsBy(cause: DeathCause): LabOutcome {
+  const how = CAUSE_WORDS[cause].many;
+  return { id: cause, label: `Deaths ${how}`, one: `death ${how}`, many: `deaths ${how}`, when: 'by', value: (p) => p.byCause[cause] ?? 0 };
+}
+
 export const OUTCOMES: readonly LabOutcome[] = [
   { id: 'alive', label: 'Creatures alive', one: 'creature alive', many: 'creatures alive', when: 'on', value: (p) => p.population },
   { id: 'born', label: 'Births', one: 'birth', many: 'births', when: 'by', value: (p) => p.births },
   { id: 'died', label: 'Deaths', one: 'death', many: 'deaths', when: 'by', value: (p) => p.deaths },
-  { id: 'starved', label: 'Deaths from starvation', one: 'death from starvation', many: 'deaths from starvation', when: 'by', value: (p) => p.byCause.starvation ?? 0 },
-  { id: 'fights', label: 'Deaths in fights', one: 'death in a fight', many: 'deaths in fights', when: 'by', value: (p) => p.byCause.combat ?? 0 },
-  { id: 'disease', label: 'Deaths from disease', one: 'death from disease', many: 'deaths from disease', when: 'by', value: (p) => p.byCause.disease ?? 0 },
+  deathsBy('starvation'),
+  deathsBy('combat'),
+  deathsBy('disease'),
   { id: 'tribes', label: 'Tribes', one: 'tribe', many: 'tribes', when: 'on', value: (p) => p.tribes },
 ];
 
