@@ -3195,6 +3195,21 @@ try {
       return said.join(' ');
     });
 
+    await check('a search among the events says once what it leaves, and an event says that its place is shown on the map', async () => {
+      await fresh('two-civs', 12345, 400);
+      await go('canvas.world');
+      await press('e');
+      await go('.ev-search');
+      const found = await heard(() => page.keyboard.type('war'), 1500);
+      assert(found.length === 1 && /^(Showing \d+ of \d+ events\.|Nothing )/.test(found[0]), `after typing: ${JSON.stringify(found)}`);
+      await press('Escape');
+      await sleep(900);
+      await go('button.ev-line');
+      const shown = await heard(() => press('Enter'));
+      assert(shown.length === 1 && shown[0] === 'Shown on the map.', `after Enter on an event: ${JSON.stringify(shown)}`);
+      return found[0];
+    });
+
     await check('a held key toggles once; Alt combinations are left to the browser; a digit between press and release of the mouse waits', async () => {
       await fresh('eden', 12345, 40);
       await go('canvas.world');

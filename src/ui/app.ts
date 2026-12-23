@@ -449,7 +449,10 @@ export class App {
     this.needs = createNeedsCard((id) => this.showAgent(id, true));
     stats.querySelector('.an-now .an-block-body')?.append(this.needs.el);
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
-    this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => this.showPlace(x, y));
+    this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => {
+      this.showPlace(x, y);
+      this.speaker.say('Shown on the map.', 'place');
+    });
 
     // ---------------------------------------------------------- input
     this.bindCanvas(top);

@@ -155,6 +155,7 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
   const live = liveRegion(container);
   const announcer = new Announcer((text) => (live.textContent = text), ANNOUNCE_GAP_MS);
   let lastUpdate = -Infinity;
+  let sayTimer = 0;
 
   const shows = (ev: SimEvent) => kindsOf(ev).includes(kind) && mentions(ev, query);
 
@@ -181,6 +182,9 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
       li.hidden = !ev || !shows(ev);
     }
     refresh();
+    // what the search or the kind leaves over, said once the typing rests
+    window.clearTimeout(sayTimer);
+    sayTimer = window.setTimeout(() => (live.textContent = empty.hidden ? noteText.textContent : empty.textContent), 700);
   }
 
   /** Redraw recent rows whose event changed in place (a brush stroke's running total). */
