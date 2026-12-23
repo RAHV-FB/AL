@@ -3,7 +3,6 @@
 // DOM and no worker, so it is tested in Node. What happens in nearly every world is an effect; the rest is luck.
 import { PARAM_SPECS } from '../sim/config';
 import { landDone } from '../sim/deeds';
-import { listText } from '../sim/logtext';
 import { GENES } from '../sim/types';
 import type { DeathCause, GeneName, InterventionRecord, StatsSample } from '../sim/types';
 import { CAUSE_WORDS } from '../sim/words';
@@ -197,7 +196,7 @@ export interface GeneRow {
   mine: GeneCell | null;
   /** With the changes against without, in the same world. */
   diff: GeneCell | null;
-  /** Moved inward from near the end of its scale, where mutation alone pushes that way. */
+  /** Clearly moved, but inward from near the end of its scale, where mutation alone pushes that way. Never the neutral gene. */
   edge: boolean;
 }
 
@@ -221,9 +220,15 @@ export const GENE_WORLDS = (() => {
   return n;
 })();
 
+/** How strongly a gene moved in the clear cells of its row; 0 when they all show ranges. */
+const weight = (r: GeneRow): number => Math.max(...[r.plain, r.mine].map((c) => (c?.clear ? Math.abs(c.change) : 0)));
+
+/** Did any gene do more than chance does? Then the table is worth showing. */
+export const anyClear = (rows: readonly GeneRow[]): boolean => rows.some((r) => r.gene !== NEUTRAL && [r.plain, r.mine, r.diff].some((c) => c?.clear));
+
 /**
- * The genes whose average moved the same way in nearly every world (that is selection), strongest first, and the
- * neutral color gene last: nothing selects for it, so it shows what chance alone does.
+ * Every gene: first those whose average moved the same way in nearly every world (that is selection), strongest
+ * first, then the others, and the neutral color gene last: nothing selects for it, so it shows what chance alone does.
  */
 export function geneRows(runs: readonly LabRun[]): GeneRow[] {
   const plain = runs.filter((r) => r.group === 'plain');
@@ -241,13 +246,10 @@ export function geneRows(runs: readonly LabRun[]): GeneRow[] {
   const all = GENES.map((gene, i): GeneRow => {
     const row: GeneRow = { gene, label: GENE_LABELS[gene], plain: geneCell(changes(plain, i), dPlain), mine: geneCell(changes(mine, i), dMine), diff: geneCell(apart(i), dApart), edge: false };
     const c = row.plain ?? row.mine;
-    row.edge = Boolean(c) && ((start[i] < EDGE && c!.change > 0) || (start[i] > 1 - EDGE && c!.change < 0));
+    row.edge = gene !== NEUTRAL && weight(row) > 0 && ((start[i] < EDGE && c!.change > 0) || (start[i] > 1 - EDGE && c!.change < 0));
     return row;
   });
-  const weight = (r: GeneRow) => Math.max(...[r.plain, r.mine, r.diff].map((c) => (c?.clear ? Math.abs(c.change) : 0)));
-  const clear = all.filter((r) => r.gene !== NEUTRAL && weight(r) > 0).sort((a, b) => weight(b) - weight(a));
-  const neutral = all.find((r) => r.gene === NEUTRAL && (r.plain || r.mine));
-  return [...clear, ...(neutral ? [neutral] : [])];
+  return all.sort((a, b) => Number(a.gene === NEUTRAL) - Number(b.gene === NEUTRAL) || weight(b) - weight(a));
 }
 
 const signed = (x: number): string => {
@@ -271,21 +273,17 @@ export function geneReading(rows: readonly GeneRow[], added = false): string {
   const n = rows.find((r) => r.gene === NEUTRAL);
   const plain = Boolean(n?.plain?.clear);
   const mine = Boolean(n?.mine?.clear);
-  const name = `the ${GENE_LABELS[NEUTRAL].toLowerCase()} gene`;
-  if (plain || mine) return `Even ${name} moved the same way nearly everywhere${plain ? '' : ' with your changes'}, although nothing selects for it. So a whole group gained or lost ground, and all its traits with it; single traits were not picked out.`;
-  return `What moves the same way in nearly every ${added ? 'untouched ' : ''}world is natural selection at work. Nothing selects for ${name}, so its range shows what chance alone can do.${added ? ' With your changes, the creatures you added count as well: they came with genes of their own.' : ''}`;
+  const marker = `the ${GENE_LABELS[NEUTRAL].toLowerCase()}`;
+  const group = plain || (mine && !added); // creatures the user adds bring their color along: no group won there
+  const what = group
+    ? `Even ${marker} gene moved the same way nearly everywhere${plain ? '' : ' with your changes'}, although nothing selects for it. So a whole group gained or lost ground, and all its traits with it; single traits were not picked out.`
+    : `What moves the same way in nearly every ${added ? 'untouched ' : ''}world is natural selection at work. Nothing selects for ${marker} gene, so its range ${added ? 'there ' : ''}shows what chance alone can do.`;
+  const brought = added ? ` With your changes, the creatures you added count as well: they came with genes of their own${mine ? ', their color included' : ''}.` : '';
+  return `${what} Where another trait shows a range, too few worlds agreed, or it moved no further than ${marker} typically does.${brought}`;
 }
 
 /** True when the user's changes brought more creatures into the worlds than the experiment does by itself. */
 export const addsCreatures = (runs: readonly LabRun[]): boolean => pairsOf(runs).some((p) => (last(p.mine)?.added ?? 0) > (last(p.plain)?.added ?? 0));
-
-/** Which genes the table leaves out, why, and where their numbers are: "" when it shows them all. */
-export function geneRest(rows: readonly GeneRow[]): string {
-  const rest = GENES.filter((g) => !rows.some((r) => r.gene === g)).map((g) => GENE_LABELS[g].toLowerCase());
-  if (!rest.length) return '';
-  const [they, their] = rest.length === 1 ? ['it', 'Its'] : ['they', 'Their'];
-  return `The table leaves out ${listText(rest)}: ${they} did not move the same way in nearly every world, or no further than the color marker does by chance. ${their} averages are under "Numbers (CSV)".`;
-}
 
 /** What the changes did to the average creature, when that is clear: "" otherwise. */
 export function steered(rows: readonly GeneRow[]): string {

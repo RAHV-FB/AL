@@ -5,7 +5,7 @@ import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { GENES } from '../src/sim/types';
 import type { GeneName, InterventionRecord } from '../src/sim/types';
-import { GENE_WORLDS, type LabRun, OUTCOMES, addsCreatures, bandOf, changesText, geneHere, geneReading, geneRest, geneRows, geneText, labCsv, labSeeds, labVerdict, median, pointsOf, signChance, steered } from '../src/ui/lab-data';
+import { GENE_WORLDS, type LabRun, OUTCOMES, addsCreatures, anyClear, bandOf, changesText, geneHere, geneReading, geneRows, geneText, labCsv, labSeeds, labVerdict, median, pointsOf, signChance, steered } from '../src/ui/lab-data';
 import { LAB_EVERY, pointCollector } from '../src/ui/lab-run';
 
 const alive = OUTCOMES.find((o) => o.id === 'alive')!;
@@ -95,25 +95,28 @@ describe('repeated worlds', () => {
   it('tells selection from chance: corrected for looking at all genes at once, with the neutral gene as yardstick', () => {
     const drift = (s: number) => (s % 2 ? 0.54 : 0.46);
     const all = geneRows(seeds(10).map((s) => run('plain', s, [100, 90], { speed: 0.56 + s / 1000, hue: drift(s) })));
-    expect(all.map((r) => r.gene)).toEqual(['speed', 'hue']);
+    // every gene has its row, the clear ones first and the neutral one last
+    expect(all.map((r) => r.gene)).toEqual(['speed', 'size', 'perception', 'metabolism', 'aggression', 'sociability', 'altruism', 'fertility', 'longevity', 'immunity', 'efficiency', 'hue']);
     expect(all[0].plain).toMatchObject({ same: 10, of: 10, clear: true });
     expect(geneText(all[0], 'plain')).toBe('+6 in all 10');
-    expect(geneText(all[1], 'plain')).toBe('\u22124 to +4');
-    // the table says what it leaves out, and why
-    expect(geneRest(all)).toBe(
-      'The table leaves out body size, eyesight, hunger rate, aggression, friendliness, generosity, breeding drive, lifespan, immunity and food per bite: they did not move the same way in nearly every world, or no further than the color marker does by chance. Their averages are under "Numbers (CSV)".',
-    );
-    expect(geneRest(GENES.slice(1).map((gene) => ({ ...all[0], gene })))).toMatch(/^The table leaves out speed: it did not .+\. Its averages/);
-    expect(geneRest(GENES.map((gene) => ({ ...all[0], gene })))).toBe('');
+    expect(geneText(all[11], 'plain')).toBe('\u22124 to +4');
+    expect(anyClear(all)).toBe(true);
+    const named = (g: Partial<Record<GeneName, number>>[]) => {
+      const rows = geneRows(g.map((x, s) => run('plain', s, [100, 90], { hue: drift(s), ...x })));
+      expect(rows).toHaveLength(GENES.length);
+      return rows.filter((r) => anyClear([r])).map((r) => r.gene);
+    };
     // 9 of 10 is clear for one number chosen before, but not for the best of eleven genes
-    expect(geneRows(seeds(10).map((s) => run('plain', s, [100, 90], { speed: s ? 0.56 : 0.45, hue: drift(s) }))).map((r) => r.gene)).toEqual(['hue']);
+    expect(named(seeds(10).map((s) => ({ speed: s ? 0.56 : 0.45 })))).toEqual([]);
     // steady but smaller than what chance does to the neutral gene: no finding
-    expect(geneRows(seeds(10).map((s) => run('plain', s, [100, 90], { speed: 0.52, hue: drift(s) }))).map((r) => r.gene)).toEqual(['hue']);
+    expect(named(seeds(10).map(() => ({ speed: 0.52 })))).toEqual([]);
     // too few worlds to judge a single gene at all
     expect(GENE_WORLDS).toBe(9);
-    expect(geneRows(seeds(6).map((s) => run('plain', s, [100, 90], { speed: 0.7, hue: drift(s) }))).map((r) => r.gene)).toEqual(['hue']);
+    expect(named(seeds(6).map(() => ({ speed: 0.7 })))).toEqual([]);
     // a gene that began at the end of its scale is marked: mutation alone pushes it inward
     expect(geneRows(seeds(10).map((s) => run('plain', s, [100, 90], { speed: 0.12, hue: drift(s) }, { speed: 0.05 })))[0]).toMatchObject({ gene: 'speed', edge: true });
+    // but only where a move is claimed, and never the neutral gene: its row has no place for the mark
+    expect(geneRows(seeds(10).map((s) => run('plain', s, [100, 90], { speed: 0.06, hue: 0.12 }, { speed: 0.05, hue: 0.05 }))).some((r) => r.edge)).toBe(false);
   });
 
   it('says when the changes themselves steered evolution, world by world', () => {
@@ -125,15 +128,22 @@ describe('repeated worlds', () => {
   it('does not call it selection when a whole people gained or lost: then the neutral gene moves too', () => {
     const drift = (s: number) => (s % 2 ? 0.54 : 0.46);
     const chance = geneRows(seeds(10).map((s) => run('plain', s, [100, 90], { speed: 0.6, hue: drift(s) })));
-    expect(geneReading(chance)).toMatch(/^What moves the same way in nearly every world is natural selection at work\./);
+    expect(geneReading(chance)).toBe(
+      'What moves the same way in nearly every world is natural selection at work. Nothing selects for the color marker gene, so its range shows what chance alone can do. Where another trait shows a range, too few worlds agreed, or it moved no further than the color marker typically does.',
+    );
     // creatures the user adds bring genes of their own: that is no selection
     const more = seeds(10).flatMap((s) => [run('plain', s, [100, 90], { hue: drift(s) }), run('mine', s, [100, 160], { speed: 0.7, hue: drift(s) })]);
     expect(addsCreatures(more)).toBe(false);
     for (const r of more) if (r.group === 'mine') r.points[1].added = 60;
     expect(addsCreatures(more)).toBe(true);
-    expect(geneReading(geneRows(more), true)).toMatch(/in nearly every untouched world is natural selection at work\..+ With your changes, the creatures you added count as well: they came with genes of their own\.$/);
+    const brought = /^What moves the same way in nearly every untouched world is natural selection at work\. .+ so its range there shows .+ With your changes, the creatures you added count as well: they came with genes of their own/;
+    expect(geneReading(geneRows(more), true)).toMatch(brought);
+    // their color too: then no group "gained ground" in those worlds
+    const colored = geneRows(more.map((r) => (r.group === 'plain' ? r : { ...run('mine', r.seed, [100, 160], { speed: 0.7, hue: 0.62 }) })));
+    expect(geneReading(colored, true)).toMatch(brought);
+    expect(geneReading(colored, true)).toMatch(/their own, their color included\.$/);
     const group = geneRows(seeds(10).flatMap((s) => [run('plain', s, [100, 90], { hue: drift(s) }), run('mine', s, [100, 60], { aggression: 0.57, hue: 0.47 })]));
-    expect(geneReading(group)).toMatch(/^Even the .+ gene moved the same way nearly everywhere with your changes/);
+    expect(geneReading(group)).toMatch(/^Even the .+ gene moved the same way nearly everywhere with your changes.+ Where another trait shows a range, .+ typically does\.$/);
     expect(geneReading(group)).not.toContain('natural selection');
     // what is not clear shows its range, not a direction
     expect(geneText(group.find((r) => r.gene === 'aggression')!, 'plain')).toBe('0');

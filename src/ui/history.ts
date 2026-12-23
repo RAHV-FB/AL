@@ -12,6 +12,8 @@ import { cap } from '../sim/logtext';
 import { simFromClone } from '../sim/persistence';
 import type { Simulation } from '../sim/simulation';
 import type { Intervention, InterventionRecord, SimState } from '../sim/types';
+import { deedsOf } from './replay';
+import { isOwn } from './sender';
 
 export interface RestorePoint {
   readonly id: number;
@@ -129,6 +131,12 @@ function lastDeed(pts: readonly RestorePoint[]): string {
   return last;
 }
 
+/** The same of a world that was opened again: from the record of what the user did. */
+function lastOf(sim: Simulation): string {
+  const last = deedsOf(sim.state.interventionLog).reverse().find((r) => isOwn(sim, r.tick));
+  return last ? actionLabel(last.intervention, sim, last.tick) : '';
+}
+
 /**
  * Interventions with the same key belong to one action and share one restore point: every stamp of a brush
  * stroke, and a slider while it is being dragged. Null: always an action of its own.
@@ -225,6 +233,9 @@ export class Trip {
   }
 }
 
+/** Does the way to "just before tick `tick`" lead over this point? One made after the first of several actions at that tick comes too late. */
+const isBefore = (p: RestorePoint, tick: number): boolean => p.tick < tick || (p.tick === tick && (p.state.interventionLog.at(-1)?.tick ?? -1) < tick);
+
 export class History {
   /** The run on screen: at its end, or (when `run.end` is set) at an earlier moment of it that is watched again. */
   private run: Run = { id: 1, pts: [], end: null, since: 0, acted: false };
@@ -234,6 +245,8 @@ export class History {
   /** The world on screen waits to do again what the user did later in this run (state.pendingReplay). */
   private repeats = false;
   private sim: Simulation | null = null;
+  /** The tick at which the world on screen was opened again (null: it began here). What had been kept before that is gone. */
+  opened: number | null = null;
   private lastKey: string | null = null;
   private lastKeyAt = -Infinity;
   private mark = -1; // the half day of the latest call of tick()
@@ -254,6 +267,11 @@ export class History {
   /** The end of the run on screen while an earlier moment of it is watched again (null: the world is at the end). */
   get end(): RestorePoint | null {
     return this.run.end;
+  }
+
+  /** The latest run left behind that has the same slot as the one on screen (null: there is none): it has to be kept beside that one. */
+  get beside(): RestorePoint | null {
+    return this.others.find((r) => r.end && r.slot === this.run.slot)?.end ?? null;
   }
 
   /** The ends of other runs that can be returned to, the latest first. */
@@ -317,8 +335,56 @@ export class History {
     this.clear();
     this.sim = sim;
     this.run.since = sim.tick;
+    this.run.acted = sim.state.interventionLog.length > 0; // before it was opened again
     this.mark = halfDay(sim);
+    this.opened = sim.tick || null;
     this.add(this.make(sim.tick ? 'moment' : 'day', '', sim));
+  }
+
+  /** The first moment of the world that was opened again could be made anew: any moment since can be reached from it. */
+  startsWith(first: Simulation): void {
+    this.add(this.make('day', '', first));
+  }
+
+  /**
+   * What the user did before the moment on screen and no kept point leads to any more, the latest first and at most
+   * `most`: each can still be reached from an earlier point. All that was done at one tick is one entry.
+   */
+  olderDeeds(sim: Simulation, most: number): { tick: number; label: string }[] {
+    const past = this.past();
+    if (most <= 0 || !past.length) return [];
+    const near = new Set(past.filter((p) => p.kind === 'action').map((p) => p.tick));
+    const list: { tick: number; label: string; more: number }[] = [];
+    for (const { tick, intervention } of deedsOf(sim.state.interventionLog).reverse()) {
+      if (!isBefore(past[0], tick) || (list.length === most && list[most - 1].tick !== tick)) break;
+      if (near.has(tick) || !isOwn(sim, tick)) continue;
+      const label = actionLabel(intervention, sim, tick);
+      const last = list[list.length - 1];
+      if (last?.tick === tick) Object.assign(last, { label, more: last.more + 1 });
+      else list.push({ tick, label, more: 0 });
+    }
+    return list.map(({ tick, label, more }) => ({ tick, label: more ? `${label} and ${more} more` : label }));
+  }
+
+  /** The world has run again to just before something the user did (`label`): a point to take it back from, as if it had been kept. */
+  beforeDeed(there: Simulation, label: string): RestorePoint {
+    const p = this.make('action', label, there);
+    this.add(p);
+    return p;
+  }
+
+  /**
+   * The world on screen is open again as it was when it was closed, and so is what was kept beside it. `own`: that is
+   * the end of its run, and an earlier moment of it was on screen (until the user does something, everything happens
+   * as it did). Otherwise it is another run, which had been left for this one and can be returned to.
+   */
+  resume(world: Simulation | RestorePoint, own: boolean): void {
+    const end = 'kind' in world ? world : this.make('left', lastOf(world), world);
+    if (own) {
+      this.run.end = end;
+      this.repeats = true;
+    } else this.others.push({ id: this.nextId++, pts: this.run.pts.filter((p) => !p.tick), end, since: 0, acted: true, slot: this.run.slot });
+    this.trim();
   }
 
   /** Forget everything. */
@@ -438,9 +504,7 @@ export class History {
     const { pts, end } = this.run;
     const { log, waiting, after } = this.record(sim);
     const to = Math.min(Math.max(Math.round(tick), pts[0]?.tick ?? sim.tick), end?.tick ?? sim.tick);
-    // a point made after the first of several actions at one tick comes after "just before that tick"
-    const early = (p: RestorePoint): boolean => p.tick < to || (p.tick === to && (p.state.interventionLog.at(-1)?.tick ?? -1) < to);
-    const before = pts.filter(early);
+    const before = pts.filter((p) => isBefore(p, to));
     let base = before.filter((p) => after(p) >= 0).at(-1);
     // the world on screen is a moment of this run too, and perhaps nearer
     if (end && sim.tick <= to && sim.tick > (base?.tick ?? -1)) base = this.make('moment', '', sim);
@@ -523,8 +587,9 @@ export class History {
   /** `goal`: the tick the user is on the way to. */
   private add(p: RestorePoint, goal?: number): void {
     const pts = this.run.pts;
+    const done = (q: RestorePoint): number => q.state.interventionLog.length + (q.state.interventionLogDropped ?? 0);
     let i = pts.length;
-    while (i > 0 && pts[i - 1].tick > p.tick) i--;
+    while (i > 0 && (pts[i - 1].tick > p.tick || (pts[i - 1].tick === p.tick && done(pts[i - 1]) > done(p)))) i--;
     pts.splice(i, 0, p);
     this.trim(p, goal);
   }

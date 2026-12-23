@@ -176,6 +176,78 @@ describe('marks and names close up', () => {
   });
 });
 
+describe('a picture to keep', () => {
+  it('has all of its ground in the one frame it gets, day or night, and leaves the ground and the trail of the map alone', () => {
+    const { renderer, sim, view } = setup(60, { selectedId: 1 });
+    const parts = renderer as unknown as { terrain: { busy: boolean; reset(): void }; trailLen: number; drawNight(...a: unknown[]): number };
+    let nights = 0;
+    const night = parts.drawNight.bind(renderer);
+    parts.drawNight = (...a) => (nights++, night(...a));
+    renderer.camera.setZoom(2, false);
+    Object.assign(renderer.camera, { x: 800, y: 500 });
+    renderer.render(sim, view, 1000);
+    expect(parts.terrain.busy).toBe(true); // on screen it comes a little at a time
+    for (let i = 0; i < 9; i++) (sim.step(), renderer.render(sim, view, 1020 + i * 20));
+    const trail = parts.trailLen;
+    expect(trail).toBeGreaterThan(0);
+    let resets = 0;
+    parts.terrain.reset = () => void resets++;
+    nights = 0;
+    renderer.camera.setZoom(5, false);
+    renderer.render(sim, { ...view, picture: true }, 1300);
+    expect({ busy: parts.terrain.busy, resets, nights, trail: parts.trailLen }).toEqual({ busy: false, resets: 0, nights: 0, trail });
+  });
+});
+
+describe('signs of disasters on the map', () => {
+  it('cover no camp, no tribe name, no favorite and not the selected creature, at any zoom', () => {
+    const { renderer, sim, view } = setup(0);
+    const homes = sim.state.tribes.slice(0, 3);
+    const kinds = ['plague', 'blight', 'coldsnap'] as const;
+    homes.forEach((t, i) => sim.enqueue({ kind: 'disaster', disaster: kinds[i], x: t.homeX, y: t.homeY, radius: 60 + 30 * i, intensity: 0.5, duration: 900 }));
+    sim.enqueue({ kind: 'disaster', disaster: 'drought', x: 0, y: 0, radius: 0, intensity: 0.5, duration: 900 });
+    sim.run(3);
+    sim.state.favorites = sim.state.agents.filter((_, i) => i % 9 === 0).map((a) => a.id);
+    view.selectedId = sim.state.agents[4].id;
+    type Box = [number, number, number, number];
+    const parts = renderer as unknown as { painter: { around(...a: unknown[]): void; reserve(...b: Box): boolean }; campLabels: { spots: { x0: number; y0: number; x1: number; y1: number }[] } };
+    const { painter, campLabels } = parts;
+    let signs: Box[] | null = null;
+    let boxes: Box[] = [];
+    const around = painter.around.bind(painter);
+    const reserve = painter.reserve.bind(painter);
+    painter.around = (...a) => {
+      const place = a.pop() as () => void;
+      around(...a, () => (void (signs = boxes = []), place(), (signs = null)));
+    };
+    painter.reserve = (...b) => reserve(...b) && (signs?.push(b), true);
+    const cam = renderer.camera;
+    let seen = 0;
+    let t = 1000;
+    for (const [w, h] of [[390, 500], [800, 600]])
+      for (const zoom of [0.24, 0.6, 1.6, 4])
+        for (const home of homes) {
+          Object.assign(cam, { viewW: w, viewH: h });
+          cam.setZoom(zoom, false);
+          Object.assign(cam, { x: home.homeX, y: home.homeY });
+          renderer.render(sim, view, (t += 5000));
+          const at = (id: number): Box => {
+            const a = sim.getAgent(id)!;
+            const [x, y] = [(a.x - cam.x) * cam.zoom + w / 2, (a.y - cam.y) * cam.zoom + h / 2];
+            return [x - 8, y - 8, x + 2, y + 2]; // its middle, and its star
+          };
+          const keep = [...campLabels.spots.map((s): Box => [s.x0, s.y0, s.x1, s.y1]), ...[view.selectedId, ...sim.state.favorites].map(at)];
+          for (const s of boxes) {
+            const hit = keep.find((b) => s[0] < b[2] && s[2] > b[0] && s[1] < b[3] && s[3] > b[1]);
+            expect(hit, `${w} px, zoom ${zoom}: a sign at ${s.map(Math.round)}`).toBeUndefined();
+            expect(s[0] >= 0 && s[1] >= 0 && s[2] <= w && s[3] <= h, `${w} px, zoom ${zoom}: a sign at ${s.map(Math.round)}`).toBe(true);
+          }
+          seen += boxes.length;
+        }
+    expect(seen).toBeGreaterThan(24); // one at least in every view
+  });
+});
+
 describe('a world that stands still', () => {
   /** A paused world whose picture is complete. */
   const still = (view: Partial<ViewOptions> = {}) => {

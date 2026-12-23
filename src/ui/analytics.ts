@@ -143,7 +143,7 @@ export function tribeColor(hue: number): string {
 
 // ------------------------------------------------------------------ calendar
 
-function dayLenOf(sim: Simulation): number {
+function dayLenOf(sim: Pick<Simulation, 'config'>): number {
   return Math.max(1, Math.round(sim.config.dayLength || 600));
 }
 
@@ -152,7 +152,7 @@ function dayLenOf(sim: Simulation): number {
  * day, and the clock starts DAY_START into it (same formula as ecology's clock), so the event log,
  * inspector and stats never label a moment with a different day than the clock showed.
  */
-export function dayOfTick(sim: Simulation, tick: number): number {
+export function dayOfTick(sim: Pick<Simulation, 'config'>, tick: number): number {
   const dl = dayLenOf(sim);
   return Math.floor((Math.max(0, tick) + Math.round(DAY_START * dl)) / dl) + 1;
 }
