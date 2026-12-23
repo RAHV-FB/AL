@@ -5,9 +5,9 @@
 import { describe, expect, it } from 'vitest';
 import { Camera } from '../src/render/camera';
 import { pinchStep } from '../src/ui/pinch';
-import { clipToMap, Glide, isSecondTap, isTapBeside, TapGuard, wheelZoom } from '../src/ui/gesture';
+import { atEdge, clipToMap, Glide, isPressBeside, isSecondTap, onlyRested, TapGuard, wheelZoom } from '../src/ui/gesture';
 import { forPointer, mediaMatches, touchWording } from '../src/ui/dom';
-import { TOOLS } from '../src/ui/tools';
+import { DEFAULT_SETTINGS, tapText, toolById, TOOLS } from '../src/ui/tools';
 
 describe('pinchStep', () => {
   it('spreading the fingers zooms in by the distance ratio around their midpoint', () => {
@@ -41,16 +41,41 @@ describe('pinchStep', () => {
 });
 
 describe('taps', () => {
-  it('a quick, still tap beside a finger that rests on the map is a tap, not a pinch', () => {
+  it('a still press beside a finger that rests on the map is meant for the map, not for a pinch', () => {
     const rest = { x: 20, y: 350, sx: 21, sy: 351, t: 1000 };
     const tap = { x: 270, y: 409, sx: 268, sy: 407, t: 5000 };
-    expect(isTapBeside(tap, rest, 5040)).toBe(true);
-    expect(isTapBeside(tap, rest, 5330)).toBe(true); // a slow finger too
-    expect(isTapBeside(tap, rest, 5900)).toBe(false); // held: not a tap
-    expect(isTapBeside({ ...tap, t: 1200 }, rest, 1240)).toBe(false); // both came down together: two fingers for the map
-    expect(isTapBeside({ ...tap, x: 300 }, rest, 5040)).toBe(false); // the map was pinched or turned with it
-    expect(isTapBeside(tap, { ...rest, x: 60 }, 5040)).toBe(false);
-    expect(isTapBeside(rest, tap, 5040)).toBe(false); // the resting finger lifts first
+    expect(isPressBeside(tap, rest)).toBe(true);
+    expect(isPressBeside({ ...tap, t: 1200 }, rest)).toBe(false); // both came down together: two fingers for the map
+    expect(isPressBeside({ ...tap, x: 300 }, rest)).toBe(false); // the map was pinched or turned with it
+    expect(isPressBeside(tap, { ...rest, x: 60 })).toBe(false);
+    expect(isPressBeside(rest, tap)).toBe(false); // the resting finger lifts first
+  });
+
+  it('a finger that only rests is no tap, least of all at the edge of the screen; a slow tap is one', () => {
+    const [w, h] = [540, 720];
+    const isTap = (held: number, x: number, y: number): boolean => !onlyRested(held, atEdge(x, y, w, h));
+    // the thumb of a hand that holds the device
+    expect(isTap(2500, 14, 430)).toBe(false);
+    expect(isTap(2500, 270, 360)).toBe(false);
+    // slow and unsteady hands, away from the edge
+    for (const held of [60, 300, 500, 800, 1000, 1400]) expect(isTap(held, 270, 360), `${held} ms`).toBe(true);
+    // at every edge only a short one
+    for (const [x, y] of [[14, 360], [526, 360], [270, 706], [270, 10]]) {
+      expect(isTap(400, x, y), `${x}, ${y}`).toBe(true);
+      expect(isTap(700, x, y), `${x}, ${y}`).toBe(false);
+    }
+  });
+
+  it('after a press too long for a tap every tool says, in words for fingers, what a tap does', () => {
+    for (const t of TOOLS) expect(touchWording(tapText(t, DEFAULT_SETTINGS)), t.id).toMatch(/^Tap [^.]+\.$/);
+    expect(touchWording(tapText(toolById('disaster'), DEFAULT_SETTINGS))).toBe('Tap to drop it.');
+    expect(touchWording(tapText(toolById('disaster'), { ...DEFAULT_SETTINGS, disaster: 'plague' }))).toBe('Tap to start it.');
+  });
+
+  it('under a finger that does not move only the tools go on that promise it', () => {
+    const promised = TOOLS.filter((t) => /Hold the button still/.test(t.how)).map((t) => t.id);
+    expect(TOOLS.filter((t) => t.fingerHold).map((t) => t.id)).toEqual(promised);
+    expect(promised).toEqual(['addFood', 'fertilize']);
   });
 
   it('a second tap counts within 400 ms and a fingertip of the first, a second click within 500 ms on the spot', () => {
