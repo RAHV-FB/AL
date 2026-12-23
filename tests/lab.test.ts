@@ -139,7 +139,7 @@ describe('repeated worlds', () => {
     expect(c.points[5].population).toBe(b.state.stats.samples.at(-1)!.population);
     for (const p of c.points) expect(p.population).toBe(c.points[0].population - c.points[0].births - c.points[0].added + c.points[0].deaths + p.births + p.added - p.deaths);
     const what = changesText(replay, (t) => t / 600 + 1);
-    expect(what).toBe('day 1.1: meteor');
+    expect(what).toBe('day 1: meteor');
     const lines = labCsv([{ group: 'mine', seed: 77, points: c.points }], 'fittest', what, (t) => t / 600 + 1, 600).trim().split('\r\n');
     expect(lines[0]).toMatch(/^experiment,seed,group,change,tick,day,population,births_total,added_total,deaths_total,/);
     // one row per day, and one for the last moment
@@ -154,6 +154,8 @@ describe('repeated worlds', () => {
     const here = at(9, 'plain', 100, 0.62).points;
     expect(geneHere(here, 150, GENES[0])).toBe('+12');
     expect(geneHere(here, 300, GENES[0])).toBe('');
+    const group = (tick: number): InterventionRecord => ({ tick, intervention: { kind: 'spawn', x: 1, y: 1, radius: 20, count: 76 } });
+    expect(changesText([group(590), group(590)], (t) => t / 600 + 1)).toBe('day 1.9: added creatures (152)'); // late on day 1 is not day 2
   });
 
   it('names the changes: values of rules, one entry per brush stroke', () => {

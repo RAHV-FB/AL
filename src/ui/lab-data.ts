@@ -312,7 +312,8 @@ export function changesText(replay: readonly InterventionRecord[], dayOf: (tick:
     if (last && last.tick === r.tick && last.what === what) last.n += n;
     else out.push({ tick: r.tick, what, n });
   }
-  return out.map(({ tick, what, n }) => `day ${Math.round(dayOf(tick) * 10) / 10}: ${what.endsWith('(') ? `${what.slice(0, -2)} (${fmtInt(n)})` : n > 1 ? `${what} (${fmtInt(n)} times)` : what}`).join('; ');
+  // (rounded down: late on day 1 is not day 2)
+  return out.map(({ tick, what, n }) => `day ${Math.floor(dayOf(tick) * 10 + 1e-6) / 10}: ${what.endsWith('(') ? `${what.slice(0, -2)} (${fmtInt(n)})` : n > 1 ? `${what} (${fmtInt(n)} times)` : what}`).join('; ');
 }
 
 /**

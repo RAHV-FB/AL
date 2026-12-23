@@ -9,7 +9,7 @@ describe('the numbers on an axis', () => {
       const { ticks } = niceTicks(0, max, target, true, true);
       expect(ticks.every(Number.isInteger), `${max}: ${ticks.join()}`).toBe(true);
       expect(ticks[ticks.length - 1]).toBeGreaterThanOrEqual(max);
-      expect(ticks.length).toBeLessThanOrEqual(8);
+      expect(ticks.length).toBeLessThanOrEqual(Math.ceil(1.5 * target) + 1);
     }
   });
 
