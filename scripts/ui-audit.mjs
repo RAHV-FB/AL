@@ -1796,9 +1796,11 @@ try {
       await openTool();
       await chip('.tool-panel .rows.two', 'Drought').click();
       await frames(2);
+      // the options first: they fold as soon as the mouse is on the map
+      const after = await ev(() => ({ dur: window.__ui.sliderLabels('.tool-panel').includes('Duration'), whole: [...document.querySelectorAll('.tool-panel .tp-whole .btn')].some((b) => window.__ui.visible(b)) }));
       await page.mouse.move(p.x, p.y);
       await frames(3);
-      const after = await ev(() => ({ preview: window.app.view.brush?.radius, dur: window.__ui.sliderLabels('.tool-panel').includes('Duration'), whole: [...document.querySelectorAll('.tool-panel .tp-whole .btn')].some((b) => window.__ui.visible(b)) }));
+      after.preview = await ev(() => window.app.view.brush?.radius);
       assert(iv.kind === 'disaster' && iv.disaster === 'meteor', JSON.stringify(iv));
       assert(preview === iv.radius, `brush preview radius ${preview} but the meteor hits radius ${iv.radius}`);
       assert(st0.size === `${Math.max(1, Math.round((2 * iv.radius) / 8))} tiles wide` && iv.radius === 120, `brush size shows "${st0.size}" for an impact radius of ${iv.radius}`);
