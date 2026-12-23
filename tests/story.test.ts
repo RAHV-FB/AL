@@ -7,7 +7,8 @@ import { addHistory, createAgent } from '../src/sim/lifecycle';
 import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import type { Agent } from '../src/sim/types';
-import { creatureStory, wholeDays, type CreatureStory } from '../src/ui/story';
+import { ageDays } from '../src/sim/logtext';
+import { creatureStory, type CreatureStory } from '../src/ui/story';
 
 const DAY = 600;
 const make = (id: string, ticks: number, seed = 7): Simulation => {
@@ -30,9 +31,9 @@ function birth(sim: Simulation, a: Agent, b: Agent, name: string): Agent {
 }
 const lines = (s: CreatureStory): string[] => s.entries.map((e) => `${e.day}: ${e.text}${e.then ? ` ${e.then}` : ''}`);
 
-describe('whole days', () => {
-  it('counts like birthdays', () => {
-    expect([10, 599, 600, 1199, 1200, 6721].map((t) => wholeDays(t, DAY))).toEqual(['less than a day', 'less than a day', '1 day', '1 day', '2 days', '11 days']);
+describe('an age', () => {
+  it('has one decimal below ten days and is always rounded down', () => {
+    expect([10, 599, 600, 1199, 1200, 2940, 5999, 6000, 7199].map((t) => ageDays(t, DAY))).toEqual(['less than a day', 'less than a day', '1 day', '1.9 days', '2 days', '4.9 days', '9.9 days', '10 days', '11 days']);
   });
 });
 
