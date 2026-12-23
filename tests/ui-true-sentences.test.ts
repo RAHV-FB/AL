@@ -8,8 +8,12 @@ import { SOCIAL_TUNING, attack, foundTribe } from '../src/sim/social';
 import { G, type Agent, type Tribe } from '../src/sim/types';
 import { describeNow } from '../src/ui/analytics';
 import { TribeWatch, setMyTribe, type TribeNews } from '../src/ui/mytribe';
+import { lineText } from '../src/ui/namelinks';
+import { buildStory, storyText } from '../src/ui/story-data';
+import { tribeFacts } from '../src/ui/tribefacts';
 import { makeSim, spawn } from './behavior-helpers';
-import { byCause, Ledger } from './ledger';
+import { kill, living } from './crowded-world';
+import { byCause, Ledger, population } from './ledger';
 
 const ROUND = SOCIAL_TUNING.tribePeriod;
 
@@ -81,6 +85,64 @@ describe('sentences with a number', () => {
     news.push(...go(ROUND));
     const text = news.find((n) => n.kind === 'peace')!.text;
     expect(Math.abs(Number(/lasted ([\d.]+) days/.exec(text)![1]) - days), text).toBeLessThan(0.07);
+  });
+
+  it('the page of a tribe: how large it was, how its members died, who killed them and how long it lasted', () => {
+    const { sim, wolf, hare, go, seen } = twoTribes();
+    const page = (t: Tribe): string => {
+      const f = tribeFacts(sim, t.id)!;
+      return [...f.lead, ...f.size, ...f.deaths].map(lineText).join(' ');
+    };
+    const [wolves, hares] = [living(sim, wolf).length, living(sim, hare).length];
+    seen.do(() => living(sim, hare).slice(0, 4).forEach((h, i) => kill(sim, living(sim, wolf)[i], h)));
+    seen.do(() => living(sim, wolf).slice(0, 5).forEach((a) => sim.killAgent(a, 'starvation')));
+    seen.do(() => living(sim, wolf).slice(0, 2).forEach((a) => sim.killAgent(a, 'disease')));
+    go(700);
+    const end = sim.tick;
+    seen.do(() => living(sim, hare).forEach((a) => sim.killAgent(a, 'starvation')));
+    go(900);
+    const dead = (t: Tribe) => byCause(seen.died.filter((d) => d.tribe === t.id));
+    expect([dead(wolf), dead(hare)]).toEqual([{ starvation: 5, disease: 2 }, { starvation: hares - 4, combat: 4 }]);
+    expect(page(wolf)).toContain(`At their largest they were ${wolves}.`);
+    expect(page(wolf)).toContain('Most died of hunger: 5 of 7.');
+    expect(page(hare)).toContain('The Wolf Pack killed 4 of them in all.');
+    expect(page(hare)).toContain(`At their largest they were ${hares}, on day 1.`);
+    // the end is noted with the next count of the tribes, up to 48 minutes later
+    const hours = Number(/They lasted about (\d+) hours\./.exec(page(hare))?.[1]);
+    expect(Math.abs(hours - ((end + ROUND / 2) / sim.config.dayLength) * 24), page(hare)).toBeLessThan(1);
+  });
+
+  it('the story: how old somebody was, and how many lived before a meteor and a day later', () => {
+    const { sim, wolf, go, seen } = twoTribes();
+    const start = population(sim);
+    const victim = living(sim, wolf)[5];
+    const age = victim.age / sim.config.dayLength;
+    seen.act({ kind: 'killAgent', id: victim.id });
+    go(100);
+    const at = living(sim, wolf)[0];
+    const [before, tick] = [population(sim), sim.tick];
+    seen.act({ kind: 'disaster', disaster: 'meteor', x: at.x, y: at.y, radius: 40, intensity: 1, duration: 60 });
+    go(sim.config.dayLength + 50);
+    const later = before - seen.died.filter((d) => d.tick >= tick && d.tick <= tick + sim.config.dayLength).length;
+    seen.do(() => living(sim, wolf).slice(0, 3).forEach((a) => sim.killAgent(a, 'starvation')));
+    go(sim.config.dayLength);
+    expect(later).toBeLessThan(before);
+    const text = storyText(buildStory(sim));
+    expect(text).toContain(`There were ${before} creatures just before, and ${later} a day later.`);
+    expect(text).toContain(`${start} at the most, on day 1`);
+    const m = new RegExp(`you killed ${victim.name}, who was ([\\d.]+) days old`).exec(text);
+    expect(Math.abs(Number(m?.[1]) - age), text).toBeLessThan(0.06);
+  });
+
+  it('the Overview: wars are counted by pairs', () => {
+    const sim = makeSim(3, 120, 80);
+    const tribes = [100, 300, 500, 700].map((x) => {
+      const [a, ...rest] = group(sim, 5, x, 200);
+      return foundTribe(sim, a, rest, `Tribe ${x}`);
+    });
+    sim.state.diplomacy = undefined; // so the feelings alone decide
+    for (const a of tribes.slice(0, 3)) for (const b of tribes.slice(0, 3)) if (a !== b) a.relations[b.id] = -0.95;
+    expect(describeNow(sim).join(' ')).toContain('3 pairs of tribes are at war');
   });
 
   it('the Overview: a drought ends when it says', () => {
