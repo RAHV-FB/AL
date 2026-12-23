@@ -35,7 +35,7 @@ import type { Simulation } from './simulation';
 import { LIMITS } from './constants';
 import { GENE_COUNT, GENES, G, NONE, type Agent, type GenomeTemplate, type Traits } from './types';
 import { addHistory, createAgent, isAdult } from './lifecycle';
-import { tellChildren } from './beats';
+import { tellChildren, toldOf } from './beats';
 import { adjustRelationship } from './social';
 import { localFoodFraction } from './ecology';
 import { cos, sin } from './math';
@@ -326,9 +326,10 @@ function birthPosition(sim: Simulation, a: Agent, b: Agent): { x: number; y: num
   return { x: b.x, y: b.y };
 }
 
-/** Highest generation in the lineage registry (includes every living agent). */
+/** Highest generation there has been: told, sampled, or in the lineage registry (which lets go of old records). */
 function maxGenerationOnRecord(sim: Simulation): number {
-  let m = 0;
+  let m = toldOf(sim).gen ?? 0;
+  for (const e of sim.state.stats.samples) if (e.maxGeneration > m) m = e.maxGeneration;
   for (const rec of sim.state.lineage) if (rec.generation > m) m = rec.generation;
   for (const ag of sim.state.agents) if (ag.generation > m) m = ag.generation;
   return m;
@@ -398,6 +399,7 @@ export function reproduce(sim: Simulation, a: Agent, b: Agent): Agent | null {
   addHistory(sim, child, `Born to ${a.name} and ${b.name} (generation ${generation})`);
 
   if (isMilestone) {
+    toldOf(sim).gen = generation;
     sim.log('evolution', 'good', `Generation ${generation} reached with the birth of ${child.name}, child of ${a.name} and ${b.name}.`, {
       x: child.x,
       y: child.y,
