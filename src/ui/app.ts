@@ -4,11 +4,11 @@ import { Simulation } from '../sim/simulation';
 import { SCENARIOS } from '../sim/presets';
 import { DEFAULT_CONFIG } from '../sim/config';
 import { SEASON_NAMES, TERRAIN_INFO } from '../sim/constants';
-import { deserializeState, loadFailure, MAX_SAVE_CHARS, serializeSim, tooLarge } from '../sim/persistence';
+import { deserializeState, loadFailure, MAX_SAVE_CHARS, saveFileName, serializeSim, tooLarge, type LoadOptions } from '../sim/persistence';
 import type { Agent, DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType, Tribe } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
-import { geneLayerIndex } from '../render/geneLayer';
+import { geneLayerIndex, isColorMarker } from '../render/geneLayer';
 import { GENE_WORDS } from './evolution';
 import { GENES, type GeneName } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
@@ -29,7 +29,9 @@ import { askConfirm, confirmOpen } from './confirm';
 import { DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
 import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, inSentence, type RestorePoint } from './history';
-import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
+import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept } from './keep';
+import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
+import { openedWords } from './loadnote';
 import { carryFavorites } from './favorites';
 import { carryMyTribe } from './mytribe';
 import { MyTribe, tribeMarkEl } from './mytribeview';
@@ -43,6 +45,8 @@ export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
 const SPEED_LABELS = ['1/4x', '1/2x', '1x', '2x', '4x', '8x', '16x', '32x', '64x', 'Max'];
 /** Ticks per second at 1x. */
 const BASE_TPS = 30;
+/** Above this speed nights would pass as flashes (three a second at 64x), so the map keeps an even daylight. */
+const NIGHT_MAX_SPEED = 8;
 /** Ticks in a default day (for the plain speed descriptions). */
 const DAY_TICKS = DEFAULT_CONFIG.dayLength;
 /** A speed in everyday words: "a day every 20 s", "2 days a second". */
@@ -183,6 +187,8 @@ export class App {
   private keyStroke = false;
   /** How long the keys that move the map have been held (ms). */
   private panHeld = 0;
+  /** When the first of the held map keys went down. */
+  private panFrom = 0;
   /** Last place of the mouse on the page (a page that moves under a resting mouse also sends move events). */
   private mouseAt = { x: -1, y: -1 };
   /** What the user's latest action did (for the notice about it). */
@@ -260,7 +266,7 @@ export class App {
   private needsApply = false;
   /** An edit was applied while paused, so the panels (which refresh on tick changes) need a forced refresh. */
   private panelsStale = false;
-  /** Set when speed or pause changes so the next perf window is not judged. */
+  /** Set when speed or pause changes, or after a time without frames: measuring the speed starts over. */
   private perfDirty = true;
   private simError = false;
   private renderErrLogged = false;
@@ -270,9 +276,10 @@ export class App {
   private lastEventId = 0;
   /** Restore points: before each of the user's actions (Undo) and at each new day (go back in time). */
   private readonly history = new History(isCoarsePointer() ? HISTORY_LIMITS_TOUCH : HISTORY_LIMITS);
-  /** This run's slot among the worlds kept on this device, the tick it was last kept at, and when. */
+  /** This run's slot among the worlds kept on this device, the tick and the user's doings it was last kept with, and when. */
   private runId = newRunId();
   private keptTick = -1;
+  private keptKey = '';
   private lastKept = 0;
   private keeping: Promise<boolean> = Promise.resolve(true);
   /** The slot of the run that the current one replaced (null: nothing was left behind). */
@@ -560,7 +567,7 @@ export class App {
    * with "Save mine first" the current world is downloaded before.
    */
   private async confirmReplace(question: string, okLabel: string): Promise<boolean> {
-    if (!this.hasRun || this.sim.tick === 0 || (await this.keepNow())) return true;
+    if (!this.hasRun || (this.sim.tick === 0 && !touched(this.sim.state)) || (await this.keepNow())) return true;
     const choice = await askConfirm({
       title: question,
       message: `This replaces your current run (${this.scenario.name}, day ${fmtInt(Math.floor(this.sim.state.env.day) + 1)}). Anything you have not saved is lost.`,
@@ -569,7 +576,19 @@ export class App {
       cancel: 'Keep my run',
     });
     if (choice === 'cancel') return false;
-    return choice !== 'alt' || this.save(); // never drop a run whose save failed
+    if (choice !== 'alt') return true;
+    this.savedFirst = this.save(); // never drop a run whose save failed
+    return this.savedFirst;
+  }
+
+  /** The run that was just replaced went to a file ("Save mine first"): the notice about the new world says where. */
+  private savedFirst = false;
+
+  /** `words`, and where to find the run that was saved first. */
+  private withSaved(words: string): string {
+    const also = this.savedFirst ? 'The run you had before is in your Downloads folder.' : '';
+    this.savedFirst = false;
+    return [words, also].filter(Boolean).join(' ');
   }
 
   /** The world on screen: the start screen preview while it is open, else the current run. */
@@ -974,7 +993,7 @@ export class App {
     if (!opts.keepLink) this.forgetLink();
     store.set('lastScenario', sc.id);
     if (fromStart) this.setPaused(false);
-    if (!opts.quiet) this.confirm(`Started ${sc.name} with seed ${sim.config.seed}.`, { action: this.backToLeftRun(), timeout: 5000 });
+    if (!opts.quiet) this.confirm(this.withSaved(`Started ${sc.name} with seed ${sim.config.seed}.`), { action: this.backToLeftRun(), timeout: 5000 });
     return true;
   }
 
@@ -1001,29 +1020,39 @@ export class App {
 
   restart(seed: number = this.sim.config.seed): void {
     if (this.refuseUnknownScenario('restart')) return;
-    if (this.startScenario(this.scenario, { seed, quiet: true })) this.confirm(`Restarted ${this.scenario.name} with seed ${seed}.`, { action: this.backToLeftRun(), timeout: 5000 });
+    const other = seed === this.sim.config.seed && olderRules(this.sim.state);
+    if (!this.startScenario(this.scenario, { seed, quiet: true })) return;
+    const done = `Restarted ${this.scenario.name} with seed ${seed}.`;
+    this.confirm(other ? `${done} ${OLDER_RULES}` : done, { action: this.backToLeftRun(), timeout: other ? 9000 : 5000 });
   }
 
   replay(seed: number = this.sim.config.seed): void {
     if (this.refuseUnknownScenario('replay')) return;
-    const log = this.sim.state.interventionLog.map((r) => ({ tick: r.tick, intervention: r.intervention }));
+    const s = this.sim.state;
+    const log = replayLog(s);
     if (!log.length) {
       this.confirm('There is nothing to replay yet. Use a tool or change a setting first.');
       return;
     }
     // the log keeps only the newest entries: once any were dropped the replay cannot match the run
-    const dropped = (this.sim.state as { interventionLogDropped?: number }).interventionLogDropped ?? 0;
-    if (this.startScenario(this.scenario, { seed, replay: log, quiet: true })) {
-      if (dropped > 0) {
-        this.toaster.show(`Only your latest ${fmtInt(log.length)} interventions were kept and the first ${fmtInt(dropped)} were dropped, so this replay will differ from your run.`, { kind: 'bad', title: 'Replay is incomplete.', timeout: 9000 });
-      } else {
-        this.confirm(`Restarted with seed ${seed}. Your ${plural(log.length, 'intervention')} will happen again at the same ticks.`, { action: this.backToLeftRun(), timeout: 6000 });
-      }
+    const incomplete = (s.interventionLogDropped ?? 0) > 0;
+    const other = seed === s.config.seed && olderRules(s);
+    if (!this.startScenario(this.scenario, { seed, replay: log, quiet: true })) return;
+    const action = this.backToLeftRun();
+    if (incomplete) {
+      this.toaster.show('You did more than the app can remember, so your first interventions are missing and this replay will differ from your run.', { kind: 'bad', title: 'Replay is incomplete.', timeout: 9000, action });
+      return;
     }
+    const n = countActions(log);
+    const done = `Restarted with seed ${seed}. Your ${n === 1 ? 'intervention will happen again at the same moment' : `${fmtInt(n)} interventions will happen again at the same moments`}.`;
+    this.confirm(other ? `${done} ${OLDER_RULES}` : done, { action, timeout: other ? 10000 : 6000 });
   }
 
-  /** Put a world on screen. `sameRun`: another moment of the current run (undo, go back), not a new one. */
-  private setSim(sim: Simulation, sc: ScenarioDef, sameRun = false): void {
+  /**
+   * Put a world on screen. `sameRun`: another moment of the current run (undo, go back), not a new one. `slot`: where
+   * a new one is kept on this device (default: a slot of its own).
+   */
+  private setSim(sim: Simulation, sc: ScenarioDef, sameRun = false, slot = newRunId()): void {
     if (!sameRun) {
       // the run being left stays on this device, under "Continue" on the start screen
       this.leftRun = null;
@@ -1036,7 +1065,8 @@ export class App {
       this.history.clear();
       this.speaker.clear();
       this.linked = 0;
-      this.runId = newRunId();
+      this.runId = slot;
+      holdSlot(slot);
       this.keptTick = -1;
     }
     this.sim = sim;
@@ -1050,6 +1080,7 @@ export class App {
     this.tickAcc = 0;
     this.drag = null;
     this.painter.end();
+    this.painter.startAfter(highestStroke(sim.state));
     const evs = sim.state.events;
     this.lastEventId = evs.length ? evs[evs.length - 1].id : 0;
     this.pendingEvent = null;
@@ -1070,7 +1101,10 @@ export class App {
     return { ...DEFAULT_CONFIG, ...this.scenario.config, ...this.runConfig, seed: this.sim.config.seed };
   }
 
-  /** Download the current world as a file. False when that failed (a notice says why). */
+  /**
+   * Download the current world as a file. False when that failed (a notice says why). A browser that asks first or
+   * blocks downloads does not tell, so the notice says where the file goes, not that it is there.
+   */
   save(): boolean {
     let json: string;
     try {
@@ -1080,14 +1114,15 @@ export class App {
       this.toaster.show(errMsg(err), { kind: 'error', title: 'Could not save the world.' });
       return false;
     }
-    const name = `artificial-life_${this.sim.state.scenarioId || 'experiment'}_seed${this.sim.config.seed}_t${this.sim.tick}.json`;
+    const name = saveFileName(this.sim);
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
     const a = h('a', { href: url, download: name, style: 'display:none' });
     document.body.append(a);
     a.click();
     a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-    this.confirm(`Saved ${name} (${(json.length / 1048576).toFixed(json.length > 1048576 ? 1 : 2)} MB).`);
+    // some browsers ask first where to put the file, and read it only after the answer
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    this.confirm(`It goes to your Downloads folder as ${name} (${(json.length / 1048576).toFixed(json.length > 1048576 ? 1 : 2)} MB). To open it again, choose "Load a saved world" in Settings or on the first page.`, { title: 'Saving this world as a file.', timeout: 15000 });
     return true;
   }
 
@@ -1124,7 +1159,8 @@ export class App {
       : why === 'too-large' ? `${file.name} is too large to load.`
       : why === 'not-a-save' ? `${file.name} is not an Artificial Life save.`
       : `${file.name} is damaged and cannot be loaded.`;
-    let msg = errMsg(err).replace(/^Cannot load: /, '');
+    // the title already says the first half of what the loader says about a newer version
+    let msg = why === 'newer-version' ? 'Open it with the version that made it, or get the newest version of the app first.' : errMsg(err).replace(/^Cannot load: /, '');
     msg = msg.charAt(0).toUpperCase() + msg.slice(1);
     console.info('Rejected save file:', errMsg(err));
     this.toaster.show(this.hasRun ? `${msg} Your current run was not changed.` : msg, { kind: 'error', title, timeout: 10000 });
@@ -1144,10 +1180,9 @@ export class App {
       return;
     }
     let sim: Simulation;
-    const warnings: string[] = [];
+    const read: LoadOptions = { warnings: [] };
     try {
-      const state = deserializeState(text, { warnings });
-      sim = Simulation.fromState(state);
+      sim = Simulation.fromState(deserializeState(text, read));
     } catch (err) {
       this.loadRefused(file, err);
       return;
@@ -1158,18 +1193,20 @@ export class App {
       return;
     }
     this.showLoaded(sim);
-    const day = Math.floor(sim.state.env.day) + 1;
-    this.confirm(`Loaded ${file.name}: day ${fmtInt(day)}, ${plural(sim.state.agents.length, 'creature')}.`, { action: this.backToLeftRun(), timeout: 5000 });
-    if (warnings.length) {
-      console.info('Save file repairs:', warnings);
-      const shown = warnings.slice(0, 3).join('; ');
-      const more = warnings.length > 3 ? ` (and ${warnings.length - 3} more in the console)` : '';
-      this.toaster.show(`${shown}${more}`, { kind: 'bad', title: `Repaired ${plural(warnings.length, 'problem')} in the save.`, timeout: 12000 });
-    }
+    this.sayOpened(`Loaded ${file.name}: day ${fmtInt(savedDay)}, ${plural(sim.state.agents.length, 'creature')}.`, read, 5000);
   }
 
-  /** Put a world that was read from a file or from this device on screen (a run of its own). */
-  private showLoaded(sim: Simulation): void {
+  /** One notice about a world that was just opened: first that it worked, then what had to be repaired in it. */
+  private sayOpened(done: string, read: LoadOptions, timeout: number, also = ''): void {
+    if (read.warnings?.length) console.info('Repairs while loading:', read.warnings);
+    const more = this.withSaved([openedWords(read.warnings ?? [], read.version), also].filter(Boolean).join(' '));
+    const opts = { action: this.backToLeftRun(), timeout: more ? 15000 : timeout };
+    if (more) this.confirm(more, { ...opts, title: done });
+    else this.confirm(done, opts);
+  }
+
+  /** Put a world that was read from a file or from this device on screen (a run of its own, or in its old `slot`). */
+  private showLoaded(sim: Simulation, slot?: string): void {
     const id = sim.state.scenarioId;
     const known = SCENARIOS.find((s) => s.id === id);
     const sc: ScenarioDef = known ?? { ...SCENARIOS[0], id, name: id ? `Loaded: ${id}` : 'Loaded world', tagline: 'Loaded from a save file', description: 'A world restored from a save file.', lookFor: [] };
@@ -1182,7 +1219,7 @@ export class App {
       this.root.classList.remove('start-open');
       this.relayout();
     }
-    this.setSim(sim, sc);
+    this.setSim(sim, sc, false, slot);
     this.runConfig = { ...sim.state.startConfig };
     this.hasRun = true;
     this.forgetLink();
@@ -1319,10 +1356,12 @@ export class App {
    */
   private keepNow(): Promise<boolean> {
     const sim = this.sim;
-    if (!this.hasRun || (sim.tick < KEEP_MIN_TICKS && !sim.state.interventionLog.length)) return Promise.resolve(true);
-    if (sim.tick === this.keptTick) return this.keeping;
+    if (!this.hasRun || (sim.tick < KEEP_MIN_TICKS && !touched(sim.state))) return Promise.resolve(true);
+    const done = userKey(sim.state);
+    if (sim.tick === this.keptTick && done === this.keptKey) return this.keeping;
     this.lastKept = performance.now();
     this.keptTick = sim.tick;
+    this.keptKey = done;
     const s = sim.state;
     let creatures = 0;
     for (const a of s.agents) if (a.alive) creatures++;
@@ -1354,27 +1393,31 @@ export class App {
     this.start.setKept(all.filter((m) => !(this.hasRun && m.id === this.runId)));
   }
 
-  /** Continue a world kept on this device, in its own slot. */
+  /** Continue a world kept on this device, in its own slot (or in a new one while another tab goes on with it). */
   async continueKept(id: string): Promise<void> {
     const meta = (await keptWorlds()).find((m) => m.id === id);
     let sim: Simulation;
+    const read: LoadOptions = { warnings: [] };
     try {
-      sim = await openKept(id);
+      sim = await openKept(id, read);
     } catch (err) {
       console.info('Kept world refused:', errMsg(err));
       this.toaster.show(sentence(errMsg(err).replace(/^Cannot load: /, '')), { kind: 'error', title: 'This world cannot be opened.', timeout: 9000 });
       void this.refreshKept();
       return;
     }
-    this.showLoaded(sim);
-    this.runId = id;
-    this.keptTick = sim.tick;
+    const twice = await openElsewhere(id);
+    this.showLoaded(sim, twice ? undefined : id);
+    if (!twice) {
+      this.keptTick = sim.tick;
+      this.keptKey = userKey(sim.state);
+    }
     if (meta?.view) {
       this.camera.setZoom(meta.view.zoom, false);
       this.camera.x = meta.view.x;
       this.camera.y = meta.view.y;
     }
-    this.confirm(`Welcome back: ${this.scenario.name}, day ${fmtInt(Math.floor(sim.state.env.day) + 1)}, ${plural(sim.state.agents.length, 'creature')}.`);
+    this.sayOpened(`Welcome back: ${this.scenario.name}, day ${fmtInt(Math.floor(sim.state.env.day) + 1)}, ${plural(sim.state.agents.length, 'creature')}.`, read, 3200, twice ? 'It is open in another tab too: both go on, and each is kept.' : '');
   }
 
   // ============================================================== notices
@@ -2774,6 +2817,7 @@ export class App {
     const m = 48;
     // with a brush in hand, N aims it: the creature comes to the middle of the map, under the circle
     const aims = this.keyAim && this.tool.brush;
+    if (aims) this.toolPanel.fold(true); // as with the arrow keys: nothing may cover the circle
     if (aims || s.x < ins.left + m || s.y < ins.top + m || s.x > cam.viewW - ins.right - m || s.y > cam.viewH - ins.bottom - m) this.flyTo(a.x, a.y, false);
     const next = aims ? 'The circle is on it.' : this.tool.id === 'bless' ? 'Enter heals it, Shift and Enter kills it.' : 'Press Enter to open it, F to follow, N for the next creature.';
     this.speaker.say(`${a.name} selected. ${describeAction(sim, a)} ${next}`, 'selected');
@@ -2917,6 +2961,7 @@ export class App {
       if (this.awayTimer) this.putAwayLater(); // the next strike is being aimed
     }
     if (this.keys.has(code)) return;
+    if (!this.keys.size) this.panFrom = performance.now();
     this.keys.add(code);
     this.panByKeys(PAN_TAP, new Set([code]));
   }
@@ -2926,6 +2971,8 @@ export class App {
       this.panHeld = 0;
       return;
     }
+    // only the time the key is down: a tap within a slow frame stays a tap, so that it aims finely on any computer
+    dt = Math.min(dt, performance.now() - this.panFrom);
     this.panHeld += dt;
     this.panByKeys(((PAN_SLOW + (PAN_FULL - PAN_SLOW) * Math.min(1, this.panHeld / PAN_RAMP_MS)) * dt) / 1000, this.keys);
   }
@@ -2964,6 +3011,8 @@ export class App {
   private frame = (now: number): void => {
     requestAnimationFrame(this.frame);
     const dt = this.lastFrame ? Math.min(250, Math.max(0, now - this.lastFrame)) : 16;
+    // no frames for a second: the page was hidden, not slow
+    if (now - this.lastFrame > 1000) this.perfDirty = true;
     this.lastFrame = now;
     this.applyKeyPan(dt);
     this.applyGlide(dt);
@@ -2988,17 +3037,19 @@ export class App {
       this.layoutHud();
     }
     this.frames++;
-    if (now - this.lastPerf >= 1000) {
-      const span = now - this.lastPerf;
-      if (this.lastPerf) {
-        const tps = (this.ticksCounted * 1000) / span;
-        const fps = (this.frames * 1000) / span;
-        // CPU-limited = the requested speed is not being met over the last second
-        const sp = SPEEDS[this.speedIdx];
-        if (this.running && sp > 0 && !this.perfDirty && tps < BASE_TPS * sp * 0.85) this.limitedUntil = now + 1100;
-        this.drawer.setPerf(tps, fps, this.running && sp > 0 && now < this.limitedUntil);
-      }
+    if (this.perfDirty) {
       this.perfDirty = false;
+      this.frames = 0;
+      this.ticksCounted = 0;
+      this.lastPerf = now;
+    } else if (now - this.lastPerf >= 1000) {
+      const span = now - this.lastPerf;
+      const tps = (this.ticksCounted * 1000) / span;
+      const fps = (this.frames * 1000) / span;
+      // CPU-limited = the requested speed is not being met over the last second
+      const sp = SPEEDS[this.speedIdx];
+      if (this.running && sp > 0 && tps < BASE_TPS * sp * 0.85) this.limitedUntil = now + 1100;
+      this.drawer.setPerf(tps, fps, this.running && sp > 0 && now < this.limitedUntil);
       this.frames = 0;
       this.ticksCounted = 0;
       this.lastPerf = now;
@@ -3096,6 +3147,8 @@ export class App {
   }
 
   private renderSafe(now: number): void {
+    const sp = SPEEDS[this.speedIdx];
+    this.view.steadyLight = this.reduceMotion || sp === 0 || sp > NIGHT_MAX_SPEED;
     this.camera.free = this.startOpen;
     try {
       if (this.startOpen) {
@@ -3103,6 +3156,7 @@ export class App {
         const v = this.view as unknown as Record<string, unknown>;
         for (const t of VIEW_TOGGLES) if (t.key !== 'showMinimap') sv[t.key] = v[t.key];
         sv.showRelations = v.showRelations;
+        sv.steadyLight = v.steadyLight;
         this.renderer.render(this.shownSim, this.startView, now);
       } else this.renderer.render(this.sim, this.view, now);
     } catch (err) {
@@ -3218,7 +3272,7 @@ export class App {
       const thought = said.length > 80 ? `${said.slice(0, 78).trimEnd()}...` : said;
       // while the creatures are colored by a gene, the hovered one's value of it
       const gi = this.view.overlay === 'gene' ? geneLayerIndex(this.view.geneLayer) : -1;
-      const geneLine = gi >= 0 && a.genes ? `${GENE_WORDS[GENES[gi]].name}: ${Math.round((a.genes[gi] ?? 0) * 100)} out of 100` : '';
+      const geneLine = gi >= 0 && !isColorMarker(gi) && a.genes ? `${GENE_WORDS[GENES[gi]].name}: ${Math.round((a.genes[gi] ?? 0) * 100)} out of 100` : '';
       key = `a|${a.id}|${doing}|${thought}|${age}|${tribe?.id ?? -1}|${geneLine}`;
       build = () =>
         fill(

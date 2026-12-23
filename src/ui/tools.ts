@@ -261,6 +261,11 @@ export class Painter {
     return this.strokeId;
   }
 
+  /** Another world came on screen: strokes up to this id are in its record, so the next one gets a higher id. */
+  startAfter(used: number): void {
+    this.strokeId = Math.max(this.strokeId, used);
+  }
+
   /** A finger landed at (x, y): nothing is painted until `go`. */
   press(x: number, y: number): void {
     this.waiting = { x, y };

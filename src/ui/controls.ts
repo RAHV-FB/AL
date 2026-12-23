@@ -322,7 +322,10 @@ export function buildLayersMenu(app: App): LayersMenu {
   overlayPick.el.setAttribute('aria-label', 'Data on the map');
   // the trait of the "Color by gene" layer: shown only while that layer is on
   const genePick = chips(
-    EVOLVING_GENES.map((g) => ({ value: GENES.indexOf(g), label: GENE_WORDS[g].name, tip: `Color by ${GENE_WORDS[g].name.toLowerCase()}: ${GENE_WORDS[g].lo} (dark blue) to ${GENE_WORDS[g].hi} (yellow).` })),
+    [
+      ...EVOLVING_GENES.map((g) => ({ value: GENES.indexOf(g), label: GENE_WORDS[g].name, tip: `Color by ${GENE_WORDS[g].name.toLowerCase()}: ${GENE_WORDS[g].lo} (dark blue) to ${GENE_WORDS[g].hi} (yellow).` })),
+      { value: GENES.indexOf('hue'), label: GENE_WORDS.hue.name, tip: 'Every creature in the color it was born with, whatever its tribe. Children look like their parents, so you can follow a family line and see which groups no longer mix. The color has no other effect.' },
+    ],
     app.view.geneLayer ?? 0,
     (g) => app.setGeneLayer(g),
     'rows two',

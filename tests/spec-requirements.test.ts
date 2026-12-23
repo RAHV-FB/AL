@@ -225,15 +225,27 @@ describe('README matches the code', () => {
     for (const k of DISASTER_KINDS) expect(readme, `DISASTER_INFO: ${DISASTER_INFO[k].label}`).toContain(squash(DISASTER_INFO[k].label));
   });
 
-  it('documents only keyboard shortcuts that src/ui/app.ts handles', () => {
-    const keys = [' ', '.', '<', '>', 'f', 'F', 'Escape', 'h', 'H', '?', 'o', 'O', '[', ']', '+', '-', '0', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 's', 'S'];
-    for (const k of keys) expect(APP_SRC, `key '${k}'`).toContain(`'${k}'`);
-    expect(APP_SRC).toMatch(/e\.ctrlKey \|\| e\.metaKey/); // Ctrl/⌘ + S / O
+  it('documents every keyboard shortcut that src/ui/app.ts handles, and only those', () => {
+    const start = APP_SRC.indexOf('private onKeyDown(');
+    const handler = APP_SRC.slice(start, APP_SRC.indexOf('\n  }\n', start)); // this one method
+    const doc: Record<string, string> = {
+      ' ': '`Space`', '.': '`.`', '<': '`<` `>`', '>': '`<` `>`', f: '`F`', n: '`N`, `Shift`+`N`', Enter: '`Enter` (Inspect)', Escape: '`Esc`', h: '`H` or `?`', '?': '`H` or `?`',
+      o: '`O`, `Shift`+`O`', '[': '`[` `]`', ']': '`[` `]`', '+': '`+` `-`', '=': '`+` `-`', '-': '`+` `-`', _: '`+` `-`', '0': '`0`',
+    };
+    const handled = new Set([...handler.matchAll(/^\s+case '(.+?)':/gm)].map((m) => (m[1].length === 1 ? m[1].toLowerCase() : m[1])));
+    expect([...handled].sort()).toEqual(Object.keys(doc).sort());
+    for (const row of new Set(Object.values(doc))) expect(README, row).toContain(`| ${row} |`);
+    // keys that are not a case of their own
+    expect(handler).toMatch(/k >= '1' && k <= '9'/);
+    expect(handler).toContain('PAN_CODES.has(e.code)');
+    for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) expect(/const PAN_CODES = [^;]+/.exec(APP_SRC)![0], code).toContain(`'${code}'`);
+    expect(handler).toMatch(/e\.ctrlKey \|\| e\.metaKey/);
+    for (const k of ['s', 'o', 'z']) expect(handler, `Ctrl+${k}`).toContain(`e.key === '${k}'`);
+    for (const row of ['`1` to `9`', '`W` `A` `S` `D` or arrow keys', '`Ctrl`+`Z` (`⌘` on macOS)', '`Ctrl`+`S`, `Ctrl`+`O` (`⌘` on macOS)']) expect(README, row).toContain(`| ${row} |`);
+    // the mouse
     expect(APP_SRC).toMatch(/e\.altKey/); // Alt + wheel → brush size
     expect(APP_SRC).toContain("'dblclick'"); // double-click to follow
-    expect(APP_SRC).toMatch(/shift/i); // Shift-click smite
     expect(APP_SRC).toMatch(/'drop'/); // drop a save file
-    for (const doc of ['`Space`', '`.`', '`<` `>`', '`1` to `9`', '`+` `-`', '`0`', '`F`', '`[` `]`', '`O`', '`Esc`', '`H` or `?`', '`Ctrl`+`S`']) expect(README, doc).toContain(doc);
   });
 
   it('states counts, defaults and caps that match the code', () => {
@@ -292,8 +304,11 @@ describe('README matches the code', () => {
     expect(ci).toContain('npm run audit:ui');
     expect(ci).toMatch(/^\s+workflow_call:/m);
     const pages = read('.github/workflows/pages.yml');
-    expect(pages).toMatch(/^\s+branches: \[main\]$/m); // github-pages deploys from the default branch only
+    // only main is deployed, whatever the default branch is: a deploy from the default branch of 2026 was rejected
+    expect(pages).toMatch(/^\s+branches: \[main\]$/m);
+    expect(pages).toMatch(/^\s+if: github\.repository == 'rahv-fb\/AL'$/m); // not in a fork, which has no site
     expect(README).toContain('on every push to `main`');
+    expect(README).toContain('`main` is not the repository\'s default branch');
     // deploy only after CI passes: pages.yml calls ci.yml and its deploy job needs it
     expect(pages).toMatch(/^\s+uses: \.\/\.github\/workflows\/ci\.yml$/m);
     expect(pages).toMatch(/^\s+needs: ci$/m);
