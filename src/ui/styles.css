@@ -318,13 +318,8 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
 }
 .menu.show { display: block; }
 .speed-menu { top: 36px; left: 0; min-width: 210px; }
-/* undo and the "go back in time" list */
+/* undo and "go back in time" (its panel: timeline.css) */
 .time-travel { position: relative; display: flex; align-items: center; margin-left: 2px; }
-.back-menu { top: 36px; left: 0; width: 290px; max-height: min(460px, calc(100vh - 70px)); overflow-y: auto; }
-.back-menu .menu-item > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.back-menu .menu-sub { flex: none; }
-.back-left > span:first-child { color: var(--accent); }
-.back-note { margin: 4px 8px 4px; color: var(--faint); font-size: 0.75rem; line-height: 1.45; }
 .menu-item {
   appearance: none;
   display: flex;
@@ -836,7 +831,6 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
   /* the speed label opens every speed; the slower and faster arrows and the single step make way for the
      clock, Undo and "go back in time" */
   .speed > .btn.icon, .step-btn { display: none; }
-  .back-menu { left: auto; right: -120px; width: min(290px, calc(100vw - 20px)); }
   .stage.tool-open .pills { left: 50%; top: auto; bottom: 14px; }
   /* the options are wider than the room left of Layers: they cover it until the tool closes */
   .tool-panel { z-index: 6; }

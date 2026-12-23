@@ -125,6 +125,8 @@ interface Run {
   /** The tick it began or branched off at, and whether the user did anything in it since. */
   since: number;
   acted: boolean;
+  /** The app's own name for it: where it is kept on this device. */
+  slot?: string;
 }
 
 /** The way to a moment of the run on screen: from the nearest point before it, with what the user did meanwhile. */
@@ -200,6 +202,13 @@ export class History {
   /** The ends of other runs that can be returned to, the latest first. */
   get left(): readonly RestorePoint[] {
     return this.others.flatMap((r) => (r.end ? [r.end] : []));
+  }
+
+  get slot(): string | undefined {
+    return this.run.slot;
+  }
+  set slot(name: string | undefined) {
+    this.run.slot = name;
   }
 
   /** The point Undo goes back to: just before the user's latest action (null: nothing to undo). */
