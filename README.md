@@ -159,6 +159,8 @@ Each agent has a stomach (hunger = 1 − food/maxFood), health, energy (stamina,
 
 Every few ticks, and sooner when threatened, a utility-AI brain scores 14 actions and picks the best one: idle, wander, explore, forage, eat, rest, flee, attack, share, mate, socialize, go home, deposit and withdraw. The Creature tab shows the options it weighed and a plain-language "thought".
 
+The stronger a need, the less an agent will put off or put up with. A hungry agent walks past scraps to a rich patch; a starving one takes the nearest meal it can reach alive. An exhausted agent rests before it starts a fight. Fear rises at once and wears off over 2 to 3 seconds at normal speed, and whoever is in a fight stays in it until it is hurt or the odds turn against it, so agents do not flicker between fighting and running.
+
 Agents also have:
 
 - short memories of rich food spots (4) and dangerous places (3)
@@ -231,7 +233,7 @@ There are 8 terrain types, each with its own food capacity, regrowth rate and mo
 
 Plant food grows on tiles. Regrowth scales with terrain × soil fertility × season × active disasters × `foodRegen`. With `overgrazing` on, a tile stripped bare loses fertility, which slowly recovers toward its natural level.
 
-A day lasts `dayLength` ticks (default 600) and a season lasts `daysPerSeason` days (default 3), so the default year is 12 days, or 7,200 ticks. Night shortens vision, and agents tend to sleep. Spring, summer, autumn and winter change the temperature and plant growth. Cold raises metabolic cost; size and metabolism help resist it.
+A day lasts `dayLength` ticks (default 600) and a season lasts `daysPerSeason` days (default 3), so the default year is 12 days, or 7,200 ticks. Night shortens vision, and most agents sleep from dusk to dawn. Members of a tribe first walk to their place at camp if they can be there in good time, children go to their mother, and whoever is too far out sleeps where it is. Danger and real hunger keep agents up. Spring, summer, autumn and winter change the temperature and plant growth. Cold raises metabolic cost; size and metabolism help resist it.
 
 ### Disasters and disease
 
@@ -339,6 +341,7 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | `tests/spec-doc-refs.test.ts` | `docs/REQUIREMENTS.md` cites code as a file plus symbol names, never line numbers, and every cited file and symbol still exists |
 | `tests/core-*.test.ts` | core audit regressions: population accounting at the cap, exact replay (also through a save file), hostile interventions and save files, full-state hash, world generation per preset |
 | `tests/behavior-*.test.ts` | behavior audit regressions: emergent conflict motives, raids, timid avoidance, reachability, deposit loops, grudges, diplomacy saturation, tribe sizes |
+| `tests/creature-sense.test.ts` | what people notice first: newborns stay linked to their parents, the starving take the food next to them, the exhausted do not start fights, a battle has no flicker between fighting and fleeing, and in every experiment most creatures sleep until morning |
 | `tests/eco-*.test.ts` | ecology audit regressions: spatial cold snaps, regrowth from grazed land, the breeding range gate, seasonal stability, stats records |
 | `tests/ui-*.test.ts` | UI logic: brush previews match applied radii, day labels match the clock, contrast tokens, the Overview tab's sentences match the simulation state, and the accessibility helpers (roving focus keys, throttled event announcements, chart text alternatives) |
 | `tests/lead-*.test.ts` | save/load continuity: mid-replay saves, pending interventions, diplomacy and epidemic event logs |
