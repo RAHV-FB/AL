@@ -110,8 +110,9 @@ export const ACTIONS: ActionKind[] = [
   'share', 'mate', 'socialize', 'gohome', 'deposit', 'withdraw',
 ];
 
-export type DeathCause = 'starvation' | 'old_age' | 'combat' | 'disease' | 'disaster' | 'removed';
-export const DEATH_CAUSES: DeathCause[] = ['starvation', 'old_age', 'combat', 'disease', 'disaster', 'removed'];
+/** 'removed': the Remove agents tool; 'smitten': Smite (Shift+click with Bless or smite, or the inspector's button). */
+export type DeathCause = 'starvation' | 'old_age' | 'combat' | 'disease' | 'disaster' | 'removed' | 'smitten';
+export const DEATH_CAUSES: DeathCause[] = ['starvation', 'old_age', 'combat', 'disease', 'disaster', 'removed', 'smitten'];
 
 export type Role = 'none' | 'forager' | 'warrior' | 'caretaker' | 'explorer';
 
@@ -142,6 +143,8 @@ export interface AgentMemory {
 export interface LifeEvent {
   tick: number;
   text: string;
+  /** The other creature named in the text: names repeat (absent in older saves). */
+  who?: AgentId;
 }
 
 export interface Agent {
@@ -222,8 +225,8 @@ export interface Agent {
    *   arrives, finds lush land or is fed.
    * - kind 'raid': the agent heads for the camp of tribe `tribe` (x,y follow the camp), crossing fords on its route
    *   and sleeping where it stops at night. Out to an enemy camp it plunders the stockpile; once loaded, hurt, the
-   *   war over or the store empty it turns for home, and `tribe` becomes its own tribe (brain.raidLeg tells the
-   *   two legs apart). The way home ends near camp.
+   *   war over or the store empty it turns for home, and `tribe` becomes its own tribe (this is how the two legs
+   *   are told apart). The way home ends near camp.
    * Saves made before `kind` existed hold migrations only (kind and tribe absent).
    */
   trek?: { x: number; y: number; until: number; kind?: 'migrate' | 'raid'; tribe?: TribeId };
@@ -268,6 +271,26 @@ export interface LineageRecord {
   hue: number;
   tribeId: TribeId;
   offspring: number;
+  /** What is kept of it after its death (lifelog.ts); absent while it lives, and once its story was let go. */
+  story?: KeptStory;
+}
+
+/**
+ * What a dead creature leaves for its life story, beside its lineage record. Never read by the simulation and not
+ * part of the hash. It does not change any more after the tick of the death, so copies of a world may share it.
+ */
+export interface KeptStory {
+  role: Role;
+  genes: number[]; // as Agent.genes, to 3 decimals
+  history: LifeEvent[];
+  stats: Agent['stats'];
+  skills: Agent['skills'];
+  /** Its closest friends and worst enemies at the end (at most 3 each), family left out. */
+  friends: AgentId[];
+  enemies: AgentId[];
+  /** Where it died (world units). */
+  x: number;
+  y: number;
 }
 
 // ---------------------------------------------------------------- tribes
@@ -294,6 +317,59 @@ export interface Tribe {
   /** Mean genes of members (recomputed periodically). */
   meanGenes: number[];
   parentTribeId: TribeId; // NONE unless formed by fission
+
+  // ---- extension block (optional fields added by modules) ----
+  /** Who came and went, who killed whom, what split off, which wars (tribeBooks.ts). Absent only for a tribe that
+   *  was already gone in a save made before tribes had books. */
+  books?: TribeBooks;
+}
+
+/** What a tribe had to do with one other tribe or, with id NONE, with creatures that belong to no tribe. */
+export interface TribeTies {
+  id: TribeId;
+  /** Kept here because a tribe long gone is dropped from the list of tribes. */
+  name: string;
+  /** Members of theirs killed by ours, and of ours killed by theirs. */
+  killed: number;
+  killedBy: number;
+  /** Members who left us for them, and them for us. */
+  went: number;
+  came: number;
+  /** Wars, oldest first, as [began, ended] ticks: ended is -1 while a war goes on, began is -1 when the war is
+   *  older than the books. */
+  wars: [number, number][];
+}
+
+/**
+ * The books of a tribe. They balance at every tick: start + births + joined - left - deaths = living members.
+ * Nothing in the simulation reads them, so they never change what happens.
+ */
+export interface TribeBooks {
+  /** Tick the books were opened: the founding, or the loading of a save made before tribes had books. */
+  since: number;
+  /** Members at that moment (0 at a founding: the founders count as joined). */
+  start: number;
+  /** Names of the founder and of the tribe it split from ('' = none or not known), kept as in TribeTies. */
+  founder: string;
+  parent: string;
+  /** Members who joined on the tick of the founding. */
+  founders: number;
+  births: number;
+  /** Came from elsewhere, the founders included. */
+  joined: number;
+  /** Left alive, those included who went with a new tribe. */
+  left: number;
+  /** Of those who left: gone with a tribe that split off. */
+  split: number;
+  deaths: Partial<Record<DeathCause, number>>;
+  /** Capped; at most one entry per tribe. */
+  others: TribeTies[];
+  /** Tribes that split off, oldest first, with the number of members who went (capped). */
+  splits: { id: TribeId; name: string; tick: number; n: number }[];
+  /** The latest losses, oldest first: a cause of death, or the tribe a member left for (NONE = went off alone). Capped. */
+  last: (DeathCause | TribeId)[];
+  /** Births and deaths over time: entry i of both lists counts the ticks from `from + i * span` to the next entry. */
+  flow: { from: number; span: number; born: number[]; died: number[] };
 }
 
 // ---------------------------------------------------------------- world
@@ -309,7 +385,7 @@ export interface WorldState {
   /** Per-tile multiplier on regrowth from active disasters (1 = normal). Written by disasters.ts. */
   climateMod: Float32Array;
   /** Owning tribe per tile (-1 none). Written by social.ts (periodically). */
-  territory: Int16Array;
+  territory: Int32Array;
   /** Incremented whenever terrain changes (renderer re-caches). */
   terrainVersion: number;
   /**
@@ -348,6 +424,23 @@ export interface Disaster {
   duration: number; // ticks
   intensity: number; // 0..1
   active: boolean;
+  /** Meteor: agents killed and injured by the impact (for the map; not part of the hash). */
+  killed?: number;
+  injured?: number;
+  /** Plague: agents infected by the outbreak. */
+  infected?: number;
+  /** Deaths inside the area (the whole map when global) while it was active, from the cause it brings:
+   * starvation for drought, blight and cold snap, disease for plague, the impact for a meteor. A death inside
+   * several such disasters counts once, for the strongest of them. */
+  deaths?: number;
+  /** Deaths of that cause in its area which a stronger disaster was credited with, and that one's kind (null: several kinds). */
+  shared?: { n: number; kind: DisasterKind | null };
+  /** Started by the user (absent: by the world itself or by the experiment). */
+  origin?: 'user';
+  /** For the end entry of a disaster the user started or the experiment announced: who was inside when it began (a circle)… */
+  there?: AgentId[];
+  /** …or how many were alive then (the whole map). */
+  before?: number;
 }
 
 // ---------------------------------------------------------------- config
@@ -389,14 +482,15 @@ export interface SpawnSpec {
   tribeName?: string;
 }
 
+/** Brush kinds may carry `stroke`: the id of the drag that made them. The stamps of one stroke share one event-log entry. */
 export type Intervention =
   | ({ kind: 'spawn' } & SpawnSpec)
-  | { kind: 'remove'; x: number; y: number; radius: number }
+  | { kind: 'remove'; x: number; y: number; radius: number; stroke?: number }
   | { kind: 'killAgent'; id: AgentId }
-  | { kind: 'addFood'; x: number; y: number; radius: number; amount: number }
-  | { kind: 'removeFood'; x: number; y: number; radius: number }
-  | { kind: 'paintTerrain'; x: number; y: number; radius: number; terrain: TerrainType }
-  | { kind: 'fertilize'; x: number; y: number; radius: number; amount: number }
+  | { kind: 'addFood'; x: number; y: number; radius: number; amount: number; stroke?: number }
+  | { kind: 'removeFood'; x: number; y: number; radius: number; stroke?: number }
+  | { kind: 'paintTerrain'; x: number; y: number; radius: number; terrain: TerrainType; stroke?: number }
+  | { kind: 'fertilize'; x: number; y: number; radius: number; amount: number; stroke?: number }
   | { kind: 'disaster'; disaster: DisasterKind; x: number; y: number; radius: number; intensity: number; duration: number }
   | { kind: 'setConfig'; patch: Partial<SimConfig> }
   | { kind: 'boostAgent'; id: AgentId }; // heal + feed a single agent
@@ -423,7 +517,8 @@ export type EventCategory =
   | 'disease'
   | 'evolution'
   | 'environment'
-  | 'intervention'
+  | 'intervention' // the user's own interventions ("You" in the Events tab)
+  | 'scenario' // experiment setup and scripted scenario actions
   | 'record';
 
 export interface SimEvent {
@@ -436,6 +531,9 @@ export interface SimEvent {
   y?: number;
   agentId?: AgentId;
   tribeId?: TribeId;
+  /** Further creatures and tribes named in the message, in the order they are named: the log links names by id. */
+  agents?: AgentId[];
+  tribes?: TribeId[];
 }
 
 // ---------------------------------------------------------------- stats
@@ -444,7 +542,14 @@ export interface StatsSample {
   population: number;
   births: number; // since previous sample
   deaths: number; // since previous sample
+  /**
+   * Creatures that joined without being born here, since the previous sample: added by the user or by the
+   * experiment's script. The founders (there before the first sample) are not counted, so
+   * population = previous population + births + added - deaths. Absent in samples from older saves.
+   */
+  added?: number;
   deathsByCause: Record<DeathCause, number>; // since previous sample
+  // Averages over the living creatures. Nobody alive has no average: NaN (missing), never 0.
   avgHealth: number; // 0..1 (fraction of max)
   avgEnergy: number; // 0..1
   avgHunger: number; // 0..1
@@ -452,17 +557,28 @@ export interface StatsSample {
   totalFood: number;
   avgFertility: number;
   infected: number;
+  /** Epidemic books (absent in samples from older saves): new infections and recoveries since the previous sample ... */
+  infections?: number;
+  recoveries?: number;
+  /** ... and creatures now immune because they had the disease. */
+  immune?: number;
   tribeCount: number;
-  meanGeneration: number;
+  meanGeneration: number; // NaN when nobody is alive
   maxGeneration: number;
-  /** Mean of each gene (normalised 0..1), length GENE_COUNT. */
+  /** Mean of each gene (normalised 0..1), length GENE_COUNT; NaN when nobody is alive. */
   geneMeans: number[];
-  /** Std-dev of each gene, length GENE_COUNT. */
+  /** Std-dev of each gene, length GENE_COUNT; NaN when nobody is alive. */
   geneStd: number[];
   /** HIST_BINS-bin histogram per gene (counts), length GENE_COUNT * HIST_BINS. */
   geneHist: number[];
   /** [tribeId, members] pairs for living tribes. */
   tribePops: [TribeId, number][];
+  /**
+   * Members and gene means of every tribe, and of the creatures without one (NONE): it tells a change inside the
+   * tribes from a change in the mix of tribes. Kept only in the newest sample and in those a "since then" can start
+   * from: the first one and those in which creatures were added.
+   */
+  byTribe?: [TribeId, number, number[]][];
   roles: Record<Role, number>;
   actions: Partial<Record<ActionKind, number>>;
   fights: number; // since previous sample
@@ -473,9 +589,36 @@ export const HIST_BINS = 10;
 export interface StatsCounters {
   births: number;
   deaths: number;
+  added?: number; // see StatsSample.added
+  infections?: number;
+  recoveries?: number;
   deathsByCause: Record<DeathCause, number>;
   fights: number;
   shares: number;
+}
+
+/** Bookkeeping of the event-log chronicle (chronicle.ts): firsts, population milestones, daily summaries. */
+export interface ChronicleState {
+  /** Population at the first sample: the reference for "doubled since the start". */
+  startPop: number;
+  /** Doublings announced so far (the next is at startPop * 2^(doubled+1)). */
+  doubled: number;
+  /** Bit flags of the "first …" entries already logged. */
+  firsts: number;
+  /** Index of the day being summarized (floor(tick / dayLength)), its starting population and its flows. */
+  day: number;
+  dayStartPop: number;
+  dayBirths: number;
+  dayDeaths: number;
+  dayCauses: Partial<Record<DeathCause, number>>;
+  /** Highest population since the last entry about a fall of it (halved, crashed), and that entry's tick. */
+  halfRef: number;
+  lastHalfTick: number;
+  /** Largest population size announced so far ("reached 250 for the first time"). */
+  sizeSaid?: number;
+  /** Evolution: per gene the change told last (signed, in points out of 100), and the tick of the sample it is counted from. */
+  geneSteps?: number[];
+  geneSince?: number;
 }
 
 export interface StatsState {
@@ -483,6 +626,19 @@ export interface StatsState {
   samples: StatsSample[]; // capped ring (oldest dropped / downsampled)
   counters: StatsCounters; // accumulating since last sample
   totals: { births: number; deaths: number; peakPopulation: number; peakTick: number };
+  /** Event-log chronicle bookkeeping (created at the first sample; saved with the statistics). */
+  chronicle?: ChronicleState;
+}
+
+/** A goal the user plays for in this run (what it asks for: ui/goals.ts). */
+export interface GoalState {
+  id: string;
+  /** Creatures with an id from this one on came later than those that count (born, or added by the user). */
+  first: AgentId;
+  /** The tribe it is about, when that is one the user places. */
+  tribe?: TribeId;
+  /** How it ended (absent = it is still open): won or lost, when, and the reason in words. */
+  end?: { won: boolean; tick: number; why: string };
 }
 
 // ---------------------------------------------------------------- root state
@@ -492,6 +648,8 @@ export interface SimState {
   config: SimConfig;
   tick: number;
   rngState: number[];
+  /** State of the random-disaster stream (Simulation.disasterRng); absent in saves made before it existed. */
+  disasterRngState?: number[];
   nextAgentId: number;
   nextTribeId: number;
   nextEventId: number;
@@ -507,6 +665,16 @@ export interface SimState {
   interventionLog: InterventionRecord[];
   stats: StatsState;
   /**
+   * Settings chosen for this run that differ from the experiment's own (such as random disasters switched off):
+   * restart, replay and "reset to experiment defaults" need them again after a load. Absent = none.
+   */
+  startConfig?: Partial<SimConfig>;
+  /**
+   * Version (constants.SAVE_VERSION) of the app that started this run, when that was an older one: its first days
+   * followed other rules, so restart and replay cannot give the same run again. Absent = this version.
+   */
+  startVersion?: number;
+  /**
    * Oldest interventionLog entries dropped because the log reached LIMITS.interventionLog (absent = none).
    * Once non-zero, "restart & replay" can no longer reproduce the run exactly.
    */
@@ -518,6 +686,12 @@ export interface SimState {
   pendingReplay?: InterventionRecord[];
   /** User interventions enqueued but not yet applied (absent = none); applied at the start of the next tick. */
   pendingQueue?: Intervention[];
+  /**
+   * The brush stroke logged last (interventions.ts): its id and kind, the id of its event-log entry, its running
+   * totals and the tiles it changed (painting terrain: the ids of the creatures it moved), so that each counts once.
+   * Saved so a stroke that goes on after a load still has one entry. Log bookkeeping: excluded from hash().
+   */
+  openStroke?: { stroke: number; kind: Intervention['kind']; event: number; sums: number[]; tiles: number[] };
   /**
    * Diplomacy log bookkeeping (social.ts): tribe pairs (pair keys) currently logged as at war / allied, and
    * pairs whose "first blood" was already announced. Saved so a loaded run logs exactly what the original
@@ -534,8 +708,70 @@ export interface SimState {
      */
     rivals?: number[];
   };
-  /** Epidemic log bookkeeping (disease.ts): saved so a loaded run reports the same deaths and peak. */
-  epidemic?: { fresh: boolean; active: boolean; pandemic: boolean; deaths: number; peak: number };
+  /**
+   * The tribe the user called their own (absent = none). Kept with the world and in saves; the simulation never
+   * reads it and it is not part of the hash.
+   */
+  myTribe?: TribeId;
+  /** The goal the user chose for this run (absent = free play). Kept and ignored by the simulation like `myTribe`. */
+  goal?: GoalState;
+  /**
+   * Creatures the user marked as favorites, in the order they were marked (absent = none), at most
+   * LIMITS.favorites. Kept with the world and in saves; the simulation keeps the stories of them and their families.
+   */
+  favorites?: AgentId[];
+  /**
+   * Records of dead favorites, their parents and their children that the full lineage registry has let go of, the
+   * oldest first (absent = none). For the user only: no part of the simulation reads them, so a world goes on, and
+   * hash() stays, the same with and without favorites.
+   */
+  remembered?: LineageRecord[];
+  /**
+   * Epidemic log bookkeeping (disease.ts): saved so a loaded run reports the same deaths and peak. `cases` and
+   * `recovered` count who caught it and who got over it since the last time nobody was ill; absent while an
+   * epidemic that began in an older version (which did not count them) is still going on. `told` is how many the
+   * last outbreak entry said were infected, `spread` whether "Epidemic spreading" was logged since, and `outbreak`
+   * the plagues that broke out (how many, whether all by the user, where the first one was; radius 0: everywhere).
+   */
+  epidemic?: {
+    fresh: boolean;
+    active: boolean;
+    pandemic: boolean;
+    deaths: number;
+    peak: number;
+    cases?: number;
+    recovered?: number;
+    told?: number;
+    spread?: boolean;
+    outbreak?: { n: number; user: boolean; x: number; y: number; radius: number };
+  };
+  /** What the event log has told so far (beats.ts); absent in older saves. */
+  told?: ToldState;
+}
+
+/** What the event log has told so far (beats.ts), so that every record and every occasion is told once. */
+export interface ToldState {
+  /** Most children and most kills of one creature that were told, and whether any killing was. */
+  kids: number;
+  kills: number;
+  blood: boolean;
+  /** False until the first creature has starved, and until the first one has died of a disease (absent: unknown). */
+  hunger?: boolean;
+  ill?: boolean;
+  /** Greatest age told, in whole days. */
+  age: number;
+  /** Most living descendants of a creature whose death was told. */
+  line: number;
+  /** Highest generation told (10, 20, ...); absent before the first one, and in older saves. */
+  gen?: number;
+  /** Peoples (the first tribe of each family of tribes) that have met another people. */
+  met: TribeId[];
+  /** For each living tribe: its largest size since its last fall was told, how many creatures lived then, and when. */
+  high: Record<TribeId, [members: number, population: number, tick: number]>;
+  /** Creatures that starved lately: every death counts 1 and fades within about half a day. */
+  starved: number;
+  /** A famine under way: when it was told, how many have starved and how many tribes have come to an end in it. */
+  famine?: { from: number; starved: number; tribes: number };
 }
 
 // ---------------------------------------------------------------- scenarios
@@ -555,6 +791,12 @@ export interface WorldGenOptions {
   fertility?: number;
   /** 'none' | 'river' (vertical river with fords) | 'mountains' (vertical range with passes). */
   divide?: 'none' | 'river' | 'mountains';
+  /**
+   * An archipelago: one island around each of these points (world units), with deep water along every border between two
+   * of them. The first is the hub: one narrow, shallow crossing leads from it to each of the others, and there is no
+   * other way from island to island. At least two points; replaces `divide`.
+   */
+  islands?: { x: number; y: number }[];
   /** Fill the map edge with deep water (island). Default true. */
   island?: boolean;
   /** Initial food fill as fraction of capacity (0..1). Default 0.7. */

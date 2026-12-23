@@ -19,7 +19,8 @@
  * is deterministic and needs nothing extra persisted.
  */
 import type { Simulation } from './simulation';
-import { SEASON_NAMES, TERRAIN_INFO } from './constants';
+import { TERRAIN_INFO } from './constants';
+import { cos, pow } from './math';
 import { TERRAIN_COUNT, type EnvState, type SimConfig, type TerrainType } from './types';
 
 // ------------------------------------------------------------------ tunables
@@ -89,12 +90,13 @@ const FIND_MAX_READS = 150;
 /** Tile radius up to which findFood scans every tile (π·r² ≈ FIND_MAX_READS). */
 const FIND_FULL_RES = Math.sqrt(FIND_MAX_READS / Math.PI);
 
-const OVERFILL_KEEP = Math.pow(1 - OVERFILL_DECAY, RESOURCE_STAGGER);
+const OVERFILL_KEEP = pow(1 - OVERFILL_DECAY, RESOURCE_STAGGER);
 
 // Per-terrain lookups (256 entries so corrupt terrain bytes read as barren instead of crashing).
 const MAX_FOOD = new Float64Array(256);
 const REGEN = new Float64Array(256);
-const PASSABLE = new Uint8Array(256);
+/** 1 for ground that can be walked on, by terrain. */
+export const PASSABLE = new Uint8Array(256);
 for (let t = 0; t < TERRAIN_COUNT; t++) {
   const info = TERRAIN_INFO[t as TerrainType];
   if (!info) continue;
@@ -140,7 +142,7 @@ function seasonal(table: readonly number[], pos: number): number {
 
 /** Daylight 0..1 for a time of day: 0 at night, 1 through the middle of the day, smooth dawn and dusk. */
 export function daylightAt(timeOfDay: number): number {
-  const sun = -Math.cos(2 * Math.PI * timeOfDay); // −1 at midnight … +1 at noon
+  const sun = -cos(2 * Math.PI * timeOfDay); // −1 at midnight … +1 at noon
   return smooth01((sun + 0.45) / 0.7); // dawn ≈ 0.18–0.29, dusk ≈ 0.71–0.82
 }
 
@@ -173,7 +175,7 @@ function computeClock(env: EnvState, config: SimConfig, tick: number): void {
     env.seasonProgress = 0.5;
     env.seasonGrowth = 1;
   }
-  const swing = config.dayNight ? -DAILY_TEMP_SWING * Math.cos(2 * Math.PI * (timeOfDay - 0.15)) : 0;
+  const swing = config.dayNight ? -DAILY_TEMP_SWING * cos(2 * Math.PI * (timeOfDay - 0.15)) : 0;
   const offset = Number.isFinite(env.tempOffset) ? env.tempOffset : 0;
   env.temperature = seasonal(SEASON_TEMPERATURE, pos) + swing + offset;
 }
@@ -211,21 +213,17 @@ export function initEnvironment(config: SimConfig): EnvState {
  */
 export function updateEnvironment(sim: Simulation): void {
   const env = sim.state.env;
-  const prevSeason = env.season;
-  const prevYear = env.year;
-  computeClock(env, sim.state.config, sim.state.tick);
-  if (env.year > prevYear) {
-    sim.log('environment', 'info', `Year ${env.year + 1} begins.`);
-  }
-  if (env.season !== prevSeason) {
-    const ev = SEASON_EVENTS[env.season];
-    sim.log('environment', ev.severity, ev.text);
-  }
-}
-
-/** Display name of the current season ("Spring" … "Winter"). */
-export function seasonName(env: EnvState): string {
-  return SEASON_NAMES[env.season] ?? SEASON_NAMES[0];
+  const config = sim.state.config;
+  const prevDay = env.day;
+  computeClock(env, config, sim.state.tick);
+  if (env.day !== prevDay + 1) return; // midnight
+  // told when time passes into a new season, not when seasons are switched on or off or get another length
+  const daysPerSeason = Math.round(num(config.daysPerSeason, 1, 1e5, 3));
+  if (env.day % daysPerSeason !== 0) return;
+  const year = env.day % (4 * daysPerSeason) === 0 ? `Year ${env.year + 1} begins. ` : '';
+  const ev = SEASON_EVENTS[env.season];
+  if (config.seasons) sim.log('environment', ev.severity, year + ev.text);
+  else if (year) sim.log('environment', 'info', year.trim());
 }
 
 // ------------------------------------------------------------------ resources
@@ -271,6 +269,10 @@ export function updateResources(sim: Simulation): void {
       const i = row + x;
       const t = terr[i];
       const maxFood = MAX_FOOD[t];
+      if (!(maxFood > 0)) {
+        food[i] = 0; // deep water and walls hold nothing
+        continue;
+      }
       let f = food[i];
       if (!(f > 0)) f = 0; // NaN / negative repair
       let fe = fert[i];
@@ -278,10 +280,11 @@ export function updateResources(sim: Simulation): void {
       else if (fe > FERTILITY_MAX) fe = FERTILITY_MAX;
       const cap = maxFood * fe * fc;
       if (!(cap > 0)) {
-        // barren terrain (deep water, walls) holds nothing
         food[i] = 0;
         continue;
       }
+      // full, on soil at its best: neither growth nor soil nor ceiling would change what is stored
+      if (base && fe === base[i] && fe === fert[i] && f === Math.fround(cap)) continue;
       let c = cm ? cm[i] : 1;
       if (!(c >= 0)) c = c < 0 ? 0 : 1;
       else if (c > 20) c = 20;
@@ -293,27 +296,27 @@ export function updateResources(sim: Simulation): void {
         if (x < W - 1) nb += food[i + 1];
         if (y > 0) nb += food[i - W];
         if (y < H - 1) nb += food[i + W];
-        let nr = nb / nbrFull;
-        if (!(nr > 0)) nr = 0;
-        else if (nr > 1) nr = 1;
+        const nr = nb >= nbrFull ? 1 : nb > 0 ? nb / nbrFull : 0;
         f += dt * mod * (REGROWTH_RATE * (f + ROOT_RESERVE * cap) + SEED_RAIN * fe * (1 + SEED_SPREAD * nr)) * (1 - f / cap);
         if (f > cap) f = cap;
       } else if (f > cap) {
         f = cap + (f - cap) * OVERFILL_KEEP;
       }
 
-      // soil: erosion when grazed bare, recovery under lush cover
-      const q = f / cap;
-      if (q < BARE_FRACTION) {
-        if (overgrazing) {
-          const bare = q <= BARE_FULL ? 1 : (BARE_FRACTION - q) / bareSpan;
-          fe -= (fe - FERTILITY_MIN) * FERTILITY_DECAY * dt * bare;
+      // soil: erosion when grazed bare, recovery under lush cover (neither for most tiles: soil at its best and at least half full)
+      if (f < cap * LUSH_FRACTION || (base && fe !== base[i])) {
+        const q = f / cap;
+        if (q < BARE_FRACTION) {
+          if (overgrazing) {
+            const bare = q <= BARE_FULL ? 1 : (BARE_FRACTION - q) / bareSpan;
+            fe -= (fe - FERTILITY_MIN) * FERTILITY_DECAY * dt * bare;
+          }
+        } else if (q > LUSH_FRACTION) {
+          const lush = q >= LUSH_FULL ? 1 : (q - LUSH_FRACTION) / lushSpan;
+          const target = base ? num(base[i], FERTILITY_MIN, FERTILITY_MAX, fe) : fe;
+          const rate = mod < 2 ? mod : 2;
+          fe += (target - fe) * FERTILITY_RECOVERY * dt * lush * rate;
         }
-      } else if (q > LUSH_FRACTION) {
-        const lush = q >= LUSH_FULL ? 1 : (q - LUSH_FRACTION) / lushSpan;
-        const target = base ? num(base[i], FERTILITY_MIN, FERTILITY_MAX, fe) : fe;
-        const rate = mod < 2 ? mod : 2;
-        fe += (target - fe) * FERTILITY_RECOVERY * dt * lush * rate;
       }
       if (fe < FERTILITY_MIN) fe = FERTILITY_MIN;
       else if (fe > FERTILITY_MAX) fe = FERTILITY_MAX;
@@ -461,6 +464,7 @@ export function findFood(sim: Simulation, x: number, y: number, radius: number):
   const inv = 2 / r;
   let best = 0;
   let bestIdx = -1;
+  let cut = 0;
   for (let a = 0; a <= span; a++) {
     const ty = cy + OFFS[a];
     if (ty < 0 || ty >= H) continue;
@@ -476,11 +480,15 @@ export function findFood(sim: Simulation, x: number, y: number, radius: number):
       if (d2 > r2) continue;
       const idx = row + tx;
       const f = food[idx];
-      if (!(f >= MIN_FORAGE_FOOD) || !PASSABLE[terr[idx]]) continue;
+      if (!(f >= MIN_FORAGE_FOOD) || f <= best || !PASSABLE[terr[idx]]) continue; // the score is never above f
+      // too far off for what it holds: score > best means f - best > best * inv * distance (squared, and with room for rounding)
+      const more = f - best;
+      if (more * more < cut * d2) continue;
       const score = f / (1 + Math.sqrt(d2) * inv);
       if (score > best) {
         best = score;
         bestIdx = idx;
+        cut = 0.999999 * (best * inv) * (best * inv);
       }
     }
   }
@@ -516,22 +524,6 @@ export function totalFood(sim: Simulation): number {
     if (v > 0) sum += v;
   }
   return sum;
-}
-
-/** Mean soil fertility over tiles whose terrain can hold food (excludes deep water / walls). */
-export function averageFertility(sim: Simulation): number {
-  const w = sim.state.world;
-  const t = w.terrain;
-  const fe = w.fertility;
-  let sum = 0;
-  let count = 0;
-  for (let i = 0; i < t.length; i++) {
-    if (MAX_FOOD[t[i]] <= 0) continue;
-    const v = fe[i];
-    if (v > 0) sum += v;
-    count++;
-  }
-  return count ? sum / count : 0;
 }
 
 /** Peak of the per-tile regrowth curve REGROWTH_RATE·(f + ROOT_RESERVE·cap)·(1 − f/cap), in units of REGROWTH_RATE·cap. */

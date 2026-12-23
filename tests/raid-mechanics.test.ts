@@ -5,13 +5,16 @@
  * and rivalries are validated on load and covered by hash().
  */
 import { describe, expect, it } from 'vitest';
-import { act, raidLeg, walkDistance, RAID_TREK_TICKS } from '../src/sim/brain';
+import { act, walkDistance, RAID_TREK_TICKS } from '../src/sim/brain';
 import { SOCIAL_TUNING, areRivals, declareRivalry, foundTribe, joinTribe, updateSocial } from '../src/sim/social';
 import { Simulation } from '../src/sim/simulation';
 import { getScenario } from '../src/sim/presets';
 import { deserializeState, loadSim, serializeSim } from '../src/sim/persistence';
 import { NONE, TERRAIN, type Agent, type Tribe } from '../src/sim/types';
 import { brainTicks, decide, makeSim, paintTiles, setHunger, spawn } from './behavior-helpers';
+
+/** Which leg of a raid a creature is on: out to an enemy camp, or home to its own; null when it is on no raid. */
+const raidLeg = (a: Agent): 'out' | 'home' | null => (a.trek?.kind !== 'raid' ? null : a.trek.tribe === a.tribeId ? 'home' : 'out');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = Record<string, any>;
@@ -71,12 +74,15 @@ describe('raid treks', () => {
       expect(r.action, `seed ${seed}: night on the march`).toBe('rest');
       expect(r.thought).toBe('Night, sleeping on the way to raid the Keepers');
       expect(raidLeg(r)).toBe('out');
-      const homebody = spawn(sim, 500, 170, { aggression: 1, sociability: 0.8 });
-      joinTribe(sim, homebody, r.tribeId);
-      setHunger(homebody, 0.1);
-      homebody.energy = 0.6;
-      decide(sim, homebody);
-      expect(homebody.action, `seed ${seed}: night without a raid`).toBe('gohome');
+      // (as far as it gets there well before dawn; from where the raider lies, 350 units out, it sleeps out too)
+      for (const [x, action] of [[250, 'gohome'], [500, 'rest']] as const) {
+        const homebody = spawn(sim, x, 170, { aggression: 1, sociability: 0.8 });
+        joinTribe(sim, homebody, r.tribeId);
+        setHunger(homebody, 0.1);
+        homebody.energy = 0.6;
+        decide(sim, homebody);
+        expect(homebody.action, `seed ${seed}: night without a raid, ${x - 150} units from camp`).toBe(action);
+      }
 
       // dawn: the march goes on
       sim.state.env.daylight = 1;
@@ -118,7 +124,7 @@ describe('raid treks', () => {
     expect(loot).toBeGreaterThan(5);
     expect(enemy.stockpile).toBeCloseTo(300 - loot, 6); // moved, not created
     expect(raidLeg(r), 'loaded: the raid turns for home').toBe('home');
-    expect(sim.state.events.some((e) => e.message === 'The Raiders plundered the stockpile of the Keepers.')).toBe(true);
+    expect(sim.state.events.some((e) => e.message === 'The Raiders plundered the store of the Keepers.')).toBe(true);
     brainTicks(sim, [r], 3000, () => own.stockpile > 0);
     expect(own.stockpile).toBeCloseTo(loot, 6);
     expect(r.carried).toBeLessThan(0.5);

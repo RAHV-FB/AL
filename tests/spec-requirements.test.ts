@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import { SCENARIOS, findScenario } from '../src/sim/presets';
 import { DEFAULT_CONFIG, PARAM_SPECS } from '../src/sim/config';
+import { PUBLIC_URL } from '../src/ui/link';
 import { LIMITS, TERRAIN_INFO } from '../src/sim/constants';
 import { INTERVENTION_HELP } from '../src/sim/interventions';
 import { DISASTER_INFO } from '../src/sim/disasters';
@@ -186,8 +187,9 @@ describe('requirements: offline, self-contained, no network', () => {
     expect(html).toMatch(/<script type="module"[^>]*>/);
     expect(html, 'no external scripts').not.toMatch(/<script[^>]*\ssrc=/i);
     expect(html, 'no external stylesheets').not.toMatch(/<link[^>]*rel="stylesheet"/i);
+    // the only address in it is the app's own: links to a run made from the offline file point there (src/ui/link.ts)
     const urls = html.match(/https?:\/\/[^\s"'`)<>\\]+/g) ?? [];
-    expect(urls.filter((u) => !u.startsWith('http://www.w3.org/'))).toEqual([]);
+    expect(urls.filter((u) => !u.startsWith('http://www.w3.org/') && u !== PUBLIC_URL)).toEqual([]);
   });
 
   it('the app sources make no network or telemetry calls', () => {
@@ -225,15 +227,27 @@ describe('README matches the code', () => {
     for (const k of DISASTER_KINDS) expect(readme, `DISASTER_INFO: ${DISASTER_INFO[k].label}`).toContain(squash(DISASTER_INFO[k].label));
   });
 
-  it('documents only keyboard shortcuts that src/ui/app.ts handles', () => {
-    const keys = [' ', '.', '<', '>', 'f', 'F', 'Escape', 'h', 'H', '?', 'o', 'O', '[', ']', '+', '-', '0', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 's', 'S'];
-    for (const k of keys) expect(APP_SRC, `key '${k}'`).toContain(`'${k}'`);
-    expect(APP_SRC).toMatch(/e\.ctrlKey \|\| e\.metaKey/); // Ctrl/⌘ + S / O
+  it('documents every keyboard shortcut that src/ui/app.ts handles, and only those', () => {
+    const start = APP_SRC.indexOf('private onKeyDown(');
+    const handler = APP_SRC.slice(start, APP_SRC.indexOf('\n  }\n', start)); // this one method
+    const doc: Record<string, string> = {
+      ' ': '`Space`', '.': '`.`', '<': '`<` `>`', '>': '`<` `>`', f: '`F`', n: '`N`, `Shift`+`N`', Enter: '`Enter` (Inspect)', Escape: '`Esc`', h: '`H` or `?`', '?': '`H` or `?`',
+      v: '`V`, `C`, `E`', c: '`V`, `C`, `E`', e: '`V`, `C`, `E`', t: '`T`', m: '`M`', o: '`O`, `Shift`+`O`', '[': '`[` `]`', ']': '`[` `]`', '+': '`+` `-`', '=': '`+` `-`', '-': '`+` `-`', _: '`+` `-`', '0': '`0`',
+    };
+    const handled = new Set([...handler.matchAll(/^\s+case '(.+?)':/gm)].map((m) => (m[1].length === 1 ? m[1].toLowerCase() : m[1])));
+    expect([...handled].sort()).toEqual(Object.keys(doc).sort());
+    for (const row of new Set(Object.values(doc))) expect(README, row).toContain(`| ${row} |`);
+    // keys that are not a case of their own
+    expect(handler).toMatch(/k >= '1' && k <= '9'/);
+    expect(handler).toContain('PAN_CODES.has(e.code)');
+    for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) expect(/const PAN_CODES = [^;]+/.exec(APP_SRC)![0], code).toContain(`'${code}'`);
+    expect(handler).toMatch(/e\.ctrlKey \|\| e\.metaKey/);
+    for (const k of ['s', 'o', 'z']) expect(handler, `Ctrl+${k}`).toContain(`e.key === '${k}'`);
+    for (const row of ['`1` to `9`', '`W` `A` `S` `D` or arrow keys', '`Ctrl`+`Z` (`⌘` on macOS)', '`Ctrl`+`S`, `Ctrl`+`O` (`⌘` on macOS)']) expect(README, row).toContain(`| ${row} |`);
+    // the mouse
     expect(APP_SRC).toMatch(/e\.altKey/); // Alt + wheel → brush size
     expect(APP_SRC).toContain("'dblclick'"); // double-click to follow
-    expect(APP_SRC).toMatch(/shift/i); // Shift-click smite
     expect(APP_SRC).toMatch(/'drop'/); // drop a save file
-    for (const doc of ['`Space`', '`.`', '`<` `>`', '`1` to `9`', '`+` `-`', '`0`', '`F`', '`[` `]`', '`O`', '`Esc`', '`H` or `?`', '`Ctrl`+`S`']) expect(README, doc).toContain(doc);
   });
 
   it('states counts, defaults and caps that match the code', () => {
@@ -277,7 +291,7 @@ describe('README matches the code', () => {
     expect(scripts.length).toBeGreaterThan(5);
     for (const s of scripts) expect(pkg.scripts, `npm run ${s}`).toHaveProperty(s);
     const knobs = [...new Set([...README.matchAll(/\bAL_[A-Z_]+/g)].map((m) => m[0]))];
-    const qa = ['tests/invariants.test.ts', 'tests/longrun.test.ts', 'tests/perf.bench.test.ts', 'tests/balance.report.test.ts'].map(read).join('\n');
+    const qa = ['tests/invariants.test.ts', 'tests/longrun.test.ts', 'tests/perf.bench.test.ts', 'tests/balance.report.test.ts', 'tests/timing.ts', 'tests/longrun-run.ts', 'tests/evolution-agrees.test.ts'].map(read).join('\n');
     for (const k of knobs) expect(qa, k).toContain(`'${k}'`);
   });
 
@@ -288,11 +302,22 @@ describe('README matches the code', () => {
     expect(ci).toContain('npm run typecheck');
     expect(ci).toContain('npm test');
     expect(ci).toContain('npm run build');
+    expect(ci).toContain('npm run smoke:browser');
+    expect(ci).toContain('npm run audit:ui');
+    expect(ci).toMatch(/^\s+workflow_call:/m);
     const pages = read('.github/workflows/pages.yml');
-    expect(pages).toMatch(/^\s+branches: \[main\]$/m); // github-pages deploys from the default branch only
+    // only main is deployed, whatever the default branch is: a deploy from the default branch of 2026 was rejected
+    expect(pages).toMatch(/^\s+branches: \[main\]$/m);
+    // not in a fork, which has no site, and not from another branch, which a run started by hand can be on
+    expect(pages).toMatch(/^\s+if: github\.repository == 'rahv-fb\/AL' && github\.ref == 'refs\/heads\/main'$/m);
     expect(README).toContain('on every push to `main`');
-    expect(pages).not.toMatch(/npm (test|run test)\b/);
-    expect(README).toContain('It does not run the tests');
+    expect(README).toContain('`main` is not the repository\'s default branch');
+    // deploy only after CI passes: pages.yml calls ci.yml and its deploy job needs it
+    expect(pages).toMatch(/^\s+uses: \.\/\.github\/workflows\/ci\.yml$/m);
+    expect(pages).toMatch(/^\s+needs: ci$/m);
+    expect(README).toContain('only after every CI job has passed');
+    // every action is pinned to a full commit SHA
+    for (const wf of [ci, pages]) for (const m of wf.matchAll(/^\s*-?\s*uses: ([^\s#]+)/gm)) if (!m[1].startsWith('./')) expect(m[1], m[1]).toMatch(/@[0-9a-f]{40}$/);
     const url = 'https://rahv-fb.github.io/AL/';
     expect(README).toContain(url);
     expect(pages).toContain(url);

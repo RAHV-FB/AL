@@ -4,10 +4,13 @@
  *
  * Pipeline (all randomness from the supplied world Rng; arrays walked in index order):
  *   1. seeded gradient-noise fBm fields: domain-warped elevation, moisture, fine detail
- *   2. optional island falloff (deep ocean around the map edge)
+ *   2. optional island falloff (deep ocean around the map edge); optional archipelago (opts.islands):
+ *      land gathers around the given points and sinks toward the borders between them
  *   3. quantile thresholds → DeepWater / Water / land / Rock (coverage ≈ the option values)
  *   4. optional divide: meandering river with shallow fords, or a rock range with passes (cut on
- *      through flanking natural highlands when those would leave no rock-free route across)
+ *      through flanking natural highlands when those would leave no rock-free route across), or
+ *      channels of deep water between the islands of an archipelago, with a shallow crossing from
+ *      the first island to each of the others
  *   5. moisture (+ proximity to water) ranked over land → Desert / Grass / Forest; beaches → Sand
  *   6. repair: ≥ 56 % passable tiles and every passable region connected (shallow causeways)
  *   7. fertility (terrain × moisture × detail × opts.fertility) and initial food
@@ -18,6 +21,7 @@
 import type { Rng } from './rng';
 import type { Simulation } from './simulation';
 import { TERRAIN_INFO } from './constants';
+import { hypot, sq } from './math';
 import { TERRAIN, type SimConfig, type TerrainType, type WorldGenOptions, type WorldState } from './types';
 
 export function createEmptyWorld(width: number, height: number, tileSize: number): WorldState {
@@ -32,7 +36,7 @@ export function createEmptyWorld(width: number, height: number, tileSize: number
     baseFertility: new Float32Array(n).fill(1),
     elevation: new Float32Array(n).fill(0.5),
     climateMod: new Float32Array(n).fill(1),
-    territory: new Int16Array(n).fill(-1),
+    territory: new Int32Array(n).fill(-1),
     terrainVersion: 0,
     navVersion: 0,
   };
@@ -174,6 +178,7 @@ interface GenOpts {
   noiseScale: number;
   fertility: number;
   divide: 'none' | 'river' | 'mountains';
+  islands: { x: number; y: number }[];
   island: boolean;
   initialFood: number;
 }
@@ -186,6 +191,8 @@ function resolveOptions(o: WorldGenOptions): GenOpts {
     forestFrac *= k;
     desertFrac *= k;
   }
+  const points = Array.isArray(o.islands) ? o.islands.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)) : [];
+  const islands = points.length > 1 ? points : [];
   return {
     waterLevel: clamp(finite(o.waterLevel, 0.3), 0, 0.85),
     forestFrac,
@@ -193,7 +200,8 @@ function resolveOptions(o: WorldGenOptions): GenOpts {
     mountainLevel: clamp(finite(o.mountainLevel, 0.12), 0, 0.8),
     noiseScale: clamp(finite(o.noiseScale, 40), 3, 1000),
     fertility: clamp(finite(o.fertility, 1), 0, 2),
-    divide: o.divide === 'river' || o.divide === 'mountains' ? o.divide : 'none',
+    divide: islands.length ? 'none' : o.divide === 'river' || o.divide === 'mountains' ? o.divide : 'none',
+    islands,
     island: o.island !== false,
     initialFood: clamp(finite(o.initialFood, 0.7), 0, 1),
   };
@@ -385,6 +393,63 @@ function connectRegions(T: Uint8Array, W: number, H: number, blocked: Uint8Array
   return carved;
 }
 
+/** Half-width (tiles) of the deep channels between the islands of an archipelago, and of the shallow crossings. */
+const CHANNEL_HW = 2.5;
+const CROSSING_HW = 1.2;
+
+/**
+ * Archipelago: every tile belongs to the island whose point is nearest (measured through a noisy distortion, so that
+ * the borders meander). Raises `elev` around the points and lowers it toward the borders, and returns a map of the
+ * channel tiles along the borders: 1 = deep water, 2 = shallow crossing through it (from the first island to another
+ * one), 3 = the way there, which is kept clear of deep water.
+ */
+function shapeIslands(points: { x: number; y: number }[], elev: Float64Array, W: number, H: number, ts: number, warp: GradientNoise): Uint8Array {
+  const channel = new Uint8Array(W * H);
+  const px = points.map((p) => p.x / ts);
+  const py = points.map((p) => p.y / ts);
+  let spacing = Infinity;
+  for (let a = 0; a < px.length; a++) for (let b = 0; b < a; b++) spacing = Math.min(spacing, hypot(px[a] - px[b], py[a] - py[b]));
+  const bend = spacing * 0.14;
+  const slope = spacing * 0.3;
+  const wave = 4 / Math.max(4, spacing);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const wx = x + 0.5 + bend * warp.fbm((x + 0.5) * wave, (y + 0.5) * wave, 3);
+      const wy = y + 0.5 + bend * warp.fbm((x + 0.5) * wave + 53.1, (y + 0.5) * wave + 27.7, 3);
+      let d1 = Infinity;
+      let d2 = Infinity;
+      for (let k = 0; k < px.length; k++) {
+        const d = hypot(wx - px[k], wy - py[k]);
+        if (d < d1) {
+          d2 = d1;
+          d1 = d;
+        } else if (d < d2) d2 = d;
+      }
+      const border = (d2 - d1) / 2; // ≈ distance to the border with the next island
+      if (border < CHANNEL_HW) channel[i] = 1;
+      elev[i] += 0.3 * fade(clamp(border / slope, 0, 1)) - 0.2 * clamp(d1 / spacing, 0, 1);
+    }
+  }
+  // crossings: straight from the first island's point to each of the others
+  for (let k = 1; k < px.length; k++) {
+    const len = hypot(px[k] - px[0], py[k] - py[0]);
+    const reach = Math.ceil(CROSSING_HW);
+    for (let s = 0; s <= len; s += 0.5) {
+      const cx = px[0] + ((px[k] - px[0]) * s) / len;
+      const cy = py[0] + ((py[k] - py[0]) * s) / len;
+      for (let ty = Math.floor(cy) - reach; ty <= Math.floor(cy) + reach; ty++) {
+        for (let tx = Math.floor(cx) - reach; tx <= Math.floor(cx) + reach; tx++) {
+          if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
+          const i = ty * W + tx;
+          if (sq(tx + 0.5 - cx) + sq(ty + 0.5 - cy) <= CROSSING_HW * CROSSING_HW) channel[i] = channel[i] === 1 || channel[i] === 2 ? 2 : 3;
+        }
+      }
+    }
+  }
+  return channel;
+}
+
 /** Generate a world deterministically from `rng` (a dedicated world RNG). */
 export function generateWorld(config: SimConfig, rng: Rng, opts: WorldGenOptions): WorldState {
   const W = Math.max(1, Math.floor(finite(config.worldWidth, 200)));
@@ -430,6 +495,8 @@ export function generateWorld(config: SimConfig, rng: Rng, opts: WorldGenOptions
       detail[i] = 0.5 + 0.5 * detailN.fbm(sx * 3.5, sy * 3.5, 2);
     }
   }
+
+  const channel = o.islands.length ? shapeIslands(o.islands, elev, W, H, ts, pathN) : null;
 
   // 3. thresholds ----------------------------------------------------------
   const sea = quantile(elev, o.waterLevel);
@@ -533,6 +600,15 @@ export function generateWorld(config: SimConfig, rng: Rng, opts: WorldGenOptions
           }
         }
       }
+    }
+  }
+
+  if (channel) {
+    for (let i = 0; i < N; i++) {
+      if (ring[i] || !channel[i] || (channel[i] === 3 && T[i] !== TERRAIN.DeepWater)) continue;
+      T[i] = channel[i] === 1 ? TERRAIN.DeepWater : TERRAIN.Water;
+      elev[i] = Math.min(elev[i], channel[i] === 1 ? deep : sea - 0.01);
+      fixed[i] = 1;
     }
   }
 

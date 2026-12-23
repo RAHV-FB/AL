@@ -206,7 +206,7 @@ describe('war and raids', () => {
       expect(r.carried).toBeGreaterThan(0);
       expect(b.stockpile).toBeCloseTo(store0 - r.carried, 6); // moved, not created
       expect(a.relations[b.id]).toBeLessThan(rel0);
-      expect(sim.state.events.some((ev) => ev.category === 'conflict' && /plundered the stockpile/.test(ev.message))).toBe(true);
+      expect(sim.state.events.some((ev) => ev.category === 'conflict' && /plundered the store of/.test(ev.message))).toBe(true);
     }
   });
 
@@ -362,7 +362,9 @@ describe('presets (headless)', () => {
       combat += smp.deathsByCause.combat;
     }
     expect(fights).toBeGreaterThanOrEqual(60); // pre-audit: 16 fights in 3000 ticks
-    expect(combat).toBeLessThan(pop0 * 0.1);
+    // (it was 10%: too close since fighters no longer turn back and forth and more fights are fought to the end;
+    // 8, 14 and 17 of 180 in seeds 21, 7 and 42, while all three worlds grew to 218 to 240 creatures)
+    expect(combat).toBeLessThan(pop0 * 0.15);
     expect(sim.state.agents.length).toBeGreaterThan(pop0 * 0.3);
   }, 120_000);
 

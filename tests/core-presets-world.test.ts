@@ -67,15 +67,18 @@ describe('preset populations and tribes', () => {
           if (pop.tribe === 'new') {
             const t = sim.getTribe(tid)!;
             expect(t.name).toBe(pop.tribeName);
-            expect(t.members).toBe(n);
+            // (some experiments add members of another build to a tribe that was just founded)
+            expect(t.members).toBe(n + sc.populations.reduce((sum, p) => sum + (p.tribe === tid ? p.count : 0), 0));
             expect(t.founderId).toBe(group[0].id);
             expect(sim.passableAt(t.homeX, t.homeY)).toBe(true);
             expect(Math.hypot(t.homeX - pop.x, t.homeY - pop.y)).toBeLessThan(pop.radius + 3 * ts);
-          } else expect(tid).toBe(NONE);
+          } else expect(tid).toBe(typeof pop.tribe === 'number' ? pop.tribe : NONE);
         }
         expect(agents.length).toBe(k);
         expect(sim.state.tribes.length).toBe(sc.populations.filter((p) => p.tribe === 'new').length);
-        expect(sim.state.events.filter((e) => e.category === 'intervention' && e.severity === 'bad')).toEqual([]); // no "spawn failed"
+        // setup spawns are filed under 'scenario' (not the user's interventions); none of them failed
+        expect(sim.state.events.filter((e) => e.category === 'intervention')).toEqual([]);
+        expect(sim.state.events.filter((e) => e.category === 'scenario' && e.severity === 'bad')).toEqual([]); // no "spawn failed"
       }
     });
   }
@@ -93,7 +96,13 @@ describe('preset schedules fire at the documented ticks', () => {
       sim.state.tick = next;
       sim.step();
       const started = sim.state.disasters.filter((d) => d.startTick === next).map((d) => d.kind);
-      for (const e of sim.state.events) if (e.tick === next && e.category === 'environment' && e.severity === 'major') fired.push({ tick: next, note: e.message, started });
+      // a note is logged on its own, or (scheduled disasters) opens the disaster's single start entry
+      const notes = sc.scheduled.map((e) => e.note!);
+      for (const e of sim.state.events) {
+        if (e.tick !== next || e.severity !== 'major') continue;
+        const note = notes.find((n) => e.message === n || e.message.startsWith(n.replace(/[.!?]$/, '')));
+        if (note) fired.push({ tick: next, note, started });
+      }
     }
     return { sim, fired };
   }
@@ -131,7 +140,7 @@ describe('preset schedules fire at the documented ticks', () => {
     const pack = sim.state.tribes.find((t) => t.name === 'The Second Pack')!;
     expect(pack).toBeDefined();
     expect(pack.members).toBe(10);
-    expect(sim.state.agents.filter((a) => a.tribeId === pack.id)).toHaveLength(10);
+    expect(sim.state.agents.filter((a) => a.tribeId === pack.id && a.generation === 0)).toHaveLength(10); // (a pup may be born to them within the tick)
   });
 });
 
@@ -181,6 +190,28 @@ describe('preset worlds', () => {
         if (rock >= 4) ridgeRows++;
       }
       expect(ridgeRows / w.height, `seed ${seed}`).toBeGreaterThan(0.4);
+    }
+  });
+
+  it('plague-island: five tribes on five islands that only shallow crossings join (10 seeds)', () => {
+    const sc = getScenario('plague-island');
+    const cfg = { ...DEFAULT_CONFIG, ...sc.config };
+    const camps = sc.populations.filter((p) => p.tribe === 'new');
+    expect(camps).toHaveLength(5);
+    for (let seed = 1; seed <= 10; seed++) {
+      const w = generateWorld({ ...cfg, seed }, new Rng(seed, 1), sc.world);
+      const dry = (i: number) => passable(w, i) && w.terrain[i] !== TERRAIN.Water;
+      const homes = camps.map((c) => {
+        const q = findPassableInWorld(w, c.x, c.y, 4000, true)!;
+        return Math.floor(q.y / w.tileSize) * w.width + Math.floor(q.x / w.tileSize);
+      });
+      homes.forEach((home, k) => {
+        const island = flood(w, [home], dry);
+        expect(island.reduce((n, v) => n + v, 0), `seed ${seed}: island ${k + 1} is big enough to live on`).toBeGreaterThan(800);
+        expect(homes.filter((h) => island[h]), `seed ${seed}: dry land between two camps`).toEqual([home]);
+      });
+      const onFoot = flood(w, [homes[0]], (i) => passable(w, i));
+      expect(homes.every((h) => onFoot[h]), `seed ${seed}: an island without a crossing`).toBe(true);
     }
   });
 

@@ -12,7 +12,7 @@ import { DEFAULT_CONFIG } from '../src/sim/config';
 import { LIMITS, TERRAIN_INFO } from '../src/sim/constants';
 import { SCENARIOS, getScenario } from '../src/sim/presets';
 import { checkInvariants } from '../scripts/qa-helpers';
-import { TERRAIN, type Intervention, type InterventionRecord, type ScenarioDef, type TerrainType } from '../src/sim/types';
+import { NONE, TERRAIN, type Intervention, type InterventionRecord, type ScenarioDef, type TerrainType } from '../src/sim/types';
 
 const EMPTY: ScenarioDef = {
   id: 'core-audit', name: 'Core audit', tagline: '', description: '', lookFor: [],
@@ -64,7 +64,8 @@ describe('intervention spawns join the world at once (they used to wait for the 
     sim.run(31);
     const t = sim.state.tribes.find((x) => x.name === 'The Second Pack')!;
     expect(t).toBeDefined();
-    const actual = sim.state.agents.filter((a) => a.tribeId === t.id).length;
+    // (those who arrived: a young one that the pack has at once is counted with the next recount, like every birth)
+    const actual = sim.state.agents.filter((a) => a.tribeId === t.id && a.parents[0] === NONE).length;
     expect(actual).toBeGreaterThan(0);
     expect(t.members).toBe(actual); // was 0 until the next recount, 30 ticks later
     expect(t.extinctTick).toBe(-1);
@@ -148,7 +149,7 @@ describe('replay & recorded interventions', () => {
     sim.step();
     expect(sim.state.interventionLog).toHaveLength(LIMITS.interventionLog);
     expect(sim.state.interventionLogDropped).toBe(3);
-    expect(sim.state.events.filter((e) => e.message.includes('intervention log is full'))).toHaveLength(1);
+    expect(sim.state.events.filter((e) => e.message.includes('a replay of this world is no longer exact'))).toHaveLength(1);
     const st = deserializeState(serializeSim(sim));
     expect(st.interventionLogDropped).toBe(3);
     expect(st.interventionLog).toEqual(sim.state.interventionLog);
@@ -275,7 +276,9 @@ describe('spawn', () => {
   });
 });
 
-describe('hash() covers the whole state', () => {
+// Not the whole state: disaster tolls, the chronicle, the epidemic's counts, most of diplomacy, traits and life histories
+// are left out. Where every field matters (saving and loading), tests/save-state.test.ts compares the states themselves.
+describe('hash() sees a change in each of these parts of the state', () => {
   it('changes when config, disasters, events, tribe relations, schedules or relationships change', () => {
     const base = Simulation.create({ scenario: getScenario('two-civs'), seed: 2 });
     base.run(3);
@@ -374,9 +377,11 @@ describe('save → load → continue is identical to an uninterrupted run', () =
     const end = 260;
     const { a, b } = roundTrip(make, 60, end);
     // every climate shift fired at its first tick and then again every 70 ticks, also in the loaded copy
+    // (a scheduled disaster's note opens its single start entry, followed by the area and the effect)
     for (const [i, ev] of getScenario('evolab').scheduled.entries()) {
       const want = [0, 1, 2, 3].map((k) => 10 + 15 * i + 70 * k).filter((t) => t < end);
-      for (const s of [a, b]) expect(s.state.events.filter((e) => e.message === ev.note).map((e) => e.tick), ev.note).toEqual(want);
+      const stem = ev.note!.replace(/[.!?]$/, '');
+      for (const s of [a, b]) expect(s.state.events.filter((e) => e.message === ev.note || e.message.startsWith(`${stem} (`)).map((e) => e.tick), ev.note).toEqual(want);
     }
   });
 

@@ -27,6 +27,8 @@ export class Camera {
   /** World size in world units (set by the renderer each frame; 0 = unknown → no clamping). */
   worldW = 0;
   worldH = 0;
+  /** True while the start screen shows the world beside its panels: the centre may lie outside the world. */
+  free = false;
   /** When false, `zoomAt` applies immediately. */
   smoothZoom = true;
   /** Zoom the camera is easing towards. */
@@ -55,7 +57,7 @@ export class Camera {
     this.worldH = worldH;
     if (worldW > 0 && worldH > 0) {
       const fitZoom = Math.min(this.viewW / worldW, this.viewH / worldH);
-      this.minZoom = Math.max(0.05, Math.min(1, fitZoom * 0.45));
+      this.minZoom = Math.max(0.05, Math.min(1, fitZoom * 0.9)); // the whole world with a small margin, and no smaller
     }
   }
 
@@ -114,10 +116,15 @@ export class Camera {
     this.clamp();
   }
 
-  /** Ease the camera centre towards (x,y); lerp 1 = snap. Call every frame for follow mode. */
-  follow(x: number, y: number, lerp = 0.15): void {
+  /**
+   * Ease the camera centre towards (x,y); lerp 1 = snap. Call every frame for follow mode. `lerp` is
+   * the share of the gap closed per 60 Hz frame; pass the frame time `dtMs` to keep the speed the
+   * same at any frame rate.
+   */
+  follow(x: number, y: number, lerp = 0.15, dtMs = 1000 / 60): void {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    const k = lerp < 0 ? 0 : lerp > 1 ? 1 : lerp;
+    const l = lerp < 0 ? 0 : lerp > 1 ? 1 : lerp;
+    const k = l >= 1 ? 1 : 1 - Math.pow(1 - l, Math.max(0, Number.isFinite(dtMs) ? dtMs : 0) / (1000 / 60));
     this.x += (x - this.x) * k;
     this.y += (y - this.y) * k;
     this.clamp();
@@ -135,10 +142,25 @@ export class Camera {
 
   /** Keep the camera centre inside the world so it can never be lost. */
   clamp(): void {
+    if (this.free) return;
     if (this.worldW > 0) this.x = this.x < 0 ? 0 : this.x > this.worldW ? this.worldW : this.x;
     if (this.worldH > 0) this.y = this.y < 0 ? 0 : this.y > this.worldH ? this.worldH : this.y;
     if (!Number.isFinite(this.x)) this.x = this.worldW / 2;
     if (!Number.isFinite(this.y)) this.y = this.worldH / 2;
+  }
+
+  /**
+   * Where the centre belongs to show (x,y): right there, or as near as the view gets without showing more than
+   * `margin` px of the nothing beside the world. A world that fits along an axis stands in its middle.
+   */
+  near(x: number, y: number, margin = 56): Vec2 {
+    const along = (v: number, view: number, world: number): number => {
+      if (!(world > 0)) return v;
+      if (world * this.targetZoom <= view) return world / 2;
+      const reach = Math.max(0, view / 2 - margin) / this.targetZoom;
+      return Math.max(reach, Math.min(world - reach, v));
+    };
+    return { x: along(x, this.viewW, this.worldW), y: along(y, this.viewH, this.worldH) };
   }
 
   /** Visible world rectangle (with optional margin in world units). */
@@ -158,10 +180,27 @@ export class Camera {
     const ay = this.anchorY - this.viewH / 2;
     const bx = ax / this.zoom + this.x;
     const by = ay / this.zoom + this.y;
+    const out = z < this.zoom;
     this.zoom = z;
     this.x = bx - ax / z;
     this.y = by - ay / z;
     this.appliedZoom = z;
+    if (out && !this.free) this.gather();
+  }
+
+  /** Zooming out draws a world that hangs out of the view back into it, little by little, so that all of it is there at the end. */
+  private gather(): void {
+    const { viewW, viewH, worldW, worldH, zoom } = this;
+    if (!(worldW > 0 && worldH > 0)) return;
+    // 0 where the whole world fits, 1 (only the centre has to stay inside the world) from 1.5 times that zoom on
+    const k = Math.max(0, Math.min(1, (2 * zoom) / Math.min(viewW / worldW, viewH / worldH) - 2));
+    const within = (v: number, view: number, world: number): number => {
+      const whole = Math.max(0, Math.min(world / 2, ((view / zoom) * 0.9 - world) / 2));
+      const off = whole + (world / 2 - whole) * k;
+      return Math.max(world / 2 - off, Math.min(world / 2 + off, v));
+    };
+    this.x = within(this.x, viewW, worldW);
+    this.y = within(this.y, viewH, worldH);
   }
 
   /** If someone wrote `zoom` directly, adopt it and cancel the animation. */

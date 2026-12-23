@@ -15,9 +15,10 @@
  *  - juveniles burn less (smaller body) and grow from 50 % to 100 % size by maturityAge.
  */
 import type { Simulation } from './simulation';
-import { LIMITS } from './constants';
+import { logLife } from './lifelog';
+import { ageDays } from './logtext';
 import { basalBurn, expressTraits, sanitizeGenome } from './genetics';
-import { temperatureAt } from './disasters';
+import { plentyAt, temperatureAt, thirstAt } from './disasters';
 import { NONE, type Agent, type AgentId, type DeathCause, type TribeId } from './types';
 
 export interface CreateAgentOpts {
@@ -162,7 +163,8 @@ function fallbackCause(a: Agent): DeathCause {
 function die(sim: Simulation, a: Agent, cause: DeathCause): void {
   const text =
     cause === 'old_age' ? 'Died of old age' : cause === 'starvation' ? 'Starved to death' : cause === 'disease' ? 'Died of illness' : cause === 'combat' ? 'Died of wounds' : 'Died';
-  addHistory(sim, a, `${text} at age ${Math.floor(a.age)}`);
+  const day = sim.state.config.dayLength > 0 ? sim.state.config.dayLength : 600;
+  addHistory(sim, a, `${text}, ${ageDays(a.age, day)} old`);
   sim.killAgent(a, cause);
 }
 
@@ -186,7 +188,10 @@ export function updateVitals(sim: Simulation, a: Agent): void {
   // ---- ageing & timers
   const prevAge = a.age;
   a.age = prevAge + 1;
-  a.reproCooldown = a.reproCooldown > 1 ? a.reproCooldown - 1 : 0;
+  if (a.reproCooldown !== 0) {
+    const pass = 1 + plentyAt(sim, a.x, a.y);
+    a.reproCooldown = a.reproCooldown > pass ? a.reproCooldown - pass : 0;
+  }
   if (a.sinceMeal !== undefined) a.sinceMeal++;
   if (prevAge < t.maturityAge && a.age >= t.maturityAge) addHistory(sim, a, 'Came of age');
   const senStart = t.longevity * VITALS.senescenceStart;
@@ -223,7 +228,7 @@ export function updateVitals(sim: Simulation, a: Agent): void {
     }
     if (Number.isFinite(cold)) burn += cold;
   }
-  burn *= difficulty;
+  burn *= difficulty * (1 + thirstAt(sim, a.x, a.y));
   a.food -= burn;
 
   // ---- stamina
@@ -282,8 +287,7 @@ export function updateVitals(sim: Simulation, a: Agent): void {
   }
 }
 
-/** Append to an agent's personal life log (capped). */
-export function addHistory(sim: Simulation, a: Agent, text: string): void {
-  a.history.push({ tick: sim.state.tick, text });
-  if (a.history.length > LIMITS.history) a.history.splice(0, a.history.length - LIMITS.history);
+/** Append to an agent's personal life log (capped, see lifelog.ts). */
+export function addHistory(sim: Simulation, a: Agent, text: string, who?: AgentId): void {
+  logLife(sim, a, text, who);
 }

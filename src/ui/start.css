@@ -1,0 +1,156 @@
+/* OWNER: start screen (start.ts). Imported by its module; variables, buttons and links come from styles.css. */
+
+/* the experiments in a column on the left, the island beside it, and all about the chosen experiment under the island */
+.start {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: none;
+  grid-template: auto minmax(0, 1fr) auto / var(--start-w) minmax(0, 1fr);
+  pointer-events: none;
+}
+.al.start-open .start { display: grid; }
+.st-head, .st-scroll, .st-foot { grid-column: 1; border-right: 1px solid var(--border); background: var(--panel); pointer-events: auto; }
+.st-head { grid-row: 1; padding: 16px 24px 8px; }
+.st-brand { display: flex; align-items: center; gap: 9px; min-height: 30px; color: var(--accent); }
+.st-brand h1 { flex: 1 1 auto; color: var(--text); font-size: 1.125rem; }
+.st-lead { margin: 6px 0 0; color: var(--text); font-size: 0.8125rem; line-height: 1.5; }
+.st-scroll { grid-row: 2; min-height: 0; overflow-y: auto; padding: 0 24px 6px; }
+.st-label { margin: 3px 0 5px; color: var(--muted); font-size: 0.78125rem; font-weight: 500; }
+/* the user's own world: one big button, what it is under its name, and small links below, away from it */
+.st-kept { margin: 10px 0 4px; }
+.st-go { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-content: start; column-gap: 11px; width: 100%; height: auto; padding: 7px 12px 8px; text-align: left; white-space: normal; }
+.st-go svg { grid-row: 1 / span 2; }
+.st-go .st-item-name { font-size: 0.90625rem; font-weight: 600; }
+.st-go .st-item-tag { grid-column: 2; font-weight: 400; }
+.st-go.primary .st-item-tag { color: inherit; }
+.st-kept > .link { display: flex; margin: 5px 0 0 auto; }
+.st-kept .link, .st-kept-row .link, .st-list-head .link { font-size: 0.78125rem; }
+.st-kept .st-undo { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.st-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.st-kept-more { margin-bottom: 8px; }
+.st-kept-row { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; margin-bottom: 8px; }
+/* who comes back knows the second sentence: the experiments stay in view */
+.st-has-kept .st-lead-more { display: none; }
+/* "4 more below", over the lower edge of the list */
+.st-below { grid-column: 1; grid-row: 2; align-self: end; padding: 12px 24px 4px; background: linear-gradient(transparent, var(--panel) 38%); color: var(--text); font-size: 0.78125rem; line-height: 1.2; text-align: center; }
+/* one line for newcomers in that place */
+.st-hello { appearance: none; display: flex; align-items: center; gap: 10px; width: 100%; margin-bottom: 6px; padding: 7px 10px; border: 1px solid var(--accent); border-radius: var(--r); background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.st-hello svg { color: var(--accent); }
+.st-hello:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
+.st-hello:hover { background: var(--raised); }
+button.st-hello:enabled::after { inset: 0 0 min(0px, 100% - var(--hit)); } /* (above it the list ends) */
+.st-hello .st-item-name { font-size: 0.875rem; } /* one line on a phone, too */
+.st-list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.st-entry { border-bottom: 1px solid var(--border); }
+.st-item {
+  appearance: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 8px;
+  width: 100%;
+  padding: 4px 9px 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.st-item:hover { background: var(--panel-2); }
+/* the chosen experiment is the one that stands out in the list */
+.st-item.on { border-color: var(--accent); background: #2f3a27; }
+.st-item-name { font-size: 0.84375rem; font-weight: 500; }
+.st-item.on .st-item-name { color: #cfe6bd; font-weight: 600; }
+.st-item > .st-item-tag { grid-column: 1; }
+.st-item-tag { color: var(--muted); font-size: 0.75rem; line-height: 1.4; }
+.st-item.on .st-item-tag { color: var(--text); }
+.st-item-more { display: none; }
+.st-detail {
+  display: grid;
+  grid-column: 2;
+  grid-row: 1 / -1;
+  align-self: end;
+  align-content: start;
+  grid-template-columns: minmax(0, 40rem);
+  max-height: 64%;
+  overflow-y: auto;
+  padding: 14px 28px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  pointer-events: auto;
+}
+.st-name { font-size: 1.0625rem; }
+.st-desc { margin: 5px 0 0; color: var(--text); line-height: 1.5; }
+.st-detail h3 { margin: 12px 0 3px; font-size: 0.8125rem; color: var(--muted); font-weight: 500; }
+.st-look { margin: 0; padding-left: 18px; line-height: 1.45; }
+.st-look li { margin: 3px 0; }
+.st-look li::marker { color: var(--faint); }
+.st-options { margin-top: 10px; }
+.st-disasters .st-note { margin: 0 0 0 26px; }
+.st-detail .fold { margin-top: 6px; border-top: 0; }
+.st-detail .fold-head { justify-content: flex-start; gap: 4px; padding: 4px 0; color: var(--muted); }
+.st-detail .fold-body { padding: 0; }
+.st-detail .fold-body .st-note { margin: 0; }
+@media (min-width: 66em) {
+  .st-detail { grid-template-columns: repeat(2, minmax(0, 38rem)); column-gap: 32px; }
+  .st-watch { grid-column: 2; grid-row: 1 / span 9; }
+  .st-watch h3 { margin-top: 3px; }
+}
+.st-foot { grid-row: 3; padding: 10px 24px 10px; border-top: 1px solid var(--border); }
+.st-detail .seed-row { margin-top: 4px; }
+.st-note { margin: 5px 0 0; color: var(--muted); font-size: 0.75rem; line-height: 1.45; }
+.st-start { width: 100%; height: max(36px, 2.25rem); font-size: 0.875rem; }
+.st-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 10px; }
+
+/* a low window: who comes back knows what the dots are, and all seven experiments stay in view */
+@media (max-height: 46em) {
+  .st-has-kept .st-lead { display: none; }
+}
+
+/* the start screen on phones and in small windows (START_SMALL in start.ts): the details open under the chosen
+   experiment, and the island is beside the list */
+@media (max-width: 43.75em), (max-height: 35em) {
+  .start { grid-template-columns: max(min(100%, 300px), min(58%, 440px)) minmax(0, 1fr); }
+  .st-head { padding: 10px 16px 8px; }
+  .st-scroll { padding: 0 16px 8px; }
+  .st-item-more { display: block; grid-area: 1 / 2 / span 2; align-self: center; color: var(--muted); }
+  .st-more .st-item.on .st-item-more { transform: rotate(180deg); }
+  .st-detail { display: none; max-height: none; padding: 10px 10px 14px 14px; border-top: 0; background: var(--panel-2); }
+  .st-more .st-detail { display: block; }
+  .st-detail .st-name { display: none; }
+  .st-foot { padding: 8px 16px 6px; }
+  .st-links { margin-top: 4px; }
+  .st-below { padding-inline: 16px; }
+  .st-has-kept .st-lead { display: none; } /* (at any height) */
+  .st-has-kept .st-head { padding-bottom: 0; }
+  .st-kept { margin: 6px 0 0; }
+  .st-kept > .link { margin-top: 0; }
+}
+/* a phone held upright: the island on top, everything else below it */
+@media (max-width: 43.75em) and (min-height: 35.01em) {
+  .start { grid-template: 33% auto minmax(0, 1fr) auto / minmax(0, 1fr); }
+  .st-head { grid-row: 2; border-top: 1px solid var(--border); }
+  .st-scroll, .st-below { grid-row: 3; }
+  .st-foot { grid-row: 4; }
+  .st-head, .st-scroll, .st-foot { border-right: 0; }
+  .st-more .st-lead { display: none; }
+}
+/* a short phone held upright, and a phone on its side: the list needs the height */
+@media (max-width: 43.75em) and (min-height: 35.01em) and (max-height: 37.5em) {
+  .start { grid-template-rows: 24% auto minmax(0, 1fr) auto; }
+}
+@media (max-height: 31.25em) {
+  .st-lead, .st-has-kept .st-brand { display: none; }
+}
+
+/* touch screens: 44 px targets and text to read at arm's length */
+@media (pointer: coarse) {
+  .st-start { height: max(44px, 2.75rem); }
+  .st-item { min-height: 44px; }
+  .st-item-name { font-size: 1rem; }
+  .st-item-tag, .st-note { font-size: 0.8125rem; }
+  .st-detail .fold-head { min-height: 44px; padding: 0; }
+  .st-go { min-height: 48px; }
+  .st-go .st-item-name { font-size: 1rem; }
+  .st-lead, .st-desc, .st-look { font-size: 0.9375rem; }
+}

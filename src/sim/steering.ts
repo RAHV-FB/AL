@@ -10,6 +10,7 @@
 import type { Simulation } from './simulation';
 import type { Agent, AgentRoute, TerrainType } from './types';
 import { TERRAIN_INFO } from './constants';
+import { atan2, cos, sin } from './math';
 import { growthFactor } from './lifecycle';
 import { lineClear, planRoute } from './pathfinding';
 
@@ -38,8 +39,8 @@ const N_DEFLECT = 7;
 const DCOS = new Float64Array(N_DEFLECT);
 const DSIN = new Float64Array(N_DEFLECT);
 for (let k = 0; k < N_DEFLECT; k++) {
-  DCOS[k] = Math.cos((k * Math.PI) / 6);
-  DSIN[k] = Math.sin((k * Math.PI) / 6);
+  DCOS[k] = cos((k * Math.PI) / 6);
+  DSIN[k] = sin((k * Math.PI) / 6);
 }
 
 export function halt(a: Agent): void {
@@ -62,7 +63,7 @@ function commit(sim: Simulation, a: Agent, nx: number, ny: number, cx: number, c
   a.y = sim.clampY(ny);
   a.vx = a.x - ox;
   a.vy = a.y - oy;
-  a.heading = Math.atan2(cy, cx);
+  a.heading = atan2(cy, cx);
   const m = Math.sqrt(a.vx * a.vx + a.vy * a.vy);
   if (Number.isFinite(m)) a.stats.distance += m;
   return m;
@@ -95,11 +96,14 @@ export function stepDir(sim: Simulation, a: Agent, dx: number, dy: number, facto
   if (probe > maxDist) probe = maxDist > step ? maxDist : step;
   let h = a.heading;
   if (!Number.isFinite(h)) h = 0;
-  const side = ux * Math.sin(h) - uy * Math.cos(h) >= 0 ? 1 : -1;
+  // Which way to turn first when something is in the way: only worked out then (and for a course exactly along an axis,
+  // where it decides between 0 and -0, which atan2 tells apart). Straight ahead it changes nothing.
+  let side = ux === 0 || uy === 0 ? turnSide(ux, uy, h) : 0;
   // pass 0: step and look-ahead probe must be clear; pass 1: only the step itself
   for (let pass = 0; pass < 2; pass++) {
     for (let k = 0; k < N_DEFLECT; k++) {
       const tries = k === 0 || k === N_DEFLECT - 1 ? 1 : 2;
+      if (k > 0 && side === 0) side = turnSide(ux, uy, h);
       for (let t = 0; t < tries; t++) {
         const sn = (t === 0 ? side : -side) * DSIN[k];
         const c = DCOS[k];
@@ -119,6 +123,11 @@ export function stepDir(sim: Simulation, a: Agent, dx: number, dy: number, facto
   halt(a);
   a.heading = h + Math.PI * 0.5;
   return 0;
+}
+
+/** 1 or -1: the side of the course (ux,uy) on which the heading h lies. */
+function turnSide(ux: number, uy: number, h: number): number {
+  return ux * sin(h) - uy * cos(h) >= 0 ? 1 : -1;
 }
 
 /** Impassable samples in a row (half a tile apart) that make clearPath() report a blocked line. */
@@ -162,6 +171,7 @@ export function clearPath(sim: Simulation, x0: number, y0: number, x1: number, y
   const ts = sim.state.world.tileSize;
   const n = Math.ceil(d / (ts * 0.5));
   let run = 0;
+  let open = false; // the tile of the sample is passable (looked up once per tile)
   let ptx = Math.floor(x0 / ts);
   let pty = Math.floor(y0 / ts);
   for (let i = 1; i <= n; i++) {
@@ -172,15 +182,26 @@ export function clearPath(sim: Simulation, x0: number, y0: number, x1: number, y
     const ctx = Math.floor(sx / ts);
     const cty = Math.floor(sy / ts);
     if (ctx !== ptx && cty !== pty && !sim.passableAt((ctx + 0.5) * ts, (pty + 0.5) * ts) && !sim.passableAt((ptx + 0.5) * ts, (cty + 0.5) * ts)) return false;
+    if (i === n) break; // the end point itself is checked on entry
+    if (i === 1 || ctx !== ptx || cty !== pty) open = sim.passableAt(sx, sy);
     ptx = ctx;
     pty = cty;
-    if (i === n) break; // the end point itself is checked on entry
-    if (sim.passableAt(sx, sy)) run = 0;
+    if (open) run = 0;
     // two samples in a row: the line crosses the obstacle (not just a clipped corner) — blocked when it is
     // wall-like there, since stepDir cannot get round a long one-tile wall
     else if (++run >= BLOCKED_RUN || (run === 2 && wallLike(sim, sx, sy))) return false;
   }
   return true;
+}
+
+/**
+ * True when two creatures this close (a contact, a blow) have open ground between them, not a wall or a channel of
+ * deep water. Next to free in the usual case: the same tile, or two that share an edge.
+ */
+export function inTouch(sim: Simulation, x0: number, y0: number, x1: number, y1: number): boolean {
+  const ts = sim.state.world.tileSize;
+  const apart = Math.abs(Math.floor(x0 / ts) - Math.floor(x1 / ts)) + Math.abs(Math.floor(y0 / ts) - Math.floor(y1 / ts));
+  return apart <= 1 || clearPath(sim, x0, y0, x1, y1);
 }
 
 /**

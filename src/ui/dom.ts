@@ -69,6 +69,7 @@ const ICONS: Record<string, string> = {
   sprout: '<path d="M12 20.5v-8"/><path d="M12 12.5c0-4 2.7-6.5 7-6.5 0 4-2.7 6.5-7 6.5z"/><path d="M12 15c0-3-2-5-5.5-5 0 3 2 5 5.5 5z"/><path d="M8 20.5h8"/>',
   terrain: '<path d="M2.5 19.5l7-11.5 4.2 6.6 2.6-3.6 5.2 8.5z"/>',
   bolt: '<path d="M13 2.8L4.8 13.4h6.4l-.9 7.8 8.2-10.6h-6.4z"/>',
+  wall: '<path d="M3.5 6.5h17v11h-17z"/><path d="M3.5 12h17M9 6.5V12M15 6.5V12M6.5 12v5.5M12 12v5.5M17.5 12v5.5"/>',
   hand: '<path d="M8 13.5V6.6a1.3 1.3 0 0 1 2.6 0V11"/><path d="M10.6 11V4.9a1.3 1.3 0 0 1 2.6 0V11"/><path d="M13.2 11V5.9a1.3 1.3 0 0 1 2.6 0V11"/><path d="M15.8 11V8.1a1.3 1.3 0 0 1 2.6 0v5.4c0 4-2.6 6.9-6.4 6.9-2.6 0-4.1-1.1-5.4-3.1L4.4 13.7a1.3 1.3 0 0 1 2.2-1.4L8 14"/>',
   brush: '<path d="M18.5 3.5l2 2-8.2 8.2-2-2z"/><path d="M10.3 11.7c-2.2-.3-4 1.2-4.2 3.4-.2 1.8-1 3-2.6 3.6 3.4 1.6 7.8.6 8.8-2.8.3-1.1 0-2.6-2-4.2z"/>',
   // people and society
@@ -113,9 +114,19 @@ const ICONS: Record<string, string> = {
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   restart: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/>',
   replay: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/><path d="M10.5 9.3v5.4l4.3-2.7z"/>',
+  undo: '<path d="M8.5 5L4 9.5 8.5 14"/><path d="M4 9.5h10a5.5 5.5 0 0 1 0 11H9.5"/>',
+  compare: '<path d="M4 17.5c3 0 4-10 8-10s5 4 8 4"/><path d="M4 17.5c4 0 5-3 8-3s5 3.5 8 3.5" stroke-dasharray="2.4 2.4"/>',
+  history: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/><path d="M12 8v4.4l3 1.8"/>',
   dice: `<rect x="4" y="4" width="16" height="16" rx="2.5"/>${dot(8.5, 8.5, 1.2)}${dot(12, 12, 1.2)}${dot(15.5, 15.5, 1.2)}`,
   save: '<path d="M12 4v10.5M7.5 10L12 14.5 16.5 10"/><path d="M4.5 16v3.5h15V16"/>',
   load: '<path d="M12 14.5V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4.5 16v3.5h15V16"/>',
+  link: '<path d="M10 14a4.2 4.2 0 0 0 6 0l3-3a4.24 4.24 0 0 0-6-6l-1.3 1.3"/><path d="M14 10a4.2 4.2 0 0 0-6 0l-3 3a4.24 4.24 0 0 0 6 6l1.3-1.3"/>',
+  book: '<path d="M12 6.5C10 5 7 4.5 3.5 4.7v13.6C7 18.1 10 18.6 12 20c2-1.4 5-1.9 8.5-1.7V4.7C17 4.5 14 5 12 6.5z"/><path d="M12 6.5V20"/>',
+  camera: '<path d="M4 7.5h3.6L9.2 5h5.6l1.6 2.5H20A1.5 1.5 0 0 1 21.5 9v9a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 18V9A1.5 1.5 0 0 1 4 7.5z"/><circle cx="12" cy="13" r="3.7"/>',
+  print: '<path d="M7 9V4h10v5"/><rect x="3.5" y="9" width="17" height="8" rx="1.5"/><path d="M7 14.5h10V20H7z"/>',
+  copy: '<rect x="8.5" y="8.5" width="11.5" height="12" rx="1.5"/><path d="M15.5 8.5V5A1.5 1.5 0 0 0 14 3.5H5.5A1.5 1.5 0 0 0 4 5v9a1.5 1.5 0 0 0 1.5 1.5h3"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><circle cx="8.8" cy="9.6" r="1.6"/><path d="M4 17l5-4.8 3.4 3.2 3.2-3.6L20.2 16"/>',
+  share: '<path d="M12 14.5V3.8M7.8 8L12 3.8 16.2 8"/><path d="M7.5 11H5.5v9.5h13V11h-2"/>',
   chart: '<path d="M4 4v16h16"/><path d="M7.5 15l3.5-4.5 3 2.5 4.5-6"/>',
   list: `<path d="M9 6.5h11M9 12h11M9 17.5h11"/>${dot(5, 6.5)}${dot(5, 12)}${dot(5, 17.5)}`,
   sliders: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
@@ -126,6 +137,9 @@ const ICONS: Record<string, string> = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   chevron: '<path d="M9.5 6l6 6-6 6"/>',
   chevronLeft: '<path d="M14.5 6l-6 6 6 6"/>',
+  // to the event before and after: an arrow and the mark of an event
+  eventBack: '<path d="M19 6l-6 6 6 6"/><path d="M6.5 8.2l3.8 3.8-3.8 3.8L2.7 12z"/>',
+  eventOn: '<path d="M5 6l6 6-6 6"/><path d="M17.5 8.2l3.8 3.8-3.8 3.8-3.8-3.8z"/>',
   chevronDown: '<path d="M6 9.5l6 6 6-6"/>',
   chevronUp: '<path d="M6 14.5l6-6 6 6"/>',
 };
@@ -174,6 +188,9 @@ export function fmtNum(v: number, step: number): string {
 export const plural = (n: number, one: string, many = one + 's'): string => `${fmtInt(n)} ${n === 1 ? one : many}`;
 
 // ------------------------------------------------------------------ tooltips
+/** A finger resting this long on a control wants to know what it is. */
+const HOLD_MS = 400;
+
 /** One floating tooltip for every element with data-tip. Side from nearest [data-tip-side]. */
 export function installTooltips(): void {
   const tip = h('div', { class: 'tip', role: 'tooltip' });
@@ -184,8 +201,10 @@ export function installTooltips(): void {
     window.clearTimeout(timer);
     tip.classList.remove('show');
   };
-  document.addEventListener('pointerover', (e) => {
-    const target = e.target as Element | null;
+  let touchTimer = 0;
+  let holdTimer = 0;
+  let held = false;
+  const showFor = (target: Element | null, delay: number, touch = false) => {
     const t = (target && typeof target.closest === 'function' ? target.closest('[data-tip]') : null) as HTMLElement | null;
     if (t === cur) return;
     cur = t;
@@ -193,7 +212,7 @@ export function installTooltips(): void {
     if (!t || !t.dataset.tip) return;
     timer = window.setTimeout(() => {
       if (cur !== t || !t.isConnected || !t.dataset.tip) return;
-      tip.textContent = t.dataset.tip;
+      tip.textContent = touch ? touchWording(t.dataset.tip).replace(/ \([^ ()]\)$/, '') : t.dataset.tip; // no key to press on a touch screen
       tip.style.transform = 'translate(-9999px,-9999px)';
       tip.classList.add('show');
       const r = t.getBoundingClientRect();
@@ -215,19 +234,86 @@ export function installTooltips(): void {
       x = Math.max(6, Math.min(window.innerWidth - tr.width - 6, x));
       y = Math.max(6, Math.min(window.innerHeight - tr.height - 6, y));
       tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-    }, 350);
+      window.clearTimeout(touchTimer);
+      // a finger has no hover to end the tip: it shows for as long as reading it takes, then goes
+      if (touch) touchTimer = window.setTimeout(() => cur === t && tip.classList.remove('show'), Math.max(2500, 60 * t.dataset.tip.length));
+    }, delay);
+  };
+  document.addEventListener('pointerover', (e) => e.pointerType !== 'touch' && showFor(e.target as Element | null, 350));
+  // keyboard focus shows the same tip (icon-only buttons have no visible name otherwise)
+  let keyed = false;
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      keyed = true;
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') hide(); // used, or not wanted
+    },
+    true,
+  );
+  document.addEventListener('pointerdown', () => (keyed = false), true);
+  document.addEventListener('focusin', (e) => {
+    if (keyed) showFor(e.target as Element | null, 0);
+  });
+  document.addEventListener('focusout', () => {
+    if (keyed) {
+      cur = null;
+      hide();
+    }
   });
   document.addEventListener('pointerdown', hide, true);
   document.addEventListener('wheel', hide, { passive: true, capture: true });
+  // a finger that rests on a control for a moment sees its tip, and lifting it then does nothing
+  let at = { x: 0, y: 0 };
+  const letGo = () => window.clearTimeout(holdTimer);
+  document.addEventListener('pointerdown', (e) => {
+    letGo();
+    held = false;
+    const t = e.target as Element | null;
+    if (e.pointerType !== 'touch' || !e.isPrimary || t?.matches('input[type=range]') || !t?.closest('[data-tip]')) return;
+    at = { x: e.clientX, y: e.clientY };
+    holdTimer = window.setTimeout(() => {
+      held = true;
+      cur = null;
+      showFor(t, 0, true);
+    }, HOLD_MS);
+  }, true);
+  document.addEventListener('pointermove', (e) => Math.hypot(e.clientX - at.x, e.clientY - at.y) > 10 && letGo(), { passive: true, capture: true });
+  for (const type of ['pointerup', 'pointercancel', 'scroll'] as const) document.addEventListener(type, letGo, { passive: true, capture: true });
+  document.addEventListener('click', (e) => {
+    if (!held) return;
+    held = false;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
 }
 
 // ------------------------------------------------------------------ toasts
 export type ToastKind = 'info' | 'good' | 'bad' | 'major' | 'error';
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
 export interface ToastOpts {
   kind?: ToastKind;
   title?: string;
+  /** A small mark before the title (a tribe's shape). */
+  mark?: HTMLElement;
+  /** How long it stays (ms). Infinity: until it is closed, one of its buttons is used or another notice comes. */
   timeout?: number;
   onClick?: () => void;
+  /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. `about`: a sentence on where it leads. */
+  action?: ToastAction & { about?: string };
+  /** A second button beside it. */
+  also?: ToastAction;
+  /** The buttons, in place of these two, where the world decides what they can offer: asked again while the notice shows. */
+  ways?: () => ToastAction[];
+  /**
+   * For a notice that the world can make untrue while it shows (somebody dies): null while it is true, then what is
+   * true instead, or '' for nothing. The notice then goes; to somebody who is just reading it it says this.
+   */
+  over?: () => string | null;
+  /** Screen readers have heard it already: it is only shown. */
+  quiet?: boolean;
 }
 
 /** At most one notice at a time: a new one replaces the one on screen. */
@@ -235,11 +321,17 @@ export class Toaster {
   readonly el: HTMLElement;
   private cur: HTMLElement | null = null;
   private timer = 0;
+  /** Looks at the notice on screen again. */
+  private again: (() => void) | null = null;
   /** performance.now() of the last show(). */
   lastShown = -Infinity;
 
-  constructor(parent: HTMLElement) {
-    this.el = h('div', { class: 'toasts', 'aria-live': 'polite' });
+  /** `say` reads a notice to screen readers (`error`: at once). The notices themselves are not live, so each is said once. */
+  constructor(
+    parent: HTMLElement,
+    private readonly say: (text: string, error: boolean) => void,
+  ) {
+    this.el = h('div', { class: 'toasts' });
     parent.append(this.el);
   }
 
@@ -247,20 +339,50 @@ export class Toaster {
     return this.cur !== null;
   }
 
-  show(message: string, opts: ToastOpts = {}): void {
+  /** Show a notice in place of the one there is. Returns how to close it again (nothing happens once it is gone). */
+  show(message: string, opts: ToastOpts = {}): () => void {
     const kind = opts.kind ?? 'info';
+    const about = opts.action?.about;
+    if (about) message = message ? `${message} ${about}` : about;
     this.clear();
     const close = h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss' }, icon('x', 14));
-    const el = h(
-      'div',
-      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}`, role: kind === 'error' ? 'alert' : 'status' },
-      h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
-      close,
-    );
+    const text = h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null);
+    const el = h('div', { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}`, role: 'group', 'aria-label': 'Notice' }, text, close);
     const dismiss = () => {
       if (this.cur !== el) return;
       this.clear();
     };
+    let ways: readonly ToastAction[] = [];
+    let buttons: HTMLElement[] = [];
+    /** Its buttons: drawn anew only when they say something else, so that none moves under the pointer for nothing. */
+    const offer = (next: readonly ToastAction[]) => {
+      if (buttons.some((b) => b.matches(':active'))) return; // one is just being pressed
+      const same = next.length === ways.length && next.every((w, i) => w.label === ways[i].label);
+      ways = next;
+      if (same) return;
+      const inside = buttons.some((b) => b === document.activeElement);
+      for (const b of buttons) b.remove();
+      buttons = next.map(({ label }, i) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn toast-act',
+            onclick: (e: Event) => {
+              e.stopPropagation();
+              const { run } = ways[i];
+              dismiss();
+              run();
+            },
+          },
+          label,
+        ),
+      );
+      close.before(...buttons);
+      el.classList.toggle('toast-long', next.length > 1 || (next.length === 1 && message.length > 90));
+      if (inside) (buttons[0] ?? close).focus();
+    };
+    offer(opts.ways?.() ?? [opts.action, opts.also].filter((w) => w !== undefined));
     close.addEventListener('click', (e) => {
       e.stopPropagation();
       dismiss();
@@ -269,16 +391,69 @@ export class Toaster {
       opts.onClick?.();
       dismiss();
     });
+    if (opts.onClick) {
+      // keyboard path: the message itself is a button (Enter or Space runs its action)
+      text.setAttribute('role', 'button');
+      text.tabIndex = 0;
+      text.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        e.stopPropagation();
+        opts.onClick?.();
+        dismiss();
+      });
+    }
+    // a notice being read (pointer over it or keyboard focus inside) does not time out under the reader
+    const ms = (opts.timeout ?? (kind === 'error' ? 8000 : 4000)) + (about ? 3000 : 0);
+    const read = () => el.matches(':hover, :active') || el.contains(document.activeElement);
+    const hold = () => window.clearTimeout(this.timer);
+    const resume = () => {
+      if (ms === Infinity || this.cur !== el || read()) return;
+      window.clearTimeout(this.timer);
+      this.timer = window.setTimeout(dismiss, Math.min(ms, 2500));
+    };
+    el.addEventListener('pointerenter', hold);
+    el.addEventListener('focusin', hold);
+    el.addEventListener('pointerleave', resume);
+    el.addEventListener('focusout', () => window.setTimeout(resume, 0));
+    el.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      dismiss();
+    });
     this.el.append(el);
     this.cur = el;
+    let said = '';
+    this.again = () => {
+      const now = opts.over?.() ?? null;
+      if (now !== null) {
+        if (!read()) return dismiss();
+        if (now && now !== said) {
+          said = now;
+          fill(text, h('span', { class: 'toast-msg' }, now));
+          this.say(now, false);
+        }
+      }
+      if (opts.ways) offer(opts.ways());
+    };
+    // Undo has its key; any other button is worth a mention
+    const button = ways.some((w) => w.label !== 'Undo') ? `Button${ways.length > 1 ? 's' : ''}: ${ways.map((w) => w.label).join(', ')}.` : '';
+    if (!opts.quiet) this.say([opts.title, message, button].filter(Boolean).join(' '), kind === 'error');
     this.lastShown = performance.now();
-    this.timer = window.setTimeout(dismiss, opts.timeout ?? (kind === 'error' ? 8000 : 4000));
+    if (ms < Infinity) this.timer = window.setTimeout(dismiss, ms); // (a timer takes Infinity for 0)
+    return dismiss;
+  }
+
+  /** Call now and then while the world goes on: a notice that is no longer true goes, and its buttons offer what is possible now. */
+  refresh(): void {
+    this.again?.();
   }
 
   clear(): void {
     window.clearTimeout(this.timer);
     if (this.cur) this.cur.remove();
-    this.cur = null;
+    this.cur = this.again = null;
   }
 }
 
@@ -310,14 +485,71 @@ export function slider(o: SliderOpts): SliderCtl {
   const paint = () => {
     const v = Number(input.value);
     val.textContent = fmt(v);
+    input.setAttribute('aria-valuetext', fmt(v)); // "10 tiles wide", not "40"
     const p = o.max > o.min ? ((v - o.min) / (o.max - o.min)) * 100 : 0;
     input.style.setProperty('--p', `${p.toFixed(1)}%`);
   };
-  input.addEventListener('input', () => {
+  // A finger that lands on a slider may only be scrolling past it, or be one half of a pinch. The value follows the
+  // finger once it moves along the track or lifts where it landed; otherwise the old value stays.
+  let finger: { x: number; y: number; from: string; want: string; on: boolean } | null = null;
+  /** The value to keep while a finger that left the slider still moves it. */
+  let locked: string | null = null;
+  let unsaid = false; // onInput was called, onChange not yet
+  const use = () => {
     paint();
+    unsaid = true;
     o.onInput?.(Number(input.value));
+  };
+  const settle = () => {
+    if (!unsaid) return;
+    unsaid = false;
+    o.onChange?.(Number(input.value));
+  };
+  input.addEventListener('input', () => {
+    if (locked !== null) input.value = locked;
+    else if (finger && !finger.on) {
+      finger.want = input.value;
+      input.value = finger.from;
+    } else use();
   });
-  input.addEventListener('change', () => o.onChange?.(Number(input.value)));
+  input.addEventListener('change', () => {
+    if (locked !== null || (finger && !finger.on)) return;
+    unsaid = true;
+    settle();
+  });
+  input.addEventListener('pointerdown', (e) => {
+    locked = null;
+    if (e.pointerType === 'touch') finger = { x: e.clientX, y: e.clientY, from: input.value, want: input.value, on: false };
+  });
+  const follow = (f: NonNullable<typeof finger>) => {
+    f.on = true;
+    if (f.want === f.from) return;
+    input.value = f.want;
+    use();
+  };
+  input.addEventListener('pointermove', (e) => {
+    if (!finger || finger.on) return;
+    const dx = Math.abs(e.clientX - finger.x);
+    if (dx > 8 && dx > Math.abs(e.clientY - finger.y)) follow(finger);
+  });
+  const letGo = () => {
+    if (!finger) return;
+    if (!finger.on) input.value = finger.from;
+    finger = null;
+    locked = input.value;
+    paint();
+    settle();
+  };
+  input.addEventListener('pointerup', (e) => {
+    if (!finger) return;
+    if (!finger.on && Math.hypot(e.clientX - finger.x, e.clientY - finger.y) > 10) return letGo();
+    if (!finger.on) follow(finger);
+    finger = null;
+    window.setTimeout(settle, 0); // the browser's own change event comes first where there is one
+  });
+  input.addEventListener('pointercancel', letGo); // the browser scrolls with this finger
+  input.addEventListener('lostpointercapture', letGo); // it became one half of a pinch on the map
+  for (const t of ['touchend', 'touchcancel', 'keydown'] as const) input.addEventListener(t, () => (t === 'keydown' ? (locked = null) : window.setTimeout(() => (locked = null), 0)));
   const el = h('div', { class: `ctl ctl-slider ${o.cls ?? ''}`, tip: o.help }, h('div', { class: 'ctl-row' }, h('span', { class: 'ctl-label' }, o.label), val), input);
   paint();
   return {
@@ -392,11 +624,34 @@ export function chips<T extends string | number>(items: ChoiceItem<T>[], value: 
   const btns = new Map<T, HTMLButtonElement>();
   const el = h('div', { class: `choice ${cls || 'chips'}`, role: 'radiogroup' });
   const set = (v: T) => {
+    let any = false;
     for (const [k, b] of btns) {
       b.classList.toggle('on', k === v);
       b.setAttribute('aria-checked', String(k === v));
+      b.tabIndex = k === v ? 0 : -1; // one tab stop for the group; arrow keys move inside it
+      any ||= k === v;
+    }
+    if (!any) {
+      const first = btns.values().next().value;
+      if (first) first.tabIndex = 0;
     }
   };
+  // arrow keys, Home and End choose the next option (the radio group pattern)
+  el.addEventListener('keydown', (e) => {
+    const list = [...btns.entries()];
+    const i = list.findIndex(([, b]) => b === document.activeElement);
+    if (i < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+    const k = e.key;
+    const n = list.length;
+    const j = k === 'ArrowRight' || k === 'ArrowDown' ? (i + 1) % n : k === 'ArrowLeft' || k === 'ArrowUp' ? (i - 1 + n) % n : k === 'Home' ? 0 : k === 'End' ? n - 1 : -1;
+    if (j < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const [v, b] = list[j];
+    set(v);
+    b.focus();
+    onPick(v);
+  });
   for (const it of items) {
     const b = h(
       'button',
@@ -410,4 +665,77 @@ export function chips<T extends string | number>(items: ChoiceItem<T>[], value: 
   }
   set(value);
   return { el, set };
+}
+
+// ------------------------------------------------------------------ touch screens and small windows
+/** The words of a link in a sentence: they lie above the areas that take a press for the links around it (styles.css, "What a press can hit"). */
+export function linkWords(text: string): HTMLElement {
+  return h('span', { class: 'link-words' }, text);
+}
+
+/**
+ * Under a finger a small link takes a press 22 px around its middle (styles.css, "What a press can hit"). In a list or a
+ * sentence two of these areas may meet, or one may lie on another control: then the press goes to the one whose words,
+ * or whose box, are nearest to it. Call once, after the handlers that may stop a click altogether.
+ */
+export function nearestPress(): void {
+  const PRESS = 'button, a[href], summary, input';
+  document.addEventListener('click', (e) => {
+    if (!e.detail || !isCoarsePointer()) return; // detail 0: a key or a screen reader means the one it is on
+    const away = (el: Element): number => Math.min(...[...el.getClientRects()].map((r) => Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom))));
+    const hit = (e.target as Element).closest?.<HTMLElement>(PRESS);
+    let least = hit ? away(hit) : 0;
+    if (!hit || !least || least > 22) return; // on its words, or in a row that is its button as a whole
+    const layer = hit.closest('[role="dialog"], .pane') ?? document.body;
+    let best = hit;
+    for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+      const other = el.closest<HTMLElement>(PRESS);
+      if (!other || !layer.contains(other) || away(other) >= least) continue;
+      best = other;
+      least = away(other);
+    }
+    if (best === hit) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    best.click();
+  }, true);
+}
+
+/** A touch-first device: the primary pointer is a finger, not a mouse. */
+export function isCoarsePointer(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+}
+
+/** Phones and small windows (also a desktop at 200% zoom or large text): the side panel starts closed. In em, so the breakpoints follow the browser text size (700 and 500 px at 16 px). */
+export const COMPACT_QUERY = '(max-width: 43.75em), (max-height: 31.25em)';
+/** A phone held upright (narrow and not short), or very narrow: the top bar takes two rows, the side panel is a sheet under the map (over it where the window is short too) and the tools are behind one button. */
+export const SHEET_QUERY = '(max-width: 43.75em) and (min-height: 31.3125em), (max-width: 35em)';
+/** ... and the options of a tool are a strip along the bottom of the map. */
+export const UPRIGHT_QUERY = SHEET_QUERY;
+
+/** True when the media query matches (false where there is no window, as in tests). */
+export function mediaMatches(query: string): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
+}
+
+const TOUCH_WORDS: [RegExp, string][] = [
+  [/Scroll to zoom, drag to move\./g, 'Pinch to zoom, drag to move.'],
+  [/Scroll to zoom/g, 'Pinch to zoom'],
+  [/ Shift-click a creature to kill it\./g, ' To kill one, select it with Inspect and press Kill this creature, at the end of its page.'],
+  [/Hold the button still/g, 'Hold your finger still'],
+  [/\b([Dd])ouble-click/g, '$1ouble-tap'],
+  [/\bClick(s|ed|ing)?\b/g, 'Tap$1'],
+  [/\bclick(s|ed|ing)?\b/g, 'tap$1'],
+];
+
+/** Mouse wording rewritten for fingers ("Click" → "Tap", "Scroll to zoom" → "Pinch to zoom"). */
+export function touchWording(text: string): string {
+  let s = text;
+  for (const [re, to] of TOUCH_WORDS) s = s.replace(re, to);
+  return s.replace(/\bTaped\b/g, 'Tapped').replace(/\btaped\b/g, 'tapped').replace(/\bTaping\b/g, 'Tapping').replace(/\btaping\b/g, 'tapping');
+}
+
+/** `text` as written for the device in hand: touch wording on a touch screen, else unchanged. */
+export function forPointer(text: string): string {
+  return isCoarsePointer() ? touchWording(text) : text;
 }

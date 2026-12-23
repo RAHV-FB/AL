@@ -2,15 +2,19 @@
 /**
  * Batched agent drawing. Visible agents are counting-sorted into colour buckets (one per tribe,
  * then hue buckets for agents without a tribe), so at far zoom the whole population costs two
- * fills per bucket: a darker outline disc and the body. From DETAIL_ZOOM on, every agent gets its
- * own outline (so a crowd stays a pile of distinct bodies) and a few marks: a heading notch in the
- * outline colour, a dot while carrying food and a thin health arc while clearly hurt. The screen
+ * fills per bucket: an outline disc and the body. From DETAIL_ZOOM on, every agent gets its
+ * own outline (so a crowd stays a pile of distinct bodies) and a few marks: a small snout in the
+ * outline colour, a bundle behind it while carrying food and a thin health arc while clearly hurt.
+ * The sick have a bright cross on the body at every zoom.
+ * From EYE_ZOOM on two plain eyes look where it is heading; asleep, they are closed. The screen
  * pass adds an action glyph and outlined labels placed where they do not collide.
  * No glows, gradients or additive blending.
  */
 import type { Simulation } from '../sim/simulation';
 import type { ActionKind, Agent } from '../sim/types';
-import { HUE_BUCKETS, PAL, bucketPalette, hueBucket, tribeColor, tribeShade } from './colors';
+import { HUE_BUCKETS, MARKER_FILL, PAL, bucketPalette, hueBucket, tribeColor, tribeOutline } from './colors';
+import { GENE_RAMP, GENE_RAMP_LINE, GENE_STEPS, geneStep } from './geneLayer';
+import { Motion } from './motion';
 
 const TAU = Math.PI * 2;
 const NO_DASH: number[] = [];
@@ -18,6 +22,8 @@ const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 /** CSS px per world unit from which agents get detail marks, action glyphs and labels. */
 export const DETAIL_ZOOM = 2.5;
+/** CSS px per world unit from which agents have eyes. */
+export const EYE_ZOOM = 4;
 /** CSS px per world unit from which names are written (while fewer than LABEL_MAX_AGENTS are on screen). */
 export const NAME_ZOOM = 3.5;
 /** CSS px per world unit from which the action is written under each name (names then show in any crowd). */
@@ -25,29 +31,42 @@ export const ACTION_LABEL_ZOOM = 6;
 /** Names are written while fewer agents than this are on screen (and always from ACTION_LABEL_ZOOM on). */
 export const LABEL_MAX_AGENTS = 120;
 const MAX_LABELS = 160;
+/** Names written in a crowd besides those of the selected creature and the favorites; more when fewer creatures are on screen. */
+const FEW_NAMES = 8;
+/** Smallest drawn body radius (CSS px): the whole-map view keeps every creature a visible dot. */
+export const MIN_DOT_PX = 2.4;
+/** Outline of a small dot (CSS px). */
+export const DOT_LINE_PX = 1.1;
+
+/** How small the whole island is on screen: 0 from the size it has on a computer (0.4 px per world unit), 1 on an upright phone (0.24). */
+export function smallMap(zoom: number): number {
+  return Math.min(1, Math.max(0, (0.4 - zoom) / 0.16));
+}
 
 /** Health fraction below which an agent gets a health arc at close zoom. */
 const HURT = 0.75;
 
-/** Colour of the thin ring around infected agents (muted yellow-green). */
-export const INFECTED_COLOR = '#b4b35c';
+/** Color of the cross on the sick: a strong yellow-green, with a dark rim that sets it off from yellow and green tribes. */
+export const SICK_COLOR = '#eaff3b';
+/** Least width of that rim (CSS px). */
+export const SICK_EDGE_PX = 2.4;
 
-/** What an agent is doing, in plain words (map labels). */
+/** What an agent is doing, in two or three plain words (map labels, and the box "Following Kal: storing food"). */
 export const ACTION_TEXT: Record<ActionKind, string> = {
   idle: 'Idling',
   wander: 'Wandering',
   explore: 'Exploring',
-  forage: 'Foraging',
+  forage: 'Looking for food',
   eat: 'Eating',
   rest: 'Resting',
   flee: 'Fleeing',
-  attack: 'Attacking',
+  attack: 'Fighting',
   share: 'Sharing food',
   mate: 'Courting',
-  socialize: 'Socialising',
-  gohome: 'Heading home',
+  socialize: 'Socializing',
+  gohome: 'Going home',
   deposit: 'Storing food',
-  withdraw: 'Taking from store',
+  withdraw: 'Taking food',
 };
 
 /** Action label, naming the journey while an agent walks on a raid or a migration. */
@@ -79,8 +98,17 @@ export type AgentColorMode = 'tribe' | 'genes';
 export class AgentPainter {
   /** Indices (into sim.state.agents) of visible agents, and their radii (world units). */
   vis = new Int32Array(1024);
+  /** Id of each visible agent, for picking after the list of agents has changed. */
+  private ids = new Int32Array(1024);
   rad = new Float32Array(1024);
+  /** Drawn place (world units) and heading of each visible agent, between two ticks (see motion.ts): never use a.x, a.y to draw. */
+  xs = new Float64Array(1024);
+  ys = new Float64Array(1024);
+  hs = new Float64Array(1024);
   visN = 0;
+  /** Smallest drawn radius and the outline of a dot (CSS px), see sizeDots. */
+  minDot = MIN_DOT_PX;
+  dotLine = DOT_LINE_PX;
   /** Visible agents inside the viewport itself (`vis` also holds a margin around it). */
   onScreen = 0;
   /** Labels written last frame. */
@@ -94,9 +122,8 @@ export class AgentPainter {
   private lines: string[] = [];
   private slot = new Map<number, number>();
   private readonly lonerFill = bucketPalette(0.2, 0.68);
-  private readonly lonerLine = bucketPalette(0.12, 0.27);
-  private readonly geneFill = bucketPalette(0.45, 0.58);
-  private readonly geneLine = bucketPalette(0.4, 0.26);
+  private readonly lonerLine = bucketPalette(0.12, 0.06);
+  private readonly geneLine = bucketPalette(0.4, 0.06);
   // label layout (reused)
   private boxes: number[] = [];
   private lx: number[] = [];
@@ -104,6 +131,24 @@ export class AgentPainter {
   private lname: string[] = [];
   private lact: (string | null)[] = [];
   private widths = new Map<string, number>();
+
+  constructor(private readonly motion = new Motion()) {}
+
+  /**
+   * Choose the size of dots. Many creatures on a small map would run together into one blob with a thick edge,
+   * so there both the dot and its outline get smaller, with the number of creatures. Under the density layer
+   * dots are small anyway, or they would hide it.
+   */
+  sizeDots(zoom: number, population: number, density: boolean): void {
+    const tight = smallMap(zoom) * Math.min(1, Math.max(0, (population - 100) / 500));
+    this.minDot = Math.min(density ? 1.2 : MIN_DOT_PX, MIN_DOT_PX - 1.05 * tight);
+    this.dotLine = Math.min(density ? 0.6 : DOT_LINE_PX, DOT_LINE_PX - 0.75 * tight);
+  }
+
+  /** Take a part of the screen that lies under something else (a control, a legend), whatever is there already. */
+  block(x0: number, y0: number, x1: number, y1: number): void {
+    this.boxes.push(x0, y0, x1, y1);
+  }
 
   /** Start a frame of labels: forget the boxes taken last frame. */
   beginLabels(): void {
@@ -122,7 +167,11 @@ export class AgentPainter {
     if (this.vis.length >= n) return;
     const m = Math.max(n, this.vis.length * 2);
     this.vis = new Int32Array(m);
+    this.ids = new Int32Array(m);
     this.rad = new Float32Array(m);
+    this.xs = new Float64Array(m);
+    this.ys = new Float64Array(m);
+    this.hs = new Float64Array(m);
     this.bucketOf = new Int16Array(m);
     this.order = new Int32Array(m);
   }
@@ -146,12 +195,12 @@ export class AgentPainter {
         if (slot.has(t.id)) continue;
         slot.set(t.id, nb);
         fills[nb] = tribeColor(t.hue);
-        lines[nb] = tribeShade(t.hue);
+        lines[nb] = tribeOutline(t.hue);
         nb++;
       }
     }
     const base = nb;
-    const pf = genes ? this.geneFill : this.lonerFill;
+    const pf = genes ? MARKER_FILL : this.lonerFill;
     const pl = genes ? this.geneLine : this.lonerLine;
     for (let i = 0; i < HUE_BUCKETS; i++) {
       fills[nb] = pf[i];
@@ -165,7 +214,8 @@ export class AgentPainter {
     }
     const counts = this.counts;
     counts.fill(0);
-    const minR = 1.6 / zoom;
+    const minR = this.minDot / zoom;
+    const at = this.motion.sync(sim);
     const ix0 = x0 + margin;
     const iy0 = y0 + margin;
     const ix1 = x1 - margin;
@@ -175,14 +225,18 @@ export class AgentPainter {
     for (let i = 0; i < agents.length; i++) {
       const a = agents[i];
       if (!a.alive) continue;
-      const x = a.x;
-      const y = a.y;
+      const x = at.xs[i];
+      const y = at.ys[i];
       if (x < x0 || x > x1 || y < y0 || y > y1) continue;
       if (x >= ix0 && x <= ix1 && y >= iy0 && y <= iy1) on++;
       let r = agentRadius(a);
       if (r < minR) r = minR;
       this.vis[n] = i;
+      this.ids[n] = a.id;
       this.rad[n] = r;
+      this.xs[n] = x;
+      this.ys[n] = y;
+      this.hs[n] = at.hs[i];
       let b = -1;
       if (!genes && a.tribeId >= 0) {
         const s = slot.get(a.tribeId);
@@ -201,23 +255,76 @@ export class AgentPainter {
     for (let k = 0; k < n; k++) this.order[pos[this.bucketOf[k]]++] = k;
   }
 
-  /** World-space pass (ctx in world units). `diseaseMode` thickens the infected rings. */
-  draw(ctx: CanvasRenderingContext2D, sim: Simulation, zoom: number, diseaseMode: boolean): void {
+  /**
+   * Like collect, for the "Colour by gene" layer: one bucket per colour step of gene `gene` on the scale
+   * [lo, hi] (see geneLayer.ts), whatever the tribe. The draw passes are the same.
+   */
+  collectGene(sim: Simulation, zoom: number, x0: number, y0: number, x1: number, y1: number, margin: number, gene: number, lo: number, hi: number): void {
+    const agents = sim.state.agents;
+    this.ensure(agents.length);
+    const nb = GENE_STEPS;
+    for (let i = 0; i < nb; i++) {
+      this.fills[i] = GENE_RAMP[i];
+      this.lines[i] = GENE_RAMP_LINE[i];
+    }
+    this.nb = nb;
+    if (this.counts.length < nb + 1) {
+      this.counts = new Int32Array(nb + 33);
+      this.pos = new Int32Array(nb + 33);
+    }
+    const counts = this.counts;
+    counts.fill(0);
+    const minR = this.minDot / zoom;
+    const at = this.motion.sync(sim);
+    let n = 0;
+    let on = 0;
+    for (let i = 0; i < agents.length; i++) {
+      const a = agents[i];
+      if (!a.alive) continue;
+      const x = at.xs[i];
+      const y = at.ys[i];
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      if (x >= x0 + margin && x <= x1 - margin && y >= y0 + margin && y <= y1 - margin) on++;
+      const r = agentRadius(a);
+      this.vis[n] = i;
+      this.ids[n] = a.id;
+      this.rad[n] = r < minR ? minR : r;
+      this.xs[n] = x;
+      this.ys[n] = y;
+      this.hs[n] = at.hs[i];
+      const b = geneStep(a.genes ? a.genes[gene] : 0.5, lo, hi);
+      this.bucketOf[n] = b;
+      counts[b + 1]++;
+      n++;
+    }
+    this.visN = n;
+    this.onScreen = on;
+    for (let b = 0; b < nb; b++) counts[b + 1] += counts[b];
+    const pos = this.pos;
+    pos.set(counts);
+    for (let k = 0; k < n; k++) this.order[pos[this.bucketOf[k]]++] = k;
+  }
+
+  /** Place of an agent in the drawing order of the last frame (the higher, the more on top), -1 when it was not drawn. */
+  drawnAt(id: number): number {
+    for (let j = this.visN - 1; j >= 0; j--) if (this.ids[this.order[j]] === id) return j;
+    return -1;
+  }
+
+  /** World-space pass (ctx in world units). */
+  draw(ctx: CanvasRenderingContext2D, sim: Simulation, zoom: number): void {
     const n = this.visN;
     if (!n) return;
     const agents = sim.state.agents;
-    const vis = this.vis;
-    const rad = this.rad;
-    const order = this.order;
-    const counts = this.counts;
+    const { vis, rad, xs, ys, hs, order, counts } = this;
     const px = 1 / zoom;
     const detail = zoom >= DETAIL_ZOOM;
     ctx.globalAlpha = 1;
     ctx.setLineDash(NO_DASH);
 
     if (!detail) {
-      // far and mid zoom: per bucket, a darker outline disc then the body
-      const ow = 0.85 * px;
+      // far and mid zoom: per bucket, an outline disc then the body
+      const ow = this.dotLine * px;
       for (let b = 0; b < this.nb; b++) {
         const s = counts[b];
         const e = counts[b + 1];
@@ -226,111 +333,106 @@ export class AgentPainter {
         ctx.beginPath();
         for (let j = s; j < e; j++) {
           const k = order[j];
-          const a = agents[vis[k]];
           const r = rad[k] + Math.max(ow, rad[k] * 0.12);
-          ctx.moveTo(a.x + r, a.y);
-          ctx.arc(a.x, a.y, r, 0, TAU);
+          ctx.moveTo(xs[k] + r, ys[k]);
+          ctx.arc(xs[k], ys[k], r, 0, TAU);
         }
         ctx.fill();
         ctx.fillStyle = this.fills[b];
         ctx.beginPath();
         for (let j = s; j < e; j++) {
           const k = order[j];
-          const a = agents[vis[k]];
           const r = rad[k];
-          ctx.moveTo(a.x + r, a.y);
-          ctx.arc(a.x, a.y, r, 0, TAU);
+          ctx.moveTo(xs[k] + r, ys[k]);
+          ctx.arc(xs[k], ys[k], r, 0, TAU);
         }
         ctx.fill();
       }
+      // the crosses of the sick on top of all dots, larger than the smallest ones
+      const k0 = 1 - 0.3 * smallMap(zoom);
+      for (let k = 0; k < n; k++) if (agents[vis[k]].infection > 0) drawCross(ctx, xs[k], ys[k], rad[k], px * k0);
     } else {
+      this.drawLoads(ctx, agents, px);
+      const eyes = zoom >= EYE_ZOOM;
       for (let b = 0; b < this.nb; b++) {
         const s = counts[b];
         const e = counts[b + 1];
         if (e <= s) continue;
-        // heading notches in the outline colour, under the bodies so only the tip shows
-        ctx.fillStyle = this.lines[b];
+        // One creature after the other, so that overlapping ones stay distinct, with two fills each: the
+        // outline with the snout (and the eyes of the one before, which have the same colour), then the body.
+        const fill = this.fills[b];
+        const line = this.lines[b];
         ctx.beginPath();
         for (let j = s; j < e; j++) {
           const k = order[j];
-          const a = agents[vis[k]];
+          const x = xs[k];
+          const y = ys[k];
           const r = rad[k];
-          const hd = Number.isFinite(a.heading) ? a.heading : 0;
-          const c = Math.cos(hd);
-          const sn = Math.sin(hd);
-          const bx = a.x + c * r * 0.7;
-          const by = a.y + sn * r * 0.7;
-          const w = r * 0.42;
-          ctx.moveTo(a.x + c * r * 1.46, a.y + sn * r * 1.46);
-          ctx.lineTo(bx - sn * w, by + c * w);
-          ctx.lineTo(bx + sn * w, by - c * w);
+          const half = Math.min(px, Math.max(0.6 * px, r * 0.08));
+          const c = Math.cos(hs[k]);
+          const sn = Math.sin(hs[k]);
+          const w = r * 0.34;
+          ctx.moveTo(x + c * r * 1.38, y + sn * r * 1.38);
+          ctx.lineTo(x + c * r * 0.7 - sn * w, y + sn * r * 0.7 + c * w);
+          ctx.lineTo(x + c * r * 0.7 + sn * w, y + sn * r * 0.7 - c * w);
           ctx.closePath();
-        }
-        ctx.fill();
-        // bodies one by one so overlapping agents stay distinct
-        ctx.fillStyle = this.fills[b];
-        ctx.strokeStyle = this.lines[b];
-        for (let j = s; j < e; j++) {
-          const k = order[j];
-          const a = agents[vis[k]];
-          const r = rad[k];
-          ctx.lineWidth = Math.max(px, r * 0.16);
-          ctx.beginPath();
-          ctx.arc(a.x, a.y, r, 0, TAU);
+          ctx.moveTo(x + r + half, y);
+          ctx.arc(x, y, r + half, 0, TAU);
+          ctx.fillStyle = line;
           ctx.fill();
-          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(x, y, r - half, 0, TAU);
+          ctx.fillStyle = fill;
+          ctx.fill();
+          if (agents[vis[k]].infection > 0) {
+            // on its body, before the next one covers it, and set back from the eyes
+            const back = eyes ? r * 0.34 : 0;
+            drawCross(ctx, x - c * back, y - sn * back, r, px);
+          }
+          ctx.beginPath();
+          if (eyes) addEyes(ctx, x, y, c, sn, r, px, agents[vis[k]].action === 'rest');
         }
-      }
-      // carried food: a small ochre dot at the back
-      ctx.beginPath();
-      let carry = false;
-      for (let k = 0; k < n; k++) {
-        const a = agents[vis[k]];
-        if (!(a.carried > 0.5)) continue;
-        carry = true;
-        const r = rad[k];
-        const hd = Number.isFinite(a.heading) ? a.heading : 0;
-        const cx = a.x - Math.cos(hd) * r * 0.42;
-        const cy = a.y - Math.sin(hd) * r * 0.42;
-        const cr = Math.max(1.3 * px, r * 0.3);
-        ctx.moveTo(cx + cr, cy);
-        ctx.arc(cx, cy, cr, 0, TAU);
-      }
-      if (carry) {
-        ctx.fillStyle = PAL.ochre;
+        ctx.fillStyle = line;
         ctx.fill();
-        ctx.strokeStyle = PAL.ink;
-        ctx.lineWidth = px;
-        ctx.stroke();
       }
       // health arcs while clearly hurt: dark track, then the remaining health (light, ochre below half, rust below a quarter)
       this.healthArcs(ctx, agents, zoom);
     }
 
-    // infected agents: a thin muted yellow-green ring
+  }
+
+  /**
+   * Carried food: a small bundle at the creature's back, outside its body (so it never reads as an eye),
+   * bigger with a bigger load. Drawn before the bodies: it peeks out from behind them.
+   */
+  private drawLoads(ctx: CanvasRenderingContext2D, agents: Agent[], px: number): void {
+    const { vis, rad, xs, ys, hs } = this;
+    let any = false;
     ctx.beginPath();
-    let sick = false;
-    const gap = (detail ? 4.2 : 1.6) * px;
-    for (let k = 0; k < n; k++) {
-      const a = agents[vis[k]];
-      if (!(a.infection > 0)) continue;
-      sick = true;
-      const r = rad[k] * (detail ? 1 : 1.12) + gap;
-      ctx.moveTo(a.x + r, a.y);
-      ctx.arc(a.x, a.y, r, 0, TAU);
+    for (let k = 0; k < this.visN; k++) {
+      const load = agents[vis[k]].carried;
+      if (!(load > 0.5)) continue;
+      any = true;
+      const r = rad[k];
+      const cr = Math.max(1.8 * px, r * (0.24 + 0.14 * Math.min(1, load / 10)));
+      const d = r + cr * 0.5;
+      const cx = xs[k] - Math.cos(hs[k]) * d;
+      const cy = ys[k] - Math.sin(hs[k]) * d;
+      ctx.moveTo(cx + cr, cy);
+      ctx.arc(cx, cy, cr, 0, TAU);
     }
-    if (sick) {
-      ctx.strokeStyle = INFECTED_COLOR;
-      ctx.lineWidth = (diseaseMode ? 2 : 1.25) * px;
-      ctx.stroke();
-    }
+    if (!any) return;
+    ctx.fillStyle = PAL.ochre;
+    ctx.fill();
+    ctx.strokeStyle = PAL.ink;
+    ctx.lineWidth = 1.2 * px;
+    ctx.stroke();
   }
 
   private healthArcs(ctx: CanvasRenderingContext2D, agents: Agent[], zoom: number): void {
     const px = 1 / zoom;
     const n = this.visN;
-    const vis = this.vis;
-    const rad = this.rad;
+    const { vis, rad, xs, ys } = this;
     let any = false;
     ctx.beginPath();
     for (let k = 0; k < n; k++) {
@@ -339,8 +441,8 @@ export class AgentPainter {
       if (!(a.health < mh * HURT)) continue;
       any = true;
       const r = rad[k] * 1.08 + 2.2 * px;
-      ctx.moveTo(a.x + r, a.y);
-      ctx.arc(a.x, a.y, r, 0, TAU);
+      ctx.moveTo(xs[k] + r, ys[k]);
+      ctx.arc(xs[k], ys[k], r, 0, TAU);
     }
     if (!any) return;
     ctx.lineCap = 'butt';
@@ -363,8 +465,8 @@ export class AgentPainter {
         drew = true;
         const r = rad[k] * 1.08 + 2.2 * px;
         const a0 = -Math.PI / 2;
-        ctx.moveTo(a.x + Math.cos(a0) * r, a.y + Math.sin(a0) * r);
-        ctx.arc(a.x, a.y, r, a0, a0 + fr * TAU);
+        ctx.moveTo(xs[k] + Math.cos(a0) * r, ys[k] + Math.sin(a0) * r);
+        ctx.arc(xs[k], ys[k], r, a0, a0 + fr * TAU);
       }
       if (!drew) continue;
       ctx.strokeStyle = level === 0 ? PAL.text : level === 1 ? PAL.ochre : PAL.rust;
@@ -375,7 +477,7 @@ export class AgentPainter {
   /**
    * Screen-space pass (ctx in CSS px; camX/camY/zoom/vw/vh describe the camera): action glyphs and labels
    * at close zoom, in the places left free (see beginLabels, reserve, drawSelectedName). `showLabels` false
-   * writes no names.
+   * writes no names, `restMarks` false draws no moon by those who sleep. No name covers `huts` (boxes in CSS px).
    */
   drawScreen(
     ctx: CanvasRenderingContext2D,
@@ -387,7 +489,8 @@ export class AgentPainter {
     vh: number,
     showLabels: boolean,
     selId: number,
-    night = 0,
+    restMarks = true,
+    huts: readonly number[] = [],
   ): void {
     const agents = sim.state.agents;
     const hx = vw / 2;
@@ -399,7 +502,7 @@ export class AgentPainter {
     ctx.globalAlpha = 1;
     const n = this.visN;
     if (!n || zoom < DETAIL_ZOOM) return;
-    if (n < 700) this.drawGlyphs(ctx, agents, zoom, camX, camY, vw, vh, night < 0.5);
+    if (n < 700) this.drawGlyphs(ctx, agents, zoom, camX, camY, vw, vh, restMarks);
     const names = showLabels && ((zoom >= NAME_ZOOM && this.onScreen < LABEL_MAX_AGENTS) || zoom >= ACTION_LABEL_ZOOM);
     if (!names) return;
     const withAction = zoom >= ACTION_LABEL_ZOOM;
@@ -408,14 +511,19 @@ export class AgentPainter {
     const ly = this.ly;
     const lname = this.lname;
     const lact = this.lact;
+    for (const v of huts) boxes.push(v);
+    const stars = sim.state.favorites ?? [];
     let m = 0;
-    for (let k = 0; k < n && m < MAX_LABELS; k++) {
+    // favorites first, then the others where a name covers nobody: everyone in the open, a few in a crowd
+    let few = Math.max(FEW_NAMES, 4 * FEW_NAMES - n);
+    for (let i = 0; i < 2 * n && m < MAX_LABELS && few > 0; i++) {
+      const k = i % n;
       const a = agents[this.vis[k]];
-      if (a.id === selId) continue;
-      const sx = (a.x - camX) * zoom + hx;
-      const sy = (a.y - camY) * zoom + hy;
+      if (a.id === selId || stars.includes(a.id) !== i < n) continue;
+      const sx = (this.xs[k] - camX) * zoom + hx;
+      const sy = (this.ys[k] - camY) * zoom + hy;
       if (sx < -40 || sx > vw + 40 || sy < -20 || sy > vh + 20) continue;
-      const name = a.name || `Agent ${a.id}`;
+      const name = a.name || `Creature ${a.id}`;
       let w = this.widths.get(name);
       if (w === undefined) {
         w = ctx.measureText(name).width;
@@ -429,8 +537,9 @@ export class AgentPainter {
       const bx1 = sx + half;
       const by0 = ty - 1;
       const by1 = ty + (act ? 27 : 14);
-      if (overlaps(boxes, bx0, by0, bx1, by1)) continue;
+      if (overlaps(boxes, bx0, by0, bx1, by1) || (i >= n && this.coversOther(k, zoom, hx - camX * zoom, hy - camY * zoom, bx0, by0, bx1, by1))) continue;
       boxes.push(bx0, by0, bx1, by1);
+      if (i >= n) few--;
       lx[m] = sx;
       ly[m] = ty;
       lname[m] = name;
@@ -463,17 +572,18 @@ export class AgentPainter {
   drawSelectedName(ctx: CanvasRenderingContext2D, sim: Simulation, zoom: number, camX: number, camY: number, vw: number, vh: number, showLabels: boolean, selId: number): void {
     const sel = selId >= 0 && showLabels ? sim.getAgent(selId) : undefined;
     if (!sel) return;
-    const sx = (sel.x - camX) * zoom + vw / 2;
-    const sy = (sel.y - camY) * zoom + vh / 2;
+    const at = this.motion.sync(sim);
+    const sx = (at.x(sel) - camX) * zoom + vw / 2;
+    const sy = (at.y(sel) - camY) * zoom + vh / 2;
     if (sx < -80 || sx > vw + 80 || sy < -40 || sy > vh + 40) return;
-    const rs = Math.max(1.6, agentRadius(sel) * zoom);
+    const rs = Math.max(MIN_DOT_PX, agentRadius(sel) * zoom);
     ctx.lineJoin = 'round';
     ctx.globalAlpha = 1;
     this.drawSelectedLabel(ctx, sel, sx, sy + rs * 1.1 + 8, zoom >= 1.4);
   }
 
   private drawSelectedLabel(ctx: CanvasRenderingContext2D, a: Agent, sx: number, ty: number, withAction: boolean): void {
-    const name = a.name || `Agent ${a.id}`;
+    const name = a.name || `Creature ${a.id}`;
     const act = withAction ? actionText(a) : null;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
@@ -500,8 +610,46 @@ export class AgentPainter {
   }
 
   /**
-   * Small vector glyphs for eating, resting, attacking, fleeing and courting, batched per kind. Resting is
-   * marked by day only (at night nearly everyone sleeps, so the marks would only add clutter).
+   * While `place` runs, the `huts` (boxes in CSS px) and these creatures are taken, each with its star or ring and the
+   * name under it: a sign may not cover them. Afterwards they are free again, for names and marks (see drawScreen).
+   */
+  around(sim: Simulation, ids: readonly number[], huts: readonly number[], zoom: number, toSX: (x: number) => number, toSY: (y: number) => number, place: () => void): void {
+    const at = this.motion.sync(sim);
+    const from = this.boxes.length;
+    for (const v of huts) this.boxes.push(v);
+    for (const id of ids) {
+      const a = sim.getAgent(id);
+      if (!a) continue;
+      const x = toSX(at.x(a));
+      const y = toSY(at.y(a));
+      const r = Math.max(MIN_DOT_PX, agentRadius(a) * zoom) + 7;
+      this.boxes.push(x - r * 0.72 - 11, y - r * 0.72 - 11, x + r, y + r);
+      if (zoom < NAME_ZOOM) continue;
+      const act = zoom >= ACTION_LABEL_ZOOM;
+      const half = Math.max((a.name.length || 14) * 6.5, act ? 90 : 0) / 2 + 2;
+      this.boxes.push(x - half, y + r - 4, x + half, y + r + (act ? 26 : 13));
+    }
+    const taken = this.boxes.length - from;
+    place();
+    this.boxes.splice(from, taken);
+  }
+
+  /** Whether a box on screen lies over the body of a creature other than the `k`th on screen; `ox`, `oy`: where the corner of the world is. */
+  private coversOther(k: number, zoom: number, ox: number, oy: number, x0: number, y0: number, x1: number, y1: number): boolean {
+    for (let j = 0; j < this.visN; j++) {
+      if (j === k) continue;
+      const x = this.xs[j] * zoom + ox;
+      const y = this.ys[j] * zoom + oy;
+      const r = this.rad[j] * zoom * 0.85; // a touch is fine
+      const dx = Math.max(x0 - x, 0, x - x1);
+      const dy = Math.max(y0 - y, 0, y - y1);
+      if (dx * dx + dy * dy < r * r) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Small vector glyphs for eating, resting (with `restMarks`), attacking, fleeing and courting, batched per kind.
    */
   private drawGlyphs(ctx: CanvasRenderingContext2D, agents: Agent[], zoom: number, camX: number, camY: number, vw: number, vh: number, restMarks: boolean): void {
     const hx = vw / 2;
@@ -515,14 +663,18 @@ export class AgentPainter {
       const a = agents[this.vis[k]];
       const act = a.action;
       if (act !== 'eat' && act !== 'attack' && act !== 'flee' && act !== 'mate' && !(act === 'rest' && restMarks)) continue;
-      const sx = (a.x - camX) * zoom + hx;
-      const sy = (a.y - camY) * zoom + hy;
+      const sx = (this.xs[k] - camX) * zoom + hx;
+      const sy = (this.ys[k] - camY) * zoom + hy;
       if (sx < -20 || sx > vw + 20 || sy < -20 || sy > vh + 20) continue;
       const rs = this.rad[k] * zoom;
       // glyph half-size grows a little with the body, within 4.6 to 11 px
       const s = Math.min(11, Math.max(4.6, rs * 0.3));
-      const gx = sx + rs * 0.74 + s * 0.9;
-      const gy = sy - rs * 0.74 - s * 0.9;
+      // up and to the right of the body; the lines of one that flees trail behind it
+      const back = act === 'flee' ? rs + 3 + s * 0.6 : 0;
+      const gx = back ? sx - Math.cos(this.hs[k]) * back : sx + rs * 0.74 + s * 0.9;
+      const gy = back ? sy - Math.sin(this.hs[k]) * back : sy - rs * 0.74 - s * 0.9;
+      const half = back ? Math.max(2.2, rs * 0.32) + s * 0.6 : s;
+      if (overlaps(this.boxes, gx - half, gy - half, gx + half, gy + half)) continue; // names stay readable
       switch (act) {
         case 'eat': {
           const p = (eat ??= new Path2D());
@@ -555,9 +707,8 @@ export class AgentPainter {
         case 'flee': {
           // speed lines trailing behind the body
           const p = (flee ??= new Path2D());
-          const hd = Number.isFinite(a.heading) ? a.heading : 0;
-          const c = Math.cos(hd);
-          const sn = Math.sin(hd);
+          const c = Math.cos(this.hs[k]);
+          const sn = Math.sin(this.hs[k]);
           for (let i = -1; i <= 1; i += 2) {
             const off = i * Math.max(2.2, rs * 0.32);
             const bx = sx - c * (rs + 3) - sn * off;
@@ -609,6 +760,52 @@ export class AgentPainter {
       ctx.strokeStyle = PAL.sand;
       ctx.stroke(mate);
     }
+  }
+}
+
+/**
+ * The upright cross of a sick creature of radius `r`, with its dark edge. A cross and not a ring: the selected one has a
+ * ring, the dark tribes a light edge, and to weak eyes every rim is the same. The edge is as wide as that because a yellow
+ * tribe is nearly as bright as the cross: there the dark around it tells the sick apart. One after the other, so that a
+ * crowd stays many crosses and does not become one blot.
+ */
+function drawCross(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, px: number): void {
+  const long = Math.max(r * 0.6, 4.5 * px);
+  const half = Math.max(r * 0.22, 1.7 * px);
+  const rim = Math.min(4 * px, Math.max(r * 0.16, SICK_EDGE_PX * px));
+  ctx.fillStyle = PAL.ink;
+  ctx.fillRect(x - long - rim, y - half - rim, 2 * (long + rim), 2 * (half + rim));
+  ctx.fillRect(x - half - rim, y - long - rim, 2 * (half + rim), 2 * (long + rim));
+  ctx.fillStyle = SICK_COLOR;
+  ctx.fillRect(x - long, y - half, 2 * long, 2 * half);
+  ctx.fillRect(x - half, y - long, 2 * half, 2 * long);
+}
+
+/**
+ * Add a creature's eyes to the current path (its place, the cosine and sine of its heading, its radius):
+ * two plain dots near the front, or two lashes while it sleeps. Wound like an arc from 0 to TAU, so that
+ * shapes of one colour can share a fill.
+ */
+function addEyes(ctx: CanvasRenderingContext2D, x: number, y: number, c: number, sn: number, r: number, px: number, asleep: boolean): void {
+  // straight ahead and to the side of the middle of the body, in radii
+  const ahead = r * 0.53;
+  const aside = r * 0.325;
+  for (let side = -1; side <= 1; side += 2) {
+    const ex = x + c * ahead - sn * aside * side;
+    const ey = y + sn * ahead + c * aside * side;
+    if (!asleep) {
+      const er = Math.max(0.9 * px, r * 0.125);
+      ctx.moveTo(ex + er, ey);
+      ctx.arc(ex, ey, er, 0, TAU);
+      continue;
+    }
+    // a thin crescent across the heading, bulging forward
+    const w = r * 0.18;
+    const out = r * 0.17;
+    const back = out - 2 * Math.max(0.8 * px, r * 0.065);
+    ctx.moveTo(ex + sn * w, ey - c * w);
+    ctx.quadraticCurveTo(ex + c * out, ey + sn * out, ex - sn * w, ey + c * w);
+    ctx.quadraticCurveTo(ex + c * back, ey + sn * back, ex + sn * w, ey - c * w);
   }
 }
 

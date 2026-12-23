@@ -32,7 +32,7 @@ function grassSim(config: Partial<SimConfig> = {}, w = 60, h = 40, fill = 1): Si
     baseFertility: new Float32Array(n).fill(1),
     elevation: new Float32Array(n).fill(0.5),
     climateMod: new Float32Array(n).fill(1),
-    territory: new Int16Array(n).fill(-1),
+    territory: new Int32Array(n).fill(-1),
     terrainVersion: 0,
   };
   const state: SimState = {
@@ -57,7 +57,7 @@ function grassSim(config: Partial<SimConfig> = {}, w = 60, h = 40, fill = 1): Si
     stats: {
       sampleInterval: 30,
       samples: [],
-      counters: { births: 0, deaths: 0, deathsByCause: { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0 }, fights: 0, shares: 0 },
+      counters: { births: 0, deaths: 0, deathsByCause: { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0, smitten: 0 }, fights: 0, shares: 0 },
       totals: { births: 0, deaths: 0, peakPopulation: 0, peakTick: 0 },
     },
   };

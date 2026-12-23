@@ -14,11 +14,12 @@
  *  10. statistics sampling                                       → stats.updateStats
  *  11. tick++
  */
-import { Rng } from './rng';
+import { DISASTER_RNG_SALT, Rng } from './rng';
 import { SpatialHash } from './spatial';
 import { DEFAULT_CONFIG } from './config';
-import { LIMITS, SAVE_VERSION, TERRAIN_INFO } from './constants';
+import { LIMITS, MAX_ID, MAX_TICK, MAX_TRIBE_ID, SAVE_VERSION, TERRAIN_INFO } from './constants';
 import { agentName, tribeName } from './names';
+import { pickTribeHue } from './tribePalette';
 import {
   ACTIONS,
   DEATH_CAUSES,
@@ -42,14 +43,17 @@ import {
 } from './types';
 import { generateWorld } from './world';
 import { initEnvironment, updateEnvironment, updateResources } from './ecology';
-import { updateDisasters } from './disasters';
+import { noteDisasterDeath, settleClimate, updateDisasters } from './disasters';
 import { updateDisease } from './disease';
 import { think, act } from './brain';
 import { updateVitals } from './lifecycle';
-import { declareRivalry, updateSocial } from './social';
+import { keepStory, pruneStories, rememberFamilies } from './lifelog';
+import { foundersText } from './beats';
+import { declareRivalry, recountMembers, updateSocial } from './social';
 import { createStatsState, updateStats } from './stats';
 import { applyIntervention, normalizeIntervention } from './interventions';
 import { resetNavBudget } from './pathfinding';
+import { noteArrival, noteDeath, openBooks } from './tribeBooks';
 
 export interface CreateOptions {
   scenario: ScenarioDef;
@@ -67,6 +71,12 @@ const ROLE_ORDER: Role[] = ['none', 'forager', 'warrior', 'caretaker', 'explorer
 export class Simulation {
   state: SimState;
   rng: Rng;
+  /**
+   * Separate stream for scheduling random disasters (when, which kind, how big, how strong, how long),
+   * derived from the seed alone. Nothing else draws from it, so an intervention that changes how the
+   * main stream is consumed leaves the random-disaster schedule of a seed untouched.
+   */
+  disasterRng: Rng;
   spatial: SpatialHash;
   /** Indexes over state (rebuilt on load; maintained incrementally). */
   readonly agentById = new Map<AgentId, Agent>();
@@ -78,8 +88,22 @@ export class Simulation {
   private pendingBirths: Agent[] = [];
   private stepping = false;
   /** True while step() applies interventions (phase 1, before any agent is processed). */
-  private intervening = false;
+  intervening = false;
   private deadThisTick = 0;
+  /** How many dead creatures still have their story (LineageRecord.story). */
+  private stories = 0;
+  /**
+   * True while experiment setup or a scheduled scenario event runs: the events it logs as 'intervention'
+   * are filed under 'scenario', so the user's own interventions ("You") stay apart.
+   */
+  scripted = false;
+  /**
+   * The running scheduled event's note: the disaster it starts or the group that arrives uses it as its entry (then
+   * clears it). Empty while the founding groups are placed: they are told in the entry of the start.
+   */
+  scriptNote: string | null = null;
+  /** Bumped whenever an existing event's text changes (a brush stroke's running total), so views redraw it. */
+  eventEdits = 0;
 
   /** World size in world units. */
   readonly worldW: number;
@@ -88,6 +112,9 @@ export class Simulation {
   private constructor(state: SimState, rng: Rng) {
     this.state = state;
     this.rng = rng;
+    this.disasterRng = new Rng(state.config.seed, DISASTER_RNG_SALT);
+    if (Array.isArray(state.disasterRngState) && state.disasterRngState.length === 4) this.disasterRng.setState(state.disasterRngState);
+    state.disasterRngState = this.disasterRng.getState();
     this.worldW = state.world.width * state.world.tileSize;
     this.worldH = state.world.height * state.world.tileSize;
     this.spatial = new SpatialHash(this.worldW, this.worldH, 32);
@@ -120,17 +147,27 @@ export class Simulation {
       lineage: [],
       events: [],
       disasters: [],
-      // whole, non-negative ticks: processScheduled() fires an event when its tick equals the clock
+      // whole, non-negative ticks: processScheduled() fires an event when its tick equals the clock.
+      // A repeat must be a whole number of ticks too (as when loading a save), else it is dropped.
       scheduled: (scenario.scheduled ?? [])
         .filter((e) => e && Number.isFinite(e.tick))
-        .map((e) => ({ ...e, tick: Math.max(0, Math.round(e.tick)), intervention: structuredCloneSafe(e.intervention) })),
+        .map((e) => {
+          const ev = { ...e, tick: Math.max(0, Math.round(e.tick)), intervention: structuredCloneSafe(e.intervention) };
+          if (ev.repeat !== undefined && !(Number.isInteger(ev.repeat) && ev.repeat > 0)) delete ev.repeat;
+          return ev;
+        }),
       interventionLog: [],
       stats: createStatsState(),
     };
+    if (opts.config && Object.keys(opts.config).length) state.startConfig = { ...opts.config };
     const sim = new Simulation(state, rng);
+    sim.scripted = true;
+    sim.scriptNote = ''; // the founding groups get no entries of their own (interventions.ts, spawn)
     for (const pop of scenario.populations ?? []) {
       applyIntervention(sim, { kind: 'spawn', ...pop });
     }
+    sim.scriptNote = null;
+    sim.scripted = false;
     sim.flush();
     if (opts.replay) {
       // step() applies the queue head-first, so it must be in tick order (stable: same-tick entries keep
@@ -141,7 +178,7 @@ export class Simulation {
         .sort((p, q) => p.tick - q.tick);
       if (replay.length) state.pendingReplay = replay;
     }
-    sim.log('environment', 'info', `Experiment "${scenario.name}" started (seed ${config.seed}).`);
+    sim.log('scenario', 'info', `Experiment "${scenario.name}" started${foundersText(sim)}.`, state.tribes.length ? { tribes: state.tribes.slice(0, 12).map((t) => t.id) } : undefined);
     // old rivalries between founding tribes (by name): a starting attitude whose enmity cools only slowly
     for (const rv of scenario.rivalries ?? []) {
       if (!rv || typeof rv.a !== 'string' || typeof rv.b !== 'string') continue;
@@ -175,7 +212,11 @@ export class Simulation {
     this.tribeById.clear();
     for (const t of this.state.tribes) this.tribeById.set(t.id, t);
     this.lineageById.clear();
-    for (const l of this.state.lineage) this.lineageById.set(l.id, l);
+    this.stories = 0;
+    for (const l of this.state.lineage) {
+      this.lineageById.set(l.id, l);
+      if (l.story) this.stories++;
+    }
     this.spatial.rebuild(this.state.agents);
   }
 
@@ -194,29 +235,19 @@ export class Simulation {
   /** Advance one tick. */
   step(): void {
     const s = this.state;
+    if (s.tick >= MAX_TICK) return; // the end of time: later ticks could not be saved (see constants.ts)
     this.stepping = true;
     this.deadThisTick = 0;
     resetNavBudget(this); // every tick starts with the full route-search budget (also after a load)
 
     // 1. scheduled + replayed + user interventions. Nothing iterates the agent array yet, so agents they
     //    spawn join the world at once: later interventions of this tick (remove, paint, …), the agent
-    //    loop and the tribe recount all see them. Deaths are still flushed at the end of the tick.
-    this.intervening = true;
-    if (s.scheduled.length) this.processScheduled();
-    const rq = s.pendingReplay;
-    if (rq) {
-      while (rq.length && rq[0].tick <= s.tick) {
-        const r = rq.shift()!;
-        this.applyRecorded(r.intervention);
-      }
-      if (!rq.length) delete s.pendingReplay;
-    }
-    const q = s.pendingQueue;
-    if (q) {
-      delete s.pendingQueue;
-      for (const iv of q) this.applyRecorded(iv);
-    }
-    this.intervening = false;
+    //    loop and the tribe recount all see them. Agents they kill leave the world right after this phase,
+    //    as they do when the interventions were applied while paused (applyPending).
+    this.applyDue();
+    if (this.deadThisTick) this.flush();
+    // the first row of the statistics is the world before anything has happened in it
+    if (s.tick === 0) updateStats(this);
 
     // 2-4. environment
     updateEnvironment(this);
@@ -243,16 +274,65 @@ export class Simulation {
     updateDisease(this);
     updateSocial(this);
 
-    // 9. births / deaths (re-index so the next tick starts from the same index a loaded save would build)
+    // 9. births / deaths. The next tick indexes the agents anew before anyone looks (phase 5), so this
+    //    re-index waits until somebody asks in between (and then finds what a loaded save would build)
     this.flush();
-    this.spatial.rebuild(s.agents);
+    this.spatial.rebuildLater(s.agents);
 
     // 10. stats
     updateStats(this);
 
     s.tick++;
     s.rngState = this.rng.getState();
+    s.disasterRngState = this.disasterRng.getState();
     this.stepping = false;
+  }
+
+  /**
+   * Phase 1 of a tick: scheduled scenario events and replayed entries due now, then the user's queue.
+   * Safe to run more than once in a tick (applyPending, then step): what was applied is gone from the
+   * queues and fired scheduled events are not fired again.
+   */
+  private applyDue(): void {
+    const s = this.state;
+    this.intervening = true;
+    try {
+      if (s.scheduled.length) this.processScheduled();
+      const rq = s.pendingReplay;
+      if (rq) {
+        while (rq.length && rq[0].tick <= s.tick) {
+          const r = rq.shift()!;
+          this.applyRecorded(r.intervention);
+        }
+        if (!rq.length) delete s.pendingReplay;
+      }
+      const q = s.pendingQueue;
+      if (q) {
+        delete s.pendingQueue;
+        for (const iv of q) this.applyRecorded(iv);
+      }
+    } finally {
+      this.intervening = false;
+      settleClimate(this);
+    }
+  }
+
+  /**
+   * Apply queued interventions now, without advancing time: while paused, edits show at once and the
+   * tick stays put. This is exactly phase 1 of the coming step() (same order, same tick, recorded the
+   * same way, and the agents it kills leave the world at once), so a run edited while paused replays
+   * identically, and a save taken meanwhile continues identically too.
+   */
+  applyPending(): void {
+    if (this.stepping) return;
+    if (!this.state.pendingQueue?.length) return;
+    this.stepping = true;
+    try {
+      this.applyDue();
+    } finally {
+      this.stepping = false;
+    }
+    if (this.deadThisTick) this.flush();
   }
 
   /** Run n ticks (headless). */
@@ -264,12 +344,19 @@ export class Simulation {
     const s = this.state;
     for (const ev of s.scheduled) {
       if (ev.tick === s.tick) {
-        applyIntervention(this, structuredCloneSafe(ev.intervention));
-        if (ev.note) this.log('environment', 'major', ev.note);
+        this.scripted = true;
+        this.scriptNote = ev.note || null;
+        this.applyOne(structuredCloneSafe(ev.intervention));
+        this.scripted = false;
+        // a scheduled disaster takes the note as its start entry (and clears it): one entry, not three
+        if (this.scriptNote) this.log('environment', 'major', this.scriptNote);
+        this.scriptNote = null;
         if (ev.repeat && ev.repeat > 0) ev.tick += ev.repeat;
       }
     }
-    s.scheduled = s.scheduled.filter((e) => e.tick >= s.tick);
+    // every event due now has fired (a repeating one moved on), so keep only later ones: a second
+    // pass in the same tick (applyPending, then step) must not fire them again
+    s.scheduled = s.scheduled.filter((e) => e.tick > s.tick);
   }
 
   /**
@@ -287,10 +374,18 @@ export class Simulation {
       s.interventionLog.shift();
       s.interventionLogDropped = (s.interventionLogDropped ?? 0) + 1;
       if (s.interventionLogDropped === 1) {
-        this.log('intervention', 'bad', `The intervention log is full (${LIMITS.interventionLog} entries): the oldest are being dropped, so a replay can no longer reproduce this run exactly.`);
+        this.log('intervention', 'bad', `You have changed this world more than ${LIMITS.interventionLog} times. The oldest of these changes are no longer kept, so a replay of this world is no longer exact.`);
       }
     }
-    applyIntervention(this, n);
+    this.applyOne(n);
+  }
+
+  /** Apply one intervention. When it adds or removes creatures, the member counts of the tribes follow at once. */
+  private applyOne(iv: Intervention): void {
+    const n = this.state.agents.length;
+    const dead = this.deadThisTick;
+    applyIntervention(this, iv);
+    if (this.state.agents.length !== n || this.deadThisTick !== dead) recountMembers(this);
   }
 
   /** Remove dead agents and append newborns. Safe to call outside step(). */
@@ -309,9 +404,8 @@ export class Simulation {
     this.deadThisTick = 0;
     if (this.pendingBirths.length) {
       for (const b of this.pendingBirths) {
-        if (!b.alive) continue;
-        agents.push(b);
-        this.agentById.set(b.id, b);
+        if (b.alive) agents.push(b);
+        else this.agentById.delete(b.id); // died in the tick it was born
       }
       this.pendingBirths.length = 0;
     }
@@ -336,7 +430,7 @@ export class Simulation {
 
   /** True if another agent may be added without exceeding config.maxAgents. */
   canSpawn(): boolean {
-    return this.population < this.config.maxAgents;
+    return this.population < this.config.maxAgents && this.state.nextAgentId <= MAX_ID;
   }
 
   /**
@@ -357,9 +451,11 @@ export class Simulation {
       hue: agent.traits.hue,
       tribeId: agent.tribeId,
       offspring: 0,
+      story: undefined, // declared so every record keeps one shape
     };
     this.state.lineage.push(rec);
     this.lineageById.set(rec.id, rec);
+    noteArrival(this, agent);
     if (agent.parents[0] !== NONE) {
       this.state.stats.counters.births++;
       this.state.stats.totals.births++;
@@ -367,12 +463,16 @@ export class Simulation {
         const pr = this.lineageById.get(pid);
         if (pr) pr.offspring++;
       }
+    } else if (this.state.stats.samples.length > 0) {
+      // not born here: added by the user or by the experiment's script (the founders come before the first sample)
+      const c = this.state.stats.counters;
+      c.added = (c.added ?? 0) + 1;
     }
+    // known by id at once, also before it joins the array: its parents bond with it in this same tick, and a
+    // child that getAgent() could not find looked dead, so its link was the first to go from a full list
+    this.agentById.set(agent.id, agent);
     if (this.stepping && !this.intervening) this.pendingBirths.push(agent);
-    else {
-      this.state.agents.push(agent);
-      this.agentById.set(agent.id, agent);
-    }
+    else this.state.agents.push(agent);
   }
 
   /** Kill an agent (idempotent). It is removed from the world at the end of the tick. */
@@ -387,11 +487,15 @@ export class Simulation {
     c.deaths++;
     c.deathsByCause[cause] = (c.deathsByCause[cause] ?? 0) + 1;
     this.state.stats.totals.deaths++;
+    noteDisasterDeath(this, agent, cause);
+    noteDeath(this, agent, cause);
     const rec = this.lineageById.get(agent.id);
     if (rec) {
       rec.deathTick = this.state.tick;
       rec.deathCause = cause;
       rec.tribeId = agent.tribeId;
+      rec.story = keepStory(agent);
+      if (++this.stories > LIMITS.stories * 1.1) this.stories = pruneStories(this.state);
     }
     if (!this.stepping) this.flush();
   }
@@ -406,14 +510,15 @@ export class Simulation {
   private pruneLineage(): void {
     const s = this.state;
     const excess = s.lineage.length - Math.floor(LIMITS.lineage * 0.9);
-    let removed = 0;
+    const gone: LineageRecord[] = [];
     const keep: LineageRecord[] = [];
     for (const rec of s.lineage) {
-      if (removed < excess && rec.deathTick !== -1) {
+      if (gone.length < excess && rec.deathTick !== -1) {
         this.lineageById.delete(rec.id);
-        removed++;
+        gone.push(rec);
       } else keep.push(rec);
     }
+    rememberFamilies(s, gone);
     s.lineage = keep;
   }
 
@@ -422,10 +527,15 @@ export class Simulation {
   /** Create & register a tribe. */
   createTribe(founder: Agent | null, x: number, y: number, name?: string, hue?: number, parentTribeId: TribeId = NONE): Tribe {
     const s = this.state;
+    const tribeLabel = name ?? tribeName(this.rng);
+    // the RNG roll stays (same stream as before); the colour slot is then chosen apart from the living
+    // tribes (a split-off tribe always gets the most distinct one, never its parent's), or shared with a small
+    // tribe far away when all are taken
+    const wanted = hue ?? Math.floor(this.rng.next() * 360);
     const t: Tribe = {
       id: s.nextTribeId++,
-      name: name ?? tribeName(this.rng),
-      hue: hue ?? Math.floor(this.rng.next() * 360),
+      name: tribeLabel,
+      hue: pickTribeHue(s.tribes, wanted, parentTribeId !== NONE, x, y),
       foundedTick: s.tick,
       founderId: founder ? founder.id : NONE,
       homeX: x,
@@ -443,15 +553,31 @@ export class Simulation {
     };
     s.tribes.push(t);
     this.tribeById.set(t.id, t);
-    // cap stored tribes: drop oldest extinct ones
+    openBooks(this, t, founder);
+    // cap stored tribes: drop the one that has been gone longest
     if (s.tribes.length > LIMITS.tribesKept) {
-      const idx = s.tribes.findIndex((tr) => tr.extinctTick !== -1);
+      let idx = -1;
+      for (let i = 0; i < s.tribes.length; i++) {
+        const end = s.tribes[i].extinctTick;
+        if (end !== -1 && (idx < 0 || end < s.tribes[idx].extinctTick)) idx = i;
+      }
       if (idx >= 0) {
         this.tribeById.delete(s.tribes[idx].id);
         s.tribes.splice(idx, 1);
       }
     }
     return t;
+  }
+
+  /**
+   * Whether a new tribe may be founded: at most LIMITS.tribesKept living tribes, so the stored list
+   * (living plus recent extinct, trimmed in createTribe) never grows past that cap.
+   */
+  canFoundTribe(): boolean {
+    if (this.state.nextTribeId > MAX_TRIBE_ID) return false;
+    let living = 0;
+    for (const t of this.state.tribes) if (t.extinctTick === -1) living++;
+    return living < LIMITS.tribesKept;
   }
 
   getTribe(id: TribeId): Tribe | undefined {
@@ -465,9 +591,10 @@ export class Simulation {
     category: EventCategory,
     severity: SimEvent['severity'],
     message: string,
-    extra?: { x?: number; y?: number; agentId?: AgentId; tribeId?: TribeId },
+    extra?: Pick<SimEvent, 'x' | 'y' | 'agentId' | 'tribeId' | 'agents' | 'tribes'>,
   ): void {
     const s = this.state;
+    if (category === 'intervention' && this.scripted) category = 'scenario';
     s.events.push({ id: s.nextEventId++, tick: s.tick, category, severity, message, ...(extra ?? {}) });
     if (s.events.length > LIMITS.events) s.events.splice(0, s.events.length - LIMITS.events);
   }
@@ -538,6 +665,7 @@ export class Simulation {
     mix(s.tick);
     // the live generator: state.rngState is only a snapshot refreshed by step() (and saved by serializeSim)
     for (const v of this.rng.getState()) mix(v);
+    for (const v of this.disasterRng.getState()) mix(v);
     mix(s.nextAgentId);
     mix(s.nextTribeId);
     if (withEvents) mix(s.nextEventId);

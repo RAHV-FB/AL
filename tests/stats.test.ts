@@ -3,6 +3,7 @@ import { Simulation } from '../src/sim/simulation';
 import { SCENARIOS } from '../src/sim/presets';
 import { LIMITS } from '../src/sim/constants';
 import { GENE_COUNT, HIST_BINS, type StatsSample } from '../src/sim/types';
+import type { Intervention } from '../src/sim/types';
 import { compactSamples, createStatsState, currentSummary, mergeSamples, updateStats } from '../src/sim/stats';
 
 function fakeSample(tick: number, pop: number, births = 1, deaths = 0): StatsSample {
@@ -13,7 +14,7 @@ function fakeSample(tick: number, pop: number, births = 1, deaths = 0): StatsSam
     population: pop,
     births,
     deaths,
-    deathsByCause: { starvation: deaths, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0 },
+    deathsByCause: { starvation: deaths, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0, smitten: 0 },
     avgHealth: 0.5,
     avgEnergy: 0.5,
     avgHunger: 0.5,
@@ -43,6 +44,33 @@ describe('stats', () => {
     expect(st.sampleInterval).toBe(30);
     expect(st.samples).toEqual([]);
     expect(JSON.parse(JSON.stringify(st))).toEqual(st);
+  });
+
+  it('the first row is the world before its first step: the founders, and nobody born yet', () => {
+    const make = (replay?: ReturnType<typeof newSim>['state']['interventionLog']) => Simulation.create({ scenario: SCENARIOS.find((s) => s.id === 'two-civs')!, seed: 7, replay });
+    const sim = make();
+    const founders = sim.state.agents.length;
+    sim.step();
+    expect(sim.state.stats.totals.births).toBeGreaterThan(0); // somebody is born in the first step here
+    expect(sim.state.stats.samples).toHaveLength(1);
+    expect(sim.state.stats.samples[0]).toMatchObject({ tick: 0, population: founders, births: 0, deaths: 0, maxGeneration: 0 });
+    // nothing is lost: what the first step did counts in the next row
+    sim.run(30);
+    const st = sim.state.stats;
+    expect(st.samples.map((s) => s.tick)).toEqual([0, 30]);
+    expect(st.samples[1].births).toBe(st.totals.births);
+    expect(st.samples[1].population).toBe(founders + st.totals.births - st.totals.deaths);
+    // what was done before the clock started is in it, and a replay of it has the same first row
+    const mine = make();
+    const t = mine.state.tribes[0];
+    mine.enqueue({ kind: 'spawn', x: t.homeX, y: t.homeY, count: 12, radius: 30 } satisfies Intervention);
+    mine.applyPending();
+    mine.run(31);
+    expect(mine.state.stats.samples[0].population).toBe(founders + 12);
+    const again = make(structuredClone(mine.state.interventionLog));
+    again.run(31);
+    expect(again.state.stats.samples).toEqual(mine.state.stats.samples);
+    expect(again.hash()).toBe(mine.hash());
   });
 
   it('samples every sampleInterval ticks with consistent aggregates', () => {
@@ -97,12 +125,14 @@ describe('stats', () => {
     expect(JSON.stringify(a.state.stats)).toBe(JSON.stringify(b.state.stats));
   });
 
-  it('merges oldest samples to stay within the cap, conserving flows', () => {
+  it('merges neighboring samples to stay within the cap, conserving flows, but never the first or the newest', () => {
     const samples: StatsSample[] = [];
     for (let i = 0; i < 2501; i++) samples.push(fakeSample(i * 30, 100 + (i % 7), 2, 1));
     const birthsBefore = samples.reduce((a, s) => a + s.births, 0);
     const lastBefore = samples[samples.length - 1];
+    const firstBefore = samples[0];
     compactSamples(samples, 1200);
+    expect(samples[0]).toBe(firstBefore); // every "since the start" compares with it
     expect(samples.length).toBeLessThanOrEqual(1200);
     expect(samples.reduce((a, s) => a + s.births, 0)).toBe(birthsBefore);
     expect(samples[samples.length - 1]).toBe(lastBefore); // recent history untouched
@@ -133,14 +163,15 @@ describe('stats', () => {
     expect(crashes).toBe(1); // debounced
   });
 
-  it('logs an evolution event when a gene mean drifts', () => {
+  it('logs an evolution event when a gene mean has moved further than chance', () => {
     const sim = newSim();
-    sim.run(20 * 30 + 1);
+    const dl = sim.config.dayLength;
+    sim.run(dl + 1);
     for (const a of sim.state.agents) a.genes[0] = Math.min(1, a.genes[0] + 0.35);
-    sim.run(31);
-    const evo = sim.state.events.filter((e) => e.category === 'evolution' && /speed/.test(e.message));
+    sim.run(dl); // told at the next daily look, in the words of the Overview's headline
+    const evo = sim.state.events.filter((e) => e.category === 'evolution' && /faster/.test(e.message));
     expect(evo.length).toBe(1);
-    expect(evo[0].message).toMatch(/is up/);
+    expect(evo[0].message).toMatch(/^Evolution since day 1(, mostly inside the tribes)?: creatures .*\d+% faster/);
   });
 
   it('summarises live numbers', () => {

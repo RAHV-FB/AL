@@ -22,7 +22,7 @@ const DAYS = envInt('AL_BALANCE_DAYS', 12);
 const SEED = envInt('AL_SEED', 42);
 const ONLY = envStr('AL_BALANCE_SCENARIO');
 
-const CAUSE_LABEL: Record<DeathCause, string> = { starvation: 'starv', old_age: 'old', combat: 'fight', disease: 'sick', disaster: 'disas', removed: 'remov' };
+const CAUSE_LABEL: Record<DeathCause, string> = { starvation: 'starv', old_age: 'old', combat: 'fight', disease: 'sick', disaster: 'disas', removed: 'remov', smitten: 'smite' };
 
 const pad = (v: string | number, n: number) => String(v).padStart(n);
 const fmtFood = (v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : v.toFixed(0));

@@ -10,59 +10,78 @@
  * zoom. Rebuilt at a low cadence (and only when the sim tick advanced); drawing is a single blit.
  */
 import type { Simulation } from '../sim/simulation';
-import { TERRAIN, type Tribe } from '../sim/types';
-import { hslToRgb, hueColor, makeRamp, type Ramp, earthyHue } from './colors';
+import { GENES, TERRAIN, type Tribe } from '../sim/types';
+import { GENE_WORDS } from '../sim/words';
+import type { TribeSpot } from './campLabels';
+import { MARKER_FILL, makeRamp, type Ramp, drawTribeMark, tribeColor, tribeRgb } from './colors';
+import { GENE_RAMP, MARKER_NAME, clip, isColorMarker } from './geneLayer';
 import type { OverlayKind } from './renderer';
 
 /** Width of the overlay legend panel (CSS px). */
 export const LEGEND_WIDTH = 184;
+/** Height of a legend of one line, for a small map (see OverlayLayer.line). */
+export const LEGEND_LINE = 26;
+/** Inner margin of the panel, height of a row of the territory legend, and the most rows it shows. */
+const LEGEND_PAD = 10;
+const ROW_H = 18;
+const MAX_ROWS = 6;
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const LINE_STRONG = `600 12px ${FONT}`;
+const LINE_PLAIN = `12px ${FONT}`;
 const C_PANEL = '#1c1b18';
 const C_BORDER = '#3e3b34';
 const C_TEXT = '#e8e3d8';
 const C_MUTED = '#aba596';
 
-// Flat ramps (no neon). stops: [t, r, g, b, a]
+// Flat ramps (no neon). stops: [t, r, g, b, a]. In every one of them brighter means more, and the five steps
+// of the legend differ clearly in lightness, so they can be told apart without colour.
 const RAMP = {
-  // bare earth to deep green
+  // bare dark earth to bright green
   food: makeRamp([
-    [0, 222, 208, 168, 220],
-    [0.3, 200, 184, 120, 215],
-    [0.55, 150, 166, 92, 215],
-    [0.8, 86, 130, 70, 222],
-    [1, 38, 90, 50, 232],
+    [0.1, 62, 46, 36, 232],
+    [0.3, 100, 82, 46, 232],
+    [0.5, 122, 124, 58, 232],
+    [0.7, 146, 168, 82, 232],
+    [0.9, 198, 218, 136, 236],
   ]),
-  // sand to moss
+  // worn-out dark soil to fresh cool green
   fertility: makeRamp([
-    [0, 222, 196, 140, 215],
-    [0.5, 180, 172, 106, 210],
-    [1, 92, 124, 70, 215],
+    [0.1, 56, 44, 40, 232],
+    [0.3, 94, 76, 58, 232],
+    [0.5, 116, 114, 78, 232],
+    [0.7, 122, 154, 106, 232],
+    [0.9, 154, 199, 132, 236],
   ]),
-  // transparent to ochre to rust
+  // on the dimmed map: rust to pale yellow
   density: makeRamp([
-    [0, 214, 166, 72, 0],
-    [0.12, 214, 166, 72, 90],
-    [0.5, 212, 140, 64, 160],
-    [1, 207, 91, 69, 210],
+    [0.1, 104, 50, 38, 225],
+    [0.3, 156, 74, 42, 232],
+    [0.5, 206, 112, 48, 236],
+    [0.7, 236, 166, 70, 240],
+    [0.9, 252, 226, 140, 245],
   ]),
-  // muted yellow-green
+  // on the dimmed map: dark olive to pale yellow-green
   disease: makeRamp([
-    [0, 178, 182, 102, 0],
-    [0.15, 178, 182, 102, 95],
-    [0.6, 160, 170, 76, 165],
-    [1, 138, 154, 58, 215],
+    [0.1, 62, 70, 34, 225],
+    [0.3, 98, 114, 42, 232],
+    [0.5, 142, 160, 54, 236],
+    [0.7, 194, 206, 88, 240],
+    [0.9, 240, 246, 174, 245],
   ]),
-  // rust where growth is suppressed, green where it is boosted
+  // dark orange where growth is held back, light blue where it is boosted: apart for every kind of colour
+  // vision, and in lightness too (darker is slower, lighter is faster)
   climateDown: makeRamp([
-    [0, 207, 91, 69, 0],
-    [0.1, 207, 91, 69, 70],
-    [1, 190, 70, 52, 190],
+    [0, 214, 128, 52, 0],
+    [0.4, 214, 128, 52, 225],
+    [0.8, 150, 60, 14, 235],
+    [1, 134, 50, 10, 238],
   ]),
   climateUp: makeRamp([
-    [0, 120, 168, 96, 0],
-    [0.1, 120, 168, 96, 70],
-    [1, 84, 150, 78, 190],
+    [0, 126, 178, 214, 0],
+    [0.4, 126, 178, 214, 225],
+    [0.8, 196, 230, 250, 235],
+    [1, 210, 238, 252, 238],
   ]),
 };
 
@@ -87,19 +106,49 @@ function canvas(w: number, h: number): HTMLCanvasElement {
 
 interface LegendSpec {
   title: string;
+  /** The title in a legend of one line, before the two ends of the scale. */
+  short?: string;
   ramp: Ramp | null;
   lo: string;
   hi: string;
   note?: string;
 }
 
-const LEGENDS: Record<Exclude<OverlayKind, 'none' | 'territory'>, LegendSpec> = {
-  food: { title: 'Food', ramp: RAMP.food, lo: 'bare', hi: 'abundant' },
-  fertility: { title: 'Soil fertility', ramp: RAMP.fertility, lo: 'degraded', hi: 'fertile' },
-  density: { title: 'Population density', ramp: RAMP.density, lo: 'empty', hi: 'crowded' },
-  disease: { title: 'Disease', ramp: RAMP.disease, lo: 'healthy', hi: 'outbreak', note: 'Ringed agents are infected' },
-  climate: { title: 'Climate effect on regrowth', ramp: null, lo: 'slower', hi: 'faster' },
+const LEGENDS: Record<Exclude<OverlayKind, 'none' | 'territory' | 'gene'>, LegendSpec> = {
+  food: { title: 'Food', ramp: RAMP.food, lo: 'bare', hi: 'plenty' },
+  fertility: { title: 'Soil fertility', short: 'Soil', ramp: RAMP.fertility, lo: 'degraded', hi: 'fertile' },
+  density: { title: 'Population density', short: 'Density', ramp: RAMP.density, lo: 'empty', hi: 'crowded' },
+  disease: { title: 'Disease', ramp: RAMP.disease, lo: 'healthy', hi: 'many sick', note: 'A cross marks the sick' },
+  climate: { title: 'Climate effect on regrowth', short: 'Plants grow', ramp: null, lo: 'slower', hi: 'faster' },
 };
+
+/** The scale of a layer: its title (and a short one), the words at both ends, and its colors from low to high. */
+export interface LayerScale {
+  title: string;
+  short: string;
+  lo: string;
+  hi: string;
+  colors: readonly string[];
+}
+
+/** The scale of the layer that is on, in the words and colors of its legend: for the map key, a small map and a picture (null: it has none). */
+export function layerScale(kind: OverlayKind, gene: number): LayerScale | null {
+  if (kind === 'none' || kind === 'territory' || (kind === 'gene' && isColorMarker(gene))) return null;
+  if (kind === 'gene') {
+    const { name, lo, hi } = GENE_WORDS[GENES[gene]];
+    return { title: name, short: name, lo, hi, colors: GENE_RAMP };
+  }
+  const { title, short, lo, hi } = LEGENDS[kind];
+  return { title, short: short ?? title, lo, hi, colors: legendSteps(kind).filter((c) => c !== null) };
+}
+
+/** A legend of one line, and where on it (px from its left end) each part begins. */
+export interface LegendLine {
+  w: number;
+  words: { at: number; text: string; strong: boolean }[];
+  scale: { at: number; w: number; colors: readonly string[] } | null;
+  tribe: { at: number; who: Tribe } | null;
+}
 
 export class OverlayLayer {
   private tileC = canvas(1, 1);
@@ -116,6 +165,15 @@ export class OverlayLayer {
   private territorySig = -1;
   private tribeTiles = new Map<number, number>();
   private rgb = [0, 0, 0];
+  /** Rows of the territory legend drawn last (screen area of each tribe), for clicks on them. */
+  readonly rows: TribeSpot[] = [];
+  private listed: Tribe[] = [];
+
+  /** The world changed although no tick passed (an edit while paused): rebuild at the next update. */
+  invalidate(): void {
+    this.lastTick = -1;
+    this.lastFrame = -1e9;
+  }
 
   /** Rebuild overlay pixels if due. `frame` is the renderer's frame counter. */
   update(sim: Simulation, kind: OverlayKind, frame: number): void {
@@ -254,12 +312,12 @@ export class OverlayLayer {
     const norm = 1 / Math.max(disease ? 0.08 : 0.25, max);
     const lut = disease ? RAMP.disease : RAMP.density;
     // below this a tile stays clear (a lone agent spread over its neighbours does not tint the land)
-    const floor = disease ? 0.1 : 0.04;
+    const floor = disease ? 0.1 : 0.15;
     const d = this.tileImg!.data;
     for (let i = 0; i < N; i++) {
       let v = g[i] * norm;
       v = v > 1 ? 1 : v;
-      if (disease) v = Math.sqrt(v);
+      v = Math.sqrt(v); // so that one big crowd does not leave every other place in the lowest step
       const o = i * 4;
       if (v < floor) {
         d[o + 3] = 0;
@@ -304,8 +362,8 @@ export class OverlayLayer {
       if (id !== lastId) {
         lastId = id;
         const tr = sim.getTribe(id);
-        // the tribe colour used everywhere: hsl(hue, 45%, 58%)
-        hslToRgb(earthyHue(tr ? tr.hue : (id * 137.5) % 360), 0.45, 0.58, this.rgb);
+        // the tribe colour used everywhere (colors.ts tribeColor)
+        tribeRgb(tr ? tr.hue : (id * 137.5) % 360, this.rgb);
         lr = this.rgb[0];
         lg = this.rgb[1];
         lb = this.rgb[2];
@@ -389,6 +447,11 @@ export class OverlayLayer {
     const smooth = ctx.imageSmoothingEnabled;
     ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = kind === 'territory' ? 1 : 0.9;
+    if (kind === 'density' || kind === 'disease') {
+      // these cover only the land where creatures are: the rest of the map steps back
+      ctx.fillStyle = 'rgba(19,18,16,0.55)';
+      ctx.fillRect(0, 0, sim.worldW, sim.worldH);
+    }
     ctx.drawImage(this.tileC, 0, 0, sim.worldW, sim.worldH);
     ctx.globalAlpha = 1;
     ctx.imageSmoothingEnabled = smooth;
@@ -403,61 +466,142 @@ export class OverlayLayer {
       for (const [id, path] of this.borders) {
         const tr = sim.getTribe(id);
         const hue = tr ? tr.hue : (id * 137.5) % 360;
-        ctx.strokeStyle = hueColor(hue, 0.45, 0.58, 0.95);
+        ctx.strokeStyle = tribeColor(hue, 0.95);
         ctx.stroke(path);
       }
       ctx.lineCap = 'butt';
     }
   }
 
+  /** Tiles a tribe holds, as last counted for the map. */
+  private tilesOf(t: Tribe): number {
+    return this.tribeTiles.get(t.id) ?? t.territory ?? 0;
+  }
+
+  /** Height of a layer's legend (CSS px), known before it is drawn so that names on the map keep clear of it. */
+  legendHeight(sim: Simulation, kind: OverlayKind): number {
+    if (kind === 'none' || kind === 'gene') return 0; // the gene layer draws its own legend (geneLayer.ts)
+    if (kind !== 'territory') return LEGENDS[kind].note ? 74 : 58;
+    this.list(sim);
+    const n = this.listed.length;
+    return LEGEND_PAD * 2 + 16 + Math.max(1, Math.min(MAX_ROWS, n)) * ROW_H + (n > MAX_ROWS ? 16 : 0);
+  }
+
+  /** The tribes that live or still hold land, the one with the most land first. */
+  private list(sim: Simulation): void {
+    this.listed = sim.state.tribes.filter((t) => t.extinctTick === -1 || (this.tribeTiles.get(t.id) ?? 0) > 0).sort((a, b) => this.tilesOf(b) - this.tilesOf(a));
+  }
+
+  /**
+   * The legend as one line, at most `room` px wide, for a map so small that a list would hide what it explains:
+   * the ends of the scale with its colors between them, or the tribe with the most land.
+   */
+  line(ctx: CanvasRenderingContext2D, sim: Simulation, kind: OverlayKind, gene: number, room: number): LegendLine {
+    const out: LegendLine = { w: 0, words: [], scale: null, tribe: null };
+    let x = LEGEND_PAD;
+    const wide = (text: string, strong: boolean): number => ((ctx.font = strong ? LINE_STRONG : LINE_PLAIN), ctx.measureText(text).width);
+    const say = (text: string, strong = false, gap = 7): void => {
+      out.words.push({ at: x, text, strong });
+      x += wide(text, strong) + gap;
+    };
+    if (kind === 'territory') {
+      this.list(sim);
+      const who = this.listed[0];
+      if (!who) say('No tribes yet', false, 0);
+      else {
+        const tiles = `${this.tilesOf(who).toLocaleString('en-US')} tiles`;
+        say('Most land', false, 9);
+        out.tribe = { at: x + 5, who };
+        x += 15;
+        const left = room - x - 7 - wide(tiles, false) - LEGEND_PAD;
+        ctx.font = LINE_STRONG;
+        say(clip(ctx, who.name, left), true);
+        say(tiles, false, 0);
+      }
+    } else {
+      const s = layerScale(kind, gene);
+      const [title, lo, hi, colors] = s ? [s.short, s.lo, s.hi, s.colors] : [MARKER_NAME, '', 'inherited', MARKER_FILL];
+      const text = wide(title, true) + wide(lo, false) + wide(hi, false) + 2 * LEGEND_PAD + (lo ? 21 : 14);
+      say(title, true);
+      if (lo) say(lo);
+      out.scale = { at: x, w: Math.max(24, Math.min(56, Math.floor(room - text))), colors };
+      x += out.scale.w + 7;
+      say(hi, false, 0);
+    }
+    out.w = Math.ceil(x + LEGEND_PAD);
+    return out;
+  }
+
+  /** Draw a legend of one line with its top left corner at (x, y) in CSS px. */
+  drawLine(ctx: CanvasRenderingContext2D, line: LegendLine, x: number, y: number): void {
+    legendPanel(ctx, x, y, line.w, LEGEND_LINE);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    for (const p of line.words) {
+      ctx.font = p.strong ? LINE_STRONG : LINE_PLAIN;
+      ctx.fillStyle = p.strong ? C_TEXT : C_MUTED;
+      ctx.fillText(p.text, x + p.at, y + 17);
+    }
+    const s = line.scale;
+    if (s) {
+      const n = s.colors.length;
+      const at = (i: number): number => Math.round(x + s.at + (i * s.w) / n);
+      s.colors.forEach((c, i) => {
+        ctx.fillStyle = c;
+        ctx.fillRect(at(i), y + 8, at(i + 1) - at(i), 10);
+      });
+    }
+    const t = line.tribe;
+    if (!t) return;
+    drawTribeMark(ctx, t.who.hue, x + t.at, y + 13, 5.5);
+    this.rows.push({ id: t.who.id, x0: x, y0: y, x1: x + line.w, y1: y + LEGEND_LINE });
+  }
+
   /**
    * Draw a compact legend with its bottom-right corner at (right, bottom) in CSS px
-   * (ctx in CSS-pixel screen space). Returns the legend height.
+   * (ctx in CSS-pixel screen space).
    */
-  drawLegend(ctx: CanvasRenderingContext2D, sim: Simulation, kind: OverlayKind, right: number, bottom: number): number {
-    if (kind === 'none') return 0;
-    const pad = 10;
+  drawLegend(ctx: CanvasRenderingContext2D, sim: Simulation, kind: OverlayKind, right: number, bottom: number): void {
+    this.rows.length = 0;
+    if (kind === 'none' || kind === 'gene') return;
+    const pad = LEGEND_PAD;
     const w = LEGEND_WIDTH;
+    const h = this.legendHeight(sim, kind);
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
     if (kind === 'territory') {
-      const tribes: Tribe[] = [];
-      for (const t of sim.state.tribes) if (t.extinctTick === -1 || (this.tribeTiles.get(t.id) ?? 0) > 0) tribes.push(t);
-      tribes.sort((a, b) => (this.tribeTiles.get(b.id) ?? b.territory ?? 0) - (this.tribeTiles.get(a.id) ?? a.territory ?? 0));
-      const shown = Math.min(6, tribes.length);
-      const rowH = 18;
-      const h = pad * 2 + 16 + Math.max(1, shown) * rowH + (tribes.length > shown ? 16 : 0);
+      const tribes = this.listed;
+      const shown = Math.min(MAX_ROWS, tribes.length);
       const x = right - w;
       const y = bottom - h;
+      const end = x + w - pad;
       legendPanel(ctx, x, y, w, h);
       ctx.font = `600 12px ${FONT}`;
       ctx.fillStyle = C_TEXT;
       ctx.fillText('Tribal territory', x + pad, y + pad + 11);
       ctx.font = `12px ${FONT}`;
-      if (!shown) {
-        ctx.fillStyle = C_MUTED;
-        ctx.fillText('No tribes yet', x + pad, y + pad + 32);
-      }
+      ctx.fillStyle = C_MUTED;
+      if (shown) ctx.fillText('tiles', end - ctx.measureText('tiles').width, y + pad + 11);
+      else ctx.fillText('No tribes yet', x + pad, y + pad + 32);
       for (let i = 0; i < shown; i++) {
         const t = tribes[i];
-        const yy = y + pad + 32 + i * rowH;
-        ctx.fillStyle = hueColor(t.hue, 0.45, 0.58);
-        ctx.fillRect(x + pad, yy - 9, 10, 10);
+        const yy = y + pad + 32 + i * ROW_H;
+        const tiles = this.tilesOf(t).toLocaleString('en-US');
+        const tx = end - ctx.measureText(tiles).width;
+        drawTribeMark(ctx, t.hue, x + pad + 5, yy - 4, 5.5);
         ctx.fillStyle = C_TEXT;
-        ctx.fillText(clip(t.name, 16), x + pad + 18, yy);
+        ctx.fillText(clip(ctx, t.name, tx - 8 - (x + pad + 18)), x + pad + 18, yy);
         ctx.fillStyle = C_MUTED;
-        const tiles = this.tribeTiles.get(t.id) ?? t.territory ?? 0;
-        const s = `${tiles} tiles`;
-        ctx.fillText(s, x + w - pad - ctx.measureText(s).width, yy);
+        ctx.fillText(tiles, tx, yy);
+        this.rows.push({ id: t.id, x0: x, y0: yy - 13, x1: x + w, y1: yy + 5 });
       }
       if (tribes.length > shown) {
         ctx.fillStyle = C_MUTED;
         ctx.fillText(`${tribes.length - shown} more`, x + pad, y + h - pad);
       }
-      return h;
+      return;
     }
     const spec = LEGENDS[kind];
-    const h = spec.note ? 74 : 58;
     const x = right - w;
     const y = bottom - h;
     legendPanel(ctx, x, y, w, h);
@@ -467,19 +611,20 @@ export class OverlayLayer {
     // the scale as five flat steps
     const bw = w - pad * 2;
     const by = y + 28;
-    const steps = 5;
+    const colors = legendSteps(kind);
+    const steps = colors.length;
     for (let s = 0; s < steps; s++) {
-      const t = (s + 0.5) / steps;
       const sx = x + pad + Math.round((s * bw) / steps);
       const ex = x + pad + Math.round(((s + 1) * bw) / steps);
-      if (kind === 'climate' && s === 2) {
+      const color = colors[s];
+      if (!color) {
         // normal regrowth has no colour on the map: an empty box
         ctx.strokeStyle = C_BORDER;
         ctx.lineWidth = 1;
         ctx.strokeRect(sx + 0.5, by + 0.5, ex - sx - 1, 7);
         continue;
       }
-      ctx.fillStyle = stepColor(spec.ramp, t);
+      ctx.fillStyle = color;
       ctx.fillRect(sx, by, ex - sx, 8);
     }
     ctx.font = `11px ${FONT}`;
@@ -494,29 +639,15 @@ export class OverlayLayer {
       ctx.fillStyle = C_MUTED;
       ctx.fillText(spec.note, x + pad, y + 66);
     }
-    return h;
   }
 }
 
-/** Opaque colour of a ramp at t (climate: rust below the middle, green above). */
-function stepColor(ramp: Ramp | null, t: number): string {
-  let lut: Ramp;
-  let v: number;
-  if (ramp) {
-    lut = ramp;
-    v = t;
-  } else {
-    const u = t * 2 - 1;
-    if (Math.abs(u) < 0.25) return '#6e6a5e';
-    lut = u < 0 ? RAMP.climateDown : RAMP.climateUp;
-    v = Math.abs(u);
-  }
-  const li = Math.max(0, Math.min(255, Math.round(v * 255))) * 4;
-  return `rgb(${lut[li]},${lut[li + 1]},${lut[li + 2]})`;
-}
-
-function clip(s: string, n: number): string {
-  return s.length > n ? s.slice(0, n - 1) + '…' : s;
+/** The five colours of a layer's scale from low to high, as its legend shows them (null: no colour on the map). */
+export function legendSteps(kind: keyof typeof LEGENDS): (string | null)[] {
+  const css = (lut: Ramp, o: number): string => `rgb(${lut[o]},${lut[o + 1]},${lut[o + 2]})`;
+  const { ramp } = LEGENDS[kind];
+  if (ramp) return CLASS_OFS.map((o) => css(ramp, o));
+  return [css(RAMP.climateDown, CLIMATE_STRONG), css(RAMP.climateDown, CLIMATE_MILD), null, css(RAMP.climateUp, CLIMATE_MILD), css(RAMP.climateUp, CLIMATE_STRONG)];
 }
 
 /** Plain panel: flat fill, 1 px border, 2 px radius, no shadow (screen space). */

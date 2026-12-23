@@ -9,8 +9,10 @@ import { Simulation } from '../src/sim/simulation';
 import { getScenario } from '../src/sim/presets';
 import { deserializeState, serializeSim } from '../src/sim/persistence';
 import { SOCIAL_TUNING, areRivals } from '../src/sim/social';
-import { raidLeg } from '../src/sim/brain';
 import type { Agent, Tribe } from '../src/sim/types';
+
+/** Which leg of a raid a creature is on: out to an enemy camp, or home to its own; null when it is on no raid. */
+const raidLeg = (a: Agent): 'out' | 'home' | null => (a.trek?.kind !== 'raid' ? null : a.trek.tribe === a.tribeId ? 'home' : 'out');
 
 /** The founding tribe a tribe descends from (daughter tribes keep their parent's people). */
 function founding(sim: Simulation, t: Tribe | undefined): string {
@@ -29,7 +31,7 @@ const foragerSide = (sim: Simulation, a: Agent) => a.tribeId !== -1 && founding(
 /** Raid events in which a raider tribe plundered a forager tribe. */
 function raidsOnForagers(sim: Simulation): { tick: number; message: string }[] {
   return sim.state.events.filter((e) => {
-    const m = /^(.+) plundered the stockpile of (.+)\.$/.exec(e.message);
+    const m = /^(.+) plundered the store of (.+)\.$/.exec(e.message);
     if (!m || e.tribeId === undefined) return false;
     const target = sim.state.tribes.find((t) => m[2] === t.name || m[2] === `the ${t.name}`);
     return founding(sim, sim.getTribe(e.tribeId)) === 'Crimson Raiders' && founding(sim, target) === 'Verdant Foragers';
@@ -116,8 +118,10 @@ describe('Two Civilizations: the raiders cross the fords and raid by default', (
       for (const x of a.state.agents) if (x.trek) expect(sameMap(x.trek, ref), 'every trek object has one shape').toBe(true);
     }
 
-    a.run(900);
-    b.run(900);
+    // 1200 ticks: with seed 42 the next plunder comes about 900 ticks after the save (random disasters have
+    // their own random stream since the experiment-control fix, which moved this run's raids by a few ticks)
+    a.run(1200);
+    b.run(1200);
     expect(b.hash()).toBe(a.hash());
     expect(b.state.events.map((e) => `${e.tick}:${e.message}`)).toEqual(a.state.events.map((e) => `${e.tick}:${e.message}`));
     // and the raids went on after the save: the foragers' stockpile was plundered

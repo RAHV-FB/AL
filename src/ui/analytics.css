@@ -12,8 +12,8 @@
   --_border: var(--border, #302e29);
   --_border2: var(--border-2, #3e3b34);
   --_text: var(--text, #e8e3d8);
-  --_muted: var(--muted, #aba596);
-  --_faint: var(--faint, #938d7f);
+  --_muted: var(--muted, #b8b2a3);
+  --_faint: var(--faint, #a8a293);
   --_accent: var(--accent, #8fb573);
   --_ochre: var(--ochre, #d6a648);
   --_rust: var(--rust, #cf5b45);
@@ -25,7 +25,7 @@
   /* rust for text, the app's --rust-text (4.5:1 or more on the panel surfaces) */
   --_bad-text: var(--rust-text, #e2826f);
   color: var(--_text);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.5;
   min-width: 0;
   font-variant-numeric: tabular-nums;
@@ -58,7 +58,7 @@
   border: 1px solid var(--_border2);
   border-radius: 2px;
   padding: 5px 8px;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   white-space: nowrap;
   box-shadow: var(--pop-shadow, 0 6px 18px rgba(0, 0, 0, 0.35));
   color: var(--_text);
@@ -101,6 +101,236 @@
   color: var(--_muted);
   margin-top: 3px;
 }
+/* what happened near the readout (marks on the time axis) */
+.an-tip-n,
+.an-tip-e {
+  margin-top: 3px;
+  padding-top: 3px;
+}
+.an-tip-n,
+.an-tip-r + .an-tip-e {
+  border-top: 1px solid var(--_border);
+}
+.an-tip-n {
+  font-weight: 600;
+}
+.an-tip-e {
+  display: flex;
+  gap: 6px;
+  max-width: 230px;
+  white-space: normal;
+  line-height: 1.35;
+}
+.an-tip-e + .an-tip-e,
+.an-tip-n + .an-tip-e {
+  padding-top: 0;
+}
+.an-mk {
+  flex: none;
+  fill: var(--_faint);
+}
+.an-mk-you {
+  fill: var(--_ochre);
+}
+.an-tip-e .an-mk,
+.an-ml-r .an-mk {
+  margin-top: 0.22em;
+}
+.an-on-mark {
+  cursor: pointer;
+}
+.an-chart:focus-visible {
+  outline: 2px solid var(--_ochre);
+  outline-offset: 2px;
+}
+.an-quiet .an-chart:focus-visible {
+  outline: none;
+}
+.an-mkey {
+  margin: 2px 0 0;
+  color: var(--_muted);
+  font-size: 0.71875rem;
+}
+.an-mkey[hidden] {
+  display: none;
+}
+.an-mkey-i {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 10px;
+  white-space: nowrap;
+}
+/* the events of a picked mark, under its chart */
+.an-ml {
+  margin: 6px 0 4px;
+  border: 1px solid var(--_border2);
+  border-radius: 2px;
+}
+.an-ml-h {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  color: var(--_muted);
+  font-size: 0.75rem;
+}
+.an-ml-b {
+  max-height: 300px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--_border2) transparent;
+}
+.an-ml-r {
+  display: flex;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-top: 1px solid var(--_border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--_text);
+  font: inherit;
+  text-align: left;
+}
+button.an-ml-r {
+  cursor: pointer;
+}
+button.an-ml-r:hover,
+.an-ml-r[aria-current='true'] {
+  background: var(--_panel2);
+}
+.an-ml-r:focus-visible {
+  outline: 2px solid var(--_ochre);
+  outline-offset: -2px;
+}
+.an-ml-t {
+  color: var(--_muted);
+}
+/* a chart with its "Enlarge" button, in the free corner above the plot */
+.an-fig {
+  position: relative;
+}
+.an-fig-b {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  display: flex;
+  gap: 12px;
+}
+.an-fig-r .an-fig-b {
+  position: relative;
+  justify-content: flex-end;
+}
+.an-fig-b .an-link {
+  padding: 0;
+  color: var(--_muted);
+  font-size: 0.6875rem;
+}
+.an-fig-b .an-link:hover {
+  color: var(--_text);
+}
+.an-h-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+}
+.an-h-row .an-h {
+  margin: 0;
+}
+/* one chart over nearly the whole window */
+.an-root.an-big-back {
+  position: fixed;
+  inset: 0;
+  z-index: 62;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  padding: 24px;
+  background: rgba(12, 11, 10, 0.66);
+}
+.an-big {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 20px 16px;
+  border: 1px solid var(--_border2);
+  background: var(--_panel);
+  box-shadow: var(--pop-shadow, 0 6px 18px rgba(0, 0, 0, 0.35));
+  font-size: 0.8125rem;
+}
+.an-big-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.an-big-t {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.an-big .an-explain {
+  margin: 4px 0 0;
+}
+/* the chart takes what the list of events of a picked mark leaves */
+.an-big-c {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 10px 0 6px;
+}
+.an-big .an-chart {
+  --an-scale: 1.35;
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto !important; /* over the height it has in the panel */
+}
+.an-big .an-tip,
+.an-big .an-legend,
+.an-big .an-mkey {
+  font-size: 0.8125rem;
+}
+.an-big .an-tip-e {
+  max-width: 340px;
+}
+.an-big .an-legend {
+  margin: 4px 0 0;
+}
+.an-big .an-ml-b {
+  max-height: 26vh;
+}
+@media (max-width: 43.75em), (max-height: 31.25em) {
+  .an-root.an-big-back {
+    padding: 0;
+  }
+  .an-big {
+    padding: calc(6px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+    border: 0;
+  }
+  .an-big .an-chart {
+    --an-scale: 1.1;
+  }
+  .an-big-n {
+    display: none;
+  }
+  .an-big-c {
+    margin: 6px 0 4px;
+  }
+}
+@media (max-width: 43.75em) {
+  .an-big-h .an-segs {
+    order: 1;
+  }
+}
 .an-spark {
   display: block;
   width: 100%;
@@ -110,10 +340,9 @@
 .an-seg,
 .an-chip,
 .an-link,
-.insp-btn,
-.ev-chip {
+.insp-btn {
   font: inherit;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--_muted);
   background: transparent;
   border: 1px solid var(--_border2);
@@ -124,8 +353,7 @@
 }
 .an-seg:hover,
 .an-chip:hover,
-.insp-btn:hover:not(:disabled),
-.ev-chip:hover {
+.insp-btn:hover:not(:disabled) {
   color: var(--_text);
   border-color: var(--_muted);
 }
@@ -146,6 +374,30 @@
 .an-link[hidden] {
   display: none;
 }
+/* the files behind "Download", at the end of the Overview (export.ts) */
+.an-download {
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--_border);
+}
+.an-download-btn {
+  width: 100%;
+  justify-content: center;
+}
+.an-export[hidden] {
+  display: none;
+}
+.an-export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+.an-export .insp-btn {
+  flex: 1 1 auto;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
 .an-seg:focus-visible,
 .an-chip:focus-visible,
 .an-link:focus-visible,
@@ -153,11 +405,10 @@
 .an-tribe:focus-visible,
 .an-sec-title:focus-visible,
 .an-more-title:focus-visible,
+.an-fold-title:focus-visible,
 .insp-btn:focus-visible,
 .insp-person:focus-visible,
-.insp-sec-title:focus-visible,
-.ev-chip:focus-visible,
-.ev-row:focus-visible {
+.insp-sec-title:focus-visible {
   outline: 2px solid var(--_ochre);
   outline-offset: 1px;
 }
@@ -165,6 +416,8 @@
 /* disclosure marker drawn as a small chevron (no glyphs) */
 .an-sec-title,
 .an-more-title,
+.an-fold-title,
+.an-root > .lab > .fold-head,
 .insp-sec-title {
   list-style: none;
   cursor: pointer;
@@ -175,11 +428,14 @@
 }
 .an-sec-title::-webkit-details-marker,
 .an-more-title::-webkit-details-marker,
+.an-fold-title::-webkit-details-marker,
 .insp-sec-title::-webkit-details-marker {
   display: none;
 }
 .an-sec-title::before,
 .an-more-title::before,
+.an-fold-title::before,
+.an-root > .lab > .fold-head::before,
 .insp-sec-title::before {
   content: '';
   flex: none;
@@ -193,6 +449,8 @@
 }
 details[open] > .an-sec-title::before,
 details[open] > .an-more-title::before,
+details[open] > .an-fold-title::before,
+.an-root > .lab[open] > .fold-head::before,
 details[open] > .insp-sec-title::before {
   transform: rotate(45deg) translate(-1px, -1px);
 }
@@ -210,9 +468,14 @@ details[open] > .insp-sec-title::before {
   border-top: 0;
   padding-top: 4px;
 }
+/* also the first that is not hidden (a goal's line and a comparison stand before it) */
+.an-root > .an-block:nth-child(1 of :not([hidden], [style*='display:none'], [style*='display: none'])) {
+  border-top: 0;
+  padding-top: 4px;
+}
 .an-h {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   color: var(--_text);
   display: flex;
@@ -251,6 +514,9 @@ details[open] > .insp-sec-title::before {
   padding: 3px 0;
   border-top: 1px solid color-mix(in srgb, var(--_border) 60%, transparent);
 }
+.an-key[hidden] {
+  display: none;
+}
 .an-key:first-child {
   border-top: 0;
 }
@@ -280,16 +546,22 @@ details[open] > .insp-sec-title::before {
   text-align: left;
   background: transparent;
   border: 0;
-  border-top: 1px solid color-mix(in srgb, var(--_border) 60%, transparent);
   border-radius: 0;
   padding: 6px 4px 6px 0;
   display: flex;
   flex-direction: column;
   gap: 1px;
   cursor: pointer;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
 }
-.an-tribe:first-child {
+.an-tribe-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--_border) 60%, transparent);
+}
+.an-tribe-row:first-child {
   border-top: 0;
 }
 .an-tribe:hover {
@@ -302,9 +574,28 @@ details[open] > .insp-sec-title::before {
   min-width: 0;
 }
 .an-tribe-rel {
-  padding-left: 18px;
+  padding-left: calc(1.125rem + 24px);
   color: var(--_muted);
-  font-size: 12px;
+  font-size: 0.75rem;
+}
+/* the place in the order of size; two digits fit */
+.an-place {
+  flex: none;
+  width: 1.125rem;
+  margin-right: -2px;
+  text-align: right;
+  color: var(--_muted);
+  font-variant-numeric: tabular-nums;
+}
+.an-mine {
+  color: var(--_ochre);
+  font-weight: 600;
+}
+.an-mine .ic {
+  display: inline-block;
+  margin-right: 3px;
+  vertical-align: -1px;
+  fill: currentColor;
 }
 .an-sw {
   flex: none;
@@ -325,15 +616,41 @@ details[open] > .insp-sec-title::before {
   white-space: nowrap;
 }
 
-/* more charts */
-.an-more {
+/* the parts that fold to one line: how they're changing, other worlds (lab.ts), key numbers, more charts */
+.an-more,
+.an-fold,
+.an-root > .lab {
+  margin: 0;
   border-top: 1px solid var(--_border);
-  padding: 4px 0 8px;
+  padding: 4px 0;
 }
-.an-more-title {
+.an-more-title,
+.an-fold-title,
+.an-root > .lab > .fold-head {
   padding: 8px 0;
   font-weight: 600;
-  font-size: 13px;
+  font-size: 0.8125rem;
+}
+.an-fold-body {
+  padding: 2px 0 8px;
+}
+.an-key-fold .an-evo-gen {
+  margin-top: 8px;
+}
+.an-root > .lab > .fold-head {
+  flex-direction: row;
+  justify-content: flex-start;
+}
+.an-root > .lab .fold-chev {
+  display: none;
+}
+/* a word beside the name, while it is folded */
+.an-fold-note {
+  color: var(--_muted);
+  font-weight: 400;
+}
+.an-fold[open] > .an-fold-title > .an-fold-note {
+  display: none;
 }
 .an-toolbar {
   display: flex;
@@ -364,7 +681,7 @@ details[open] > .insp-sec-title::before {
 .an-gene-desc {
   margin: 0 0 8px;
   color: var(--_muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .an-gene-desc {
   margin: 6px 0 4px;
@@ -379,14 +696,14 @@ details[open] > .insp-sec-title::before {
 }
 .an-sub-title {
   color: var(--_muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   margin: 6px 0 2px;
 }
 .an-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 12px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .an-leg-item {
   display: inline-flex;
@@ -398,6 +715,11 @@ details[open] > .insp-sec-title::before {
   width: 9px;
   height: 9px;
   border-radius: 1px;
+}
+.an-leg-item .an-leg-l {
+  width: 16px;
+  height: 0;
+  border-radius: 0;
 }
 .an-leg-item b {
   color: var(--_text);
@@ -441,7 +763,7 @@ details[open] > .insp-sec-title::before {
   display: flex;
   justify-content: space-between;
   gap: 4px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .an-multi-name {
   color: var(--_muted);
@@ -458,15 +780,6 @@ details[open] > .insp-sec-title::before {
   display: flex;
   flex-direction: column;
 }
-.insp-empty {
-  color: var(--_muted);
-  padding: 20px 4px;
-}
-.insp-empty p {
-  margin: 0;
-  max-width: 30ch;
-}
-.insp-empty[hidden],
 .insp-body[hidden],
 .insp-block[hidden],
 .insp-sec[hidden],
@@ -489,8 +802,29 @@ details[open] > .insp-sec-title::before {
   gap: 8px;
   min-width: 0;
 }
+/* the dead have a portrait beside their name */
+.insp-face {
+  grid-row: 1 / span 3;
+  width: 68px;
+  height: 68px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.insp-face canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.insp-face[hidden] {
+  display: none;
+}
+.insp-head.with-face {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  column-gap: 12px;
+}
 .insp-name {
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -499,10 +833,43 @@ details[open] > .insp-sec-title::before {
 }
 .insp-badge {
   color: var(--_muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .insp-badge[hidden] {
   display: none;
+}
+/* the star: an outline with its word, filled gold once it is a favorite */
+.insp-fav {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--_muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.insp-fav:hover {
+  color: var(--_text);
+  border-color: var(--_border2);
+}
+.insp-fav[aria-pressed='true'] {
+  color: var(--_text);
+}
+.insp-fav[aria-pressed='true'] .ic {
+  color: var(--_ochre);
+  fill: currentColor;
+}
+.insp-fav:focus-visible,
+.insp-more:focus-visible {
+  outline: 2px solid var(--_ochre);
+  outline-offset: 1px;
 }
 .insp-meta {
   display: flex;
@@ -518,10 +885,9 @@ details[open] > .insp-sec-title::before {
   border-radius: 2px;
 }
 .insp-tribe {
+  min-height: 24px;
   color: var(--_text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .insp-meta-2 {
   display: block;
@@ -540,9 +906,15 @@ details[open] > .insp-sec-title::before {
   gap: 6px;
   padding-bottom: 12px;
 }
+.insp-btns[hidden] {
+  display: none;
+}
 .insp-btn {
   color: var(--_text);
-  padding: 4px 10px;
+  padding: 4px 8px;
+}
+.insp-btn.insp-btn-primary {
+  min-width: 8.6em; /* as wide as "Stop following", so that nothing moves when it is pressed */
 }
 .insp-btn-primary {
   background: var(--_accent);
@@ -555,19 +927,44 @@ details[open] > .insp-sec-title::before {
   background: var(--accent-hover, #9fc285);
   border-color: var(--accent-hover, #9fc285);
 }
-.insp-btns-act {
-  display: inline-flex;
-  gap: 4px;
-  margin-left: auto;
+.insp-btn-primary[aria-pressed='true'],
+.insp-btn-primary[aria-pressed='true']:hover {
+  background: none;
+  color: var(--_text);
 }
-.insp-btn-small {
-  font-size: 11.5px;
-  padding: 2px 7px;
-  color: var(--_muted);
+/* "Feed and heal" is as large as Follow beside it, in the color of growing things */
+.insp-btn-care {
+  border-color: var(--_accent);
+  color: var(--_accent);
+  font-weight: 600;
 }
-.insp-btn-bad:hover:not(:disabled) {
+.insp-btn-care:hover:not(:disabled) {
+  border-color: var(--_accent);
+  background: color-mix(in srgb, var(--_accent) 14%, transparent);
+}
+/* the narrow side panel (styles.css): the three buttons still fit in one row */
+@media (max-width: 1360px) {
+  .insp-btn {
+    padding: 4px 6px;
+  }
+}
+/* Kill is alone at the very end of the page: a slip of the hand must not take a life */
+.insp-end {
+  margin-top: 20px;
+  padding: 16px 0 12px;
+  border-top: 1px solid var(--_border);
+}
+.insp-end[hidden] {
+  display: none;
+}
+.insp-btn-bad {
   border-color: var(--_bad);
   color: var(--_bad-text);
+}
+.insp-btn-bad:hover:not(:disabled) {
+  border-color: var(--_bad-text);
+  color: var(--_bad-text);
+  background: color-mix(in srgb, var(--_bad) 18%, transparent);
 }
 .insp-btn:disabled {
   opacity: 0.45;
@@ -579,7 +976,7 @@ details[open] > .insp-sec-title::before {
 }
 .insp-h {
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 .insp-block-body {
@@ -607,7 +1004,7 @@ details[open] > .insp-sec-title::before {
 .insp-explain {
   margin: 0 0 4px;
   color: var(--_muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .insp-meter,
 .insp-trait,
@@ -619,7 +1016,14 @@ details[open] > .insp-sec-title::before {
   min-width: 0;
 }
 .insp-util {
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 34px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 60px; /* the value is a word: strongest .. faint */
+}
+.insp-trait {
+  grid-template-columns: 92px minmax(0, 1fr) 30px 92px;
+}
+.insp-trait-raw {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .insp-meter-label,
 .insp-trait-name,
@@ -628,6 +1032,16 @@ details[open] > .insp-sec-title::before {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* what a gene value means for this body, under its bar (inspector Genes) */
+.insp-trait-eff {
+  grid-column: 2 / -1;
+  margin: -7px 0 1px;
+  color: var(--_muted);
+  font-size: 0.6875rem;
+}
+.insp-trait-eff[hidden] {
+  display: none;
 }
 .insp-meter-val,
 .insp-trait-val,
@@ -686,7 +1100,7 @@ details[open] > .insp-sec-title::before {
   display: none;
   margin-left: 6px;
   color: var(--_accent);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
 }
 .insp-util.insp-on .insp-util-name {
   color: var(--_text);
@@ -707,7 +1121,7 @@ details[open] > .insp-sec-title::before {
 }
 .insp-status {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--_muted);
 }
 .insp-status[hidden] {
@@ -721,7 +1135,7 @@ details[open] > .insp-sec-title::before {
 }
 .insp-derived {
   color: var(--_muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   margin: 6px 0 0;
 }
 .insp-muted {
@@ -737,6 +1151,9 @@ details[open] > .insp-sec-title::before {
   align-items: baseline;
   padding: 1px 0;
 }
+.insp-row[hidden] {
+  display: none;
+}
 .insp-row-label {
   color: var(--_muted);
 }
@@ -751,20 +1168,23 @@ details[open] > .insp-sec-title::before {
   color: var(--_text);
   background: none;
   border: 0;
-  border-bottom: 1px solid var(--_border2);
   border-radius: 0;
+  min-height: 24px;
   padding: 0;
   cursor: pointer;
   text-align: left;
+  text-decoration: underline var(--outline);
+  text-underline-offset: 4px;
   white-space: nowrap;
 }
 span.insp-person {
+  min-height: 0;
   cursor: default;
-  border-bottom: 0;
+  text-decoration: none;
 }
 .insp-person:hover {
   color: var(--_accent);
-  border-bottom-color: var(--_accent);
+  text-decoration-color: currentColor;
 }
 .insp-person.insp-dead {
   color: var(--_muted);
@@ -775,7 +1195,7 @@ span.insp-person {
 .insp-sec-title {
   padding: 8px 0;
   font-weight: 600;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .insp-sec-body {
   display: flex;
@@ -783,27 +1203,70 @@ span.insp-person {
   gap: 3px;
   padding: 0 0 10px;
 }
-.insp-hist {
+/* a life, day by day: the day on the left once, sentences on the right */
+.insp-story {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  max-height: 220px;
-  overflow-y: auto;
 }
-.insp-hist li {
+.insp-story li {
   display: grid;
-  grid-template-columns: 92px 1fr;
+  grid-template-columns: 48px minmax(0, 1fr);
   gap: 8px;
+  padding: 1px 0;
+  line-height: 1.45;
 }
-.insp-hist li.insp-muted {
-  display: block;
+.insp-story li.insp-story-day:not(:first-child) {
+  margin-top: 4px;
 }
-.insp-hist-t {
+.insp-story li:focus {
+  outline: none;
+}
+.insp-story li:focus-visible {
+  outline: 2px solid var(--_ochre);
+  outline-offset: 1px;
+}
+.insp-story-when {
   color: var(--_muted);
   white-space: nowrap;
+}
+.insp-story-text {
+  overflow-wrap: break-word;
+}
+.insp-nowrap {
+  white-space: nowrap;
+}
+/* in a sentence a name is as high as its line, and it is a name: whether that creature still lives is in its tooltip */
+.insp-story .insp-person {
+  min-height: 0;
+}
+.insp-story .insp-person.insp-dead {
+  color: inherit;
+}
+.insp-story .insp-person.insp-dead:hover {
+  color: var(--_accent);
+}
+.insp-by-you .insp-story-text {
+  color: var(--_accent);
+}
+.insp-story-then {
+  color: var(--_text);
+}
+.insp-more {
+  min-height: 24px;
+  font: inherit;
+  color: var(--_accent);
+  background: none;
+  border: 0;
+  padding: 1px 0;
+  cursor: pointer;
+  text-align: left;
+}
+.insp-more:hover {
+  text-decoration: underline;
+}
+.insp-story-more .insp-more {
+  grid-column: 2;
 }
 .insp-stats {
   display: grid;
@@ -823,81 +1286,94 @@ span.insp-person {
 .ev-root {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-height: 0;
 }
-.ev-chips {
+.ev-find {
   display: flex;
-  gap: 3px;
-  padding-bottom: 4px;
+  gap: 6px;
 }
-.ev-chip {
-  flex: 1 1 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  height: 26px;
-  padding: 0 2px;
-  color: var(--_faint);
+.ev-search {
+  flex: 1 1 auto;
+  width: 0;
 }
-.ev-chip-all {
-  flex: 1.3 1 0;
+/* the kinds are always in view on a large screen; .ev-kinds-btn folds them away on a small one (below) */
+.ev-kinds-btn {
+  display: none;
 }
-.ev-chip[aria-pressed='true'] {
-  color: var(--_text);
-  background: var(--_raised);
-  border-color: var(--_border2);
-}
-.ev-chip[aria-pressed='false'] {
-  border-style: dashed;
-}
-.ev-chip-all[aria-pressed='true'] {
+.ev-kinds-btn.on {
   border-color: var(--_accent);
 }
-.ev-ic {
-  display: block;
-  flex: none;
+.ev-kinds.choice {
+  margin: 0;
+  gap: 5px;
 }
-.ev-filter-note {
+.ev-kinds .chip {
+  gap: 5px;
+  padding: 0 8px;
+}
+.ev-n {
+  color: var(--_faint);
+}
+.ev-kinds .chip.on .ev-n {
+  color: var(--_text);
+}
+.ev-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
   margin: 0;
   color: var(--_muted);
-  font-size: 12px;
 }
-.ev-filter-note[hidden] {
+.ev-note[hidden],
+.ev-empty[hidden],
+.ev-end[hidden],
+.ev-row[hidden] {
   display: none;
 }
 .ev-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  flex: 1;
 }
-.ev-empty {
+.ev-empty,
+.ev-end {
   color: var(--_muted);
   margin: 0;
-  padding: 10px 0;
-}
-.ev-empty[hidden] {
-  display: none;
+  padding: 6px 0;
 }
 .ev-row {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  gap: 8px;
-  align-items: start;
-  padding: 6px 4px 6px 0;
   border-top: 1px solid color-mix(in srgb, var(--_border) 70%, transparent);
 }
 .ev-row:first-child {
   border-top: 0;
 }
+.ev-line {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 24px;
+  gap: 4px 8px;
+  align-items: start;
+  padding: 6px 4px 6px 0;
+}
 .ev-icon {
   color: var(--_faint);
-  padding-top: 2px;
+  margin-top: 2px;
+}
+.ev-where {
+  align-self: stretch;
+  display: flex;
+  justify-content: center;
+  margin: -6px -4px -6px 0;
+  padding: 8px 0 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: var(--_faint);
+  cursor: pointer;
+}
+.ev-ic {
+  display: block;
 }
 .ev-body {
   display: flex;
@@ -909,14 +1385,29 @@ span.insp-person {
 }
 .ev-time {
   color: var(--_muted);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   white-space: nowrap;
 }
-.ev-jump {
+.ev-jump .ev-line {
   cursor: pointer;
 }
-.ev-jump:hover {
+.ev-jump .ev-line:hover {
   background: var(--_panel2);
+}
+.ev-jump .ev-line:hover .ev-where {
+  color: var(--_accent);
+}
+/* on a name the click opens its page: the row no longer offers the map */
+.ev-jump .ev-line:has(.name-link:hover) {
+  background: none;
+}
+.ev-jump .ev-line:has(.name-link:hover) .ev-where {
+  color: var(--_faint);
+}
+.ev-where:focus-visible {
+  outline: 2px solid var(--_ochre);
+  outline-offset: -1px;
+  color: var(--_accent);
 }
 .ev-s-good .ev-icon {
   color: var(--_good);
@@ -930,14 +1421,134 @@ span.insp-person {
 .ev-s-major .ev-msg {
   font-weight: 600;
 }
-.ev-hide-population .ev-c-population,
-.ev-hide-tribe .ev-c-tribe,
-.ev-hide-conflict .ev-c-conflict,
-.ev-hide-disaster .ev-c-disaster,
-.ev-hide-disease .ev-c-disease,
-.ev-hide-evolution .ev-c-evolution,
-.ev-hide-environment .ev-c-environment,
-.ev-hide-intervention .ev-c-intervention,
-.ev-hide-record .ev-c-record {
-  display: none;
+/* phones and small windows (COMPACT_QUERY) */
+@media (max-width: 43.75em), (max-height: 31.25em) {
+  .ev-kinds-btn {
+    display: inline-flex;
+  }
+  .ev-root:not(.ev-open) .ev-kinds {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ evolution headline */
+.an-evo-text,
+.an-evo-gen {
+  margin: 0 0 4px;
+  color: var(--_text);
+}
+.an-evo-gen {
+  color: var(--_muted);
+}
+.an-evo-link {
+  font-size: inherit;
+  padding: 0;
+  line-height: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--_accent) 45%, transparent);
+  text-underline-offset: 2px;
+}
+.an-evo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 6px;
+}
+.an-evo-numbers {
+  margin: 0 0 4px;
+}
+.an-evo-numbers > summary {
+  width: fit-content;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.an-evo-table {
+  width: 100%;
+  margin: 4px 0 6px;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.an-evo-table th,
+.an-evo-table td {
+  padding: 3px 0 3px 6px;
+  border-bottom: 1px solid var(--_line);
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+.an-evo-table th:first-child {
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+}
+.an-evo-table thead th,
+.an-evo-weak > * {
+  color: var(--_muted);
+}
+.an-tech {
+  font-size: 0.6875rem;
+  opacity: 0.85;
+}
+/* touch screens: buttons in the panels at least 44 px (Apple's minimum touch target) */
+@media (pointer: coarse) {
+  .insp-btn,
+  button.insp-person,
+  .an-seg,
+  .an-chip,
+  .an-ml .an-link,
+  .an-fig-b .an-link,
+  button.an-ml-r {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  /* room for a finger above the chart; the word stays next to the plot */
+  .an-fig {
+    padding-top: 22px;
+  }
+  .an-fig-r {
+    padding-top: 0;
+  }
+  .an-fig-b .an-link {
+    padding-top: 20px;
+    text-align: right;
+  }
+  .ev-note .link {
+    min-height: 44px;
+  }
+  .ev-jump .ev-line {
+    grid-template-columns: 18px minmax(0, 1fr) 44px;
+    min-height: 44px;
+  }
+  .insp-fav {
+    margin-block: -2px;
+    padding-inline: 10px;
+  }
+  .insp-tribe {
+    min-height: 0;
+  }
+  .insp-names .insp-person,
+  .insp-more {
+    min-height: 44px;
+    min-width: 32px;
+  }
+  .insp-names {
+    gap: 0 14px;
+  }
+  .insp-row {
+    align-items: center;
+  }
+  /* names within sentences: more room between the lines */
+  .insp-story li {
+    padding: 6px 0;
+  }
+  .insp-story button.insp-person {
+    min-width: 0;
+    min-height: 0;
+  }
+  /* iOS zooms the page into a text box with smaller text */
+  .ev-search {
+    font-size: 1rem;
+  }
 }

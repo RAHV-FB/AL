@@ -78,7 +78,7 @@ describe('save → load round trip', () => {
     expect(typeof file.savedAt).toBe('string');
     expect(file.tick).toBe(300);
     expect(file.state.world.food.$typed).toBe('Float32Array');
-    expect(file.state.world.territory.$typed).toBe('Int16Array');
+    expect(file.state.world.territory.$typed).toBe('Int32Array'); // Int32 since tribe ids may pass 32,767
 
     const warnings: string[] = [];
     const state = deserializeState(json, { warnings });
@@ -159,9 +159,9 @@ describe('save → load round trip', () => {
 
   it('suggests a descriptive, filesystem-safe file name', () => {
     const sim = fresh('two-civs', 42, 10);
-    expect(saveFileName(sim)).toBe('artificial-life_two-civs_seed42_day0_t10.json');
+    expect(saveFileName(sim)).toBe('artificial-life_two-civs_seed42_day1_t10.json');
     sim.state.scenarioId = '../evil name!';
-    expect(saveFileName(sim)).toMatch(/^artificial-life_evil-name_seed42_day0_t10\.json$/);
+    expect(saveFileName(sim)).toMatch(/^artificial-life_evil-name_seed42_day1_t10\.json$/);
   });
 });
 
@@ -272,7 +272,8 @@ describe('validation: damaged files are sanitised', () => {
         { tick: 10_002, intervention: { kind: 'spawn', x: 'a', y: 1, count: 3, radius: 5 } },
       );
       delete st.stats;
-      st.junk = { lots: 'of data' };
+      st.junk = { lots: { $num: 'NaN' } };
+      st.note = { from: 'a newer build', list: [1, 2, 3] };
     });
     // prototype-pollution attempt
     json = json.replace('"state":{', '"state":{"__proto__":{"polluted":true},');
@@ -288,7 +289,9 @@ describe('validation: damaged files are sanitised', () => {
     // prototype pollution blocked
     expect(({} as Json).polluted).toBeUndefined();
     expect(Object.getPrototypeOf(st)).toBe(Object.prototype);
+    // a field this version does not know: dropped when it is no plain data, otherwise carried over
     expect((st as unknown as Json).junk).toBeUndefined();
+    expect((st as unknown as Json).note).toEqual({ from: 'a newer build', list: [1, 2, 3] });
 
     // world
     expect(st.world.terrain[5]).toBeLessThan(TERRAIN_COUNT);

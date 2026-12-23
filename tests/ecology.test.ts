@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuMs, timeBudget } from './timing';
 import { Simulation } from '../src/sim/simulation';
 import { DEFAULT_CONFIG } from '../src/sim/config';
 import { TERRAIN_INFO } from '../src/sim/constants';
@@ -12,14 +13,12 @@ import {
   MAX_OVERFILL,
   SEASON_GROWTH,
   SEASON_TEMPERATURE,
-  averageFertility,
   consumeFood,
   daylightAt,
   estimateCarryingCapacity,
   findFood,
   foodAt,
   initEnvironment,
-  seasonName,
   tileCapacity,
   totalFood,
   updateEnvironment,
@@ -43,7 +42,7 @@ function makeSim(opts: { w?: number; h?: number; config?: Partial<SimConfig>; fi
     baseFertility: new Float32Array(n).fill(1),
     elevation: new Float32Array(n).fill(0.5),
     climateMod: new Float32Array(n).fill(1),
-    territory: new Int16Array(n).fill(-1),
+    territory: new Int32Array(n).fill(-1),
     terrainVersion: 0,
   };
   if (opts.terrain) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) world.terrain[y * w + x] = opts.terrain(x, y);
@@ -69,7 +68,7 @@ function makeSim(opts: { w?: number; h?: number; config?: Partial<SimConfig>; fi
     stats: {
       sampleInterval: 30,
       samples: [],
-      counters: { births: 0, deaths: 0, deathsByCause: { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0 }, fights: 0, shares: 0 },
+      counters: { births: 0, deaths: 0, deathsByCause: { starvation: 0, old_age: 0, combat: 0, disease: 0, disaster: 0, removed: 0, smitten: 0 }, fights: 0, shares: 0 },
       totals: { births: 0, deaths: 0, peakPopulation: 0, peakTick: 0 },
     },
   };
@@ -80,6 +79,13 @@ function makeSim(opts: { w?: number; h?: number; config?: Partial<SimConfig>; fi
 }
 
 /** Mimic the ecology part of Simulation.step(): environment → resources → tick++. */
+/** Mean fertility of the soil on which something can grow. */
+function averageFertility(sim: Simulation): number {
+  const { terrain, fertility } = sim.state.world;
+  const soil = Array.from(fertility).filter((_, i) => TERRAIN_INFO[terrain[i] as TerrainType].maxFood > 0);
+  return soil.reduce((sum, v) => sum + v, 0) / soil.length;
+}
+
 function advance(sim: Simulation, ticks: number, each?: (t: number) => void): void {
   for (let k = 0; k < ticks; k++) {
     updateEnvironment(sim);
@@ -117,7 +123,7 @@ describe('ecology: environment clock', () => {
     expect(msgs.filter((m) => m.startsWith('Winter: plants grow slowly until spring'))).toHaveLength(2);
     expect(msgs.some((m) => m.startsWith('Year 2 begins'))).toBe(true);
     expect(msgs.some((m) => m.startsWith('Year 3 begins'))).toBe(true);
-    expect(seasonName(sim.state.env)).toBe('Spring');
+    expect(sim.state.env.season).toBe(0); // spring again
   });
 
   it('timeOfDay repeats every dayLength ticks; night is dark, midday is bright', () => {
@@ -414,6 +420,24 @@ describe('ecology: findFood', () => {
 });
 
 describe('ecology: robustness & aggregates', () => {
+  it('a full tile on its best soil stays as it is to the last bit, and a broken one there is still repaired', () => {
+    const sim = makeSim({ terrain: (x) => (x % 3 ? TERRAIN.Grass : TERRAIN.Forest) });
+    const w = sim.state.world;
+    for (let i = 0; i < w.food.length; i++) {
+      w.fertility[i] = w.baseFertility[i] = 0.4 + (i % 61) / 100;
+      w.food[i] = tileCapacity(sim, i);
+    }
+    const food = w.food.slice();
+    w.fertility[7] = NaN;
+    const grazed = 3 * w.width + 8;
+    const left = (w.food[grazed] *= 0.9);
+    advance(sim, 400);
+    expect(w.fertility).toEqual(w.baseFertility);
+    expect(w.food[grazed]).toBeGreaterThan(left + 0.001); // what was eaten grows back
+    w.food[grazed] = food[grazed];
+    expect(w.food).toEqual(food);
+  });
+
   it('stays finite and in range over 20k ticks with disasters, grazing and corrupted values', () => {
     const terrains: TerrainType[] = [TERRAIN.Grass, TERRAIN.Forest, TERRAIN.Sand, TERRAIN.Desert, TERRAIN.Rock, TERRAIN.Water, TERRAIN.DeepWater, TERRAIN.Wall];
     const sim = makeSim({ w: 48, h: 32, config: { foodRegen: 3 }, terrain: (x, y) => terrains[(x * 7 + y * 3) % terrains.length] });
@@ -470,7 +494,7 @@ describe('ecology: robustness & aggregates', () => {
     expect(same).toBe(true);
   });
 
-  it('aggregates: totalFood, averageFertility, estimateCarryingCapacity', () => {
+  it('aggregates: totalFood, estimateCarryingCapacity', () => {
     const sim = makeSim({ fill: 0.5, config: { seasons: false }, terrain: (x) => (x < 10 ? TERRAIN.DeepWater : TERRAIN.Grass) });
     const w = sim.state.world;
     let sum = 0;
@@ -478,7 +502,6 @@ describe('ecology: robustness & aggregates', () => {
     expect(totalFood(sim)).toBeCloseTo(sum, 6);
     w.fertility.fill(0.5);
     for (let y = 0; y < 30; y++) for (let x = 0; x < 10; x++) w.fertility[y * 40 + x] = 0; // ocean tiles excluded
-    expect(averageFertility(sim)).toBeCloseTo(0.5, 6);
     // 900 grass tiles × MSY (REGROWTH_RATE × MSY_FACTOR × cap 10 × 0.5) / 0.09 per agent
     const k = estimateCarryingCapacity(sim);
     expect(MSY_FACTOR).toBeCloseTo(((1 + ROOT_RESERVE) * (1 + ROOT_RESERVE)) / 4, 12);
@@ -500,8 +523,8 @@ describe('ecology: robustness & aggregates', () => {
   it('full-size world resource update is cheap (staggered, allocation-free)', () => {
     const sim = makeSim({ w: 200, h: 125 });
     advance(sim, 50);
-    const t0 = performance.now();
+    const t0 = cpuMs(); // CPU time, so parallel test files and busy CI runners do not fail it (tests/timing.ts)
     advance(sim, 1000);
-    expect(performance.now() - t0).toBeLessThan(1500); // ~0.2 ms/tick expected
+    expect(cpuMs() - t0).toBeLessThan(timeBudget(1500)); // ~0.2 ms/tick expected
   });
 });

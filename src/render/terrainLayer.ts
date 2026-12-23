@@ -19,11 +19,16 @@
  *
  * Every cached canvas remembers a key per tile (terrain, food level, dryness, corner and shore
  * masks, elevation band). When keys change only those tiles are repainted, clipped to their
- * squares; repaints and new chunks share a per-frame time budget. A season change repaints
- * cached canvases gradually within the same budget.
+ * squares; repaints and new chunks share a per-frame time budget. Whole-canvas paints (a new chunk,
+ * a season palette step, the overview) go a few tile rows per step, so no frame pays for a whole
+ * canvas: a new chunk shows the coarser level or the overview under its finished rows, and a canvas
+ * that is being repainted keeps showing its old pixels until the new ones (painted off-screen) are
+ * complete. The chunk cache is capped at 48-64 MB, least recently drawn first, and chunks not drawn
+ * for a few seconds are released, so zooming out frees their memory.
  */
 import { TERRAIN_INFO } from '../sim/constants';
 import { TERRAIN, type EnvState, type TerrainType, type WorldState } from '../sim/types';
+import { PAL } from './colors';
 
 /** Overview resolution in px per tile for normal world sizes (smaller for very large worlds). */
 export const PX = 8;
@@ -35,6 +40,8 @@ export interface GroundView {
   x1: number;
   y1: number;
   zoom: number;
+  /** For a picture, which is drawn only once: paint all of the ground now, however long it takes. */
+  whole?: boolean;
 }
 
 const LEVELS = [16, 32, 64, 128];
@@ -48,7 +55,19 @@ const BUDGET_MS = 3;
  */
 const BUDGET_AREA = 1.25;
 const AREA_UNIT = CHUNK_PX * CHUNK_PX;
-const CACHE_LIMIT = 160 * 1024 * 1024;
+/**
+ * Chunk cache cap (bytes, pooled spare canvases included): twice the screen's backing store within these
+ * bounds, but always half as much again as the chunks on screen, so a large screen keeps some around it too.
+ */
+const CACHE_MIN = 48 * 1024 * 1024;
+const CACHE_MAX = 64 * 1024 * 1024;
+const CHUNK_BYTES = CHUNK_PX * CHUNK_PX * 4;
+/** Spare chunk canvases kept for reuse (within the cache cap). */
+const POOL_MAX = 24;
+/** Chunks not drawn for this long are released, so zooming out frees their memory. */
+const IDLE_MS = 5000;
+/** A progressive repaint step covers about this much area (in AREA_UNIT), at least one tile row. */
+const STEP_AREA = 1 / 16;
 const HALF_PI = Math.PI / 2;
 const KEY_VALID = 1 << 24;
 /** Key bits that change only with terrain edits: type, elevation band, corner and shore masks. */
@@ -147,6 +166,9 @@ const C_ROCK: RGB = [121, 116, 107];
 const C_ROCK_HIGH: RGB = [156, 151, 142];
 const C_WALL: RGB = [98, 92, 84];
 const C_DRY: RGB = [150, 133, 98];
+
+/** Ground creatures walk on, every season: marks on the map must stand out on each (tests/map-colors.test.ts). */
+export const GROUND_COLORS: readonly RGB[] = [...SEASONS.flatMap((s) => [s.grass, s.grassBare, s.forest, s.forestBare]), C_SAND];
 
 const CSS_SHORE = 'rgba(178,204,216,0.9)';
 const CSS_SAND_DARK = 'rgb(160,143,104)';
@@ -257,9 +279,23 @@ interface Surface {
   pal: number;
   /** Key version last synced against. */
   ver: number;
-  /** Frame this surface was last drawn. */
+  /** Frame this surface was last drawn, and the time (ms, noted about twice a second). */
   used: number;
+  seen: number;
   bytes: number;
+  /** Progressive full repaint in progress: next tile row to paint (-1 = none). */
+  row: number;
+  /** Palette and key versions the repaint in progress started from. */
+  rpal: number;
+  rver: number;
+  /**
+   * Off-screen canvas the repaint paints into while the surface keeps showing its previous version
+   * (null: painting in place, for a surface that never showed anything).
+   */
+  back: HTMLCanvasElement | null;
+  backCtx: CanvasRenderingContext2D | null;
+  /** Bumped whenever the pixels it shows change. */
+  rev: number;
 }
 
 function makeCanvas(w: number, h: number): HTMLCanvasElement {
@@ -307,6 +343,16 @@ export class TerrainLayer {
   private one = new Int32Array(1);
   private bytes = 0;
   private pool: HTMLCanvasElement[] = [];
+  private cacheLimit = CACHE_MIN;
+  /** The overview's previous canvas, reused for its next off-screen repaint. */
+  private ovSpare: HTMLCanvasElement | null = null;
+  /** Placeholder canvas of chunks that have not started painting. */
+  private blank: HTMLCanvasElement = makeCanvas(1, 1);
+  /** The view of the last frame (see draw), and the ground as it looks in it once the view stands still. */
+  private lastView: number[] = [];
+  private still: CanvasRenderingContext2D | null = null;
+  /** What `still` shows: the sum of the revisions it was made from (-1: nothing). */
+  private stillRev = -1;
   // scratch
   private stamp = new Int32Array(0);
   private stampVal = 1;
@@ -318,11 +364,14 @@ export class TerrainLayer {
   /** Painted area this frame, in AREA_UNIT. */
   private area = 0;
   private ovSynced = 0;
+  private trimmed = 0;
   private areaBudget = BUDGET_AREA;
   /** Sim tick of the last vegetation update (-1 = never). */
   vegTick = -1;
   /** Bumped whenever the overview's pixels change (the minimap redraws its thumbnail). */
   revision = 0;
+  /** The last draw left ground still to be painted: the next frame looks different. */
+  busy = false;
   /** Last frame's level: 0 overview, 16..128 chunks, -1 direct (for tests and tuning). */
   lastLevel = 0;
 
@@ -334,26 +383,42 @@ export class TerrainLayer {
     this.palKey = -1;
     this.dropChunks();
     this.overview = null;
+    this.ovSpare = null;
+    this.stillRev = -1;
   }
 
   private dropChunks(): void {
+    this.bytes = 0;
     for (const c of this.chunks.values()) this.release(c);
     this.chunks.clear();
-    this.bytes = 0;
   }
 
+  /** Free a chunk's canvases (the caller adjusts `bytes`). */
   private release(s: Surface): void {
-    if (this.pool.length < 24 && s.canvas.width === CHUNK_PX && s.canvas.height === CHUNK_PX) this.pool.push(s.canvas);
+    this.releaseCanvas(s.canvas);
+    if (s.back) this.releaseCanvas(s.back);
+    s.back = null;
+    s.backCtx = null;
+    s.row = -1;
+  }
+
+  /** Keep a chunk-sized canvas for reuse while the cache has room for it, else free its pixels. */
+  private releaseCanvas(c: HTMLCanvasElement): void {
+    if (c === this.blank) return;
+    if (c.width === CHUNK_PX && c.height === CHUNK_PX && this.pool.length < POOL_MAX && this.bytes + (this.pool.length + 1) * CHUNK_BYTES <= this.cacheLimit) this.pool.push(c);
     else {
-      s.canvas.width = 1;
-      s.canvas.height = 1;
+      c.width = 1;
+      c.height = 1;
     }
   }
 
   // ---------------------------------------------------------------- terrain and keys
 
-  /** Make sure the static tile data reflects `world`. Returns true when anything was rebuilt. */
-  syncTerrain(world: WorldState): boolean {
+  /**
+   * Make sure the static tile data reflects `world`. Returns true when anything was rebuilt. A world seen for the
+   * first time is painted at once in its own season and food capacity.
+   */
+  syncTerrain(world: WorldState, env?: EnvState, foodCapacity = 1): boolean {
     const W = world.width;
     const H = world.height;
     const fresh = world !== this.world || W !== this.W || H !== this.H;
@@ -377,15 +442,16 @@ export class TerrainLayer {
       this.ovL = Math.max(1, Math.min(PX, Math.floor(4096 / Math.max(W, H))));
       const ov = this.ovL;
       const c = makeCanvas(W * ov, H * ov);
-      this.overview = { canvas: c, ctx: c.getContext('2d')!, L: ov, tx0: 0, ty0: 0, tw: W, th: H, keys: new Uint32Array((W + 2) * (H + 2)), pal: -1, ver: 0, used: 0, bytes: 0 };
+      this.overview = { canvas: c, ctx: c.getContext('2d')!, L: ov, tx0: 0, ty0: 0, tw: W, th: H, keys: new Uint32Array((W + 2) * (H + 2)), pal: -1, ver: 0, used: 0, seen: 0, bytes: 0, row: -1, rpal: 0, rver: 0, back: null, backCtx: null, rev: 0 };
+      this.ovSpare = null;
+      this.stillRev = -1;
       this.vegTick = -1;
+      this.cap = foodCapacity > 0 && Number.isFinite(foodCapacity) ? foodCapacity : 1;
+      this.ensurePalette(env, true);
     }
     this.computeStatic(world);
     this.computeKeys(world, this.cap);
-    if (fresh) {
-      if (this.palKey < 0) this.ensurePalette(undefined, true);
-      this.paintFull(this.overview!);
-    }
+    if (fresh) this.paintFull(this.overview!);
     return true;
   }
 
@@ -557,11 +623,13 @@ export class TerrainLayer {
     let blend = (prog - 0.7) / 0.3;
     blend = blend < 0 ? 0 : blend > 1 ? 1 : blend * blend * (3 - 2 * blend);
     const step = Math.round(blend * 2);
-    const key = season * 8 + step;
+    // the last step of a season has the colors the next one starts with: the change of season itself paints nothing
+    const from = step === 2 ? (season + 1) & 3 : season;
+    const key = from * 2 + (step === 1 ? 1 : 0);
     if (!force && key === this.palKey) return false;
     this.palKey = key;
     this.palVer++;
-    this.pal = step === 0 ? SEASONS[season] : mixPal(SEASONS[season], SEASONS[(season + 1) & 3], step / 2);
+    this.pal = step === 1 ? mixPal(SEASONS[from], SEASONS[(from + 1) & 3], 0.5) : SEASONS[from];
     this.cssCache.fill(undefined);
     const p = this.pal;
     this.tuftCss = css(p.tuft);
@@ -649,6 +717,7 @@ export class TerrainLayer {
     }
     s.pal = this.palVer;
     s.ver = this.keysVer;
+    s.rev++;
     if (s === this.overview) this.revision++;
   }
 
@@ -657,10 +726,11 @@ export class TerrainLayer {
    * neighbour's colour). Returns false when it gave up because of the time budget.
    */
   private syncSurface(s: Surface, force: boolean): boolean {
-    if (s.pal !== this.palVer) {
+    if (s.row >= 0 || s.pal !== this.palVer) {
+      // a new palette (or a repaint already under way): repaint gradually, showing the old pixels meanwhile
       if (!force && s.pal >= 0 && !this.budgetLeft()) return false;
-      this.paintFull(s);
-      return true;
+      if (s.row < 0) this.beginRepaint(s);
+      return this.stepRepaint(s, force);
     }
     if (s.ver === this.keysVer) return true;
     if (!force && !this.budgetLeft()) return false;
@@ -726,16 +796,152 @@ export class TerrainLayer {
     if (!incomplete) s.ver = this.keysVer;
     if (n === 0) return true;
     if (n > s.tw * s.th * 0.35) {
-      this.paintFull(s);
-      return true;
+      this.beginRepaint(s);
+      return this.stepRepaint(s, force);
     }
     this.paintDirty(s, list, n);
     if (s === this.overview) this.revision++;
     return true;
   }
 
+  /**
+   * Start repainting all of `s` a few tile rows per frame (stepRepaint). A surface that already shows
+   * something keeps showing it until the new version is complete: that one is painted off-screen.
+   */
+  private beginRepaint(s: Surface): void {
+    s.row = 0;
+    s.rpal = this.palVer;
+    s.rver = this.keysVer;
+    if (s.canvas === this.blank) {
+      // a new chunk's canvas
+      const w = s.tw * s.L;
+      const h = s.th * s.L;
+      const c = (w === CHUNK_PX && h === CHUNK_PX ? this.pool.pop() : undefined) ?? makeCanvas(w, h);
+      s.canvas = c;
+      s.ctx = c.getContext('2d')!;
+      s.bytes = w * h * 4;
+      this.bytes += s.bytes;
+      return;
+    }
+    if (s.pal < 0 || s.back) return;
+    const w = s.canvas.width;
+    const h = s.canvas.height;
+    let c: HTMLCanvasElement | null | undefined;
+    if (s === this.overview) {
+      c = this.ovSpare;
+      this.ovSpare = null;
+    } else {
+      if (w === CHUNK_PX && h === CHUNK_PX) c = this.pool.pop();
+      this.bytes += s.bytes;
+    }
+    if (!c || c.width !== w || c.height !== h) c = makeCanvas(w, h);
+    s.back = c;
+    s.backCtx = c.getContext('2d')!;
+  }
+
+  /**
+   * Paint the next rows of the repaint of `s` while the frame budget lasts (at least one step when
+   * `force`). Returns true when the repaint is complete; the new pixels are then shown, but a chunk in new
+   * season colors first waits for the others on screen (see draw).
+   */
+  private stepRepaint(s: Surface, force: boolean): boolean {
+    if (s.rpal !== this.palVer) {
+      // the palette changed again part-way: start over with the new one
+      s.row = 0;
+      s.rpal = this.palVer;
+      s.rver = this.keysVer;
+    }
+    const ctx = s.backCtx ?? s.ctx;
+    const step = Math.max(1, Math.floor((STEP_AREA * AREA_UNIT) / (s.tw * s.L * s.L)));
+    while (s.row < s.th && (force || this.budgetLeft())) {
+      const r1 = Math.min(s.th, s.row + step);
+      this.paintRows(s, ctx, s.row, r1);
+      s.row = r1;
+      force = false;
+    }
+    if (s.row < s.th) return false;
+    if (s === this.overview || !s.back || s.rpal === s.pal) this.show(s);
+    return true;
+  }
+
+  /** The repaint of `s` is complete: show it. */
+  private show(s: Surface): void {
+    if (s.back) {
+      const old = s.canvas;
+      s.canvas = s.back;
+      s.ctx = s.backCtx!;
+      s.back = null;
+      s.backCtx = null;
+      if (s === this.overview) this.ovSpare = old;
+      else {
+        this.bytes -= s.bytes;
+        this.releaseCanvas(old);
+      }
+    }
+    s.row = -1;
+    s.rev++;
+    s.pal = s.rpal;
+    // rows painted after a key change remember their own keys: the next sync repaints what differs
+    s.ver = s.rver;
+    if (s === this.overview) this.revision++;
+  }
+
+  /** Paint tile rows [r0, r1) of `s` into `ctx` (clipped to them), as paintFull would, and remember their keys. */
+  private paintRows(s: Surface, ctx: CanvasRenderingContext2D, r0: number, r1: number): void {
+    const L = s.L;
+    const W = this.W;
+    const H = this.H;
+    const rows = r1 - r0;
+    const y0 = s.ty0 + r0;
+    const y1 = s.ty0 + r1;
+    this.area += (s.tw * rows * L * L) / AREA_UNIT;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.imageSmoothingEnabled = false;
+    ctx.beginPath();
+    ctx.rect(0, r0 * L, s.tw * L, rows * L);
+    ctx.clip();
+    ctx.drawImage(this.ground, s.tx0, y0, s.tw, rows, 0, r0 * L, s.tw * L, rows * L);
+    ctx.setTransform(L, 0, 0, L, -s.tx0 * L, -s.ty0 * L);
+    const list = this.scratch(s.tw * rows);
+    let k = 0;
+    for (let y = y0; y < y1; y++) for (let x = s.tx0; x < s.tx0 + s.tw; x++) list[k++] = y * W + x;
+    // shore lines of the neighbouring rows and columns reach into these rows
+    const mx0 = Math.max(0, s.tx0 - 1);
+    const my0 = Math.max(0, y0 - 1);
+    const mx1 = Math.min(W, s.tx0 + s.tw + 1);
+    const my1 = Math.min(H, y1 + 1);
+    const sl = this.scratch2((mx1 - mx0) * (my1 - my0));
+    let sn = 0;
+    const shore = this.shore;
+    const corner = this.corner;
+    for (let y = my0; y < my1; y++) {
+      for (let x = mx0; x < mx1; x++) {
+        const i = y * W + x;
+        if (shore[i] || corner[i]) sl[sn++] = i;
+      }
+    }
+    this.paintShapes(ctx, list, k, L, sl, sn);
+    ctx.restore();
+    // keys of these rows (the first and last steps also cover the margin row above / below)
+    const keys = this.keys;
+    const mw = s.tw + 2;
+    const ya = r0 === 0 ? -1 : r0;
+    const yb = r1 === s.th ? s.th : r1 - 1;
+    for (let yy = ya; yy <= yb; yy++) {
+      const y = s.ty0 + yy;
+      for (let xx = -1; xx <= s.tw; xx++) {
+        const x = s.tx0 + xx;
+        s.keys[(yy + 1) * mw + xx + 1] = x >= 0 && y >= 0 && x < W && y < H ? keys[y * W + x] : 0;
+      }
+    }
+  }
+
   private paintDirty(s: Surface, list: Int32Array, n: number): void {
     const ctx = s.ctx;
+    s.rev++;
     const L = s.L;
     this.area += (n * L * L) / AREA_UNIT;
     const W = this.W;
@@ -1313,23 +1519,54 @@ export class TerrainLayer {
     const th = Math.min(T, this.H - ty0);
     const w = tw * L;
     const h = th * L;
-    let canvas: HTMLCanvasElement | undefined;
-    if (w === CHUNK_PX && h === CHUNK_PX) canvas = this.pool.pop();
-    if (!canvas) canvas = makeCanvas(w, h);
-    c = { canvas, ctx: canvas.getContext('2d')!, L, tx0, ty0, tw, th, keys: new Uint32Array((tw + 2) * (th + 2)), pal: -1, ver: 0, used: this.frame, bytes: w * h * 4 };
+    // the canvas is only allocated when painting starts (beginRepaint): while panning fast, chunks
+    // that scroll past before their turn cost nothing
+    const canvas = this.blank;
+    c = { canvas, ctx: canvas.getContext('2d')!, L, tx0, ty0, tw, th, keys: new Uint32Array((tw + 2) * (th + 2)), pal: -1, ver: 0, used: this.frame, seen: performance.now(), bytes: 0, row: -1, rpal: 0, rver: 0, back: null, backCtx: null, rev: 0 };
     this.chunks.set(key, c);
-    this.bytes += c.bytes;
     return c;
   }
 
+  /** Bytes held by a chunk (its off-screen repaint canvas included). */
+  private chunkBytes(c: Surface): number {
+    return c.back ? c.bytes * 2 : c.bytes;
+  }
+
+  /** Over the cache cap: drop spare canvases, then the least recently drawn chunks (never this frame's). */
   private evict(): void {
-    if (this.bytes <= CACHE_LIMIT) return;
+    const limit = this.cacheLimit;
+    while (this.pool.length && this.bytes + this.pool.length * CHUNK_BYTES > limit) {
+      const c = this.pool.pop()!;
+      c.width = 1;
+      c.height = 1;
+    }
+    if (this.bytes <= limit) return;
     const all = [...this.chunks.entries()].filter(([, c]) => c.used < this.frame).sort((a, b) => a[1].used - b[1].used);
     for (const [k, c] of all) {
-      if (this.bytes <= CACHE_LIMIT * 0.8) break;
+      if (this.bytes <= limit * 0.8) break;
       this.chunks.delete(k);
-      this.bytes -= c.bytes;
+      this.bytes -= this.chunkBytes(c);
       this.release(c);
+    }
+  }
+
+  /** Twice a second, after drawing: release chunks not drawn for IDLE_MS, and the spare canvases once no chunk is left. */
+  private trim(now: number): void {
+    if (now - this.trimmed < 500) return;
+    this.trimmed = now;
+    for (const [k, c] of this.chunks) {
+      if (c.used === this.frame) c.seen = now;
+      if (c.seen >= now - IDLE_MS) continue;
+      this.chunks.delete(k);
+      this.bytes -= this.chunkBytes(c);
+      this.release(c);
+    }
+    if (this.chunks.size === 0) {
+      for (const c of this.pool) {
+        c.width = 1;
+        c.height = 1;
+      }
+      this.pool.length = 0;
     }
   }
 
@@ -1352,10 +1589,12 @@ export class TerrainLayer {
     const H = this.H;
     const ts = worldW / W;
     const S = a * ts;
-    this.deadline = performance.now() + BUDGET_MS;
+    const whole = view?.whole === true;
+    this.deadline = whole ? Infinity : performance.now() + BUDGET_MS;
     this.area = 0;
+    this.cacheLimit = Math.max(CACHE_MIN, Math.min(CACHE_MAX, ctx.canvas.width * ctx.canvas.height * 8));
     // larger screens get a proportionally larger area budget (up to 2.5x)
-    this.areaBudget = BUDGET_AREA * Math.max(1, Math.min(2.5, (ctx.canvas.width * ctx.canvas.height) / 1e6));
+    this.areaBudget = whole ? Infinity : BUDGET_AREA * Math.max(1, Math.min(2.5, (ctx.canvas.width * ctx.canvas.height) / 1e6));
     let x0: number;
     let y0: number;
     let x1: number;
@@ -1385,18 +1624,21 @@ export class TerrainLayer {
     if (S <= ov.L * mag || tx1 <= tx0 || ty1 <= ty0) {
       this.lastLevel = 0;
       this.syncSurface(ov, true);
-      // exactly 1:1 stays nearest (no half-texel blending); smaller or slightly larger is filtered
-      ctx.imageSmoothingEnabled = Math.abs(S / ov.L - 1) > 0.01;
-      ctx.imageSmoothingQuality = S < ov.L * 0.5 ? 'medium' : 'low';
-      ctx.drawImage(ov.canvas, 0, 0, worldW, worldH);
-      ctx.imageSmoothingEnabled = true;
+      this.compose(ctx, tf, ov.rev, (c) => {
+        // exactly 1:1 stays nearest (no half-texel blending); smaller or slightly larger is filtered
+        c.imageSmoothingEnabled = Math.abs(S / ov.L - 1) > 0.01;
+        c.imageSmoothingQuality = S < ov.L * 0.5 ? 'medium' : 'low';
+        c.drawImage(ov.canvas, 0, 0, worldW, worldH);
+      });
+      this.finish([]);
       return;
     }
 
     if (S > DIRECT_FROM * mag) {
       this.lastLevel = -1;
-      this.drawDirect(ctx, tf, ts, tx0, ty0, tx1, ty1, S);
+      this.compose(ctx, tf, this.keysVer + this.palVer, (c) => this.drawDirect(c, tf, ts, tx0, ty0, tx1, ty1, S));
       this.refreshOverview(ov);
+      this.finish([]);
       return;
     }
     let L = LEVELS[LEVELS.length - 1];
@@ -1417,18 +1659,71 @@ export class TerrainLayer {
     const my = (cy0 + cy1) / 2;
     const todo: Surface[] = [];
     for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) todo.push(this.chunk(L, cx, cy));
+    this.cacheLimit = Math.max(this.cacheLimit, todo.length * CHUNK_BYTES * 1.5);
     todo.sort((p, q) => Math.abs(p.tx0 / T - mx) + Math.abs(p.ty0 / T - my) - (Math.abs(q.tx0 / T - mx) + Math.abs(q.ty0 / T - my)));
+    // new chunks are painted a few rows per frame within the budget (the first one always makes progress)
     let first = true;
     for (const c of todo) {
       c.used = this.frame;
       if (c.pal < 0) {
         if (first || this.budgetLeft()) {
-          this.paintFull(c);
+          if (c.row < 0) this.beginRepaint(c);
+          this.stepRepaint(c, first);
           first = false;
         }
       } else this.syncSurface(c, false);
     }
+    // the colors of a new season appear on the whole screen at once, when its last chunk is painted
+    const ready = (c: Surface): boolean => c.row >= c.th && c.rpal === this.palVer;
+    if (todo.every((c) => c.pal < 0 || c.pal === this.palVer || ready(c))) for (const c of todo) if (ready(c)) this.show(c);
     this.refreshOverview(ov);
+    let rev = 0;
+    for (const c of todo) rev = c.pal < 0 || rev < 0 ? -1 : rev + c.rev;
+    this.compose(ctx, tf, rev, (c) => this.drawChunks(c, todo, tf, ts, S, L));
+    this.evict();
+    this.finish(todo);
+  }
+
+  /**
+   * Draw the ground with `paint`. While neither the view nor the ground changes, it is only copied from the frame before:
+   * without a graphics card, scaling it takes longer than everything else on the map. `rev` tells the pixels it is
+   * made from apart (-1: still being painted). The background was filled just before, and is copied along.
+   */
+  private compose(ctx: CanvasRenderingContext2D, tf: DOMMatrix, rev: number, paint: (ctx: CanvasRenderingContext2D) => void): void {
+    const { width, height } = ctx.canvas;
+    const view = [tf.a, tf.d, tf.e, tf.f, width, height, this.lastLevel];
+    const moved = view.some((v, i) => v !== this.lastView[i]);
+    this.lastView = view;
+    if (moved || rev < 0) {
+      this.stillRev = -1;
+      paint(ctx);
+      ctx.imageSmoothingEnabled = true;
+      return;
+    }
+    const still = (this.still ??= makeCanvas(width, height).getContext('2d', { alpha: false })!);
+    if (this.stillRev !== rev) {
+      this.stillRev = rev;
+      if (still.canvas.width !== width) still.canvas.width = width;
+      if (still.canvas.height !== height) still.canvas.height = height;
+      still.setTransform(1, 0, 0, 1, 0, 0);
+      still.globalAlpha = 1;
+      still.fillStyle = PAL.bg;
+      still.fillRect(0, 0, width, height);
+      still.setTransform(tf);
+      paint(still);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(still.canvas, 0, 0);
+    ctx.setTransform(tf);
+    ctx.imageSmoothingEnabled = true;
+  }
+
+  /** Draw the chunks of level `L` that are on screen, or what there is in place of those still to be painted. */
+  private drawChunks(ctx: CanvasRenderingContext2D, todo: Surface[], tf: DOMMatrix, ts: number, S: number, L: number): void {
+    const ov = this.overview!;
+    const { a, d } = tf;
+    const T = CHUNK_PX / L;
     // draw at whole device pixels so neighbouring chunks meet without seams
     const oneToOne = Math.abs(S / L - 1) <= 0.01;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1454,10 +1749,42 @@ export class TerrainLayer {
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(ov.canvas, c.tx0 * ol, c.ty0 * ol, c.tw * ol, c.th * ol, dx0, dy0, dx1 - dx0, dy1 - dy0);
       }
+      // zooming out: the finer chunks that were on screen just now, over it
+      this.drawFiner(ctx, tf, ts, c, L * 4);
+      this.drawFiner(ctx, tf, ts, c, L * 2);
+      // the rows painted so far
+      if (c.row > 0 && c.rpal === this.palVer) {
+        const dyr = Math.round(tf.f + d * (c.ty0 + c.row) * ts);
+        ctx.imageSmoothingEnabled = oneToOne === false;
+        ctx.drawImage(c.canvas, 0, 0, c.canvas.width, c.row * c.L, dx0, dy0, dx1 - dx0, dyr - dy0);
+      }
     }
     ctx.setTransform(tf);
-    ctx.imageSmoothingEnabled = true;
-    this.evict();
+  }
+
+  /** Draw the chunks of the finer level `L` that are cached inside chunk `c`, scaled down (device pixels). */
+  private drawFiner(ctx: CanvasRenderingContext2D, tf: DOMMatrix, ts: number, c: Surface, L: number): void {
+    if (L > LEVELS[LEVELS.length - 1]) return;
+    const T = CHUNK_PX / L;
+    for (let ty = c.ty0; ty < c.ty0 + c.th; ty += T) {
+      for (let tx = c.tx0; tx < c.tx0 + c.tw; tx += T) {
+        const f = this.chunks.get(L * 4194304 + (ty / T) * 2048 + tx / T);
+        if (!f || f.pal < 0) continue;
+        f.used = this.frame;
+        const dx = Math.round(tf.e + tf.a * tx * ts);
+        const dy = Math.round(tf.f + tf.d * ty * ts);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'low';
+        ctx.drawImage(f.canvas, 0, 0, f.canvas.width, f.canvas.height, dx, dy, Math.round(tf.e + tf.a * (tx + f.tw) * ts) - dx, Math.round(tf.f + tf.d * (ty + f.th) * ts) - dy);
+      }
+    }
+  }
+
+  /** After drawing: note whether the overview or one of the `shown` chunks is still to be painted, and tidy up. */
+  private finish(shown: Surface[]): void {
+    const old = (s: Surface): boolean => s.row >= 0 || s.pal !== this.palVer || s.ver !== this.keysVer;
+    this.busy = old(this.overview!) || shown.some(old);
+    this.trim(performance.now());
   }
 
   /** Keep the overview (minimap thumbnail, fallback) fresh while zoomed in, on frames with little other work. */

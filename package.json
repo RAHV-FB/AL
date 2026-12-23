@@ -12,12 +12,15 @@
     "test": "vitest run",
     "bench": "vitest run tests/perf.bench.test.ts --silent=false",
     "smoke:browser": "node scripts/browser-smoke.mjs",
-    "balance": "vitest run tests/balance.report.test.ts --silent=false",
+    "audit:ui": "node scripts/ui-audit.mjs",
+    "balance": "vitest run --mode report tests/balance.report.test.ts --silent=false",
+    "measure": "node scripts/measure-presets.mjs",
     "release": "npm run build && node -e \"require('fs').copyFileSync('dist/index.html','release/artificial-life.html')\""
   },
   "devDependencies": {
+    "playwright": "1.63.0",
     "typescript": "^5.9.3",
-    "vite": "^8.3.6",
+    "vite": "^8.4.4",
     "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^5.1.0"
   }

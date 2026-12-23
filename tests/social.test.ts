@@ -3,8 +3,8 @@ import { Simulation } from '../src/sim/simulation';
 import { createAgent } from '../src/sim/lifecycle';
 import { randomGenes } from '../src/sim/genetics';
 import { LIMITS } from '../src/sim/constants';
+import { slotDistance, tribeSlot } from '../src/sim/tribePalette';
 import {
-  CAMP_RADIUS,
   SOCIAL_TUNING,
   adjustRelationship,
   attack,
@@ -216,6 +216,7 @@ describe('combat', () => {
     const sim = makeSim();
     const att = spawn(sim, 100, 100);
     const def = spawn(sim, 104, 100);
+    att.food = 10; // hungry: a full stomach would leave the body
     def.carried = 12;
     def.health = 0.5;
     sim.spatial.rebuild(sim.state.agents);
@@ -228,7 +229,10 @@ describe('combat', () => {
     expect(sim.state.stats.counters.deathsByCause.combat).toBe(deaths0 + 1);
     expect(att.carried).toBeGreaterThanOrEqual(12 - 1e-9); // all carried food (+ stomach overflow)
     expect(def.carried).toBeCloseTo(0, 6);
-    expect(totalFood(att, def)).toBeCloseTo(before, 6); // looting moves food, never creates it
+    // looting only moves food, but the attacker also eats from the body until it is full
+    expect(totalFood(att, def)).toBeGreaterThan(before + 1);
+    expect(totalFood(att, def)).toBeLessThanOrEqual(before + SOCIAL_TUNING.bodyFood * def.traits.size + 1e-6);
+    expect(att.food).toBeLessThanOrEqual(att.traits.maxFood);
     expect(att.history.some((h) => h.text.includes(def.name))).toBe(true);
   });
 
@@ -364,12 +368,12 @@ describe('tribe stockpile', () => {
     t.homeY = 200;
 
     a.carried = 20;
-    a.x = 200 + CAMP_RADIUS + 10;
+    a.x = 200 + SOCIAL_TUNING.campRadius + 10;
     expect(depositFood(sim, a)).toBe(0);
     expect(a.carried).toBe(20);
     expect(t.stockpile).toBe(0);
 
-    a.x = 200 + CAMP_RADIUS - 2;
+    a.x = 200 + SOCIAL_TUNING.campRadius - 2;
     expect(depositFood(sim, a)).toBeCloseTo(20, 9);
     expect(a.carried).toBe(0);
     expect(t.stockpile).toBeCloseTo(20, 9);
@@ -528,9 +532,9 @@ describe('tribe dynamics', () => {
     expect(daughter).toBeDefined();
     expect(daughter!.members).toBeGreaterThanOrEqual(5);
     expect(sim.state.events.some((e) => e.category === 'tribe' && /split from/.test(e.message))).toBe(true);
-    const hueGap = Math.min(Math.abs(daughter!.hue - t.hue), 360 - Math.abs(daughter!.hue - t.hue));
-    expect(hueGap).toBeGreaterThanOrEqual(20);
-    expect(hueGap).toBeLessThanOrEqual(55);
+    // the daughter gets the colour slot most distinct from the living tribes, never one like its parent's
+    expect(tribeSlot(daughter!.hue)).not.toBe(tribeSlot(t.hue));
+    expect(slotDistance(tribeSlot(daughter!.hue), tribeSlot(t.hue))).toBeGreaterThanOrEqual(25);
   });
 
   it('territory map has the right size and only valid owners', () => {

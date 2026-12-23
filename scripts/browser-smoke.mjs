@@ -11,13 +11,13 @@
  *   - a blank or near-uniform map canvas
  *   - a world that runs before Start, or a run that does not start
  * It opens on the start screen, picks Two Civilizations, presses Start, lets a few in-game hours
- * pass, zooms in on a camp, clicks an agent so the Agent tab opens, and saves a 1440x900
+ * pass, zooms in on a camp, clicks a creature so that the Creature tab opens, and saves a 1440x900
  * screenshot to docs/screenshot.png. Then it tries the transport controls and a few shortcuts.
  *
  * Options: --url <url>, --file <html>, --wait <ms> (extra settle time after load, default 800),
  * --out <png>, --scale <n> (device pixel ratio of the screenshot, default 1), --no-screenshot.
- * Needs Playwright with Chromium (`npm i -D playwright && npx playwright install chromium`,
- * or a global install reachable through NODE_PATH).
+ * Needs Playwright (a devDependency) and its Chromium: run `npx playwright install chromium` once
+ * (CI adds --with-deps). A global install reachable through NODE_PATH also works.
  */
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -49,7 +49,7 @@ async function loadPlaywright() {
     try {
       return await import('playwright');
     } catch {
-      console.error('Playwright not found. Install it: npm i -D playwright && npx playwright install chromium');
+      console.error('Playwright not found. Run npm install, then npx playwright install chromium');
       process.exit(2);
     }
   }
@@ -132,6 +132,7 @@ try {
   const item = page.locator('.st-item', { has: page.locator('.st-item-name', { hasText: /^Two Civilizations$/ }) });
   if (!(await item.count())) throw new Error('Two Civilizations is not in the experiment list');
   await item.click();
+  await page.locator('.st-detail .fold-head').click(); // the seed is under "More options"
   await page.locator('#st-seed').fill('');
   await page.waitForFunction(() => window.app.shownSim && window.app.shownSim.state.scenarioId === 'two-civs', null, { timeout: 5000 });
   await page.locator('.st-start').click();
@@ -154,7 +155,7 @@ try {
   await page.getByRole('button', { name: 'Slower' }).click();
 
   // ---- zoom in on a camp with the wheel, then click an agent with friends or family there
-  const target = await ev(() => {
+  let target = await ev(() => {
     const sim = window.app.sim;
     const camps = sim.state.tribes.filter((t) => t.extinctTick === -1 && t.members > 0).sort((a, b) => b.members - a.members);
     let best = null;
@@ -195,17 +196,33 @@ try {
     await page.waitForTimeout(60);
   }
   await page.waitForFunction(() => !window.app.camera.animating, null, { timeout: 5000 });
+  // a click on a tribe's name opens the tribe, also where the name lies over a creature: take one with nothing over it
+  target = await ev((t) => {
+    const { sim, camera, renderer } = window.app;
+    const r = renderer.canvas.getBoundingClientRect();
+    const free = (a) => {
+      const q = camera.worldToScreen(a.x, a.y);
+      const top = document.elementFromPoint(r.left + q.x, r.top + q.y);
+      if (top !== renderer.canvas || renderer.tribeAt(q.x, q.y, 4) >= 0) return false;
+      return sim.state.agents.every((b) => b === a || Math.hypot(b.x - a.x, b.y - a.y) * camera.zoom > 24);
+    };
+    const first = sim.getAgent(t.id);
+    if (first && free(first)) return t;
+    const ties = (a) => a.relationships.filter((o) => sim.getAgent(o.id)).length + a.children.length;
+    const a = sim.state.agents.filter((o) => o.alive && o.tribeId >= 0 && free(o)).sort((x, y) => ties(y) - ties(x))[0];
+    return a ? { id: a.id, name: a.name, x: a.x, y: a.y } : t;
+  }, target);
   p = await screenOf(target);
   await page.mouse.click(p.x, p.y);
   await page.waitForTimeout(400);
   const sel = await ev(() => ({ id: window.app.view.selectedId, tab: document.querySelector('.tab.on')?.textContent, name: document.querySelector('.pane-inspector .insp-name')?.textContent, zoom: window.app.camera.zoom }));
   if (sel.id !== target.id) problems.push(`clicking ${target.name} selected agent ${sel.id}`);
-  if (sel.tab !== 'Agent' || sel.name !== target.name) problems.push(`the Agent tab shows "${sel.name}" on tab "${sel.tab}"`);
+  if (sel.tab !== 'Creature' || sel.name !== target.name) problems.push(`the Creature tab shows "${sel.name}" on tab "${sel.tab}"`);
   log(`  selected ${sel.name} at zoom ${sel.zoom.toFixed(2)}, tab ${sel.tab}`);
 
-  // a clean frame: no hint, no notice, the pointer off the map
-  const hint = page.locator('.hint-box button[aria-label="Dismiss hint"]');
-  if (await hint.isVisible()) await hint.click();
+  // a clean frame: no first steps, no notice, the pointer off the map
+  const steps = page.locator('.hint-box .wl-x');
+  if (await steps.isVisible()) await steps.click();
   await ev(() => window.app.toaster.clear());
   await page.mouse.move(1000, 24);
   await page.waitForTimeout(700);

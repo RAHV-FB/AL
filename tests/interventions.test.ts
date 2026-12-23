@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
-import { applyIntervention, INTERVENTION_HELP } from '../src/sim/interventions';
+import { applyIntervention, INTERVENTION_HELP, normalizeIntervention } from '../src/sim/interventions';
+import { loadSim, serializeSim } from '../src/sim/persistence';
 import { findPassableNear } from '../src/sim/world';
 import { TERRAIN_INFO } from '../src/sim/constants';
 import { DEFAULT_CONFIG, PARAM_SPECS } from '../src/sim/config';
@@ -64,7 +65,7 @@ describe('spawn', () => {
     expect(inside).toBeGreaterThanOrEqual(20);
     const ev = lastEvent(sim);
     expect(ev.category).toBe('intervention');
-    expect(ev.message).toContain('Spawned 25 agents');
+    expect(ev.message).toContain('Added 25 creatures');
     expect(ev.x).toBe(p.x);
   });
 
@@ -97,7 +98,7 @@ describe('spawn', () => {
     const p = landPoint(sim);
     applyIntervention(sim, { kind: 'spawn', x: p.x, y: p.y, count: 80, radius: 50 });
     expect(sim.state.agents.length).toBe(50);
-    expect(lastEvent(sim).message).toContain('population cap');
+    expect(lastEvent(sim).message).toContain('population limit');
     applyIntervention(sim, { kind: 'spawn', x: p.x, y: p.y, count: 5, radius: 50 });
     expect(sim.state.agents.length).toBe(50);
     expect(lastEvent(sim).severity).toBe('bad');
@@ -148,7 +149,7 @@ describe('agent interventions', () => {
     expect(groupB.every((g) => g.alive)).toBe(true);
     expect(sim.state.agents.length).toBe(20);
     expect(sim.state.stats.counters.deathsByCause.removed).toBe(20);
-    expect(lastEvent(sim).message).toBe('Removed 20 agents.');
+    expect(lastEvent(sim).message).toBe('Removed 20 creatures.');
   });
 
   it('killAgent removes one agent; boostAgent restores vitals; missing ids are ignored', () => {
@@ -230,11 +231,9 @@ describe('paintTerrain', () => {
     expect(w.food[p.i]).toBe(0);
     expect(w.fertility[p.i]).toBe(0);
     expect(w.baseFertility[p.i]).toBe(0);
-    const killed = sim.state.stats.counters.deathsByCause.disaster;
-    expect(sim.state.agents.length + killed).toBe(15);
     expect(sim.state.agents.length).toBe(15); // open land around: everyone is pushed out
     for (const a of sim.state.agents) expect(sim.passableAt(a.x, a.y)).toBe(true);
-    expect(lastEvent(sim).message).toContain('displaced');
+    expect(lastEvent(sim).message).toContain('creatures had to move.');
 
     // painting the same terrain again changes nothing
     applyIntervention(sim, { kind: 'paintTerrain', x: p.x, y: p.y, radius: 40, terrain: TERRAIN.Wall });
@@ -269,7 +268,7 @@ describe('paintTerrain', () => {
     applyIntervention(sim, { kind: 'spawn', x: p.x, y: p.y, count: 4, radius: 10 });
     applyIntervention(sim, { kind: 'paintTerrain', x: p.x, y: p.y, radius: 5000, terrain: TERRAIN.DeepWater });
     expect(sim.state.agents.length).toBe(0);
-    expect(sim.state.stats.counters.deathsByCause.disaster).toBe(4);
+    expect(sim.state.stats.counters.deathsByCause).toMatchObject({ smitten: 4, disaster: 0 }); // the user walled them in
     for (let i = 0; i < sim.state.world.food.length; i++) expect(sim.state.world.food[i]).toBe(0);
   });
 });
@@ -286,7 +285,8 @@ describe('disaster', () => {
     expect(d.radius).toBeLessThanOrEqual(Math.max(sim.worldW, sim.worldH));
     expect(d.intensity).toBeLessThanOrEqual(1);
     expect(d.duration).toBeGreaterThanOrEqual(1);
-    expect(sim.state.events.some((e) => e.category === 'intervention' && e.message.includes('Drought'))).toBe(true);
+    // one start entry, filed with the disasters and saying who started it (no separate "triggered" entry)
+    expect(sim.state.events.some((e) => e.category === 'disaster' && e.message.startsWith('You started a severe drought'))).toBe(true);
     applyIntervention(sim, { kind: 'disaster', disaster: 'volcano' as never, x: p.x, y: p.y, radius: 10, intensity: 1, duration: 10 });
     expect(sim.state.disasters.length).toBe(n0 + 1);
   });
@@ -328,7 +328,34 @@ describe('setConfig', () => {
     expect(c.dayLength).toBe(60);
     expect('bogus' in c).toBe(false);
     expect(Object.keys(c).sort()).toEqual(Object.keys(DEFAULT_CONFIG).sort());
-    expect(lastEvent(sim).message).toContain('Mutation rate');
+    expect(lastEvent(sim).message).toContain('Chance of mutation');
+  });
+
+  it('one entry for one drag of a slider, with the value before and after', () => {
+    const sim = makeSim();
+    const set = (patch: Record<string, number | boolean>) => applyIntervention(sim, { kind: 'setConfig', patch } as never);
+    const lines = () => sim.state.events.filter((e) => e.message.startsWith('Settings changed: ')).map((e) => e.message);
+    const { foodRegen: from, mutationRate } = sim.config;
+    for (const v of [0.9, 0.6, 0.45, 0.3, 0.3]) set({ foodRegen: v });
+    expect(lines()).toEqual([`Settings changed: Plant regrowth from ${from} to 0.3.`]);
+    // back where it was: it says so, and never "from 1 to 1"
+    set({ foodRegen: from });
+    expect(lines()).toEqual([`Settings changed: Plant regrowth is ${from} again.`]);
+    // the same drag goes on after a save; another setting, a switch and a later change have entries of their own
+    const again = loadSim(serializeSim(sim));
+    applyIntervention(again, { kind: 'setConfig', patch: { foodRegen: 0.5 } });
+    expect(again.state.events.filter((e) => e.message.startsWith('Settings changed: ')).map((e) => e.message)).toEqual([`Settings changed: Plant regrowth from ${from} to 0.5.`]);
+    set({ mutationRate: 0.2 });
+    set({ seasons: false });
+    set({ foodRegen: 2 });
+    sim.state.tick += sim.config.dayLength / 2;
+    set({ foodRegen: 1.5 });
+    expect(lines().slice(1)).toEqual([
+      `Settings changed: Chance of mutation from ${mutationRate} to 0.2.`,
+      'Settings changed: Seasons off.',
+      `Settings changed: Plant regrowth from ${from} to 2.`,
+      'Settings changed: Plant regrowth from 2 to 1.5.',
+    ]);
   });
 });
 
@@ -405,5 +432,16 @@ describe('scenario setup', () => {
       }
       expect(near / Math.max(1, sim.state.agents.length), sc.id).toBeGreaterThan(0.8);
     }
+  });
+});
+
+describe('a tribe name that is too long', () => {
+  it('is cut without half an emoji at the end', () => {
+    const sim = makeSim();
+    const cut = (tribeName: string) => (normalizeIntervention({ kind: 'spawn', x: 300, y: 300, count: 3, radius: 20, tribe: 'new', tribeName }, sim) as { tribeName?: string }).tribeName;
+    expect(cut('a'.repeat(50))).toBe('a'.repeat(40));
+    expect(cut(`${'a'.repeat(39)}\u{1F600}`)).toBe('a'.repeat(39));
+    expect(cut(`${'a'.repeat(38)}\u{1F600}b`)).toBe(`${'a'.repeat(38)}\u{1F600}`);
+    expect(cut(`${'a'.repeat(37)}\u{1F468}\u200D\u{1F469}`)).toBe(`${'a'.repeat(37)}\u{1F468}`);
   });
 });
