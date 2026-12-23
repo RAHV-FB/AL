@@ -6,10 +6,13 @@
  *   creatures the user puts in are not evolution (`baselineIndex`).
  * - More than chance: who has children and who dies is partly luck, so the average of every gene wanders even
  *   when nothing favors it (genetic drift). How far, is measured in the world itself: made-up genes that do
- *   nothing are passed down its recorded family tree (`driftSpread`). A change counts only when it is larger.
+ *   nothing are passed down its recorded family tree (`driftSpread`).
+ * - One rule for every gene and every place that names a change: it counts when the average has moved by more whole
+ *   points out of 100 than chance could move it (`GeneShift.clear`). These are the very numbers the Overview's table
+ *   shows, so every reader can check the sentence above it, in both directions.
  * - Where from: the average can move because the creatures inside the tribes changed, or because one tribe grew
- *   and another shrank (`tribeMix`). Both can be selection, but they are different stories, and only the first
- *   can be held against chance: the fate of a few tribes says little about the genes in which they differ.
+ *   and another shrank (`tribeMix`). Both can be selection, but they are different stories: a tribe takes all its
+ *   genes with it, useful or not, so a change that came mostly from there is always named with that reason.
  *
  * Pure and deterministic: reads the state only, and never touches the simulation's random numbers.
  */
@@ -21,13 +24,10 @@ import { theTribe } from './social';
 import { GENES, NONE, type GeneName, type StatsSample, type Tribe, type TribeId } from './types';
 import { GENE_WORDS } from './words';
 
-/** Smallest change of a gene mean (gene units, 0..1) ever reported. */
-export const MIN_SHIFT = 0.02;
-/** A change must be at least this share of the spread of the gene (pooled standard deviation). */
-export const SPREAD_SHARE = 0.25;
 /**
- * ... and at least this many times what luck alone typically does (standard errors, drift included). Luck alone stays
- * below that in about 99 of 100 cases (measured with made-up genes), which is what the Overview tells its readers.
+ * "By chance up to": this many times what luck alone typically does. Luck alone stays below that in about 99 of 100
+ * cases, which is what the Overview tells its readers. (Measured with genes that do nothing in seven experiments on
+ * days 4, 10 and 20: 99.5 of 100 or more, and still 99 of 100 when tribes differ in the gene a little.)
  */
 export const SE_FACTOR = 3;
 /** Made-up genes passed down the family tree to measure chance, 32 to a word: 256 of them give it to about 4%. */
@@ -60,16 +60,20 @@ export interface GeneShift {
   to: number;
   /** Signed change of the average. */
   delta: number;
+  /** The same in whole points out of 100, between the two averages as a table shows them (rounded). */
+  points: number;
   /** The same in pooled standard deviations (effect size, signed). */
   effect: number;
+  /** How far the average could have moved by chance alone. */
+  chance: number;
+  /** The same in whole points, at least 1: "by chance up to 8". */
+  upTo: number;
+  /** The one rule: the average moved by more points than chance could move it. */
+  clear: boolean;
   /** The part of the change that happened inside the tribes (all of it without tribes to tell apart). */
   inside: number;
-  /** How far that part could have moved by chance alone. */
-  chance: number;
-  /** Where most of the change came from; null without tribes to tell apart. */
-  source: 'tribes' | 'mix' | null;
-  /** Large enough to matter at all. */
-  visible: boolean;
+  /** Where the change came from: inside the tribes, from their growing and shrinking, or a good part from each. Null without tribes to tell apart. */
+  source: 'tribes' | 'mix' | 'both' | null;
 }
 
 /** One clear change of a gene since the start of the comparison. */
@@ -171,57 +175,68 @@ export function driftSpread(sim: Simulation, since: number): number | null {
   return spread > 0 ? Math.sqrt(moved / spread) : null;
 }
 
-/** Luck since sample `from` in standard deviations: from the family tree, or estimated when that has gaps. */
-export function luckSince(sim: Simulation, samples: readonly StatsSample[], from: number): number {
-  return driftSpread(sim, samples[from].tick) ?? Math.sqrt(driftVariance(samples, from));
+/** How far luck alone typically goes, in standard deviations of a gene. */
+export interface Luck {
+  luck: number;
+  /** Measured in the family tree; false: estimated, because that has gaps. */
+  measured: boolean;
 }
+
+/** Luck since sample `from`: measured in the family tree, or estimated when that has gaps. */
+export function luckSince(sim: Simulation, samples: readonly StatsSample[], from: number): Luck {
+  const luck = driftSpread(sim, samples[from].tick);
+  if (luck !== null) return { luck, measured: true };
+  return { luck: Math.max(Math.sqrt(driftVariance(samples, from)), luckOfTheDraw(samples[from], samples[samples.length - 1])), measured: false };
+}
+
+/** How far apart the averages of two groups of creatures typically are when they were drawn from the same lot. */
+const luckOfTheDraw = (a: Pick<StatsSample, 'population'>, b: Pick<StatsSample, 'population'>): number => Math.sqrt(1 / a.population + 1 / b.population);
 
 /** What a comparison takes into account beside the averages: luck (`luckSince`) and the tribes (`tribeMix`). */
 export interface ChangeContext {
-  /** How far luck alone typically moves an average, in standard deviations of the gene. */
+  /** How far luck alone typically moves an average, in standard deviations of the gene. Left out: two groups are compared, not two moments. */
   luck?: number;
   /** Where the change of gene i came from; null when there is nothing to tell apart. */
   mix?(i: number): TribeMix | null;
 }
 
+/** An average in whole points out of 100, as every table and chart shows it. */
+export const points = (mean: number): number => Math.round(100 * mean);
+
 /** How one gene (index into GENES) moved between two moments, and how far chance alone could have moved it. */
-export function geneShift(first: GeneAverages, last: GeneAverages, i: number, { luck = 0, mix }: ChangeContext = {}): GeneShift | null {
+export function geneShift(first: GeneAverages, last: GeneAverages, i: number, { luck = luckOfTheDraw(first, last), mix }: ChangeContext = {}): GeneShift | null {
   const from = first.geneMeans[i];
   const to = last.geneMeans[i];
   if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
-  const v0 = sq(Math.max(0, first.geneStd[i] || 0));
-  const v1 = sq(Math.max(0, last.geneStd[i] || 0));
+  const pooled = Math.sqrt((sq(first.geneStd[i] || 0) + sq(last.geneStd[i] || 0)) / 2);
   const m = mix?.(i) ?? null;
   const split = m && m.groups > 1 ? m : null;
-  const pooled = Math.sqrt((v0 + v1) / 2);
-  // with several tribes chance is judged inside them: by how much creatures of one tribe differ, not the tribes
-  const inside = Math.sqrt(Math.max(0, (v0 + v1) / 2 - (split?.apart ?? 0)));
-  const se = inside * Math.sqrt(Math.max(1 / first.population + 1 / last.population, luck * luck));
   const delta = to - from;
+  const chance = SE_FACTOR * luck * pooled;
+  const upTo = Math.max(1, points(chance));
+  const moved = points(to) - points(from);
   return {
     from,
     to,
     delta,
-    effect: pooled > 0 ? delta / pooled : delta / MIN_SHIFT,
-    chance: SE_FACTOR * se,
+    points: moved,
+    effect: delta / Math.max(pooled, 0.01),
+    chance,
+    upTo,
+    clear: Math.abs(moved) > upTo,
     inside: split ? split.inside : delta,
-    source: split ? (mostlyMix(split) ? 'mix' : 'tribes') : null,
-    visible: Math.abs(delta) >= Math.max(MIN_SHIFT, SPREAD_SHARE * pooled),
+    source: split ? sourceOf(split) : null,
   };
 }
 
-/**
- * Clear changes of every evolving gene between two moments, strongest first (by effect size; ties by gene order,
- * so the result is deterministic): large enough to matter and, unless a changed mix of tribes explains most of it
- * (`source`), larger than chance.
- */
+/** Clear changes of every evolving gene between two moments, strongest first (by effect size; ties by gene order, so the result is deterministic). */
 export function geneChanges(first: GeneAverages, last: GeneAverages, context: ChangeContext = {}): GeneChange[] {
   const out: GeneChange[] = [];
   if (!(first.population >= 2) || !(last.population >= 2)) return out;
   for (const gene of EVOLVING_GENES) {
     const index = GENES.indexOf(gene);
     const s = geneShift(first, last, index, context);
-    if (!s || !s.visible || (s.source !== 'mix' && !(Math.abs(s.inside) >= s.chance))) continue;
+    if (!s?.clear) continue;
     const w = GENE_WORDS[gene];
     let pct: number | null = null;
     const range = traitRange(gene);
@@ -239,9 +254,9 @@ export function geneChanges(first: GeneAverages, last: GeneAverages, context: Ch
 }
 
 /** Everything a comparison of now (`last`) with sample `from` takes into account. */
-export function changeContext(sim: Simulation, samples: readonly StatsSample[], from: number, last: StatsSample, luck = luckSince(sim, samples, from)): ChangeContext & { mix(i: number): TribeMix | null } {
+export function changeContext(sim: Simulation, samples: readonly StatsSample[], from: number, last: StatsSample, luck = luckSince(sim, samples, from)): Luck & { mix(i: number): TribeMix | null } {
   const { byTribe } = samples[from];
-  return { luck, mix: (i) => (byTribe && last.byTribe ? tribeMix(sim.state.tribes, byTribe, last.byTribe, i) : null) };
+  return { ...luck, mix: (i) => (byTribe && last.byTribe ? tribeMix(sim.state.tribes, byTribe, last.byTribe, i) : null) };
 }
 
 // ------------------------------------------------------------------ inside the tribes, or the mix of tribes
@@ -269,6 +284,8 @@ export interface TribeMix {
 
 /** True when growing and shrinking tribes explain more than half of the change. */
 const mostlyMix = (m: TribeMix): boolean => m.groups > 1 && m.mix / (m.inside + m.mix) > 0.5;
+/** A quarter or more is a good part of it. */
+const sourceOf = (m: TribeMix): 'tribes' | 'mix' | 'both' => (mostlyMix(m) ? 'mix' : m.mix / (m.inside + m.mix) >= 0.25 ? 'both' : 'tribes');
 
 /**
  * Split the change of gene `i` between two moments into what happened inside the tribes and what came from the
