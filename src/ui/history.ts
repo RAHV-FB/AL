@@ -1,5 +1,5 @@
 // OWNER: UI shell (time machine). Restore points kept in memory: one just before each thing the user does to
-// the world (Undo) and one at each new day (go back in time). A point is an exact copy of the simulation
+// the world (Undo) and one every half day (go back in time). A point is an exact copy of the simulation
 // state, both random streams included, so the world that goes on from it is the one that would have been.
 // Any moment between two points can be reached as well: from the nearest earlier point the world runs forward,
 // with everything the user did at the same ticks (Route, Trip), and it is the same world again to the last bit.
@@ -14,8 +14,8 @@ import type { Intervention, InterventionRecord, SimState } from '../sim/types';
 export interface RestorePoint {
   readonly id: number;
   /**
-   * 'action': taken just before the user did `label`. 'day': the start of a day. 'moment': any other (where a
-   * loaded world goes on, a moment the user went to).
+   * 'action': taken just before the user did `label`. 'day': the start of a day. 'moment': any other (noon, where a
+   * loaded world goes on, on the way to a moment the user went to).
    * 'left': the end of a run, as it was when the user went to an earlier moment or to another run, so going back
    * is not a loss either.
    */
@@ -116,7 +116,7 @@ function actionKey(iv: Intervention): string | null {
 const SAME_SETTING_MS = 4000;
 
 export interface HistoryLimits {
-  /** Points just before the user's latest actions that stay for Undo, however crowded the world is. */
+  /** Points just before the user's latest actions that stay for Undo. In a crowded world the latest always stays, the others for two days, if yesterday stays near. */
   undo: number;
   /** Runs kept besides the one on screen. */
   runs: number;
@@ -133,6 +133,9 @@ export const HISTORY_LIMITS: HistoryLimits = { undo: 6, runs: 3, creatures: 24_0
 export const HISTORY_LIMITS_TOUCH: HistoryLimits = { undo: 3, runs: 2, creatures: 9_000 };
 
 const sizeOf = (s: SimState): number => s.agents.length + 100 + Math.round(s.stats.samples.length / 4 + s.lineage.length / 40);
+
+/** Counts midnights and noons: a point is made at each. */
+const halfDay = ({ state: { env } }: Simulation): number => 2 * env.day + (env.timeOfDay < 0.5 ? 0 : 1);
 
 /** One course of events: the points on it and, unless it is on screen at its end, its latest moment. */
 interface Run {
@@ -156,6 +159,8 @@ export interface Route {
   readonly again: InterventionRecord[];
   /** What the user did from that moment on. It happens again too, until the user does something else. */
   readonly later: InterventionRecord[];
+  /** Called a day and half a day before the end of the way: kept, so that from there the day before is near as well. */
+  readonly keep?: (sim: Simulation) => void;
 }
 
 function setReplay(sim: Simulation, list: readonly InterventionRecord[]): void {
@@ -181,9 +186,15 @@ export class Trip {
 
   /** Go on for about `ms`. True once the moment is reached. */
   run(ms: number): boolean {
+    const { sim, route } = this;
+    const half = Math.round(sim.config.dayLength / 2);
     const end = performance.now() + ms;
-    while (this.sim.tick < this.route.tick && performance.now() < end) this.sim.step();
-    return this.sim.tick >= this.route.tick;
+    while (sim.tick < route.tick && performance.now() < end) {
+      sim.step();
+      const left = route.tick - sim.tick;
+      if (left === half || left === 2 * half) route.keep?.(sim);
+    }
+    return sim.tick >= route.tick;
   }
 }
 
@@ -198,7 +209,7 @@ export class History {
   private sim: Simulation | null = null;
   private lastKey: string | null = null;
   private lastKeyAt = -Infinity;
-  private dayMark = -1;
+  private mark = -1; // the half day of the latest call of tick()
 
   constructor(private readonly limits: HistoryLimits = HISTORY_LIMITS) {}
 
@@ -254,7 +265,7 @@ export class History {
     this.clear();
     this.sim = sim;
     this.run.since = sim.tick;
-    this.dayMark = Math.floor(sim.state.env.day);
+    this.mark = halfDay(sim);
     this.add(this.make(sim.tick ? 'moment' : 'day', '', sim));
   }
 
@@ -264,7 +275,7 @@ export class History {
     this.others = [];
     this.repeats = false;
     this.lastKey = null;
-    this.dayMark = -1;
+    this.mark = -1;
   }
 
   /** Call just before `iv` is queued on `sim`. True when a new point was made (false: part of the same action). */
@@ -307,7 +318,7 @@ export class History {
     return null;
   }
 
-  /** Call after every tick, or after a few: makes a point when a new day has begun since the last call. */
+  /** Call after every tick, or after a few: makes a point when midnight or noon has passed since the last call. */
   tick(sim: Simulation): void {
     this.sim = sim;
     const r = this.run;
@@ -317,15 +328,15 @@ export class History {
       r.end = null;
       this.repeats = false;
     }
-    const day = Math.floor(sim.state.env.day);
-    if (day === this.dayMark) return;
-    const first = this.dayMark === -1;
-    this.dayMark = day;
-    // the first call only takes note of the day, unless the world is brand new: day 1 is a point too
+    const half = halfDay(sim);
+    if (half === this.mark) return;
+    const first = this.mark === -1;
+    this.mark = half;
+    // the first call only takes note of the time, unless the world is brand new: day 1 is a point too
     if (first && sim.tick > 1) return;
-    // watched again: most of its days are kept already
-    if (r.end && r.pts.some((p) => Math.abs(p.tick - sim.tick) < sim.config.dayLength / 2)) return;
-    this.add(this.make('day', '', sim));
+    // watched again: there may be one already
+    if (r.end && r.pts.some((p) => Math.abs(p.tick - sim.tick) < sim.config.dayLength / 4)) return;
+    this.add(this.make(half % 2 ? 'moment' : 'day', '', sim));
   }
 
   /**
@@ -390,7 +401,11 @@ export class History {
     const i = Math.max(0, after(base));
     let j = i;
     while (j < log.length && log[j].tick < at) j++;
-    return { base, tick: at, again: log.slice(i, j), later: [...log.slice(j), ...waiting] };
+    const { run } = this;
+    const keep = (s: Simulation): void => {
+      if (run === this.run) this.add(this.make('moment', '', s), at);
+    };
+    return { base, tick: at, again: log.slice(i, j), later: [...log.slice(j), ...waiting], keep };
   }
 
   /** What the user did in the run on screen, up to its end, and what still waits there to be done again. */
@@ -416,9 +431,7 @@ export class History {
     setReplay(sim, route.later);
     this.repeats = true;
     this.show(sim);
-    // a long way: keep the moment, so that it is near next time
-    if (route.tick - route.base.tick > sim.config.dayLength / 4) this.add(this.make('moment', '', sim));
-    else this.trim();
+    this.trim(); // a long way has left two points close to its end (Route.keep), so the moment itself needs none
     return sim;
   }
 
@@ -435,7 +448,7 @@ export class History {
   private show(sim: Simulation): Simulation {
     this.sim = sim;
     this.lastKey = null;
-    this.dayMark = Math.floor(sim.state.env.day);
+    this.mark = halfDay(sim);
     return sim;
   }
 
@@ -455,16 +468,17 @@ export class History {
     return { id: this.nextId++, kind, label, tick: sim.tick, population: sim.population, state: copyState(sim), size: sizeOf(sim.state), watched };
   }
 
-  private add(p: RestorePoint): void {
+  /** `goal`: the tick the user is on the way to. */
+  private add(p: RestorePoint, goal?: number): void {
     const pts = this.run.pts;
     let i = pts.length;
     while (i > 0 && pts[i - 1].tick > p.tick) i--;
     pts.splice(i, 0, p);
-    this.trim(p);
+    this.trim(p, goal);
   }
 
   /** Stay within the limits: drop what is missed least, a point or a whole run. `fresh`: just made, never dropped. */
-  private trim(fresh?: RestorePoint): void {
+  private trim(fresh?: RestorePoint, goal?: number): void {
     this.others.length = Math.min(this.others.length, this.limits.runs);
     for (;;) {
       const runs = [this.run, ...this.others];
@@ -472,9 +486,19 @@ export class History {
       let total = 0;
       for (const p of all) total += p.size;
       if (total <= this.limits.creatures) return;
-      const undo = this.run.pts.filter((p) => p.kind === 'action').slice(-this.limits.undo);
+      const now = this.sim?.tick ?? 0;
+      const day = this.sim?.config.dayLength ?? 600;
+      const undo = this.run.pts.filter((p) => p.kind === 'action').slice(-this.limits.undo).filter((p, i, all) => i === all.length - 1 || now - p.tick <= 2 * day);
       const stay = new Set([fresh, this.run.pts[0], ...undo]);
-      let p = this.leastMissed(runs, stay);
+      const here = this.near(goal ?? now);
+      const end = this.near(this.run.end?.tick ?? now);
+      const spare = (...keep: RestorePoint[]) => this.leastMissed(runs, new Set([...stay, ...keep]));
+      let p = spare(...here, ...end);
+      if (!p && [...here, ...end].some((q) => !stay.has(q))) {
+        // rather one action less to undo (its moment can still be gone to) than a long way to yesterday, and that
+        // matters more where the user is than at the end of the run
+        p = undo.slice(0, -1).find((q) => q !== fresh && !here.includes(q) && !end.includes(q)) ?? spare(...here, ...end.slice(0, 1)) ?? spare(...here.slice(0, 1), ...end.slice(0, 1));
+      }
       if (!p && this.others.length) {
         this.others.pop();
         continue;
@@ -484,6 +508,26 @@ export class History {
       if (!p) return;
       for (const r of runs) r.pts = r.pts.filter((q) => q !== p);
     }
+  }
+
+  /**
+   * The way back that is taken most often is a short one, up to a day. These points keep it short, seen from tick
+   * `now`: from the newest one that is a day old, as few as there can be without a gap of more than half a day.
+   */
+  private near(now: number): RestorePoint[] {
+    const past = this.run.pts.filter((p) => p.tick <= now);
+    const day = this.sim?.config.dayLength ?? 600;
+    const near: RestorePoint[] = [];
+    let i = past.length - 1;
+    while (i > 0 && past[i].tick > now - day) i--;
+    while (i >= 0 && i < past.length) {
+      near.push(past[i]);
+      if (now - past[i].tick <= day / 2) break;
+      let next = i + 1;
+      while (next + 1 < past.length && past[next + 1].tick - past[i].tick <= day / 2) next++;
+      i = next;
+    }
+    return near;
   }
 
   /**
@@ -500,7 +544,7 @@ export class History {
         if (stay.has(p)) return;
         const before = i ? p.tick - r.pts[i - 1].tick : 4 * day;
         const after = (r.pts[i + 1]?.tick ?? now) - p.tick;
-        const l = (((before + 1) * (after + 1)) / (Math.max(0, now - p.tick) + 2 * day)) * (k ? 0.25 : 1);
+        const l = (((before + 1) * (after + 1)) / (Math.max(0, now - p.tick) + day) ** 1.5) * (k ? 0.25 : 1);
         loss.set(p, Math.max(l, loss.get(p) ?? 0));
       });
     });
