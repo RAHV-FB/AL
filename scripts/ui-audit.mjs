@@ -851,6 +851,27 @@ try {
       const again = await ev(() => window.__ui.visible(document.querySelector('.hint-box')));
       assert(shown && !st.shown && st.stored === 'done' && !again, JSON.stringify({ shown, ...st, again }));
     });
+    await check('Start gives the experiment as it begins, not the world somebody changed at its first moment', async () => {
+      await fresh('eden', 12345, 0);
+      const was = await ev(() => {
+        const a = window.app;
+        const max = a.sim.config.maxAgents;
+        a.enqueue({ kind: 'killAgent', id: a.sim.state.agents[0].id });
+        a.enqueue({ kind: 'setConfig', patch: { maxAgents: 50 } });
+        return max;
+      });
+      await waitFor(() => window.app.sim.config.maxAgents === 50);
+      await ev(() => window.app.openStart());
+      const items = page.locator('.st-item');
+      const on = await items.evaluateAll((l) => l.findIndex((x) => x.classList.contains('on')));
+      for (const i of [on + 1, on]) {
+        await items.nth(i).click();
+        await frames(2);
+      }
+      await page.locator('.st-start').click();
+      const st = await ev(() => ({ max: window.app.sim.config.maxAgents, log: window.app.sim.state.interventionLog.length, undo: !document.querySelector('.undo-btn').disabled }));
+      assert(st.max === was && st.log === 0 && !st.undo, JSON.stringify(st));
+    });
   });
 
   // =================================================================== start every experiment
@@ -5092,6 +5113,124 @@ try {
       assert((await look()).hash === mine.hash, 'another world came back');
     });
 
+    await check('Restart from an earlier moment keeps the whole run: "Back to my run" leads to its end', async () => {
+      await fresh('two-civs', 12345, 0);
+      await ev(() => window.app.safeStep(200));
+      const mine = await look();
+      await ev(() => window.app.jumpTo(60));
+      await waitFor(() => !window.app.trip && window.app.sim.tick === 60, null, 30_000);
+      await holdNotice('Back to my run');
+      await ev(() => {
+        window.app.restart();
+        window.app.setPaused(true);
+      });
+      await clickNotice('Back to my run');
+      await waitFor((t) => window.app.sim.tick === t, mine.tick, 10_000);
+      assert((await look()).hash === mine.hash, 'another world came back');
+    });
+
+    await check('"Continue" pressed twice opens the world once: "Back to my run" leads to the one that was left', async () => {
+      await fresh('eden', 12345, 0);
+      const first = await ev(() => {
+        window.app.safeStep(200);
+        return window.app.runId;
+      });
+      await ev(() => {
+        window.app.restart(77);
+        window.app.setPaused(true);
+        window.app.safeStep(170);
+      });
+      const left = await look();
+      await waitFor(async (id) => (await window.app.keeping) && window.app.runId !== id, first);
+      await holdNotice('Back to my run');
+      await ev((id) => Promise.all([window.app.continueKept(id), window.app.continueKept(id)]).then(() => window.app.setPaused(true)), first);
+      assert((await ev(() => window.app.runId)) === first, 'the kept world did not open');
+      await clickNotice('Back to my run');
+      await waitFor((id) => window.app.runId !== id, first, 10_000);
+      const back = await look();
+      assert(back.tick === left.tick && back.hash === left.hash, `came back to tick ${back.tick}, left at ${left.tick}`);
+    });
+
+    await check('"Start again" after everyone has died: the new world runs, and a pause of the user stays one', async () => {
+      await fresh('eden', 12345, 20);
+      const scope = await ev(() => {
+        const a = window.app;
+        const was = a.stopScope;
+        a.setStopScope('all');
+        a.safeStep(2); // (what stops time is noticed from one tick to the next)
+        a.setPaused(false);
+        a.enqueue({ kind: 'remove', x: a.sim.worldW / 2, y: a.sim.worldH / 2, radius: 5000 });
+        return was;
+      });
+      await waitFor(() => !window.app.running && window.app.sim.population === 0, null, 20_000);
+      await page.locator('.extinct button', { hasText: 'Start again' }).click();
+      await waitFor(() => window.app.sim.population > 0 && window.app.sim.tick > 0, null, 10_000);
+      const paused = await ev((scope) => {
+        const a = window.app;
+        a.setStopScope(scope);
+        a.setPaused(true);
+        a.restart();
+        return !a.running;
+      }, scope);
+      assert(paused, 'Restart set a world going that the user had paused');
+    });
+
+    await check('where the browser keeps nothing (storage full, or blocked) "Back to my run" and "Read its story" still work', async () => {
+      const { ctx, p } = await openPage(1280, 800, 'keeps nothing', '#run=eden&seed=12345');
+      try {
+        for (const how of ['full', 'blocked']) {
+          await p.addInitScript((how) => {
+            Storage.prototype.setItem = () => {
+              throw new DOMException('full', 'QuotaExceededError');
+            };
+            const { put } = IDBObjectStore.prototype;
+            if (how === 'full') {
+              // the write is accepted and fails when the browser commits it
+              IDBObjectStore.prototype.put = function (...a) {
+                const r = put.apply(this, a);
+                this.transaction.abort();
+                return r;
+              };
+            } else {
+              IDBFactory.prototype.open = () => {
+                throw new DOMException('blocked', 'SecurityError');
+              };
+            }
+          }, how);
+          await p.goto('about:blank');
+          await p.goto(`${url}#run=eden&seed=12345`);
+          await p.waitForFunction(() => window.app?.sim && !window.app.startOpen);
+          const left = await p.evaluate(async () => {
+            const a = window.app;
+            a.setPaused(true);
+            a.safeStep(200);
+            return { kept: await a.keepNow(), tick: a.sim.tick, hash: a.sim.hash() };
+          });
+          assert(!left.kept, `${how}: the world was kept after all`);
+          const leaveAndPress = (label) =>
+            p.evaluate((label) => {
+              const a = window.app;
+              a.restart();
+              a.setPaused(true);
+              const b = [...document.querySelectorAll('.toasts button')].find((x) => x.textContent === label);
+              if (!b) throw new Error(`no "${label}" in "${document.querySelector('.toasts').textContent}"`);
+              b.click();
+            }, label);
+          await leaveAndPress('Back to my run');
+          await p.waitForFunction((t) => window.app.sim.tick >= t, left.tick, { timeout: 10_000 });
+          const back = await p.evaluate(() => {
+            window.app.setPaused(true);
+            return { tick: window.app.sim.tick, hash: window.app.sim.hash() };
+          });
+          assert(back.tick === left.tick && back.hash === left.hash, `${how}: came back to tick ${back.tick}, left at ${left.tick}`);
+          await leaveAndPress('Read its story');
+          await p.waitForFunction(() => document.querySelector('.story')?.innerText.length > 200, null, { timeout: 10_000 });
+        }
+      } finally {
+        await ctx.close();
+      }
+    });
+
     await check('a reload loses nothing: the start screen offers to continue the world', async () => {
       const { ctx, p } = await openPage(1280, 800, 'keep', '#run=eden&seed=12345');
       try {
@@ -5973,6 +6112,39 @@ try {
       await ctx.close();
       assert(/The link was not understood/.test(st.toast) && st.running && st.seed === 9 && st.t > 0, JSON.stringify(st));
     });
+    await check('two links in a row: only the newer one is asked about', async () => {
+      const { ctx, p } = await openPage(1280, 720, 'url', '#run=eden&seed=9');
+      page = p;
+      try {
+        await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+        const links = [];
+        for (const seed of [31, 32]) {
+          await ev((seed) => {
+            const a = window.app;
+            a.restart(seed);
+            a.setPaused(true);
+            a.enqueue({ kind: 'setConfig', patch: { maxAgents: 300 } });
+            a.toaster.clear();
+            a.copyLink();
+          }, seed);
+          await waitFor(() => /Link copied/.test(document.querySelector('.toast')?.textContent ?? ''));
+          links.push(await ev(() => navigator.clipboard.readText()));
+        }
+        const asked = () => page.locator('.modal.confirm').count();
+        for (const l of links) {
+          await ev((h) => void (location.hash = h), l.slice(l.indexOf('#')));
+          await waitFor(() => document.querySelector('.modal.confirm'));
+          await sleep(500);
+        }
+        const n = await asked();
+        await page.locator('.modal.confirm .btn.primary').last().click();
+        await waitFor(() => window.app.sim.config.seed === 32);
+        const left = await asked();
+        assert(n === 1 && left === 0, `${n} questions on screen, ${left} left after the answer`);
+      } finally {
+        await ctx.close();
+      }
+    });
   });
 
   // =================================================================== the story of this world (a page to read, print, save and send)
@@ -6434,6 +6606,27 @@ try {
       const shut = await pull(down.top + 24, 650);
       assert(mid && Math.abs(mid.x - 195) < 24 && Math.abs(mid.y - (half.free[0] + half.free[1]) / 2) < 24, `the creature stands at ${JSON.stringify(mid)}, the map is free from ${half.free}`);
       assert(half.open && up.open && up.top === half.free[0] && up.gap === 0 && tab === 'inspector' && down.open && down.top === half.top && !shut.open, `half ${JSON.stringify(half)}, up ${JSON.stringify(up)} (${tab}), down ${JSON.stringify(down)}, shut ${JSON.stringify(shut)}`);
+    });
+    await check('phone: a panel left full comes up over half of the map again after the window was wide in between', async () => {
+      const at = () => ev(() => ({ panel: Math.round(document.querySelector('.side').getBoundingClientRect().top), map: Math.round(document.querySelector('.stage').getBoundingClientRect().top) }));
+      const size = async (width, height) => {
+        await page.setViewportSize({ width, height });
+        await sleep(400);
+      };
+      await size(390, 664);
+      await ev(() => {
+        window.app.showSide(true);
+        window.app.sheet.setFull(true);
+      });
+      await sleep(400);
+      const full = await at();
+      await size(1280, 800);
+      await size(390, 664);
+      await ev(() => window.app.showSide(true));
+      await sleep(400);
+      const again = await at();
+      await ev(() => window.app.showSide(false));
+      assert(full.panel === full.map && again.panel > again.map + 100, JSON.stringify({ full, again }));
     });
     await check('phone: a world where everyone has died says so and offers three ways on', async () => {
       await ev(() => {
