@@ -13,6 +13,7 @@ import { startDisaster } from './disasters';
 import { cure } from './disease';
 import { expressTraits, randomGenes } from './genetics';
 import { addHistory, createAgent } from './lifecycle';
+import { cutText } from './logtext';
 import { foundTribe, joinTribe, theTribe } from './social';
 import { defaultFertility, findPassableNear } from './world';
 import { sq } from './math';
@@ -162,7 +163,7 @@ export function normalizeIntervention(iv: unknown, bounds: InterventionBounds): 
       if (template) out.template = template;
       if (iv.tribe === 'new' || iv.tribe === 'none' || isInt(iv.tribe)) out.tribe = iv.tribe;
       if (typeof iv.tribeName === 'string') {
-        const name = iv.tribeName.trim().slice(0, MAX_TRIBE_NAME).trim();
+        const name = cutText(iv.tribeName.trim(), MAX_TRIBE_NAME).trim();
         if (name) out.tribeName = name;
       }
       return out;
