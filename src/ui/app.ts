@@ -310,7 +310,7 @@ export class App {
       onBoost: (id: number) => this.enqueue({ kind: 'boostAgent', id }),
       onShowOnMap: (id: number) => this.showAgent(id, true),
     };
-    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.flyTo(x, y, true), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m) });
+    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => { this.flyTo(x, y, true); this.ripple(x, y, 30, 'rgba(214,166,72,0.9)'); }, onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m) });
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
     this.panes.get('stats')!.firstElementChild?.after(this.twin.el);
