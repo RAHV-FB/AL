@@ -58,7 +58,7 @@ describe('the experiment in numbers', () => {
   it('tells how many live at the start and at most, and every setting that is not as in an ordinary world', () => {
     const sc = { ...SCENARIOS[0], config: { foodRegen: 2, difficulty: 0.6, maxAgents: 1400, disasterRate: 0 } };
     const born = sc.populations.reduce((n, p) => n + p.count, 0);
-    expect(numbersText(sc)).toBe(`${born} creatures at the start, 1,400 at most. Compared with an ordinary world (100%): plant regrowth 200% and environmental harshness 60%.`);
+    expect(numbersText(sc)).toBe(`${born} creatures at the start, 1,400 at most. Compared with an ordinary world (100%): plant regrowth 200% and hardship 60%.`);
     expect(numbersText({ ...sc, config: {} })).toBe(`${born} creatures at the start, 1,000 at most.`);
   });
 });

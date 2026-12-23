@@ -40,7 +40,7 @@ const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 /** Does time stop for this piece of news about the user's own tribe? What the user did to it themselves they know. */
 export function stopsFor(sim: Simulation, n: TribeNews, scope: StopScope): boolean {
   if (scope === 'never') return false;
-  if (n.kind === 'war' || n.kind === 'split') return true;
+  if (n.kind === 'war') return !n.carried; // an enemy that falls apart is no new war
   // the last creature of all: time has stopped for that already (the tribes are counted a moment later)
   if (n.kind === 'gone' && !sim.population) return false;
   return (n.kind === 'few' || n.kind === 'gone') && !byHand(sim.getTribe(n.tribeId));
@@ -51,6 +51,9 @@ function byHand(t: Tribe | undefined): boolean {
   const last = t?.books?.last.at(-1);
   return last === 'removed' || last === 'smitten';
 }
+
+/** Is it still as badly off as the label says? While time stands still it may have been healed, or killed. */
+export const nearDeath = (a: Agent | undefined): boolean => a !== undefined && a.health / Math.max(1e-6, a.traits.maxHealth) < LOW;
 
 /** "is starving", "is ill", "is old", "is badly hurt": what brings a creature down. */
 function plight(a: Agent): string {

@@ -100,10 +100,12 @@ export class FavoriteWatch {
       if (a && !k.starving && hungry >= STARVING) {
         k.starving = true;
         const health = Math.round((100 * a.health) / Math.max(1, a.traits.maxHealth));
-        found.push({ id, name: a.name, kind: 'starving', text: `Starving. It has ${health}% of its health left.`, good: false, heir: null });
+        found.push({ id, name: a.name, kind: 'starving', text: health > 99 ? 'Starving, but still in full health.' : `Starving. It has ${health}% of its health left.`, good: false, heir: null });
       } else if (k.starving && hungry < 0.5) k.starving = false; // once it has eaten well, hunger is news again
       if (found.length) news = [...news, ...found];
     }
+    // one whose star was taken off starts anew when it gets it back: what happened in between is no news
+    if (this.known.size > ids.length) for (const id of [...this.known.keys()]) if (!ids.includes(id)) this.known.delete(id);
     return news;
   }
 

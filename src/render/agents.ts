@@ -46,22 +46,22 @@ const HURT = 0.75;
 /** Colour of the ring around infected agents: pale yellow-green, on a dark band that sets it off from yellow and green tribes. */
 export const INFECTED_COLOR = '#e2e886';
 
-/** What an agent is doing, in plain words (map labels). */
+/** What an agent is doing, in two or three plain words (map labels, and the box "Following Kal: storing food"). */
 export const ACTION_TEXT: Record<ActionKind, string> = {
   idle: 'Idling',
   wander: 'Wandering',
   explore: 'Exploring',
-  forage: 'Foraging',
+  forage: 'Looking for food',
   eat: 'Eating',
   rest: 'Resting',
   flee: 'Fleeing',
-  attack: 'Attacking',
+  attack: 'Fighting',
   share: 'Sharing food',
   mate: 'Courting',
   socialize: 'Socializing',
-  gohome: 'Heading home',
+  gohome: 'Going home',
   deposit: 'Storing food',
-  withdraw: 'Taking from store',
+  withdraw: 'Taking food',
 };
 
 /** Action label, naming the journey while an agent walks on a raid or a migration. */

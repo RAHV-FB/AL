@@ -3,12 +3,12 @@
  * news about a favorite goes on after its name as one sentence.
  */
 import { describe, expect, it } from 'vitest';
+import { ACTION_TEXT, actionText } from '../src/render/agents';
 import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import type { ActionKind, Agent } from '../src/sim/types';
-import { ACTION_LABELS } from '../src/ui/analytics';
 import { afterName } from '../src/ui/favnews';
-import { doingShort, nowLines } from '../src/ui/inspector';
+import { nowLines } from '../src/ui/inspector';
 
 const sim = Simulation.create({ scenario: findScenario('eden')!, seed: 7 });
 const [a, b] = sim.state.agents;
@@ -39,9 +39,9 @@ describe('what it is doing', () => {
     expect(now('forage', 'Hungry (41%), heading to a grass patch')).toEqual(['Looking for food.', 'Hungry (41%), heading to a grass patch']);
   });
 
-  it('is two or three words in the box over the map', () => {
-    for (const action of Object.keys(ACTION_LABELS) as ActionKind[]) expect(doingShort({ ...a, action }), action).toMatch(/^[a-z]+( [a-z]+){0,2}$/);
-    expect(doingShort({ ...a, action: 'deposit' })).toBe('storing food');
+  it('is two or three words in the box over the map and under its name', () => {
+    for (const action of Object.keys(ACTION_TEXT) as ActionKind[]) expect(actionText({ ...a, action, trek: undefined }), action).toMatch(/^[A-Z][a-z]+( [a-z]+){0,2}$/);
+    expect(actionText({ ...a, action: 'deposit' })).toBe('Storing food');
   });
 });
 

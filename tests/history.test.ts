@@ -19,6 +19,26 @@ const make = (id: string, ticks: number, seed = 7): Simulation => {
 const meteor = (sim: Simulation): Intervention => ({ kind: 'disaster', disaster: 'meteor', x: sim.worldW / 2, y: sim.worldH / 2, radius: 200, intensity: 1, duration: 60 });
 const food = (stroke: number, x = 400): Intervention => ({ kind: 'addFood', x, y: 300, radius: 40, amount: 5, stroke });
 
+describe('A restore point', () => {
+  it('is an exact copy that nothing changes any more, though it shares what is over with the world that goes on', () => {
+    for (const [id, ticks] of [['two-civs', 700], ['plague-island', 450]] as const) {
+      const sim = make(id, ticks);
+      sim.enqueue(meteor(sim));
+      sim.run(30); // some have died and left their story
+      expect(sim.state.lineage.some((l) => l.story)).toBe(true);
+      const p = copyState(sim);
+      const then = structuredClone(sim.state);
+      expect(p).toStrictEqual(then);
+      sim.run(320); // over the start of a day, and through several samples
+      expect(p).toStrictEqual(then);
+      const again = simFromClone(p);
+      again.run(320);
+      expect(again.hash()).toBe(sim.hash());
+      expect(p).toStrictEqual(then);
+    }
+  });
+});
+
 describe('Undo', () => {
   it('gives back the exact world, and it goes on as if the action had never happened', () => {
     const sim = make('two-civs', 120);
@@ -169,7 +189,7 @@ describe('restore points', () => {
     expect(inSentence('Killed Bein')).toBe('killed Bein'); // a name keeps its capital letter
     expect(actionLabel({ kind: 'boostAgent', id: 999999 }, sim)).toBe('Fed and healed a creature');
     expect(actionLabel(meteor(sim), sim)).toBe('Meteor');
-    expect(actionLabel({ kind: 'paintTerrain', x: 1, y: 1, radius: 9, terrain: 0 }, sim)).toMatch(/^Painted [a-z ]+$/);
+    expect(actionLabel({ kind: 'paintTerrain', x: 1, y: 1, radius: 9, terrain: 0 }, sim)).toBe('Turned land into deep water');
     expect(actionLabel({ kind: 'setConfig', patch: { foodRegen: 2 } }, sim)).toBe('Changed plant regrowth');
     expect(actionLabel({ kind: 'setConfig', patch: { seasons: false } }, sim)).toBe('Changed a world rule');
   });

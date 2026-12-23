@@ -235,3 +235,53 @@
     font-size: 1rem;
   }
 }
+
+/* the label that says why time stopped: the way there and "Go on" beside it, one above the other where the label is
+   narrow (the lines between them are the ground showing through) */
+.stop-ways {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 1px;
+  margin-left: -1px;
+  border: 1px solid var(--border-2);
+  border-radius: 0 var(--r) var(--r) 0;
+  background: var(--border-2);
+  overflow: hidden;
+}
+.stop-ways button {
+  appearance: none;
+  flex: 1 0 auto;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--accent);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.stop-ways button:hover {
+  background: var(--raised);
+}
+.stop-ways button:focus-visible {
+  outline: 2px solid var(--ochre);
+  outline-offset: -3px;
+}
+/* (the same phones as in styles.css: there the label stands above its buttons) */
+@media (max-width: 43.75em) and (min-height: 31.3125em), (max-width: 35em) {
+  .stop-ways {
+    margin: -1px 0 0;
+    border-radius: 0 0 var(--r) var(--r);
+  }
+  .stop-ways button {
+    min-height: 44px;
+  }
+}
+@media (pointer: coarse) {
+  .stop-ways button {
+    min-height: 44px;
+  }
+}
