@@ -24,7 +24,7 @@ import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h,
 import { pinchStep, type Pt } from './pinch';
 import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, isTapBeside, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type FingerAt, type TapAt } from './gesture';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
-import { Outcome } from './outcome';
+import { Outcome, insideText } from './outcome';
 import { PopulationDesigner } from './designer';
 import { OVERLAYS, VIEW_TOGGLES, applyConnections, brushText, buildLayersMenu, buildToolPanel, viewPrefs, type LayersMenu, type ToolPanel } from './controls';
 import { buildSettings, type SettingsDrawer } from './settings';
@@ -568,8 +568,8 @@ export class App {
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
     for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel']) window.addEventListener(t, () => this.living.touch(performance.now()), { capture: true, passive: true });
     window.addEventListener('keyup', (e) => {
-      this.keys.delete(e.code);
-      if (e.key === 'Enter') this.endKeyStroke();
+      if (this.keys.delete(e.code) && !this.keys.size) this.tellAimSoon();
+      if (e.key === 'Enter') this.releaseEnter(e.timeStamp);
     });
     window.addEventListener('blur', () => {
       this.keys.clear();
@@ -924,7 +924,7 @@ export class App {
           row(['W', 'A', 'S', 'D'], 'Move the map (or the arrow keys)'),
           row(['N'], 'Select the creature nearest the center, then the next one out (Shift+N goes back)'),
           row(['Enter'], 'Open the selected creature in the side panel'),
-          row(['Enter'], 'With a tool: use it in the middle of the map. Arrow keys or N aim, and holding Enter keeps a brush painting.'),
+          row(['Enter'], 'With a tool: use it in the middle of the map. Arrow keys or N aim, and holding Enter keeps a brush painting. For a wall or other ground, Enter starts a line, the arrow keys draw it, and Enter ends it.'),
           row(['Shift', 'and', 'Enter'], 'Kill the selected creature (Feed and heal tool)'),
           row(['F'], 'Follow the selected creature'),
           row(['O'], 'Next data layer (Shift+O for the previous one)'),
@@ -2685,8 +2685,9 @@ export class App {
    * map, puts the tool away, and at last lets go of the selected creature.
    */
   private stepBack(): void {
-    if (this.menuOpen) this.closeMenus();
-    else if (keyboardIn(this.mapKey.panel)) this.mapKey.set(false);
+    if (this.keyStroke && this.tool.id === 'terrain') this.cancelLine();
+    else if (this.menuOpen) this.closeMenus();
+    else if (keyboardIn(this.mapKey.panel) || (this.mapKey.isOpen && document.activeElement === this.mapKey.button)) this.mapKey.set(false);
     else if (this.drawer.isOpen) this.showSettings(false);
     else if (keyboardIn(this.extinct.el)) {
       this.extinct.close();
@@ -2696,6 +2697,7 @@ export class App {
       this.toMap();
       if (mediaMatches(SHEET_QUERY)) this.showSide(false); // there it covers half the map
     } else if (this.tool.id !== 'inspect') this.setTool('inspect');
+    else if (this.mapKey.isOpen && this.view.selectedId === -1 && this.followId === -1) this.mapKey.set(false);
     else {
       this.stopFollow();
       this.select(-1);
@@ -3349,6 +3351,7 @@ export class App {
         break;
       case 'n':
       case 'N':
+        this.endKeyStroke(); // (the map goes somewhere else: a line does not follow it there)
         this.cycleAgent(e.shiftKey ? -1 : 1);
         break;
       case 'Enter':
@@ -3356,7 +3359,10 @@ export class App {
         if (t && t !== this.canvas && t !== document.body) handled = false;
         else if (e.repeat) break; // held down: a brush paints on by itself, and nothing else repeats
         else if (this.tool.id === 'inspect') this.openSelectedAgent();
-        else this.useTool(e.shiftKey);
+        else {
+          this.enterAt = e.timeStamp;
+          this.useTool(e.shiftKey);
+        }
         break;
       case 'Escape':
         if (this.trip && !this.el.backMenu.classList.contains('show')) this.cancelTrip();
@@ -3410,6 +3416,7 @@ export class App {
         this.zoomBy(1 / ZOOM_STEP);
         break;
       case '0':
+        this.endKeyStroke();
         this.fitWorld();
         break;
       default:
@@ -3482,8 +3489,11 @@ export class App {
     const aims = this.keyAim && this.tool.brush;
     if (aims) this.toolPanel.fold(true); // as with the arrow keys: nothing may cover the circle
     if (aims || s.x < ins.left + m || s.y < ins.top + m || s.x > cam.viewW - ins.right - m || s.y > cam.viewH - ins.bottom - m) this.flyTo(a.x, a.y, false);
-    const next = aims ? 'The circle is on it.' : this.tool.id === 'bless' ? 'Enter feeds and heals it, Shift and Enter kills it.' : 'Press Enter to open it, F to follow, N for the next creature.';
-    this.speaker.say(`${a.name} selected. ${describeAction(sim, a)} ${next}`, 'selected');
+    // what the keys do with it is said once: whoever goes on from creature to creature knows it
+    const keys = this.tool.id === 'bless' ? 'Enter feeds and heals it, Shift and Enter kills it.' : 'Press Enter to open it, F to follow, N for the next creature.';
+    const next = aims ? 'The circle is on it.' : this.hinted.has(keys) ? '' : keys;
+    if (!aims) this.hinted.add(keys);
+    this.speaker.say(`${a.name} selected. ${describeAction(sim, a)} ${next}`.trim(), 'selected');
   }
 
   /** Enter on the map: show the selected agent in the side panel and move focus there (selects one first if none). */
@@ -3535,6 +3545,7 @@ export class App {
 
   private setKeyAim(on: boolean): void {
     if (this.keyAim === on) return;
+    if (!on) this.endKeyStroke(); // the circle goes to the mouse: a line does not follow it there
     this.keyAim = on;
     this.toolPanel.sync(); // it says how to use the tool with the keys, or with the mouse
   }
@@ -3587,6 +3598,8 @@ export class App {
 
   /** Enter on the map: use the tool where its circle shows. A brush paints on until Enter is released. */
   private useTool(shift: boolean): void {
+    window.clearTimeout(this.aimTimer);
+    if (this.keyStroke && this.painter.painting) return this.endKeyStroke(); // the second Enter ends the line
     this.toolPanel.fold(true);
     this.arrive();
     const p = this.aimPoint() ?? (this.view.brush && this.pointer.inside ? this.pointer : null);
@@ -3610,7 +3623,39 @@ export class App {
     } else this.clickAt(p.x, p.y, false);
   }
 
-  /** While Enter is held: the brush paints on under the circle (the arrow keys move the map under it). */
+  /** When Enter went down (its time stamp), and which hints of the keys were said already. */
+  private enterAt = 0;
+  private readonly hinted = new Set<string>();
+  private aimTimer = 0;
+
+  /**
+   * Enter is released: the brush stops. After a short press a line of ground goes on, so that nobody has to hold two
+   * keys at once: the arrow keys draw it, the next Enter ends it and Escape takes it back.
+   */
+  private releaseEnter(t: number): void {
+    if (this.keyStroke && this.tool.id === 'terrain' && this.painter.painting && t - this.enterAt < 400) this.speaker.say('Drawing. The arrow keys draw, Enter ends the line, Escape cancels it.', 'tool');
+    else this.endKeyStroke();
+  }
+
+  /** Escape while a line is drawn: as if it had not begun. */
+  private cancelLine(): void {
+    const drawn = this.painted;
+    this.keyStroke = this.painted = false;
+    this.painter.end();
+    if (drawn) this.undo();
+  }
+
+  /** The arrow keys rest: half a second later, say who stands in the circle now. */
+  private tellAimSoon(): void {
+    window.clearTimeout(this.aimTimer);
+    if (!this.keyAim || !this.tool.brush) return;
+    this.aimTimer = window.setTimeout(() => {
+      const b = this.view.brush;
+      if (b && b.radius > 0 && !this.keys.size && !this.keyStroke && this.aimPoint() && document.activeElement === this.canvas) this.speaker.say(insideText(this.sim, b.x, b.y, b.radius), 'inside');
+    }, 500);
+  }
+
+  /** While Enter is held or a line goes on: the brush paints under the circle (the arrow keys move the map under it). */
   private paintByKey(): void {
     const b = this.view.brush;
     if (b) this.painter.move(b.x, b.y, this.settings.radius, performance.now(), this.tool.airbrush);
@@ -3631,6 +3676,7 @@ export class App {
       if (this.awayTimer) this.putAwayLater(); // the next strike is being aimed
     }
     if (this.keys.has(code)) return;
+    window.clearTimeout(this.aimTimer);
     if (!this.keys.size) this.panFrom = performance.now();
     this.keys.add(code);
     this.panByKeys(PAN_TAP, new Set([code]));
