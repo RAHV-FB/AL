@@ -58,7 +58,10 @@ import { WhereMap } from './where';
 import { openWorldStory, storyButton } from './story-page';
 import { openMoment } from './moment';
 import { Sheet } from './sheet';
+import { sideEdge } from './sideedge';
+import './phone.css';
 import { ExtinctCard } from './extinct';
+import { openLife } from './life';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
@@ -484,6 +487,7 @@ export class App {
       onTribe: (id: number) => this.openTribe(id),
       onFavorite: (id: number, on: boolean) => this.markFavorite(id, on),
       onGoOn: (from: number, to: number) => this.goOnWith(from, to),
+      onLife: (id: number) => openLife(this, id),
       onActed: () => this.toMap(),
       mineButton: () => this.mine.button(true),
     };
@@ -511,9 +515,13 @@ export class App {
     this.needs = createNeedsCard((id) => this.showAgent(id, true));
     stats.querySelector('.an-now .an-block-body')?.append(this.needs.el);
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
+    const show = (x: number, y: number): void => {
+      this.showPlace(x, y);
+      this.speaker.say('Shown on the map.', 'place');
+    };
     const names: NameOpener = { onTribe: (id) => this.openTribe(id), onAgent: (id) => this.openAgent(id) };
-    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => this.showPlace(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button(true) });
-    this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => this.showPlace(x, y), names);
+    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => show(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button(true) });
+    this.eventlog = createEventLog(this.panes.get('events')!, show, names);
 
     // ---------------------------------------------------------- input
     this.bindCanvas(top);
@@ -790,6 +798,7 @@ export class App {
     this.el.side = h('aside', { class: 'side', 'data-tip-side': 'left', 'aria-label': 'What is happening' }, bar, close, panesEl);
     this.sheet = new Sheet(this.root, this.el.side, bar, () => this.showSide(false));
     close.before(this.sheet.button);
+    this.el.side.append(sideEdge(this.root, this.el.side));
     this.applyTab();
     return this.el.side;
   }
@@ -1147,11 +1156,11 @@ export class App {
     if (!this.startScenario(this.scenario, { seed, replay: log, quiet: true })) return;
     const action = this.backToLeftRun();
     if (incomplete) {
-      this.toaster.show('You did more than the app can remember, so your first interventions are missing and this replay will differ from your run.', { kind: 'bad', title: 'Replay is incomplete.', timeout: 9000, action, also: this.storyOfLeftRun() });
+      this.toaster.show('You did more than the app can remember, so your first actions are missing and this replay will differ from your run.', { kind: 'bad', title: 'Replay is incomplete.', timeout: 9000, action, also: this.storyOfLeftRun() });
       return;
     }
     const n = countActions(log);
-    const done = `Restarted with seed ${seed}. Your ${n === 1 ? 'intervention will happen again at the same moment' : `${fmtInt(n)} interventions will happen again at the same moments`}.`;
+    const done = `Restarted with seed ${seed}. Your ${n === 1 ? 'action will happen again at the same moment' : `${fmtInt(n)} actions will happen again at the same moments`}.`;
     this.confirm(other ? `${done} ${OLDER_RULES}` : done, { action, also: this.storyOfLeftRun(), timeout: other ? 10000 : 6000 });
   }
 
@@ -2045,7 +2054,7 @@ export class App {
     const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : at && { label: 'Take me there', run: () => this.showMoment(at) };
     this.stopped = { text: `Paused. ${text}`, go, at: this.sim.tick - 1 };
     this.updateTransport();
-    this.speaker.say(`Paused. ${text} Space goes on.`);
+    this.speaker.say(`Paused. ${text}${isCoarsePointer() ? '' : ' Space goes on.'}`);
   }
 
   private showMoment(m: Moment): void {
@@ -2387,6 +2396,7 @@ export class App {
   showSide(show: boolean): void {
     this.root.classList.toggle('no-side', !show);
     if (!show) this.sheet.setFull(false);
+    if (show && mediaMatches(SHEET_QUERY)) this.mapKey.hide(); // it would cover what the sheet leaves of the map
     // a phone or small window always starts with the panel closed: keep the desktop choice
     if (!mediaMatches(COMPACT_QUERY)) store.set('hideSide', show ? '0' : '1');
     this.markSide();
@@ -2403,6 +2413,7 @@ export class App {
   showSettings(show: boolean): void {
     if (show) this.closeMenus();
     this.drawer.open(show);
+    this.root.classList.toggle('settings-open', show);
     this.el.settingsBtn.classList.toggle('on', show);
     this.el.settingsBtn.setAttribute('aria-expanded', String(show));
     this.shutBehindSettings();

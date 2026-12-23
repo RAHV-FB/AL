@@ -1,4 +1,4 @@
-// OWNER: saving and replay. What "Replay my interventions" repeats, how many actions that is for the user, and why
+// OWNER: saving and replay. What "Replay my actions" repeats, how many actions that is for the user, and why
 // a replay may not give the same run again. No DOM in here, so it is tested in Node.
 import type { InterventionRecord, SimState } from '../sim/types';
 

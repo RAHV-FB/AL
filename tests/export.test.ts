@@ -163,14 +163,14 @@ describe('what the files say about births, deaths, changes and an empty world', 
     const at = (tick: number) => t.body.find((r) => t.num(r, 'tick') >= tick)!;
     const told = (r: string[]) => [t.text(r, 'experiment'), t.num(r, 'seed'), t.num(r, 'your_actions_so_far'), t.num(r, 'setting_plant_regrowth')];
     expect(told(at(600))).toEqual(['eden', 42, 0, control.config.foodRegen]);
-    expect(told(at(612))).toEqual(['eden', 42, 1, 0.3]);
-    expect(told(at(840))).toEqual(['eden', 42, 2, 0.3]); // both stamps of the stroke are one action
+    expect(told(at(612))).toEqual(['eden', 42, 0, 0.3]); // a changed setting has its own column and is no action, as in the name
+    expect(told(at(840))).toEqual(['eden', 42, 1, 0.3]); // both stamps of the stroke are one action
   });
 
   it('the same world runs again from its settings and actions file', () => {
     const [header, ...body] = parseCsv(runCsv(sim, { url: 'https://example.org/#run=eden' }));
     const get = (r: string[], name: string) => r[header.indexOf(name)];
-    const of = (row: string) => body.filter((r) => get(r, 'row') === row);
+    const of = (...kinds: string[]) => body.filter((r) => kinds.includes(get(r, 'row')));
     const exact = (r: string[]) => JSON.parse(get(r, 'exact'));
     const run = Object.fromEntries(of('run').map((r) => [get(r, 'name'), r]));
     expect(get(run['link that starts it'], 'value')).toBe('https://example.org/#run=eden');
@@ -178,11 +178,12 @@ describe('what the files say about births, deaths, changes and an empty world', 
       scenario: getScenario(get(run.experiment, 'exact')),
       seed: exact(run.seed),
       config: Object.assign({}, ...of('setting at the start').map(exact)) as Partial<SimConfig>,
-      replay: of('your action').map((r) => ({ tick: Number(get(r, 'tick')), intervention: exact(r) as Intervention })),
+      replay: of('setting you changed', 'your action').map((r) => ({ tick: Number(get(r, 'tick')), intervention: exact(r) as Intervention })),
     });
     again.run(Number(get(run['this file was saved'], 'tick')));
     expect(again.hash()).toBe(sim.hash());
-    const [setting, food] = of('your action');
+    const [setting] = of('setting you changed');
+    const [food] = of('your action');
     expect([get(setting, 'name'), get(setting, 'value'), get(food, 'name'), get(food, 'x_units')]).toEqual(['Changed plant regrowth', '0.3', 'Added food', '300']);
   });
 
