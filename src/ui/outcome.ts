@@ -16,6 +16,9 @@ function days(ticks: number, dayLength: number): string {
   return `${n} ${n === 1 ? 'day' : 'days'}`;
 }
 
+/** Fewer painted tiles than this are a detail of the map: no creature lives better or worse for them. */
+const FEW_TILES = 50;
+
 /** One action: a click, or all the stamps of one brush stroke. */
 export class Outcome {
   /** Creatures the world gained (below 0: lost) through the action. */
@@ -76,6 +79,14 @@ export class Outcome {
   get changed(): boolean {
     const k = this.iv.kind;
     return k === 'disaster' ? this.disaster !== null : k === 'spawn' || k === 'remove' ? this.gained !== 0 : k === 'boostAgent' ? this.healed !== null : k === 'killAgent' || k === 'setConfig' || this.tiles.size > 0;
+  }
+
+  /**
+   * True when it touched creatures or what they live on, so that comparing with a world without it can tell something.
+   * Painted ground does so from FEW_TILES on (one click with the brush as it comes paints about 80), or when somebody died.
+   */
+  get touchedLife(): boolean {
+    return this.changed && (this.iv.kind !== 'paintTerrain' || this.gained < 0 || this.tiles.size >= FEW_TILES);
   }
 
   /** True when fewer creatures than asked for could be added. */
@@ -140,4 +151,21 @@ export class Outcome {
     if (d.radius <= 0) return `${name} started on the whole map for ${days(d.duration, sim.config.dayLength)}. ${ill}`.trim();
     return `${name} started here for ${days(d.duration, sim.config.dayLength)}. ${ill || (this.inside ? `${creatures(this.inside)} ${are(this.inside)} inside the circle.` : 'Nobody is inside the circle.')}`;
   }
+}
+
+/** Who stands in a circle, for those who aim by ear: "31 creatures in the circle, most of them Dawnfolk." */
+export function insideText(sim: Simulation, x: number, y: number, radius: number): string {
+  const of = new Map<number, number>();
+  let n = 0;
+  for (const a of sim.state.agents) {
+    if (!a.alive || (a.x - x) ** 2 + (a.y - y) ** 2 > radius * radius) continue;
+    n++;
+    of.set(a.tribeId, (of.get(a.tribeId) ?? 0) + 1);
+  }
+  if (!n) return 'No creatures in the circle.';
+  const [id, most] = [...of].sort((p, q) => q[1] - p[1] || p[0] - q[0])[0];
+  const name = sim.state.tribes.find((t) => t.id === id)?.name;
+  if (n === 1) return `1 creature in the circle, ${name ? `of the ${name}` : 'without a tribe'}.`;
+  const share = most === n ? (n === 2 ? 'both' : 'all') : 2 * most > n ? 'most' : fmtInt(most);
+  return `${creatures(n)} in the circle, ${share} of them ${name ?? 'without a tribe'}.`;
 }

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, METEOR_MAX_RADIUS, Painter, TOOLS, brushIntervention, choiceHelp, effectiveRadius, maxRadius, reachesWorld, readyText, setSize, takeSize, toolById, type ToolId, type ToolSettings } from '../src/ui/tools';
 import { disasterOutlook, wholeMapOutlook } from '../src/ui/outlook';
 import { toolSummary } from '../src/ui/controls';
-import { Outcome } from '../src/ui/outcome';
+import { Outcome, insideText } from '../src/ui/outcome';
 import { actionLabel } from '../src/ui/history';
 import { SCENARIOS } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
@@ -198,6 +198,26 @@ describe('tools with the keyboard', () => {
     for (const t of TOOLS) expect(readyText(t, DEFAULT_SETTINGS), t.id).toMatch(/^[A-Z][a-z ]+ ready\. .*Enter .*\.$/);
     expect(readyText(toolById('disaster'), { ...DEFAULT_SETTINGS, disaster: 'meteor' })).toBe('Meteor ready. Arrow keys aim, Enter drops it.');
     expect(readyText(toolById('disaster'), DEFAULT_SETTINGS)).toBe('Drought ready. Arrow keys aim, Enter starts it.');
+    expect(readyText(toolById('terrain'), DEFAULT_SETTINGS)).toBe('Wall ready. Arrow keys aim. Enter starts a line, the arrow keys draw it, Enter ends it, Escape cancels it.');
+  });
+
+  it('says who stands in the circle, and "most" only when it is more than half of them', () => {
+    const sim = Simulation.create({ scenario: SCENARIOS[0], seed: 5 });
+    const [a, b] = sim.state.tribes;
+    const people = sim.state.agents.slice(0, 5);
+    sim.state.agents.length = 0;
+    const at = (tribes: number[]): string => {
+      sim.state.agents.length = 0;
+      tribes.forEach((t, i) => sim.state.agents.push(Object.assign(people[i], { x: 100 + i, y: 100, tribeId: t })));
+      return insideText(sim, 100, 100, 10);
+    };
+    expect(at([])).toBe('No creatures in the circle.');
+    expect(at([a.id])).toBe(`1 creature in the circle, of the ${a.name}.`);
+    expect(at([-1])).toBe('1 creature in the circle, without a tribe.');
+    expect(at([b.id, b.id])).toBe(`2 creatures in the circle, both of them ${b.name}.`);
+    expect(at([a.id, b.id, b.id])).toBe(`3 creatures in the circle, most of them ${b.name}.`);
+    expect(at([a.id, a.id, b.id, b.id, -1])).toBe(`5 creatures in the circle, 2 of them ${a.name}.`);
+    expect(insideText(sim, 100, 100, 1.5)).toBe(`2 creatures in the circle, both of them ${a.name}.`);
   });
 });
 
@@ -265,6 +285,20 @@ describe('what an action did, in one sentence', () => {
     expect(o.short).toBe(true);
     expect(o.text(sim)).toBe(`Added 5 of 20 creatures: the population limit of ${sim.config.maxAgents} is reached. Raise it under Settings, More settings.`);
     expect(act(sim, { kind: 'paintTerrain', x: t.homeX, y: t.homeY, radius: 20, terrain: TERRAIN.Wall }).text(sim)).toMatch(/^You built a wall of \d+ tiles\.$/);
+  });
+
+  it('knows whether it touched creatures or their food, so that comparing is offered only then', () => {
+    const sim = world();
+    const t = sim.state.tribes[0];
+    const at = { x: t.homeX, y: t.homeY };
+    const wall = (x: number, radius: number): Intervention => ({ kind: 'paintTerrain', x, y: 300, radius, terrain: TERRAIN.Wall, stroke: 3 });
+    const short = act(sim, wall(500, 8), wall(516, 8)); // a few tiles of wall
+    expect([short.changed, short.touchedLife]).toEqual([true, false]);
+    expect(act(sim, wall(700, 8), wall(700, 40)).touchedLife).toBe(true); // the stroke has grown
+    expect(act(sim, { kind: 'removeFood', ...at, radius: 40 }).touchedLife).toBe(true);
+    expect(act(sim, { kind: 'removeFood', ...at, radius: 40 }).touchedLife).toBe(false); // it was bare already
+    expect(act(sim, { kind: 'boostAgent', id: sim.state.agents[0].id }).touchedLife).toBe(true);
+    expect(act(sim, { kind: 'disaster', disaster: 'meteor', ...at, radius: 60, intensity: 1, duration: 1 }).touchedLife).toBe(true);
   });
 
   it('knows what the map shows by itself, so that a notice need not cover the place', () => {

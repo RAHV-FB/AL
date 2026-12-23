@@ -3341,6 +3341,86 @@ try {
       assert(!bad.length, `behind Settings: ${bad.join(', ')}`);
     });
 
+    await check('nothing stays switched off: after every way of closing Settings, a page, a menu or a question, the tabs answer the mouse', async () => {
+      const { ctx, p } = await openPage(1366, 768, 'let-go', '#run=eden&seed=12345');
+      const main = page;
+      page = p;
+      const button = (name) => page.getByRole('button', { name, exact: true });
+      const esc = () => page.keyboard.press('Escape');
+      const settings = () => button('Settings').click();
+      const x = () => button('Close settings').click();
+      const story = () => ev(() => window.app.openStory());
+      const away = () => page.locator('.story-x').click();
+      const size = async (width, height) => {
+        await page.setViewportSize({ width, height });
+        await frames(3);
+      };
+      const print = () => ev(() => ['beforeprint', 'afterprint'].forEach((t) => window.dispatchEvent(new Event(t))));
+      const drought = () => ev(() => window.app.enqueue({ kind: 'disaster', disaster: 'drought', x: 300, y: 300, radius: 60, intensity: 0.5, duration: 60 }));
+      const ways = [
+        ['Settings, closed with its own button', settings, settings],
+        ['Settings, closed with the x', settings, x],
+        ['Settings, closed with Escape', settings, esc],
+        ['Settings, closed by the key of a tab', settings, () => page.keyboard.press('v')],
+        ['Settings, closed by the start screen', settings, () => ev(() => window.app.openStart()), esc],
+        ['Settings, closed after a step back in time', drought, settings, () => page.keyboard.press('Control+z'), x],
+        ['Settings, closed after a new world came', settings, () => ev(() => window.app.startScenario(window.app.scenarios[1], { seed: 5, quiet: true })), x],
+        ['Settings, closed in a smaller window', settings, () => size(820, 700), x, () => size(1366, 768)],
+        ['Settings, closed in a larger window', () => size(820, 700), settings, () => size(1366, 768), esc],
+        ['Settings, closed after printing', settings, print, x],
+        ['a page opened from Settings', settings, story, esc, x],
+        ['the story, closed with the x', story, away],
+        ['the story, closed with Escape after printing', story, print, esc],
+        ['the story, closed in a smaller window', story, () => size(820, 700), away, () => size(1366, 768)],
+        ['the story, closed after a new world came', story, () => ev(() => window.app.startScenario(window.app.scenarios[0], { seed: 6, quiet: true })), away],
+        ['the picture of this moment', () => button('Take a picture of this moment').click(), away],
+        ['the life of a creature', () => ev(() => (window.app.select(window.app.sim.state.agents[0].id), window.app.setTab('inspector'))), () => page.locator('.insp-more', { hasText: 'Its life on one page' }).click(), esc],
+        ['a chart, enlarged', () => ev(() => window.app.setTab('stats')), () => button('Enlarge: Population').click(), esc],
+        ['Help, closed with the x', () => page.keyboard.press('h'), () => page.getByRole('dialog', { name: 'Help' }).getByRole('button', { name: 'Close', exact: true }).click()],
+        ['Help, closed with Escape', () => page.keyboard.press('h'), esc],
+        ['the start screen', () => ev(() => window.app.openStart()), esc],
+        ['Layers', () => page.locator('.layers-btn').click(), esc],
+        ['the speeds', () => page.locator('.speed-label').click(), esc],
+        ['the way back in time', () => button('Go back in time').click(), esc],
+        ['Settings, closed after the button of a notice went back to the world before', drought, () => ev(async () => {
+          for (let i = 0; i < 60; i++) window.app.sim.step();
+          await window.app.keepNow();
+          window.app.startScenario(window.app.scenarios[1], { seed: 5 });
+        }), settings, () => page.locator('.toasts .toast-act').first().click(), x],
+        ['a question', () => ev(() => {
+          window.app.sim.step();
+          window.app.keepNow = () => Promise.resolve(false); // as in a private window: then it asks first
+          void window.app.confirmReplace('Load this world?', 'Load it');
+        }), () => page.locator('.modal.confirm button').first().click()],
+      ];
+      const bad = [];
+      let n = 0;
+      try {
+        for (const [what, ...steps] of ways) {
+          try {
+            for (const step of steps) {
+              await step();
+              await frames(2);
+            }
+            const off = await ev(() => [...document.querySelectorAll('[inert]')].map((e) => e.id || e.className));
+            const tab = page.locator('.side [role=tab][aria-selected=false]').nth(n++ % 3);
+            const id = await tab.getAttribute('id');
+            const b = await tab.boundingBox();
+            await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+            const on = await ev((id) => document.getElementById(id).getAttribute('aria-selected') === 'true', id);
+            if (off.length || !on) bad.push(`${what}: switched off "${off.join('", "')}", ${id} ${on ? 'answers' : 'is dead'}`);
+          } catch (e) {
+            bad.push(`${what}: ${String(e.message).split('\n')[0]}`);
+          }
+        }
+      } finally {
+        page = main;
+        await ctx.close();
+      }
+      assert(!bad.length, bad.join(' | '));
+      return `${ways.length} ways`;
+    });
+
     await check('the focus ring belongs to the keyboard: none at load, none for a mouse user who presses Space, and Enter then presses no hidden control', async () => {
       const { ctx, p } = await openPage(1280, 800, 'ring');
       const ring = (sel) => p.evaluate((sel) => document.activeElement.matches(sel) && getComputedStyle(document.activeElement).outlineStyle !== 'none', sel);
@@ -3807,6 +3887,27 @@ try {
       await ev(() => window.app.select(-1));
       await setTab('Overview');
       return line;
+    });
+    await check('the Overview is short: now, its story, the population, the tribes; the rest folded, and the folds remember', async () => {
+      const parts = () =>
+        ev(() => [...document.querySelector('.pane-stats').children].filter((e) => window.__ui.visible(e)).map((e) => ({ name: (e.querySelector('.an-h, summary, button').firstChild.textContent ?? '').trim() || e.querySelector('button').textContent, open: e.open ?? null })));
+      const st = (await parts()).filter((p) => p.name !== 'Did it matter?');
+      const names = st.map((p) => p.name).join(', ');
+      assert(names === "Now, Population, Tribes, How they're changing, Would it happen again?, Key numbers, More charts, Download", names);
+      assert(st.slice(4, 7).every((p) => p.open === false), JSON.stringify(st)); // the evolution opens by itself when a change is clear
+      const now = await ev(() => [...document.querySelectorAll('.pane-stats .an-now .an-block-body > *')].filter((e) => window.__ui.visible(e)).map((e) => e.className));
+      assert(now[now.length - 1].includes('story-open-btn'), `the button for the story does not stand under "Now": ${now.join(', ')}`);
+      // the keyboard opens a fold, and it is still open in the next world and after the page was loaded again
+      const key = page.locator('.pane-stats .an-key-fold > summary');
+      await key.focus();
+      await page.keyboard.press('Enter');
+      assert((await ev(() => localStorage['al:fold:key-numbers'])) === '1' && (await parts()).find((p) => p.name === 'Key numbers').open, 'the fold does not remember that it was opened');
+      const dl = page.locator('.pane-stats').getByRole('button', { name: 'Download', exact: true });
+      assert((await dl.getAttribute('aria-expanded')) === 'false' && !(await page.locator('#an-files').isVisible()), 'the files are open at first');
+      await dl.click();
+      const files = await page.locator('#an-files button').allTextContents();
+      assert((await dl.getAttribute('aria-expanded')) === 'true' && files.join() === 'Time series CSV,Creatures CSV,Settings and actions CSV,Charts PNG', files.join());
+      return names;
     });
     await check('key numbers: a label, a value and a trend line each', async () => {
       const st = await ev(() => [...document.querySelectorAll('.pane-stats .an-key')].map((k) => ({ l: k.querySelector('.an-key-label').textContent, v: k.querySelector('.an-key-value').textContent, spark: window.__ui.canvasStats(k.querySelector('canvas.an-spark')).opaque })));
@@ -4566,6 +4667,32 @@ try {
       await page.locator('.ev-search').press('Escape');
       assert((await eventsShown()).length === all && (await page.locator('.ev-search').inputValue()) === '', 'not emptied');
       return `"${word}": ${st.length} of ${all}`;
+    });
+    await check('the search offers creatures and tribes above the events, dead ones too, and opens them by keyboard', async () => {
+      const [dead, tribe] = await ev(() => {
+        const s = window.app.sim.state;
+        const l = s.lineage.find((x) => x.deathTick !== -1 && !s.lineage.some((y) => y !== x && y.name === x.name));
+        const t = s.tribes.find((x) => x.extinctTick === -1);
+        return [l && { id: l.id, name: l.name }, { id: t.id, name: t.name }];
+      });
+      const first = () => ev(() => document.querySelector('.ev-names .find-item')?.textContent);
+      await page.locator('.ev-search').fill(tribe.name);
+      const t = await first();
+      assert(t.startsWith(`${tribe.name}, a tribe of `), `for "${tribe.name}": "${t}"`);
+      if (!dead) {
+        await page.locator('.ev-search').press('Escape');
+        return `${t}; nobody has died`;
+      }
+      await page.locator('.ev-search').fill(dead.name);
+      const d = await first();
+      assert(d.startsWith(`${dead.name}, died `), `for "${dead.name}": "${d}"`);
+      await page.locator('.ev-names .find-item').first().press('Enter');
+      const st = await ev(() => ({ sel: window.app.view.selectedId, tab: window.app.tab }));
+      assert(st.sel === dead.id && st.tab === 'inspector', JSON.stringify(st));
+      await setTab('Events');
+      await page.locator('.ev-search').press('Escape');
+      assert(!(await page.locator('.ev-names').isVisible()), 'names are offered although nothing is searched for');
+      return `${t}; ${d}`;
     });
     await check('the filter works by keyboard, as one stop', async () => {
       await page.locator('.ev-search').focus();
@@ -5871,6 +5998,7 @@ try {
       const a = await tipOf(page.locator('.play-btn'));
       const b = await tipOf(page.locator('.rail-btn').first());
       await setTab('Overview');
+      await ev(() => (document.querySelector('.pane-stats .an-key-fold').open = true));
       const c = await tipOf(page.locator('.pane-stats .an-key').first());
       await page.mouse.move(700, 20);
       assert(a.show && a.text === 'Play or pause (Space)', `play: ${JSON.stringify(a)}`);
@@ -5893,13 +6021,11 @@ try {
     };
     // every view of the app, one after the other
     await setTab('Overview');
-    await page.locator('.pane-stats summary.an-more-title').click();
-    for (let i = 0; i < (await page.locator('.pane-stats details.an-sec').count()); i++) {
-      const d = page.locator('.pane-stats details.an-sec').nth(i);
-      if (!(await d.evaluate((x) => x.open))) await d.locator('summary').click();
-    }
+    const folds = (open) => ev((open) => document.querySelectorAll('.pane-stats > details, .pane-stats details.an-sec').forEach((d) => (d.open = open)), open);
+    await folds(true);
+    await ev(() => (document.querySelector('#an-files').hidden = false));
     await take('Overview');
-    await page.locator('.pane-stats summary.an-more-title').click();
+    await folds(false);
     await ev(() => {
       const a = window.app.sim.state.agents.find((x) => x.relationships.length > 2 && x.history.length > 1) || window.app.sim.state.agents[0];
       window.app.select(a.id);
@@ -6283,7 +6409,7 @@ try {
         app.showSettings(true);
         return { tick: s.tick, hash: s.hash() };
       });
-      await p.locator('.drawer button', { hasText: 'Copy a link to this run' }).click();
+      await p.locator('.drawer button', { hasText: 'Copy a link to this world' }).click();
       await waitFor(() => /Link copied/.test(document.querySelector('.toast')?.textContent ?? ''));
       const link = await ev(() => navigator.clipboard.readText());
       await ctx.close();
@@ -6300,8 +6426,50 @@ try {
         return { tick: app.sim.tick, hash: app.sim.hash() };
       }, made.tick);
       await again.ctx.close();
-      assert(/This link replays 3 changes/.test(said.text) && /added 9 creatures/.test(said.text) && said.tick === 0 && !said.running, JSON.stringify(said));
+      assert(/Somebody sent you this island/.test(said.text) && /They did 3 things to it\. First they added 9 creatures as a new tribe called Newcomers on day 1\./.test(said.text) && said.tick === 0 && !said.running, JSON.stringify(said));
       assert(got.tick === made.tick && got.hash === made.hash, `${JSON.stringify(got)} instead of ${JSON.stringify(made)}`);
+    });
+    await check('a link with a meteor in it: the map is there when it falls, and a notice says what the sender did', async () => {
+      const { ctx, p } = await openPage(390, 664, 'url', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
+      page = p;
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+      const at = await ev(() => {
+        const { app } = window;
+        const s = app.sim;
+        app.setPaused(true);
+        while (s.tick < 200) s.step();
+        const a = s.state.agents.filter((x) => x.alive).sort((x, y) => y.y - x.y)[0]; // the southernmost: not where the world opens
+        app.enqueue({ kind: 'disaster', disaster: 'meteor', x: a.x, y: a.y, radius: 90, intensity: 1, duration: 60 });
+        s.step();
+        app.copyLink();
+        return [a.x, a.y];
+      });
+      await waitFor(() => /Link copied/.test(document.querySelector('.toast')?.textContent ?? ''));
+      const link = await ev(() => navigator.clipboard.readText());
+      await ctx.close();
+      const friend = await openPage(390, 664, 'url', link.slice(link.indexOf('#')), { hasTouch: true, isMobile: true });
+      page = friend.p;
+      await waitFor(() => document.querySelector('.modal.confirm'));
+      const box = await ev(() => document.querySelector('.modal.confirm').innerText);
+      await page.locator('.modal.confirm .btn.primary').click();
+      await ev(() => { while (window.app.sim.tick < 105) window.app.sim.step(); }); // the start again, without waiting for it
+      await waitFor(() => /The sender/.test(document.querySelector('.toast')?.textContent ?? ''), null, 30_000);
+      const got = await ev(([x, y]) => {
+        const { app } = window;
+        const q = app.camera.worldToScreen(x, y);
+        return { text: document.querySelector('.toast').innerText, x: q.x / app.camera.viewW, y: q.y / app.camera.viewH, tick: app.sim.tick };
+      }, at);
+      await friend.ctx.close();
+      assert(/They dropped a meteor on it on day 1\. Watch what happens\./.test(box) && !/12345/.test(box), box);
+      assert(/The sender dropped a meteor here(: \d+ killed|\. Nobody was killed)\./.test(got.text) && got.x > 0.2 && got.x < 0.8 && got.y > 0.2 && got.y < 0.8, JSON.stringify(got));
+    });
+    await check('"Start paused" and "Stop on day" come with a link', async () => {
+      const { ctx, p } = await openPage(1280, 720, 'url', '#run=eden&seed=9&rules=2&paused=1&stop=3');
+      page = p;
+      await sleep(400);
+      const st = await ev(() => ({ running: window.app.running, t: window.app.sim.tick, stop: window.app.stopDay, label: window.app.el.pausedWhy.textContent }));
+      await ctx.close();
+      assert(!st.running && st.t === 0 && st.stop === 3 && /nothing has happened yet/.test(st.label), JSON.stringify(st));
     });
     await check('a damaged link is refused with a sentence, and the experiment starts without it', async () => {
       const { ctx, p } = await openPage(1280, 720, 'url', '#run=eden&seed=9&log=zThisIsNotALog');
@@ -6490,7 +6658,7 @@ try {
             await page.keyboard.press('8');
             await ev(() => window.app.setOverlay('disease'));
             await setTab('Overview');
-            await page.locator('.pane-stats summary.an-more-title').click();
+            await ev(() => (document.querySelector('.pane-stats .an-more').open = true));
             await page.keyboard.press('h');
           },
         ],
@@ -7060,6 +7228,19 @@ try {
       return ctx;
     };
 
+    await check('with nothing to point at there is no mark on the map (it left a dot in the top left corner)', async () => {
+      const { ctx, p } = await openPage(1366, 768, 'first minutes mark', '#run=eden&seed=12345');
+      page = p;
+      const shown = () => ev(() => getComputedStyle(document.querySelector('.wl-mark')).display !== 'none');
+      const idle = await shown();
+      await ev(() => localStorage.setItem('al:hint', 'done'));
+      await page.reload();
+      await waitFor(() => window.app?.renderer && document.querySelector('.hint-box'), null, 15_000);
+      await sleep(400);
+      const never = await shown();
+      await ctx.close();
+      assert(!idle && !never, `with the four things and none chosen: ${idle}, without them: ${never}`);
+    });
     const ctx = await walk('1366x768', 1366, 768, {}, false);
     await check('closing it is one click and for good, the map key comes then, and Help brings it back', async () => {
       await page.locator('.wl-x').click();

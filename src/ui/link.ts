@@ -4,6 +4,8 @@
 //
 //   #run=<experiment>&seed=<number>&log=<packed>
 //
+// It may also ask that time waits for whoever opens it (&paused=1) and stops on a day (&stop=10); see LinkWishes.
+//
 // It all sits after the #, the part of an address that a browser never sends to a server. <packed> is JSON
 // (packLog), deflated by the browser and written in base64url; its first character says how it was packed.
 // Reading a link is reading a stranger's input: size limits before anything is unfolded, then every setting and
@@ -295,17 +297,33 @@ export const otherRules = (rules: number): boolean => rules !== SAVE_VERSION;
 /** Said about such a link before its world goes on. */
 export const OTHER_RULES = 'This link was made with another version of the app, and the rules have changed since, so this world will go another way.';
 
+/** What a link asks for besides its world. A link without these parts, as all of them once were, asks for nothing. */
+export interface LinkWishes {
+  /** Time waits until whoever opens it starts it. */
+  paused: boolean;
+  /** Time stops at the start of this day (0: on none). */
+  stopDay: number;
+}
+export const NO_WISHES: Readonly<LinkWishes> = { paused: false, stopDay: 0 };
+
+/** The day in a box or an address (0: none, or not a day that is still to come when a world begins). */
+export const stopDayOf = (text: string | null): number => (text !== null && /^\d{1,5}$/.test(text.trim()) && Number(text) >= 2 ? Number(text) : 0);
+
+export function readWishes(hash: URLSearchParams): LinkWishes {
+  return { paused: hash.get('paused') === '1', stopDay: stopDayOf(hash.get('stop')) };
+}
+
 /** Address of the same world from its first day, without the user's changes. `page`: the address of this page. */
-export function plainLink(sim: Simulation, page: string = PUBLIC_URL): string {
+export function plainLink(sim: Simulation, page: string = PUBLIC_URL, wishes: LinkWishes = NO_WISHES): string {
   const base = /^https?:/i.test(page) ? page.replace(/[?#].*$/, '') : PUBLIC_URL;
-  return `${base}#run=${encodeURIComponent(sim.state.scenarioId)}&seed=${sim.config.seed}&rules=${sim.state.startVersion ?? SAVE_VERSION}`;
+  return `${base}#run=${encodeURIComponent(sim.state.scenarioId)}&seed=${sim.config.seed}&rules=${sim.state.startVersion ?? SAVE_VERSION}${wishes.paused ? '&paused=1' : ''}${wishes.stopDay ? `&stop=${wishes.stopDay}` : ''}`;
 }
 
 /** The link to a run, or null when this version does not know its experiment (its first day cannot be rebuilt). */
-export async function runLink(sim: Simulation, page: string = PUBLIC_URL): Promise<RunLink | null> {
+export async function runLink(sim: Simulation, page: string = PUBLIC_URL, wishes: LinkWishes = NO_WISHES): Promise<RunLink | null> {
   const sc = findScenario(sim.state.scenarioId);
   if (!sc) return null;
-  const plain = plainLink(sim, page);
+  const plain = plainLink(sim, page, wishes);
   const log = changesOf(sim);
   const config = sim.state.startConfig ?? {};
   const own = Object.keys(config).length > 0;
