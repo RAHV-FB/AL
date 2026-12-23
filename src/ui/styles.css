@@ -666,7 +666,7 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .twin-head .an-h { margin: 0; }
 .twin-verdict { margin: 4px 0 8px; font-size: 0.875rem; line-height: 1.45; }
 .twin-note { margin: 0 0 8px; color: var(--muted); font-size: 0.78125rem; line-height: 1.45; }
-.twin-go { width: 100%; justify-content: center; }
+.twin-go, .lab-go { width: 100%; justify-content: center; }
 .twin-chart { margin: 0 0 8px; }
 .twin-table { width: 100%; border-collapse: collapse; margin: 0 0 10px; font-size: 0.8125rem; }
 .twin-table th { padding: 4px 0; border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 400; text-align: left; }
@@ -674,6 +674,21 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .twin-table thead th + th, .twin-table td { padding: 4px 0 4px 12px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .twin-table .twin-a { color: var(--accent); }
 .twin-table .twin-b { color: var(--sand, var(--text)); }
+.lab .fold-body { padding: 4px 0 12px; }
+.lab-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 8px; color: var(--muted); }
+.lab-row .select { flex: 0 1 190px; min-width: 0; color: var(--text); }
+.lab-run { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.lab-run .btn { flex: none; }
+.lab-bar { height: 4px; margin: 0 0 10px; border-radius: 2px; background: var(--panel-2); overflow: hidden; }
+.lab-bar span { display: block; width: 0; height: 100%; background: var(--accent); }
+.lab-table caption { padding: 0 0 4px; color: var(--muted); font-size: 0.78125rem; line-height: 1.45; text-align: left; }
+.lab-table .lab-weak { color: var(--muted); }
+.lab-table .lab-chance th, .lab-table .lab-chance td { border-bottom: 0; color: var(--muted); }
+.lab-key { display: inline-flex; align-items: center; gap: 6px; margin-right: 12px; color: var(--text); }
+.lab-key i { width: 18px; }
+.lab-line { display: block; }
+.lab-line + .lab-line { margin-top: 5px; }
+.lab-after { display: flex; flex-wrap: wrap; gap: 8px; }
 /* worlds kept on this device */
 .st-kept { margin-bottom: 14px; }
 .st-kept-row { display: flex; align-items: center; gap: 2px; margin-bottom: 4px; border: 1px solid var(--border-2); border-radius: var(--r); background: var(--panel-2); }

@@ -3156,6 +3156,34 @@ try {
       return r.says;
     });
 
+    await check('"Would it happen again?" repeats the experiment in other worlds, with and without the meteor, and leaves this world alone', async () => {
+      await fresh('two-civs', 12345, 60);
+      await setTab('Overview');
+      await meteor();
+      await ev(() => {
+        const a = window.app;
+        for (let i = 0; i < 260; i++) a.sim.step();
+        a.updatePanels(true);
+      });
+      const before = await look();
+      const lab = page.locator('details.lab');
+      if (!(await lab.evaluate((e) => e.open))) await lab.locator('summary').click();
+      await lab.getByLabel('Other worlds').selectOption('6');
+      await lab.getByRole('button', { name: 'Repeat it in other worlds' }).click();
+      await waitFor(() => /Sign test/.test(document.querySelector('.lab').textContent), null, 60_000);
+      const says = await lab.locator('.twin-verdict').first().textContent();
+      assert(/^(With your changes there were fewer|No clear difference|Your changes made no difference)/.test(says) && /6 other worlds/.test(says), says);
+      const [file] = await Promise.all([page.waitForEvent('download'), lab.getByRole('button', { name: 'Numbers (CSV)' }).click()]);
+      const rows = readFileSync(await file.path(), 'utf8').trim().split('\r\n');
+      // 6 worlds, each with and without the changes: the start and the last moment
+      assert(rows.length === 1 + 6 * 2 * 2 && rows[1].split(',').length === rows[0].split(',').length, `${rows.length} rows, first: ${rows[0]}`);
+      const after = await look();
+      assert(after.hash === before.hash && after.tick === before.tick, 'the world on screen changed');
+      await lab.getByRole('button', { name: 'New test' }).click();
+      await lab.getByRole('button', { name: 'Repeat it in other worlds' }).waitFor({ timeout: 3000 });
+      return says;
+    });
+
     await check('Restart keeps the run: "Back to my run" in the notice brings it back', async () => {
       await fresh('two-civs', 12345, 200);
       const mine = await look();
@@ -3256,14 +3284,15 @@ try {
       await stepN(25);
       await openDrawer();
       await loadThroughChooser(() => toolBtn('.drawer', 'Load a saved world').click(), savedPath);
-      assert(asked, 'no "Load it?" question before the load replaced the run');
+      // the run that was on screen is kept on the device, so there is nothing to ask
+      assert(!asked, 'a question before the load, although the replaced run is kept');
       await waitFor((t) => window.app.sim.tick === t, saved.tick);
       const st = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash() }));
       assert(st.tick === saved.tick && st.hash === saved.hash, `loaded tick ${st.tick} hash ${st.hash}, saved ${saved.tick} ${saved.hash}`);
       const after = await stepN(40);
       assert(after === contHash, 'continuing after the load diverges from the original run');
       const t = await page.locator('.toasts .toast').textContent();
-      assert(t.startsWith(`Loaded ${saved.name}: day `), `confirmation "${t}"`);
+      assert(t.startsWith(`Loaded ${saved.name}: day `) && t.includes('Back to my run'), `confirmation "${t}"`);
       return `tick ${st.tick}, hash ${st.hash}`;
     });
     await check('Replay after loading reproduces the saved state', async () => {

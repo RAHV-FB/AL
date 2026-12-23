@@ -31,6 +31,7 @@ import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, type Restor
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
 import { carryFavorites } from './favorites';
 import { createTwinCard, type TwinCard } from './twin';
+import { createLabCard, type LabCard } from './lab';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
@@ -168,6 +169,7 @@ export class App {
   private readonly drawer: SettingsDrawer;
   private readonly analytics: AnalyticsPanel;
   private twin: TwinCard | null = null;
+  private lab: LabCard | null = null;
   private readonly inspector: Inspector;
   private readonly eventlog: EventLogPanel;
   private readonly painter: Painter;
@@ -334,7 +336,8 @@ export class App {
     this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.flyTo(x, y, true), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m) });
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
-    this.panes.get('stats')!.firstElementChild?.after(this.twin.el);
+    this.lab = createLabCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The other worlds stopped.', timeout: 8000 }));
+    this.panes.get('stats')!.firstElementChild?.after(this.twin.el, this.lab.el);
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
     this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => {
       this.flyTo(x, y, true);
@@ -889,6 +892,7 @@ export class App {
       // the run being left stays on this device, under "Continue" on the start screen
       this.leftRun = null;
       this.twin?.stop();
+      this.lab?.reset();
       if (sim !== this.sim) {
         void this.keepNow();
         if (this.keptTick !== -1) this.leftRun = this.runId;
@@ -2703,6 +2707,7 @@ export class App {
       if (t === 'stats') {
         this.analytics?.update(sim, force);
         this.twin?.update(sim);
+        this.lab?.update(sim, this.unknownScenario ? null : this.scenario);
       }
       else if (t === 'inspector') this.inspector?.update(sim, this.view.selectedId, force);
       else this.eventlog?.update(sim);
