@@ -3190,6 +3190,38 @@ try {
       return `${r.n} stamps, ${r.notice}`;
     });
 
+    await check('a wall with one key at a time: Enter starts the line, the arrow keys draw it, Enter ends it, Escape takes it back; half a second later the aim says who is in the circle', async () => {
+      await fresh('eden', 12345, 40);
+      await mapFocus();
+      await campInMiddle();
+      await page.keyboard.press('7');
+      const now = () => ev(() => ({ hash: window.app.sim.hash(), stamps: window.app.sim.state.interventionLog.length, tool: window.app.tool.id, points: window.app.history.points.filter((p) => p.kind === 'action').length }));
+      const draw = async (end) => {
+        await page.keyboard.press('Enter');
+        await page.keyboard.down('ArrowRight');
+        await sleep(400);
+        await page.keyboard.up('ArrowRight');
+        await frames(2);
+        const drawn = (await now()).stamps;
+        await page.keyboard.press(end);
+        await frames(3);
+        return { drawn, ...(await now()) };
+      };
+      const before = await now();
+      const gone = await draw('Escape');
+      assert(gone.drawn > 1 && gone.hash === before.hash && gone.points === 0 && gone.tool === 'terrain', `Escape: ${JSON.stringify({ before, gone })}`);
+      const wall = await draw('Enter');
+      await page.keyboard.press('ArrowDown'); // the line has ended: this only aims
+      await waitFor(() => [...document.querySelectorAll('.stage > .sr-only[aria-live]')].some((e) => /creatures? in the circle|No creatures in the circle/.test(e.textContent)), null, 5000);
+      const after = await now();
+      assert(wall.drawn > 1 && wall.points === 1 && after.stamps === wall.stamps && after.hash === wall.hash, `Enter: ${JSON.stringify({ wall, after })}`);
+      await page.keyboard.press('Escape');
+      await ev(() => window.app.mapKey.set(true));
+      await page.keyboard.press('Escape');
+      assert(!(await ev(() => window.app.mapKey.isOpen)), 'Escape on the map does not close the map key');
+      return `${wall.drawn} stamps`;
+    });
+
     await check('Feed and heal from the keyboard: N chooses, Enter feeds and heals, Shift and Enter kills', async () => {
       await fresh('eden', 12345, 40);
       await mapFocus();
