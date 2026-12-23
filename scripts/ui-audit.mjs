@@ -1388,7 +1388,7 @@ try {
       const after = await ev(() => window.__ui.sliderLabels('.tool-panel .designer'));
       const title = await page.locator(`${designer} details.fold > summary`).textContent();
       assert(title === 'Customize genes', `fold "${title}"`);
-      assert(before.length === 1 && after.length === 14 && after.includes('Variation') && after.includes('Color'), `before ${before.join(', ')} / after ${after.join(', ')}`);
+      assert(before.length === 1 && after.length === 14 && after.includes('Variation') && after.includes('Color marker'), `before ${before.join(', ')} / after ${after.join(', ')}`);
       return after.slice(1).join(', ');
     });
     await check('add agents: gene sliders change the spawned genes', async () => {
@@ -1396,7 +1396,7 @@ try {
       await chip(`${designer} .presets`, 'Balanced').click();
       await setRange(slider(designer, 'Speed'), 0.12);
       await setRange(slider(designer, 'Immunity'), 0.9);
-      await setRange(slider(designer, 'Color'), 0.6);
+      await setRange(slider(designer, 'Color marker'), 0.6);
       const presetOn = await page.locator(`${designer} .presets .chip.on`).count();
       assert(presetOn === 0, 'preset still marked after a manual edit');
       const r = await spawnAt(grass.x, grass.y - 30);
@@ -1413,7 +1413,7 @@ try {
       await setRange(slider(designer, 'Variation'), 0.08);
     });
     await check('add agents: all 12 gene sliders set the spawned genome', async () => {
-      const LABELS = ['Speed', 'Body size', 'Eyesight', 'Hunger rate', 'Aggression', 'Friendliness', 'Generosity', 'Breeding drive', 'Lifespan', 'Immunity', 'Food per bite', 'Color'];
+      const LABELS = ['Speed', 'Body size', 'Eyesight', 'Hunger rate', 'Aggression', 'Friendliness', 'Generosity', 'Breeding drive', 'Lifespan', 'Immunity', 'Food per bite', 'Color marker'];
       const G = ['speed', 'size', 'perception', 'metabolism', 'aggression', 'sociability', 'altruism', 'fertility', 'longevity', 'immunity', 'efficiency', 'hue'];
       const want = LABELS.map((_, i) => Number((0.13 + i * 0.07).toFixed(2)));
       for (let i = 0; i < LABELS.length; i++) await setRange(slider(designer, LABELS[i]), want[i]);
@@ -1427,7 +1427,7 @@ try {
     await check('add agents: the trait preview and colour swatch follow the genes', async () => {
       const a = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.background }));
       await setRange(slider(designer, 'Speed'), 0.95);
-      await setRange(slider(designer, 'Color'), 0.33);
+      await setRange(slider(designer, 'Color marker'), 0.33);
       const b = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.background, keys: [...document.querySelectorAll('.designer-preview .pv-k')].map((k) => k.textContent) }));
       assert(a.t !== b.t && b.keys.join(',') === 'Speed,Eyesight,Health,Lifespan' && /Lifespan\d+\.\d days$/.test(b.t), `preview "${a.t}" then "${b.t}"`);
       assert(a.c !== b.c && b.c.startsWith('rgb'), `swatch ${a.c} then ${b.c}`);
@@ -2103,10 +2103,10 @@ try {
         return `${((n / total) * 100).toFixed(1)}% of pixels changed, legend ${lg.w}x${lg.h}`;
       });
     }
-    await check('Color by gene, Color: two of one tribe show the colors they were born with, with a legend', async () => {
+    await check('Color by gene, Color marker: two of one tribe show the colors they were born with, with a legend', async () => {
       await openLayers();
       await chip('.layers-menu .rows.radio', 'Color by gene').click();
-      await chip('.layers-gene', 'Color').click();
+      await chip('.layers-gene', 'Color marker').click();
       await closeLayers();
       /** The body colors of two members of one tribe who stand apart from the others, born red and blue. */
       const pair = () =>
@@ -3937,7 +3937,7 @@ try {
       await page.locator('.pane-stats .an-evo-numbers summary').click();
       const st = await evolution();
       assert(/^Since day 1, creatures are \d+% faster/.test(st.text), `headline "${st.text}"`);
-      assert(st.rows.length >= 2 && st.rows[0][0] === 'Speed' && st.rows[st.rows.length - 1][0] === 'Color', JSON.stringify(st.rows));
+      assert(st.rows.length >= 2 && st.rows[0][0] === 'Speed' && st.rows[st.rows.length - 1][0] === 'Color marker', JSON.stringify(st.rows));
       assert(/^\+\d+ \(\d\.\d SD\)$/.test(st.rows[0][3]) && /^(up to \d+|mix of tribes)$/.test(st.rows[0][4]), JSON.stringify(st.rows[0]));
       await page.locator('.pane-stats .an-evo-actions button').first().focus();
       await page.keyboard.press('Enter');

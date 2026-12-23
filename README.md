@@ -302,6 +302,7 @@ There are 12 genes, each in [0, 1], and `genetics.expressTraits` turns them into
 | aggression | fighting and stealing | injuries |
 | sociability (Friendliness) | company and tribe affinity | crowding |
 | altruism (Generosity) | sharing and helping | food given away |
+| hue (Color marker) | none (neutral marker) | drifts by mutation, so family lines keep a color of their own. Creatures in a tribe are drawn in the tribe's color: Layers, Color by gene, Color marker shows this one instead |
 | sociability | company and tribe affinity | crowding |
 | altruism | sharing and helping | food given away |
 | hue (Color) | none (neutral marker) | drifts by mutation, so family lines keep a color of their own. Creatures in a tribe are drawn in the tribe's color: Layers, Color by gene, Color shows this one instead |
