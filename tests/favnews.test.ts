@@ -64,6 +64,20 @@ describe('the watch', () => {
     expect(w.step(sim)).toEqual([]);
   });
 
+  it('tells of a favorite that was lost under a brush: whoever swept there may not have seen it', () => {
+    const sim = world();
+    const a = sim.state.agents[0];
+    setFavorite(sim, a.id, true);
+    const w = new FavoriteWatch();
+    w.step(sim);
+    sim.enqueue({ kind: 'remove', x: a.x, y: a.y, radius: 5, stroke: 1 });
+    sim.applyPending();
+    const news = w.step(sim);
+    expect(news.map((n) => n.kind)).toEqual(['death']);
+    expect(news[0].text).toMatch(/^Removed by you\b/);
+    expect(w.step(sim)).toEqual([]);
+  });
+
   it('a star taken off and set again does not bring the news of the time between', () => {
     const sim = world();
     const [a, b, c] = sim.state.agents;
@@ -122,6 +136,7 @@ describe('the desk', () => {
     const n = d.peek(sim, 20)!;
     expect(texts([n])).toEqual([`${a.name}: Killed ${c.name}.`]);
     d.take(n, 20);
+    expect(d.holds(sim, n)).toBe(true);
     expect(d.peek(sim, 30)).toBeNull();
     // everyday news keep their distance, a death does not wait for that
     logLife(sim, a, 'Came of age');
@@ -133,6 +148,9 @@ describe('the desk', () => {
     expect(d.peek(sim, 60_000)!.kind).toBe('death');
     setFavorite(sim, b.id, false);
     expect(d.peek(sim, 60_000)).toBeNull();
+    // what has been told of one that dies is no longer true of it: its notice goes
+    sim.killAgent(a, 'combat');
+    expect(d.holds(sim, n)).toBe(false);
   });
 
   it('leaves the telling to whoever stops the clock for it, and to nobody when notices are off', () => {

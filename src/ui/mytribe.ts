@@ -584,6 +584,11 @@ export class NewsQueue {
   take(n: TribeNews): void {
     this.waiting = this.waiting.filter((w) => w.n !== n);
   }
+
+  /** Is a piece of news that has been told still true? */
+  holds(sim: Simulation, n: TribeNews): boolean {
+    return stillTrue(sim, n);
+  }
 }
 
 function stillTrue(sim: Simulation, n: TribeNews): boolean {

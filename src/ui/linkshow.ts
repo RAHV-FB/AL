@@ -217,16 +217,14 @@ export class LinkShow {
   private settledAt = 0;
   private framedAt = -Infinity;
 
-  private readonly ticks: ReadonlySet<number>;
-
-  constructor(replay: readonly InterventionRecord[]) {
+  /** `replay`: everything the maker of the link did. It stays with the world, in a save file and on this device. */
+  constructor(readonly replay: readonly InterventionRecord[]) {
     this.scenes = scenesOf(replay);
-    this.ticks = new Set(replay.map((r) => r.tick));
   }
 
   /** The world as it begins, or another moment of it, is on screen. */
   goTo(sim: Simulation): void {
-    markSent(sim, this.ticks);
+    markSent(sim, this.replay);
     const i = this.scenes.findIndex((s) => s.end >= sim.tick);
     this.next = this.ahead = i < 0 ? this.scenes.length : i;
     this.untold = [];

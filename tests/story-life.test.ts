@@ -6,6 +6,7 @@ import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import type { Agent } from '../src/sim/types';
 import { lifeCaption, lifeFamily, lifeLead } from '../src/ui/life';
+import { setFavorite } from '../src/ui/favorites';
 import { creatureStory } from '../src/ui/story';
 import { PAPER, portraitOf, sitterOf, spread } from '../src/ui/story-draw';
 import { FakeCanvas, fakeDom } from './fake-canvas';
@@ -100,6 +101,7 @@ describe('the life of one creature on a page', () => {
     expect(died).toBeGreaterThan(2);
     expect(small).toBeGreaterThan(0);
     const dead = world.state.lineage.find((l) => l.deathTick !== -1 && l.story)!;
+    world.state.favorites = [dead.id]; // its star and its name are kept clear on the map, also on this one
     const before = world.hash();
     fakeDom();
     const picture = portraitOf(world, dead.id, 200, 100, 0.36, 46)!;
@@ -110,6 +112,21 @@ describe('the life of one creature on a page', () => {
     expect(sitterOf(world, alive.id)).toEqual({ who: alive, known: 'living' });
     expect(lifeCaption(creatureStory(world, alive.id)!, 'living', 'Day 9, 10:00')).toBe(`${alive.name} on day 9, 10:00.`);
     expect(sitterOf(world, 1e9)).toBeNull();
+  });
+
+  it('leaves the numbers of a strike out of the portrait of its victim, also when that was a favorite', () => {
+    const world = loadSim(serializeSim(sim));
+    const { id, x, y } = world.state.agents[0];
+    setFavorite(world, id, true);
+    world.enqueue({ kind: 'disaster', disaster: 'meteor', x, y, radius: 60, intensity: 1, duration: 60 });
+    world.step();
+    expect(world.getAgent(id)).toBeUndefined();
+    expect(world.state.disasters).toHaveLength(1);
+    fakeDom();
+    const drawn = () => (portraitOf(world, id, 200, 100, 1, 14) as unknown as FakeCanvas).context.ops; // (as close as on its page, where names are written)
+    const struck = drawn();
+    world.state.disasters = [];
+    expect(struck).toBe(drawn());
   });
 
   it('shows whose genes are gone in the color that is left, on plain ground, also in a save of the first version', () => {
