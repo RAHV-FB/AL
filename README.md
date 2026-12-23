@@ -47,8 +47,10 @@ Wording: the app calls the simulated individuals **creatures** and their groups 
 | `W` `A` `S` `D` or arrow keys | Move the map |
 | `+` `-` | Zoom in or out, toward the selected creature or the nearest group of creatures |
 | `0` | Show the whole map |
-| `N`, `Shift`+`N` | Select the creature nearest the centre of the map, then the next one out from there; `Shift`+`N` goes back |
-| `Enter` | Open the selected creature in the Creature tab and move keyboard focus there (selects the nearest creature if none is selected) |
+| `N`, `Shift`+`N` | Select the creature nearest the center of the map, then the next one out from there; `Shift`+`N` goes back. With a brush tool the creature also comes to the middle of the map, under the circle |
+| `Enter` (Inspect) | Open the selected creature in the Creature tab and move keyboard focus there (selects the nearest creature if none is selected) |
+| `Enter` (any other tool) | Use the tool in the middle of the map, where its circle shows; hold it to keep a brush painting, and move the map with the arrow keys meanwhile. One hold is one action for Undo |
+| `Enter`, `Shift`+`Enter` (Heal or kill) | Heal or kill the selected creature, or the ringed one nearest the middle of the map |
 | `F` | Follow the selected creature (press again to stop) |
 | `[` `]` | Shrink or grow the brush |
 | `O`, `Shift`+`O` | Next or previous data layer |
@@ -57,7 +59,7 @@ Wording: the app calls the simulated individuals **creatures** and their groups 
 | `Ctrl`+`Z` (`⌘` on macOS) | Undo what you did last |
 | `Ctrl`+`S`, `Ctrl`+`O` (`⌘` on macOS) | Save the world, or load a saved one |
 
-Everything works from the keyboard. `Tab` moves between controls, and `Space` or `Enter` presses the one with keyboard focus; on the map, or after a mouse click, `Space` pauses as usual. The other shortcuts work everywhere except in text boxes. The arrow keys move between the side panel tabs, the options of a choice and the experiments on the start screen, where `Enter` starts the highlighted experiment. The start screen and the list of controls keep focus inside them until closed, and focus goes back to where it was. Screen readers hear a short summary of new events at most every 10 seconds, the charts describe their latest values and trend, and with the system's reduce-motion setting the camera jumps instead of gliding and animations stop.
+Everything works from the keyboard. Choosing a tool with its number key (or its button) puts keyboard focus on the map with the tool's circle in the middle; the arrow keys move the map under it, a tap a little and a held key faster. The circle goes back to the mouse as soon as the mouse moves over the map. Every use of a tool says what it did ("Meteor: 26 killed, 64 injured."), in a notice with an Undo button and to screen readers. `Tab` moves between controls, and `Space` or `Enter` presses the one with keyboard focus; on the map, or after a mouse click, `Space` pauses as usual. The other shortcuts work everywhere except in text boxes. The arrow keys move between the side panel tabs, the options of a choice and the experiments on the start screen, where `Enter` starts the highlighted experiment. The start screen and the list of controls keep focus inside them until closed, and focus goes back to where it was. Screen readers hear a short summary of new events at most every 10 seconds, the charts describe their latest values and trend, and with the system's reduce-motion setting the camera jumps instead of gliding and animations stop.
 
 ### Mouse
 

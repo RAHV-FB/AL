@@ -103,6 +103,18 @@ describe('restore points', () => {
     expect(tiny.points.length).toBe(1); // the newest always stays
   });
 
+  it('an action that changed nothing leaves no point, and Undo goes on to the one before', () => {
+    const sim = make('eden', 0);
+    const h = new History();
+    h.before(sim, { kind: 'removeFood', x: 100, y: 100, radius: 20, stroke: 1 }, 0);
+    h.before(sim, { kind: 'remove', x: 1, y: 1, radius: 5, stroke: 2 }, 1);
+    h.dropAction();
+    expect(h.points.map((p) => p.label)).toEqual(['Removed food']);
+    h.dropAction();
+    h.dropAction();
+    expect(h.undoPoint).toBeNull();
+  });
+
   it('going back to a day forgets the points after it but keeps that day', () => {
     const w = make('eden', 0);
     const h = new History();
