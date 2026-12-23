@@ -166,8 +166,6 @@ export interface MapKey {
   button: HTMLButtonElement;
   panel: HTMLElement;
   set(open: boolean): void;
-  /** Something else is to be read first: stay closed until `wait(false)`. A user who has opened or closed it before decides. */
-  wait(waiting: boolean): void;
   readonly isOpen: boolean;
   /** Until the user opens or closes the key: open on large screens where it hides nothing that matters. */
   settle(hides: (panel: DOMRect) => boolean): void;
@@ -178,10 +176,8 @@ export interface MapKey {
 /** Small "Map key" button for the top right of the map, and its panel. The user's choice (open or closed) is remembered. */
 export function buildMapKey(onHelp: () => void): MapKey {
   let open = false;
-  let waiting = false;
   /** Opened or closed by hand since the page was loaded (on a phone that is not kept for the next visit). */
   let touched = false;
-  let hides: ((panel: DOMRect) => boolean) | null = null;
   const show = (v: boolean): void => {
     open = v;
     panel.classList.toggle('show', v);
@@ -209,28 +205,19 @@ export function buildMapKey(onHelp: () => void): MapKey {
     icon('info', 15),
     h('span', null, 'Map key'),
   );
-  /** Until the user has opened or closed it: open on large screens, where it hides nothing that matters and nothing else is to be read first. */
-  const settle = (): void => {
-    const chosen = store.get('mapkey');
-    if (!hides || touched) return;
-    // on a phone it would cover a third of the map: there it opens only when asked for
-    show(chosen !== '0' && !(chosen === null && waiting) && !mediaMatches(COMPACT_QUERY));
-    if (chosen === null && open && hides(panel.getBoundingClientRect())) show(false);
-  };
   return {
     button,
     panel,
     set,
-    wait(v) {
-      waiting = v;
-      if (store.get('mapkey') === null) settle();
-    },
     get isOpen() {
       return open;
     },
-    settle(over) {
-      hides = over;
-      settle();
+    settle(hides) {
+      const chosen = store.get('mapkey');
+      if (touched) return;
+      // on a phone it would cover a third of the map: there it opens only when asked for
+      show(chosen !== '0' && !mediaMatches(COMPACT_QUERY));
+      if (chosen === null && open && hides(panel.getBoundingClientRect())) show(false);
     },
     closeUp: (v) => void panel.classList.toggle('near', v),
   };

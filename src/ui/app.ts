@@ -1948,6 +1948,8 @@ export class App {
 
   /** The hovered agent if the pointer at (sx,sy) has not moved since it was ringed and it is still in reach. */
   private heldHover(sx: number, sy: number): Agent | null {
+    const asked = this.welcome.asked(sx, sy);
+    if (asked) return asked;
     const id = this.view.hoverId !== -1 ? this.view.hoverId : this.pressHoverId;
     if (id === -1 || Math.hypot(sx - this.hoverAt.x, sy - this.hoverAt.y) > 3) return null;
     const a = this.sim.getAgent(id);
@@ -3784,10 +3786,10 @@ export class App {
     card.style.transform = `translate(${Math.round(Math.max(4, x))}px, ${Math.round(Math.max(4, y))}px)`;
   }
 
-  /** The Map key explains what is on the map now. When the first world is shown it opens by itself, unless it would hide something. */
+  /** The Map key explains what is on the map now. When the first world is shown it opens by itself, unless it would hide something, and not before the four first things to try are closed. */
   private paintMapKey(): void {
     this.mapKey.closeUp(this.camera.zoom >= DETAIL_ZOOM);
-    if (this.keySettled || this.startOpen) return;
+    if (this.keySettled || this.startOpen || this.welcome.isOpen) return;
     this.keySettled = true;
     this.mapKey.settle((r) => {
       const { worldW: w, worldH: hh, state } = this.sim;

@@ -6323,7 +6323,7 @@ try {
           shown: __ui.visible(document.querySelector('.hint-box')),
           text: document.querySelector('.wl-say').textContent.trim(),
           act: __ui.visible(act) ? act.getAttribute('aria-label') : '',
-          done: [...document.querySelectorAll('.wl-step')].filter((s) => s.getAttribute('aria-label').endsWith(', done')).length,
+          done: [...document.querySelectorAll('.wl-step')].filter((s) => s.getAttribute('aria-label')?.endsWith(', done')).length,
           over: hits('.rail, .zoom, .map-tr > *, .tool-panel, .pill, .toast, .side, .topbar').map((e) => e.className),
           small: [...document.querySelectorAll('.hint-box button')].filter((e) => __ui.visible(e) && Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height) < 44).length,
           key: __ui.visible(document.querySelector('.map-key')),
@@ -6386,13 +6386,13 @@ try {
         const a = await state();
         tidy(a, 'asked');
         const need = await ev(() => ({ hunger: window.app.sim.getAgent(window.app.view.selectedId).hunger, id: window.app.view.selectedId }));
-        assert(a.sel && a.text.startsWith(a.sel) && new RegExp(`${verb} it to (feed|heal|help) it\\.$`).test(a.text), a.text);
+        assert(a.sel && a.text.includes(a.sel) && new RegExp(`${verb} it to (feed|heal|help) it\\.$`).test(a.text), a.text);
         await press((await mark())[0]);
         await sleep(400);
         const b = await state();
         tidy(b, 'helped');
         const now = await ev((id) => window.app.sim.getAgent(id).hunger, need.id);
-        assert(b.done === 2 && b.text.includes(a.sel) && b.act === 'Undo' && b.tool === 'inspect' && now < need.hunger, `hunger ${need.hunger} then ${now}, ${JSON.stringify(b)}`);
+        assert(b.done === a.done + 1 && b.text.startsWith(a.sel) && b.act === 'Undo' && b.tool === 'inspect' && now < need.hunger, `hunger ${need.hunger} then ${now}, ${JSON.stringify(b)}`);
         return b.text;
       });
       await sleep(600);
@@ -6407,7 +6407,7 @@ try {
         const b = await state();
         tidy(b, 'struck');
         const dead = Number(/^The meteor killed (\d+) /.exec(b.text)?.[1] ?? 0);
-        assert(b.done === 3 && dead > 0 && a.pop - b.pop === dead && b.act === 'Undo' && b.tool === 'inspect', `${a.pop} then ${b.pop}: ${JSON.stringify(b)}`);
+        assert(b.done === a.done + 1 && dead > 0 && a.pop - b.pop === dead && b.act === 'Undo' && b.tool === 'inspect', `${a.pop} then ${b.pop}: ${JSON.stringify(b)}`);
         assert(JSON.stringify(await ev(() => ({ ...window.app.settings }))) === JSON.stringify(own), "the user's own tool settings were changed");
         await page.locator('.wl-act').click();
         await frames(3);
@@ -6439,7 +6439,7 @@ try {
         const b = await state();
         tidy(b, 'built');
         const n1 = await walls();
-        assert(b.done === 4 && /^Your wall (stands between|is \d+ tiles long)/.test(b.text) && b.act === 'Undo' && b.tool === 'inspect' && n1 > n0, JSON.stringify(b));
+        assert(b.done === a.done + 1 && /^Your wall (stands between|is \d+ tiles long)/.test(b.text) && b.act === 'Undo' && b.tool === 'inspect' && n1 > n0, JSON.stringify(b));
         return b.text;
       });
       return ctx;
