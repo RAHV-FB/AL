@@ -1778,7 +1778,7 @@ export class App {
       title: 'My tribe',
       mark: t && tribeMarkEl(t),
       timeout: n.kind === 'gone' ? 20000 : 9000,
-      ...(this.sim.population === 0 ? this.afterTheEnd() : { action: { label: 'Take me there', run: () => this.goTo(n.x, n.y) } }),
+      ...(this.sim.population === 0 ? this.afterTheEnd() : { action: this.mine.offer(n) ?? { label: 'Take me there', run: () => this.goTo(n.x, n.y) } }),
     });
     return true;
   }
