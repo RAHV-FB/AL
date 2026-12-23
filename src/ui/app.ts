@@ -1431,14 +1431,16 @@ export class App {
       return;
     }
     const mark = this.tripMark;
-    this.travel({ tick: trip.route.tick, kind: 'moment' }, this.history.arrive(trip, this.sim));
+    const there = this.history.arrive(trip, this.sim);
+    const { end } = this.history;
+    if (end) carryGoal(end, there, true); // nobody judged a goal on the way: the run it was decided in knows
+    this.travel({ tick: trip.route.tick, kind: 'moment' }, there);
     this.setPaused(true); // the moment chosen, not one a little later
     if (mark) {
       this.toWatch = mark;
       if (SPEEDS[this.speedIdx] > 2 || SPEEDS[this.speedIdx] === 0) this.setSpeed(2);
       if (mark.x !== undefined && mark.y !== undefined) this.flyTo(mark.x, mark.y, true);
     }
-    const end = this.history.end;
     if (!end) return;
     // the "Paused" label says what is possible now; to look for a moment, the panel stays, unless it hides the map
     this.stopped = { text: againText(this.sim, end, mark, true), go: { label: 'Back to my run', run: () => this.goBackTo(end.id) } };
