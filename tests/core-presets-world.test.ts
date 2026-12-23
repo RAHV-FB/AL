@@ -139,8 +139,9 @@ describe('preset schedules fire at the documented ticks', () => {
     sim.run(6);
     const pack = sim.state.tribes.find((t) => t.name === 'The Second Pack')!;
     expect(pack).toBeDefined();
-    expect(pack.members).toBe(10);
-    expect(sim.state.agents.filter((a) => a.tribeId === pack.id)).toHaveLength(10);
+    const members = sim.state.agents.filter((a) => a.tribeId === pack.id);
+    expect(pack.members).toBe(members.length);
+    expect(members.filter((a) => a.generation === 0)).toHaveLength(10); // (a pup may be born to them within the tick)
   });
 });
 
