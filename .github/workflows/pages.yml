@@ -7,7 +7,8 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    # The github-pages environment deploys from the default branch only.
+    # The site shows main and nothing else, whatever the repository's default branch is (it is another one today).
+    # Settings > Environments > github-pages must allow main to deploy.
     branches: [main]
   workflow_dispatch:
 
@@ -31,6 +32,8 @@ jobs:
 
   deploy:
     needs: ci
+    # a copy (fork) of this repository runs the checks, but has no site of its own to deploy to
+    if: github.repository == 'rahv-fb/AL'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
