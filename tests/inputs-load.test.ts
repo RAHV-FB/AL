@@ -1,8 +1,9 @@
 /**
  * Bad input is never replaced silently, and a paused world stays paused:
  * - one seed parser for the start screen, Settings and links (no wrapping, no ignored junk);
- * - loading refuses damaged agent lists, says when a save is from a newer version, never echoes
- *   binary bytes, and trims agents to the population cap deterministically, with a notice;
+ * - loading refuses damaged lists of creatures, says when a save is from a newer version, never echoes
+ *   binary bytes, removes nobody because the population cap was lowered, and cuts a file with more
+ *   creatures than any world can hold deterministically, with a notice;
  * - interventions applied while paused take effect without advancing the tick, and replay exactly;
  * - Smite is recorded as its own death cause.
  */
@@ -78,34 +79,36 @@ describe('loading: clear refusals', () => {
     for (const bad of ['lol', { 0: 1 }, undefined]) {
       const f = failure(() => deserializeState(tamper(sim, (x) => (x.state.agents = bad))));
       expect(f.reason).toBe('damaged');
-      expect(f.message).toMatch(/^Cannot load: .*agent list .*empty world/);
+      expect(f.message).toMatch(/^Cannot load: .*list of creatures .*empty world/);
     }
     const all = failure(() => deserializeState(tamper(sim, (x) => (x.state.agents = x.state.agents.map(() => ({ id: 'x' }))))));
-    expect(all.message).toMatch(/None of its \d+ agent records/);
+    expect(all.message).toMatch(/None of its \d+ creatures/);
     // an extinct world (an empty list) still loads
     expect(deserializeState(tamper(sim, (x) => (x.state.agents = []))).agents).toEqual([]);
   });
 });
 
-describe('loading: agents are capped at the population cap', () => {
-  it('keeps the first agents up to config.maxAgents, deterministically, with a notice', () => {
-    const sim = make('eden', 3, 30);
-    const n = sim.state.agents.length;
+describe('loading: how many creatures', () => {
+  it('a population above a lowered cap survives save, load and going on', () => {
+    // lowering the cap in Settings only stops births: the creatures alive stay, so a save must keep them too
+    const a = make('eden', 3, 30);
+    const n = a.state.agents.length;
     expect(n).toBeGreaterThan(60);
-    const json = tamper(sim, (x) => (x.state.config.maxAgents = 50));
+    a.enqueue({ kind: 'setConfig', patch: { maxAgents: 50 } });
+    a.run(1);
+    expect(a.state.config.maxAgents).toBe(50);
+    expect(a.population).toBeGreaterThan(60);
     const warnings: string[] = [];
-    const a = loadSim(json, { warnings });
-    expect(a.state.agents.length).toBe(50);
-    expect(a.state.agents.map((g) => g.id)).toEqual(sim.state.agents.slice(0, 50).map((g) => g.id));
-    expect(warnings.some((w) => /more than its population cap of 50/.test(w))).toBe(true);
-    const b = loadSim(json);
-    a.run(40);
-    b.run(40);
+    const b = loadSim(serializeSim(a), { warnings });
+    expect(warnings).toEqual([]);
+    expect(b.state.agents.map((g) => g.id)).toEqual(a.state.agents.map((g) => g.id));
     expect(b.hash()).toBe(a.hash());
-    expect(a.population).toBeLessThanOrEqual(50);
+    a.run(60);
+    b.run(60);
+    expect(b.hash()).toBe(a.hash());
   });
 
-  it('a file with thousands of agents loads only the cap', () => {
+  it('a file with more creatures than any world can hold loads the first 2,000, with a notice', () => {
     const sim = make('eden', 4, 5);
     const json = tamper(sim, (x) => {
       const src = x.state.agents as Json[];
@@ -115,9 +118,11 @@ describe('loading: agents are capped at the population cap', () => {
       x.state.agents = out;
       x.state.nextAgentId = id;
     });
-    const loaded = loadSim(json);
-    expect(loaded.state.agents.length).toBe(loaded.config.maxAgents);
-    expect(loaded.config.maxAgents).toBeLessThanOrEqual(2000);
+    const warnings: string[] = [];
+    const loaded = loadSim(json, { warnings });
+    expect(loaded.state.agents.length).toBe(2000);
+    expect(loaded.state.agents.map((g) => g.id)).toEqual((JSON.parse(json) as Json).state.agents.slice(0, 2000).map((g: Json) => g.id));
+    expect(warnings.some((w) => /3000 living creatures, more than the 2000 a world can hold/.test(w))).toBe(true);
   });
 });
 

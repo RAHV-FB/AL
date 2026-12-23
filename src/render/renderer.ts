@@ -22,7 +22,7 @@ import { CampLabels, spotAt } from './campLabels';
 import { LifeMarks } from './marks';
 import { Minimap } from './minimap';
 import { Motion } from './motion';
-import { GENE_LEGEND_HEIGHT, GENE_LEGEND_WIDTH, drawGeneLegend, drawGeneWash, geneLayerIndex, geneScale } from './geneLayer';
+import { GENE_LEGEND_HEIGHT, GENE_LEGEND_WIDTH, drawGeneLegend, drawGeneWash, geneLayerIndex, geneScale, isColorMarker } from './geneLayer';
 import { GENE_WORDS } from '../ui/evolution';
 import { GENES } from '../sim/types';
 import { PICK_PX, pickAgents } from './pick';
@@ -324,10 +324,11 @@ export class Renderer {
     if (sel) this.drawSelectionWorld(ctx, sel, view, z);
 
     this.painter.minDot = view.overlay === 'density' ? 1.2 : MIN_DOT_PX;
-    if (geneOn) {
+    const marker = geneOn && isColorMarker(gene);
+    if (geneOn && !marker) {
       const [glo, ghi] = geneScale(sim, gene);
       this.painter.collectGene(sim, z, b.x0, b.y0, b.x1, b.y1, 10, gene, glo, ghi);
-    } else this.painter.collect(sim, z, b.x0, b.y0, b.x1, b.y1, 10, view.colorBy ?? 'tribe');
+    } else this.painter.collect(sim, z, b.x0, b.y0, b.x1, b.y1, 10, marker ? 'genes' : (view.colorBy ?? 'tribe'));
     // camps: on the ground under the agents up close, on top of the crowd from afar so they stay visible
     const campsUnder = z >= DETAIL_ZOOM;
     if (view.showCamps && campsUnder) this.drawCamps(ctx, sim, z);
