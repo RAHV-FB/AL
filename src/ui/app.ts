@@ -33,7 +33,7 @@ import { BackButton } from './backbutton';
 import { askConfirm, cancelConfirm, confirmOpen } from './confirm';
 import { closeOnLeave, DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, scrollByKey, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
 import { buildMapKey, helpGestures, helpGuide } from './help';
-import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSentence, type RestorePoint } from './history';
+import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSentence, undoneWords, type RestorePoint } from './history';
 import type { ChartMark } from './marks';
 import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope, nearDeath } from './moments';
 import { againText, createTimePanel, momentWords, type TimePanel } from './timeline';
@@ -334,6 +334,10 @@ export class App {
   private tripMark: ChartMark | null = null;
   /** When to tell screen readers that it takes a while. */
   private tripSaid = Infinity;
+  /** The part of the way last shown by the label on the map (percent). */
+  private tripShown = -1;
+  /** A trip that was stopped on the way, and the world it set out from: to choose the same moment again goes on from there. */
+  private halted: { trip: Trip; from: Simulation; done: string } | null = null;
   /** The event the user went back to watch, until it has happened. */
   private toWatch: ChartMark | null = null;
   /** Time stops at the start of this day (0: on none). */
@@ -764,6 +768,9 @@ export class App {
         ),
       );
     });
+    el.speedMenu.append(
+      h('button', { type: 'button', class: 'menu-item to-day', role: 'menuitem', onclick: () => { this.toggleSpeedMenu(false); this.toggleBackMenu(true); this.timePanel.toDay(); } }, h('span', null, 'Pause on a day'), (el.toDaySub = h('span', { class: 'menu-sub' }))),
+    );
     el.dayIcon = h('span', { class: 'day-ic' });
     el.clock = h('span', { class: 'clock-text' });
     el.pop = h('span', { class: 'pop-text' });
@@ -848,7 +855,7 @@ export class App {
     el.pausedWhy = h('span', { class: 'pill-name' }, 'Paused');
     el.paused = h('button', { type: 'button', class: 'pill', onclick: () => { this.playPause(); this.toMap(); }, tip: 'Click or press Space to continue' }, icon('pause', 13), el.pausedWhy);
     el.follow = h('button', { type: 'button', class: 'pill', onclick: () => { this.stopFollow(); this.toMap(); }, tip: 'Stop following (F, or move the map)' });
-    el.pausedGo = h('button', { type: 'button', class: 'pill-go', onclick: () => this.stopped?.go?.run() });
+    el.pausedGo = h('button', { type: 'button', class: 'pill-go', onclick: () => (this.trip ? this.cancelTrip() : this.stopped?.go?.run()) });
     el.pausedOn = h('button', { type: 'button', class: 'pill-on', onclick: () => { this.setPaused(false); this.toMap(); } });
     el.stopWays = h('div', { class: 'stop-ways' }, el.pausedGo, el.pausedOn);
     el.stop = h('div', { class: 'stop-box' }, el.paused, el.stopWays);
@@ -1231,7 +1238,7 @@ export class App {
     const open = this.sim?.getTribe(this.tribeId);
     const same = open && sameRun ? sim.getTribe(open.id) : undefined;
     if (!open || same?.foundedTick !== open.foundedTick) this.tribeId = NONE;
-    this.trip = null;
+    this.trip = this.halted = null;
     this.toWatch = null;
     this.stopped = null;
     this.today = Math.floor(sim.state.env.day) + 1;
@@ -1401,8 +1408,21 @@ export class App {
       this.confirm('Nothing to undo: you have not changed this world yet.', { timeout: 2600 });
       return;
     }
-    this.travel(p, this.history.goTo(p, this.sim));
-    if (!this.welcome.saidUndone()) this.confirm(`Undone: ${inSentence(p.label)}. It is ${this.clockWords(p.tick)} again.`, { timeout: 4500 });
+    const left = this.sim;
+    const from = left.tick;
+    const back = this.history.goTo(p, left);
+    const words = undoneWords(left, back, p.label);
+    this.travel(p, back);
+    const said = this.welcome.saidUndone();
+    // everything since the action goes with it: after more than about an hour that is news of its own, with the way back
+    const far = from - p.tick > (left.config.dayLength / 24) * 1.5;
+    if (said && !far) return;
+    const way = far ? this.history.left.find((x) => x.tick === from) : undefined;
+    const [day, clock] = this.clockWords(from).split(', ');
+    this.confirm(`${said ? '' : `Undone: ${words}. `}It is ${this.clockWords(p.tick)} ${far ? 'once more: what came after is gone too' : 'again'}.`, {
+      timeout: far ? 20000 : 4500,
+      action: way && { label: `Back to ${this.clockWords(p.tick).startsWith(`${day},`) ? clock : day}`, run: () => this.goBackTo(way.id) },
+    });
   }
 
   /** Go back to just before an action, or to the end of a run that was left. */
@@ -1426,11 +1446,15 @@ export class App {
       this.goBackTo(end.id);
       return;
     }
+    const { halted } = this;
+    this.halted = null;
+    this.tripShown = -1;
     void this.keepNow(); // the run as it is now also stays on this device
-    const route = this.history.route(tick, this.sim);
+    const known = halted && halted.from === this.sim && halted.done === userKey(this.sim.state) && halted.trip.route.tick === tick;
+    const route = known ? halted.trip.route : this.history.route(tick, this.sim);
     if (!route) return;
     try {
-      this.trip = new Trip(route);
+      this.trip = known ? halted.trip : new Trip(route);
       this.tripMark = mark;
       this.tripSaid = performance.now() + 1000;
     } catch (err) {
@@ -1444,9 +1468,38 @@ export class App {
     this.toggleBackMenu(false);
   }
 
-  cancelTrip(): void {
+  /** Stay here, or until the user goes on: a trip never ends without a word. `why`: ", because ..." */
+  cancelTrip(why = ''): void {
+    const { trip, tripMark: mark } = this;
+    if (!trip) return;
     this.trip = null;
+    this.halted = { trip, from: this.sim, done: userKey(this.sim.state) };
+    this.updateTransport();
     this.timePanel.update();
+    const text = `Stopped on the way to ${this.clockWords(trip.route.tick)}${why}. You are still on ${this.clockWords(this.sim.tick)}.`;
+    if (this.el.backMenu.classList.contains('show')) {
+      this.timePanel.halt(text);
+      this.speaker.say(text);
+    } else this.confirm(text, { timeout: 20000, action: { label: 'Go on', run: () => this.jumpTo(trip.route.tick, mark) } });
+  }
+
+  sayMoment(text: string): void {
+    this.speaker.say(text, 'moment', 250); // of several steps in a row the last one
+  }
+
+  /** "On the way to day 3, 06:30: 43%" (null: not traveling). */
+  private tripWords(): string | null {
+    return this.trip && `On the way to ${this.clockWords(this.trip.route.tick)}: ${Math.round(this.trip.part * 100)}%`;
+  }
+
+  /** The user wants the world to run or to step while another moment is on its way here: that goes on, and says so. */
+  private tripFirst(): boolean {
+    const way = this.tripWords();
+    if (!way) return false;
+    const text = `${way}. Press Play when you are there.`;
+    if (this.el.backMenu.classList.contains('show')) this.speaker.say(text, 'play');
+    else this.confirm(text, { action: { label: 'Cancel', run: () => this.cancelTrip() } });
+    return true;
   }
 
   get watching(): ChartMark | null {
@@ -1459,6 +1512,11 @@ export class App {
     try {
       if (!trip.run(TRIP_BUDGET_MS)) {
         this.timePanel.update();
+        const n = Math.round(trip.part * 100);
+        if (n !== this.tripShown) {
+          this.tripShown = n;
+          this.updateTransport();
+        }
         if (performance.now() > this.tripSaid) {
           this.tripSaid = Infinity;
           this.speaker.say(`On the way to ${this.clockWords(trip.route.tick)}.`);
@@ -1593,7 +1651,7 @@ export class App {
     m.classList.toggle('show', show);
     this.root.classList.toggle('time-open', show);
     if (show) this.timePanel.open();
-    else this.trip = null; // closed on the way: stay here
+    if (this.trip) this.updateTransport(); // the way goes on: with the panel closed the label on the map shows it
     this.el.backBtn.setAttribute('aria-expanded', String(show));
     this.el.backBtn.classList.toggle('on', show);
     if (show && !usingPointer()) {
@@ -1876,7 +1934,7 @@ export class App {
     if (iv.kind !== 'setConfig') this.aimed = true;
     // the world as it is now is what Undo goes back to (one point per brush stroke or slider drag)
     const label = actionLabel(iv, this.sim);
-    this.trip = null; // it is for the world on screen
+    if (this.trip) this.cancelTrip(', because you changed this world'); // it is for the world on screen
     if (this.stopped?.untouched && iv.kind !== 'setConfig') {
       this.stopped = null; // "nothing has happened yet" is no longer true
       this.updateTransport();
@@ -2046,7 +2104,6 @@ export class App {
   // ============================================================== transport
   togglePause(): void {
     if (this.startOpen && !this.running) return; // nothing runs behind the start screen
-    if (this.trip) this.cancelTrip(); // it is about the world on screen
     this.running = !this.running;
     this.stopped = null;
     if (this.running) this.simError = false;
@@ -2064,6 +2121,7 @@ export class App {
 
   /** The user pauses or resumes: also said to screen readers. */
   private playPause(): void {
+    if (!this.startOpen && this.tripFirst()) return;
     this.togglePause();
     if (!this.startOpen) this.speaker.say(this.running ? 'Playing.' : 'Paused.', 'play');
   }
@@ -2075,8 +2133,7 @@ export class App {
   }
 
   stepOnce(): void {
-    if (this.startOpen) return;
-    if (this.trip) this.cancelTrip();
+    if (this.startOpen || this.tripFirst()) return;
     this.stopped = null;
     if (this.running) this.running = false;
     this.simError = false;
@@ -2162,8 +2219,8 @@ export class App {
     const label = SPEED_LABELS[this.speedIdx];
     this.el.speedLabel.textContent = label;
     this.el.speedLabel.setAttribute('aria-label', `Speed: ${label}`);
-    for (const b of this.el.speedMenu.children) {
-      const on = Number((b as HTMLElement).dataset.i) === this.speedIdx;
+    for (const b of this.el.speedMenu.querySelectorAll<HTMLElement>('[data-i]')) {
+      const on = Number(b.dataset.i) === this.speedIdx;
       b.classList.toggle('on', on);
       b.setAttribute('aria-checked', String(on));
     }
@@ -2177,6 +2234,7 @@ export class App {
     const show = v ?? !m.classList.contains('show');
     if (show === m.classList.contains('show')) return;
     m.classList.toggle('show', show);
+    this.el.toDaySub.textContent = this.stopDay ? `set: day ${fmtInt(this.stopDay)}` : 'choose it';
     this.el.speedLabel.setAttribute('aria-expanded', String(show));
     if (show && !usingPointer()) m.querySelector<HTMLElement>('.menu-item.on')?.focus();
     else if (!show && m.contains(document.activeElement)) this.el.speedLabel.focus();
@@ -2186,13 +2244,14 @@ export class App {
     this.el.play.replaceChildren(icon(this.running ? 'pause' : 'play', 17));
     this.el.play.setAttribute('aria-label', this.running ? 'Pause' : 'Play');
     this.el.play.classList.toggle('is-paused', !this.running);
-    const s = this.stopped;
-    this.el.stop.style.display = this.running || this.startOpen ? 'none' : '';
+    const way = this.el.backMenu.classList.contains('show') ? null : this.tripWords();
+    const s = way ? { text: way, go: { label: 'Cancel' } } : this.stopped;
+    this.el.stop.style.display = (this.running && !way) || this.startOpen ? 'none' : '';
     this.el.stop.classList.toggle('why', Boolean(s));
     this.el.pausedWhy.textContent = s?.text ?? 'Paused';
     this.el.pausedGo.textContent = s?.go?.label ?? '';
     this.el.pausedGo.style.display = s?.go ? '' : 'none';
-    const itself = s?.at !== undefined; // time stopped by itself: the way on is right there
+    const itself = !way && this.stopped?.at !== undefined; // time stopped by itself: the way on is right there
     this.el.pausedOn.textContent = itself ? 'Go on' : '';
     this.el.pausedOn.style.display = itself ? '' : 'none';
     this.el.stopWays.style.display = s?.go || itself ? '' : 'none';
@@ -3273,7 +3332,7 @@ export class App {
         else this.useTool(e.shiftKey);
         break;
       case 'Escape':
-        if (this.trip) this.cancelTrip();
+        if (this.trip && !this.el.backMenu.classList.contains('show')) this.cancelTrip();
         else this.stepBack();
         break;
       case 'v':

@@ -106,8 +106,21 @@ export function actionLabel(iv: Intervention, sim: Simulation, tick?: number): s
   }
 }
 
-/** Such a label inside a sentence: "Undone: killed Bein". Only its first letter changes, never a name. */
+/** Such a label inside a sentence: "Undone: added food". Only its first letter changes, never a name. */
 export const inSentence = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
+
+/**
+ * What Undo brought back, counted on the world it leads to: "all 14 are alive again", "Bein is alive again". Where
+ * the action (`label`) had cost no lives, what was taken back: "added food".
+ */
+export function undoneWords(left: Simulation, back: Simulation, label: string): string {
+  const dead = back.state.agents.filter((a) => {
+    const r = a.alive && left.lineageById.get(a.id);
+    return r && r.deathTick === back.tick && (r.deathCause === 'disaster' || r.deathCause === 'smitten' || r.deathCause === 'removed');
+  });
+  if (!dead.length) return inSentence(label);
+  return dead.length === 1 ? `${dead[0].name} is alive again` : `all ${dead.length.toLocaleString('en-US')} are alive again`;
+}
 
 /**
  * Interventions with the same key belong to one action and share one restore point: every stamp of a brush

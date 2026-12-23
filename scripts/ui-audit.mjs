@@ -999,7 +999,7 @@ try {
       assert(a.i === 3 && a.l === '2x' && b.i === 1 && b.l === '1/2x' && c === 0 && d.i === 9 && d.l === 'Max', JSON.stringify({ a, b, c, d }));
       return `${a.l}, ${b.l}, ${SPEED_LABELS[c]}, ${d.l}`;
     });
-    const labels = await ev(() => [...document.querySelectorAll('.speed-menu .menu-item')].map((b) => b.firstElementChild.textContent));
+    const labels = await ev(() => [...document.querySelectorAll('.speed-menu .menu-item[data-i]')].map((b) => b.firstElementChild.textContent));
     await check('the speed menu lists 1/4x to 64x and Max with their tick rates', async () => {
       await page.locator('.speed-label').click();
       const st = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.speed-menu')), subs: [...document.querySelectorAll('.speed-menu .menu-sub')].map((s) => s.textContent) }));
@@ -3383,7 +3383,7 @@ try {
       await press('9', 'n');
       await sleep(200);
       await once(['Shift+Enter'], /^Killed \S+\.$/);
-      await once(['Control+z'], /^Undone: killed [A-Z]\S+\. It is day 1, \d\d:\d\d again\.$/);
+      await once(['Control+z'], /^Undone: [A-Z]\S+ is alive again\. It is day 1, \d\d:\d\d again\.$/);
       await press('Escape', 'Escape', 'n');
       await sleep(200);
       await once(['f'], /^Following [A-Z]\S+\.$/);
@@ -4851,7 +4851,7 @@ try {
       await frames(3);
       const back = await look();
       assert(back.hash === before.hash && back.pop === before.pop && back.acts === 0, `after Undo: ${back.pop} creatures, tick ${back.tick}, ${back.acts} interventions; before: ${before.pop}, tick ${before.tick}`);
-      assert(back.off && /^Undone: meteor/.test(back.notice), `button disabled ${back.off}, notice "${back.notice}"`);
+      assert(back.off && back.notice.startsWith(`Undone: all ${before.pop - hit.pop} are alive again. It is day 1, `) && !/once more/.test(back.notice), `button disabled ${back.off}, notice "${back.notice}"`);
       return `${before.pop} -> ${hit.pop} -> ${back.pop} creatures`;
     });
 
@@ -4981,7 +4981,81 @@ try {
       assert(end.tick === 1000 && end.hash === want.end, `returned to tick ${end.tick}`);
     });
 
-    await check('a mark on the timeline leads to shortly before what happened; an action can be taken back from the panel', async () => {
+    await check('the small steps of the timeline have words and are said; a step to an event says "just before", also in the label on the map', async () => {
+      await meteorRun();
+      await clockBtn.click();
+      const words = await ev(() => [...document.querySelectorAll('.tl-step')].map((b) => b.innerText.trim()));
+      assert(words.join() === 'Event before,Hour before,Hour after,Event after', `the buttons say "${words.join()}"`);
+      const said = async (name) => {
+        await ev(() => {
+          window.__steps = [];
+          window.__stepEar?.disconnect();
+          window.__stepEar = new MutationObserver((list) => {
+            for (const m of list) window.__steps.push((m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('[aria-live="polite"], [role=status]')?.textContent.trim());
+          });
+          window.__stepEar.observe(document.body, { subtree: true, childList: true, characterData: true });
+        });
+        await page.getByRole('button', { name, exact: true }).click();
+        await sleep(600);
+        return ev(() => (window.__stepEar.disconnect(), window.__steps.filter(Boolean).at(-1) ?? ''));
+      };
+      const hour = await said('Hour before');
+      assert(/^Day 2, \d\d:\d\d\. \d+ creatures/.test(hour), `an hour before says "${hour}"`);
+      const event = await said('Event before');
+      assert(/^Day 2, \d\d:\d\d, just before you dropped a meteor/.test(event), `the event before says "${event}"`);
+      const touching = await ev(() => {
+        const b = [...document.querySelectorAll('.tl-axis span')].map((s) => s.getBoundingClientRect()).sort((p, q) => p.left - q.left);
+        return b.some((r, i) => i && r.left < b[i - 1].right + 4);
+      });
+      assert(!touching, 'two labels of the axis touch');
+      return event;
+    });
+
+    await check('a way to another moment goes on when the panel is closed or Space is pressed; stopped, it says so and can be gone on with', async () => {
+      const want = await meteorRun();
+      await ev(() => {
+        const a = window.app;
+        a.jumpTo(520, null);
+        const { trip } = a;
+        trip.run = () => false; // a slow machine: it stays on the way until told otherwise
+        a.toggleBackMenu(true);
+      });
+      await page.keyboard.press('Escape');
+      await frames(3);
+      const label = page.locator('.stop-box');
+      const way = await label.textContent();
+      assert(/^On the way to day 2, \d\d:\d\d: \d+%Cancel$/.test(way), `label "${way}"`);
+      await page.keyboard.press(' ');
+      await frames(2);
+      assert(await ev(() => Boolean(window.app.trip)), 'Space cut it short');
+      await page.locator('.pill-go', { hasText: 'Cancel' }).click();
+      await frames(2);
+      const toast = page.locator('.toast', { hasText: 'Stopped on the way to day 2' });
+      const words = await toast.textContent();
+      assert(/You are still on day 2, \d\d:\d\d\./.test(words) && (await tick()) === 1000, `notice "${words}"`);
+      await ev(() => delete window.app.halted.trip.run);
+      await toast.getByRole('button', { name: 'Go on' }).click();
+      await arrived();
+      const there = await look();
+      assert(there.tick === 520 && there.hash === want.early, `arrived at tick ${there.tick}, or in another world`);
+      return words;
+    });
+
+    await check('Undo after more than an hour says that what came after is gone too, and leads back there', async () => {
+      const want = await meteorRun();
+      await page.locator('.undo-btn').click();
+      const toast = page.locator('.toast', { hasText: 'Undone: ' });
+      const all = await toast.textContent();
+      assert(/^Undone: all \d+ are alive again\. It is day 2, \d\d:\d\d once more: what came after is gone too\./.test(all), `notice "${all}"`);
+      assert((await tick()) === 700, `tick ${await tick()}`);
+      await toast.getByRole('button', { name: /^Back to / }).click();
+      await frames(3);
+      const end = await look();
+      assert(end.tick === 1000 && end.hash === want.end, `back at tick ${end.tick}, or in another world`);
+      return all;
+    });
+
+    await check('a mark on the timeline leads to just before what happened; an action can be taken back from the panel', async () => {
       await meteorRun();
       await clockBtn.click();
       const mark = page.locator('.tl-mark[aria-label*="You dropped a meteor"]');
@@ -4990,7 +5064,7 @@ try {
       await arrived();
       const at = await look();
       const label = await page.locator('.stop-box').textContent();
-      assert(at.tick === 625 && /shortly before this: You dropped a meteor/.test(label), `tick ${at.tick}, label "${label}"`);
+      assert(at.tick === 625 && /just before you dropped a meteor/.test(label), `tick ${at.tick}, label "${label}"`);
       assert(!(await page.locator('.back-menu').isVisible()), 'the panel hides the place');
       await page.locator('.pill-go', { hasText: 'Back to my run' }).click();
       await frames(3);
@@ -5008,6 +5082,10 @@ try {
       await fresh('eden', 12345, 0);
       await clockBtn.click();
       const day = page.getByRole('spinbutton', { name: 'Pause on day' });
+      await page.keyboard.press('Escape');
+      await page.locator('.speed-label').click();
+      await page.getByRole('menuitem', { name: /^Pause on a day/ }).click();
+      assert(await day.evaluate((d) => d === document.activeElement), 'the speed menu does not lead to the day');
       const set = page.locator('.back-menu.show').getByRole('button', { name: 'Set', exact: true });
       await day.fill('1');
       await set.click();
