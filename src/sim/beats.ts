@@ -8,8 +8,9 @@
  */
 import type { Simulation } from './simulation';
 import { DAY_START } from './ecology';
-import { cap, count, daysText, placeName } from './logtext';
+import { cap, count, daysText, listText, numberWord, placeName } from './logtext';
 import { theTribe } from './social';
+import { tribeEnd } from './tribeBooks';
 import { CAUSE_WORDS } from './words';
 import { NONE, type Agent, type AgentId, type DeathCause, type ToldState, type Tribe, type TribeId } from './types';
 
@@ -18,8 +19,9 @@ export const BEATS = {
   minKids: 6,
   minKills: 3,
   minAge: 10,
-  /** The death of a founder is told when it leaves so many living descendants or its tribe has so many members … */
-  founderLine: 10,
+  /** The death of a founder is told when it leaves so many living descendants; when it was killed in a fight or its
+   *  tribe split from no other, also when that tribe has so many members … */
+  founderLine: 20,
   founderTribe: 20,
   /** … and that of any creature when it leaves so many, and clearly more than the last one that was told. */
   minLine: 30,
@@ -39,6 +41,10 @@ export const BEATS = {
   /** … and is over when few are hungry and hardly anybody has starved for half a day. */
   overHungry: 0.06,
   overStarved: 0.004,
+  /** A tribe is of weight in its world when it holds this part of all creatures (a tribe that ends: of the most there
+   *  ever were, at its peak). Only then is its size news, its founding or its end major news. */
+  weight: 0.1,
+  endWeight: 0.05,
 };
 
 // ------------------------------------------------------------------ bookkeeping
@@ -95,14 +101,28 @@ function named(sim: Simulation, a: Agent): string {
   return `${a.name}${t ? ` of ${theTribe(t)}` : ''}`;
 }
 
+// ------------------------------------------------------------------ the start
+
+/** " with 220 creatures in two tribes: the Verdant Foragers (110) and the Crimson Raiders (110)": who begins a run. */
+export function foundersText(sim: Simulation): string {
+  const all = sim.population;
+  if (!all) return '';
+  const tribes = sim.state.tribes.filter((t) => t.members > 0);
+  const loners = all - tribes.reduce((n, t) => n + t.members, 0);
+  if (!tribes.length) return ` with ${count(all)}`;
+  if (tribes.length === 1 && !loners) return ` with ${count(all)} in one tribe, ${theTribe(tribes[0])}`;
+  const parts = tribes.map((t) => `${theTribe(t)} (${t.members})`);
+  return ` with ${count(all)}${loners ? '' : ` in ${numberWord(tribes.length)} tribes`}: ${listText(loners ? [...parts, `${loners} without a tribe`] : parts)}`;
+}
+
 // ------------------------------------------------------------------ records
 
 /**
- * The next number worth telling after a record of n: about a quarter more. Whoever gets there first is the first to
- * have so many, so "more than any other creature so far" is always true.
+ * The next number worth telling after a record of n: about a third more (3, 5, 7, 10, 14). Whoever gets there first is
+ * the first to have so many, so "more than any other creature so far" is always true.
  */
 function nextRecord(n: number, min: number): number {
-  return Math.max(min, n + Math.max(1, Math.ceil(n / 4)));
+  return Math.max(min, n + Math.max(2, Math.ceil(n / 3)));
 }
 
 /** A creature has had another child (genetics.ts). */
@@ -138,6 +158,11 @@ export function livingDescendants(sim: Simulation, id: AgentId): number {
   return n;
 }
 
+/** The living tribe that a founded, if any. */
+export function foundedBy(sim: Simulation, a: Agent): Tribe | undefined {
+  return sim.state.tribes.find((t) => t.founderId === a.id && t.extinctTick === -1);
+}
+
 /** True when no other creature, alive or dead, has reached the age of a. */
 function isOldest(sim: Simulation, a: Agent): boolean {
   for (const o of sim.state.agents) if (o !== a && o.age > a.age) return false;
@@ -160,25 +185,53 @@ export function tellDeath(sim: Simulation, a: Agent): void {
   const dl = dayLength(sim);
   const days = Math.floor(a.age / dl);
   const oldest = days > st.age && isOldest(sim, a);
-  const t = sim.state.tribes.find((o) => o.founderId === a.id && o.extinctTick === -1);
+  const t = foundedBy(sim, a);
   if (!oldest && !t && a.offspring < 3) return;
   const line = a.offspring > 0 ? livingDescendants(sim, a.id) : 0;
   const many = line >= BEATS.minLine && line >= 1.5 * st.line;
-  if (!oldest && !many && !(t && (line >= BEATS.founderLine || t.members >= BEATS.founderTribe))) return;
+  const oneOfMany = st.famine !== undefined && a.deathCause === 'starvation'; // the famine has its own entries
+  const founder = t !== undefined && !oneOfMany && (line >= BEATS.founderLine || (t.members >= BEATS.founderTribe && (t.parentTribeId === NONE || a.deathCause === 'combat')));
+  if (!oldest && !many && !founder) return;
   if (oldest) st.age = days;
   if (many) st.line = line;
+  if (toldKilled(sim, a.id)) return;
   const who = t ? `${a.name}, founder of ${theTribe(t)},` : named(sim, a);
   const age = days > 0 ? ` at ${daysText(days * dl, dl)}` : '';
-  const left = line >= BEATS.founderLine ? ` ${line} living descendants.` : t ? ` The tribe has ${count(t.members, 'member')}.` : '';
+  let left = '';
+  if (line >= BEATS.founderLine) left = ` ${line} living descendants.`;
+  else if (t) left = ` The tribe has ${count(sim.state.agents.filter((o) => o.alive && o.tribeId === t.id).length, 'member')}.`; // (t.members still counts the dead of this moment)
   sim.log(t ? 'tribe' : 'record', 'info', `${who} ${CAUSE_WORDS[a.deathCause].one}${age}${oldest ? ', older than any creature before' : ''}.${left}`, { ...placeOf(a), ...(t ? { tribeId: t.id } : {}) });
+}
+
+/** True when an entry of this very moment says already that the creature was killed: it is the last one named there. */
+export function toldKilled(sim: Simulation, id: AgentId): boolean {
+  const evs = sim.state.events;
+  for (let i = evs.length - 1; i >= 0 && evs[i].tick === sim.state.tick; i--) {
+    const { agents, message } = evs[i];
+    if (agents && agents[agents.length - 1] === id && message.includes(' killed ')) return true;
+  }
+  return false;
 }
 
 // ------------------------------------------------------------------ peoples
 
-/** Two tribes live side by side at (x, y) (social.ts, territory). Told the first time either people meets another. */
+/** True when n members are a good part of all creatures alive. */
+export function ofWeight(sim: Simulation, n: number): boolean {
+  return n >= BEATS.weight * sim.population;
+}
+
+/** Since when the people of a tribe has been there. */
+const originOf = (sim: Simulation, t: Tribe): number => sim.getTribe(rootOf(sim, t))?.foundedTick ?? 0;
+
+/**
+ * Two tribes live side by side at (x, y) (social.ts, territory). Told the first time either people meets another; not
+ * of a people less than a day old, which came to be next to the others and has never lived apart from them.
+ */
 export function tellMeeting(sim: Simulation, a: Tribe, b: Tribe, x: number, y: number): void {
   if (Math.min(a.members, b.members) < BEATS.meetFrom || haveMet(sim, a, b)) return;
-  sim.log('tribe', 'info', `${cap(theTribe(a))} and ${theTribe(b)} meet for the first time, in the ${placeName(sim, x, y)}.`, { x, y, tribeId: a.id });
+  if (sim.state.tick - Math.max(originOf(sim, a), originOf(sim, b)) < dayLength(sim)) return;
+  if (b.id < a.id) [a, b] = [b, a]; // the older people first
+  sim.log('tribe', 'info', `${cap(theTribe(a))} and ${theTribe(b)} meet for the first time, in the ${placeName(sim, x, y)}.`, { x, y, tribeId: a.id, tribes: [b.id] });
 }
 
 /** True when both peoples had met others before, or are one people. From now on they have (a killing or a war is a meeting, too). */
@@ -233,11 +286,84 @@ export function markSplit(sim: Simulation, t: Tribe): void {
   toldOf(sim).high[t.id] = [t.members, sim.population, sim.state.tick];
 }
 
-/** A tribe has come to an end (social.ts). */
-export function markGone(sim: Simulation, t: Tribe): void {
+/** "died of hunger", "were killed by you": what several creatures died of. */
+const diedOf = (cause: DeathCause): string => `${cause === 'smitten' || cause === 'removed' ? 'were' : 'died'} ${CAUSE_WORDS[cause].many}`;
+
+/** A tribe that has just come to an end, and the tribes it was at war with. */
+export interface Ended {
+  t: Tribe;
+  enemies: Tribe[];
+}
+
+/**
+ * Tribes that have come to an end at the same time (social.ts). Each has an entry of its own; several of which there
+ * is nothing to say but that all their last members died of the same thing share one.
+ */
+export function tellEnds(sim: Simulation, gone: Ended[]): void {
+  if (!gone.length) return;
   const st = toldOf(sim);
-  delete st.high[t.id];
-  if (st.famine) st.famine.tribes++;
+  const most = sim.state.stats.totals.peakPopulation;
+  const all = gone.map((g) => ({ t: g.t, ...endText(sim, g) }));
+  for (const e of all) {
+    delete st.high[e.t.id];
+    if (st.famine) st.famine.tribes++;
+    let { text, tribes } = e;
+    let t = e.t;
+    const same = e.cause ? all.filter((o) => o.cause === e.cause) : [];
+    if (e.cause && same.length > 1) {
+      if (same[0] !== e) continue; // told with the first of them
+      const list = same.map((o) => o.t).sort((p, q) => q.peakMembers - p.peakMembers);
+      t = list[0];
+      tribes = list.slice(1, 13).map((o) => o.id);
+      const names = list.map((o, i) => `${theTribe(o)} (${o.peakMembers}${i ? '' : ' members at their peak'})`);
+      text = `${cap(numberWord(list.length))} tribes have died out, all ${CAUSE_WORDS[e.cause].many}: ${listText(names)}.`;
+    }
+    const major = t.peakMembers >= Math.max(10, BEATS.endWeight * most);
+    sim.log('tribe', major ? 'major' : 'bad', text, { x: t.homeX, y: t.homeY, tribeId: t.id, ...(tribes.length ? { tribes } : {}) });
+  }
+}
+
+/**
+ * How the last members of a tribe were lost, who killed them, how large it had been, and that its wars are over.
+ * "Died out" only when its members died; otherwise it broke up. `cause` is set when they all died of one thing and
+ * nothing else is to be said of it.
+ */
+function endText(sim: Simulation, { t, enemies }: Ended): { text: string; tribes: TribeId[]; cause: DeathCause | null } {
+  const end = tribeEnd(t);
+  const tribes: TribeId[] = [];
+  const name = (o: { id: TribeId; name: string }): string => {
+    if (!tribes.includes(o.id) && tribes.length < 12) tribes.push(o.id);
+    return theTribe(o);
+  };
+  const after = `after ${daysText(sim.state.tick - t.foundedTick, dayLength(sim))}`;
+  let text = `have come to an end ${after}.`; // the books hold no losses (an older save)
+  let same: DeathCause | null = null;
+  if (end && end.last.n > 0) {
+    const { died, left, cause, causeN, killer, last } = end;
+    const total = died + left;
+    const byOne = cause === 'combat' && killer !== undefined && killer.n > 1;
+    // what they died of: said of the latest losses, because in earlier days most of any tribe dies of old age
+    let why = '';
+    if (cause && total === 1) why = ` The last member ${CAUSE_WORDS[cause].one}.`;
+    else if (cause && causeN === total) why = ` ${total === 2 ? 'Both of their last' : `All of their last ${total}`} members ${diedOf(cause)}.`;
+    else if (cause && causeN > 1) why = ` ${causeN} of their last ${total} members ${diedOf(cause)}.`;
+    if (byOne) why += ` ${cap(name(killer))} killed ${killer.n} of them in all.`;
+    const who = last.n === 1 ? 'the last member' : `the last ${last.n}`;
+    if (last.how === 'joined' && last.to) text = `have broken up ${after}: ${who} joined ${name(last.to)}.${why}`;
+    else if (last.how === 'alone') text = `have broken up ${after}: ${who} went off to live alone.${why}`;
+    else if (left > died) text = `have broken up ${after}: ${left} of their last ${total} members left them.`;
+    else {
+      text = `have died out ${after}.${why}`;
+      if (causeN === total && total > 1 && !byOne && !enemies.length) same = cause;
+    }
+  }
+  text += ` They were ${t.peakMembers} at their peak.`;
+  if (enemies.length) {
+    const names = enemies.slice(0, 3).map(name);
+    if (enemies.length > 3) names.push(`${enemies.length - 3} others`);
+    text += ` Their ${enemies.length === 1 ? 'war' : 'wars'} with ${listText(names)} ${enemies.length === 1 ? 'is' : 'are'} over.`;
+  }
+  return { text: `${cap(theTribe(t))} ${text}`, tribes, cause: same };
 }
 
 // ------------------------------------------------------------------ famine

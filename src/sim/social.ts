@@ -33,8 +33,8 @@
 import type { Simulation } from './simulation';
 import { LIMITS, TERRAIN_INFO } from './constants';
 import { addHistory, growthFactor, isAdult } from './lifecycle';
-import { listText, numberWord } from './logtext';
-import { haveMet, markGone, markSplit, sameRoot, tellBeats, tellDeath, tellKills, tellMeeting, toldOf } from './beats';
+import { daysText, listText, numberWord } from './logtext';
+import { foundedBy, haveMet, markSplit, ofWeight, sameRoot, tellBeats, tellDeath, tellEnds, tellKills, tellMeeting, toldKilled, toldOf, type Ended } from './beats';
 import { noteEnd, noteJoin, noteKill, noteLeave, notePeace, noteWar } from './tribeBooks';
 import {
   G,
@@ -500,13 +500,17 @@ export function tribeRelation(sim: Simulation, a: TribeId, b: TribeId): number {
   return t ? (t.relations[b] ?? 0) : 0;
 }
 
-/**
- * Symmetrically shift the relations of two living tribes and log war / peace / alliance transitions. `why` ends the
- * sentence when this is what starts a war (", after Kru killed Hin").
- */
-export function changeTribeRelation(sim: Simulation, ta: Tribe, tb: Tribe, delta: number, why?: string): void {
+/** What changed the relations: the end of the sentence if it starts a war ("after Kru killed Hin"), and who it names. */
+interface Reason {
+  text: string;
+  agents?: AgentId[];
+}
+
+/** Symmetrically shift the relations of two living tribes and log war / peace / alliance transitions. */
+export function changeTribeRelation(sim: Simulation, ta: Tribe, tb: Tribe, delta: number, why?: Reason): void {
   if (ta === tb || ta.id === tb.id || !Number.isFinite(delta) || delta === 0) return;
   if (ta.extinctTick !== -1 || tb.extinctTick !== -1) return;
+  diplomacyOf(sim); // first: built from the changed relations, it would take a war that starts now for an old one
   ta.relations[tb.id] = clampAff((ta.relations[tb.id] ?? 0) + delta);
   tb.relations[ta.id] = clampAff((tb.relations[ta.id] ?? 0) + delta);
   checkDiplomacy(sim, ta, tb, why);
@@ -544,23 +548,24 @@ export function declareRivalry(sim: Simulation, ta: Tribe, tb: Tribe, relation: 
   checkDiplomacy(sim, ta, tb);
 }
 
-function checkDiplomacy(sim: Simulation, ta: Tribe, tb: Tribe, why = ''): void {
+function checkDiplomacy(sim: Simulation, ta: Tribe, tb: Tribe, why?: Reason): void {
   const c = cacheOf(sim);
   const m = meanRelation(ta, tb);
   const key = pairKey(ta.id, tb.id);
-  const where = { x: (ta.homeX + tb.homeX) / 2, y: (ta.homeY + tb.homeY) / 2, tribeId: ta.id };
+  const where = { x: (ta.homeX + tb.homeX) / 2, y: (ta.homeY + tb.homeY) / 2, tribeId: ta.id, tribes: [tb.id] };
   if (!c.wars.has(key)) {
     if (m < K.warDeclare) {
       noteWar(sim, ta, tb);
       c.wars.add(key);
-      const kin = sameRoot(sim, ta, tb) ? ', once one people,' : '';
       haveMet(sim, ta, tb); // no "meet for the first time" after a war
-      sim.log('conflict', 'major', `War: ${the(ta)} and ${the(tb)}${kin} are now at war${why}.`, where);
+      const kin = sameRoot(sim, ta, tb) ? ' They were one people once.' : '';
+      sim.log('conflict', 'major', `War: ${the(ta)} and ${the(tb)} are now at war${why ? `, ${why.text}` : ''}.${kin}`, why?.agents ? { ...where, agents: why.agents } : where);
     }
   } else if (m > K.peace) {
+    const toll = warText(sim, ta, tb);
     notePeace(sim, ta, tb);
     c.wars.delete(key);
-    sim.log('conflict', 'good', `Peace: ${the(ta)} and ${the(tb)} have ended their war.`, where);
+    sim.log('conflict', 'good', `Peace: ${the(ta)} and ${the(tb)} have ended their war${toll}`, where);
   }
   // an old rivalry is settled once relations are back near neutral
   if (m > K.peace) dropRival(sim, key);
@@ -574,6 +579,15 @@ function checkDiplomacy(sim: Simulation, ta: Tribe, tb: Tribe, why = ''): void {
     // that tribes which parted as friends go their own ways after some days is no news
     if (!sameRoot(sim, ta, tb)) sim.log('tribe', 'info', `The alliance between ${the(ta)} and ${the(tb)} has lapsed.`, where);
   }
+}
+
+/** The end of a peace entry, from the books: how long the war was, and how many each side has lost to the other so far. */
+function warText(sim: Simulation, ta: Tribe, tb: Tribe): string {
+  const o = ta.books?.others.find((x) => x.id === tb.id);
+  const since = o?.wars[o.wars.length - 1]?.[0] ?? -1;
+  if (!o || since < 0) return '.';
+  const toll = o.killed + o.killedBy ? `${o.killedBy} of ${the(ta)} and ${o.killed} of ${the(tb)} have been killed by the other side so far` : 'Nobody was killed';
+  return ` after ${daysText(sim.state.tick - since, sim.state.config.dayLength)}. ${toll}.`;
 }
 
 // ------------------------------------------------------------------ combat
@@ -634,6 +648,12 @@ function steal(attacker: Agent, defender: Agent): void {
   }
 }
 
+/** "Hin", "Hin, founder of the Reeds": who was killed. The death of a founder is part of the same news. */
+function fallenName(sim: Simulation, a: Agent): string {
+  const t = foundedBy(sim, a);
+  return `${a.name}${t ? `, founder of ${the(t)}` : ''}`;
+}
+
 function handleKill(sim: Simulation, killer: Agent, victim: Agent): void {
   if (!victim.alive) return;
   victim.health = 0;
@@ -647,22 +667,23 @@ function handleKill(sim: Simulation, killer: Agent, victim: Agent): void {
   // one entry for the first killing in this world, and for the first between any two tribes: as the reason for the
   // war when it starts one
   const told = toldOf(sim);
-  const where = { x: victim.x, y: victim.y, agentId: killer.id, ...(tk ? { tribeId: tk.id } : {}) };
+  const where = { x: victim.x, y: victim.y, agentId: killer.id, agents: [victim.id], ...(tk ? { tribeId: tk.id } : {}), ...(tv && tv !== tk ? { tribes: [tv.id] } : {}) };
   const first = !told.blood;
   told.blood = true;
   const of = (t: Tribe | undefined): string => (t ? ` of ${the(t)}` : '');
+  const founded = foundedBy(sim, victim);
+  const fallen = fallenName(sim, victim);
   if (tk && tv && tk !== tv) {
     const c = cacheOf(sim);
     const key = pairKey(tk.id, tv.id);
     const news = first || !c.feuds.has(key);
     haveMet(sim, tk, tv);
     c.feuds.add(key);
-    const peace = !c.wars.has(key);
-    changeTribeRelation(sim, tk, tv, K.tribeKill * hostilitySink(tk, tv, 0.3) * actWeight(tk, tv, 16, 0.35), `, after ${killer.name}${of(tk)} killed ${victim.name}`);
-    if (news && !(peace && c.wars.has(key))) {
-      sim.log('conflict', 'bad', first ? `First blood: ${killer.name}${of(tk)} killed ${victim.name}${of(tv)}.` : `First killing between ${the(tk)} and ${the(tv)}: ${killer.name} killed ${victim.name}.`, where);
+    changeTribeRelation(sim, tk, tv, K.tribeKill * hostilitySink(tk, tv, 0.3) * actWeight(tk, tv, 16, 0.35), { text: `after ${killer.name}${of(tk)} killed ${fallen}`, agents: [killer.id, victim.id] });
+    if (news && !toldKilled(sim, victim.id)) {
+      sim.log('conflict', 'bad', first ? `First blood: ${killer.name}${of(tk)} killed ${founded ? fallen : victim.name + of(tv)}.` : `First killing between ${the(tk)} and ${the(tv)}: ${killer.name} killed ${fallen}.`, where);
     }
-  } else if (first) sim.log('conflict', 'bad', `First blood: ${killer.name}${of(tk)} killed ${victim.name}${of(tv)}.`, where);
+  } else if (first) sim.log('conflict', 'bad', `First blood: ${killer.name}${of(tk)} killed ${founded ? fallen : victim.name + of(tv)}.`, where);
   tellKills(sim, killer);
   // the victim's family will remember
   for (const r of victim.relationships) {
@@ -708,7 +729,10 @@ export function attack(sim: Simulation, attacker: Agent, defender: Agent): void 
     }
     const ta = liveTribe(sim, attacker.tribeId);
     const td = liveTribe(sim, defender.tribeId);
-    if (ta && td && ta !== td) changeTribeRelation(sim, ta, td, K.tribeIncident * hostilitySink(ta, td, 0.15) * actWeight(ta, td, 8, 0.25));
+    if (ta && td && ta !== td) changeTribeRelation(sim, ta, td, K.tribeIncident * hostilitySink(ta, td, 0.15) * actWeight(ta, td, 8, 0.25), {
+        text: `after ${attacker.name} of ${the(ta)} ${defender.health > 0 ? `attacked ${defender.name}` : `killed ${fallenName(sim, defender)}`}`,
+        agents: [attacker.id, defender.id],
+      });
   }
 
   // 3. retaliation by the defender, then group defence by nearby tribe-mates / kin
@@ -862,10 +886,10 @@ export function raidStockpile(sim: Simulation, raider: Agent, target: Tribe): nu
   const wars = cacheOf(sim).wars;
   const key = pairKey(own.id, target.id);
   const peace = !wars.has(key);
-  changeTribeRelation(sim, own, target, K.raidIncident * hostilitySink(own, target, 0.15) * actWeight(own, target, 8, 0.25), `, after ${the(own)} ${marker}`);
+  changeTribeRelation(sim, own, target, K.raidIncident * hostilitySink(own, target, 0.15) * actWeight(own, target, 8, 0.25), { text: `after ${the(own)} ${marker}` });
   // told once a day, and not on its own when it is what started the war (then that entry says so)
   if (news && !(peace && wars.has(key))) {
-    sim.log('conflict', 'bad', `${cap(the(own))} ${marker}.`, { x: target.homeX, y: target.homeY, agentId: raider.id, tribeId: own.id });
+    sim.log('conflict', 'bad', `${cap(the(own))} ${marker}.`, { x: target.homeX, y: target.homeY, agentId: raider.id, tribeId: own.id, tribes: [target.id] });
   }
   return amt;
 }
@@ -1209,6 +1233,7 @@ function tribePass(sim: Simulation, c: SocialCache): void {
 
   const spoil = Math.pow(1 - K.stockSpoil, K.tribePeriod);
   const grown = new Map<number, Tribe[]>();
+  const gone: Ended[] = [];
   for (const t of tribes) {
     if (t.extinctTick !== -1) continue;
     const g = c.groups.get(t.id)!;
@@ -1216,12 +1241,13 @@ function tribePass(sim: Simulation, c: SocialCache): void {
     t.members = n;
     if (n > t.peakMembers) {
       const m = [200, 100, 50, 25].find((size) => t.peakMembers < size && n >= size);
-      // a tribe placed on the map with 45 members has achieved nothing when it has 50 an hour later
-      if (m && s.tick - t.foundedTick >= 0.5 * s.config.dayLength) grown.set(m, [...(grown.get(m) ?? []), t]);
+      // a tribe placed on the map with 45 members has achieved nothing when it has 50 an hour later, and fifty
+      // are no news among a thousand
+      if (m && s.tick - t.foundedTick >= 0.5 * s.config.dayLength && ofWeight(sim, m)) grown.set(m, [...(grown.get(m) ?? []), t]);
       t.peakMembers = n;
     }
     if (n === 0) {
-      if (s.tick - t.foundedTick >= K.extinctGrace && !hasPendingMember(sim, t.id)) markExtinct(sim, t, c);
+      if (s.tick - t.foundedTick >= K.extinctGrace && !hasPendingMember(sim, t.id)) gone.push({ t, enemies: markExtinct(sim, t, c) });
       continue;
     }
     if (t.meanGenes.length !== GENE_COUNT) t.meanGenes = new Array(GENE_COUNT).fill(0);
@@ -1237,12 +1263,13 @@ function tribePass(sim: Simulation, c: SocialCache): void {
     moveCamp(sim, t, g.list);
   }
 
+  tellEnds(sim, gone);
   tellBeats(sim);
   for (const [m, list] of grown) {
     const t = list[0];
     const who = list.length === 1 ? cap(the(t)) : `${cap(numberWord(list.length))} tribes`;
     const names = list.length === 1 ? '' : `: ${listText(list.map(the))}`;
-    sim.log('tribe', m >= 50 ? 'major' : 'good', `${who} have grown to ${m} members${names}.`, { x: t.homeX, y: t.homeY, tribeId: t.id });
+    sim.log('tribe', m >= 100 ? 'major' : 'good', `${who} have grown to ${m} members${names}.`, { x: t.homeX, y: t.homeY, tribeId: t.id, ...(list.length > 1 ? { tribes: list.slice(1, 13).map((o) => o.id) } : {}) });
   }
 
   // --- diplomacy: drift toward neutral (old rivals only slowly), drop dead tribes, log transitions
@@ -1287,7 +1314,8 @@ function hasPendingMember(sim: Simulation, tribeId: TribeId): boolean {
   return false;
 }
 
-function markExtinct(sim: Simulation, t: Tribe, c: SocialCache): void {
+/** Returns the tribes it was at war with. */
+function markExtinct(sim: Simulation, t: Tribe, c: SocialCache): Tribe[] {
   const s = sim.state;
   noteEnd(sim, t);
   t.extinctTick = s.tick;
@@ -1306,16 +1334,10 @@ function markExtinct(sim: Simulation, t: Tribe, c: SocialCache): void {
     dropRival(sim, key);
   }
   t.relations = {};
-  markGone(sim, t);
   c.groups.delete(t.id);
   const terr = s.world.territory;
   for (let i = 0; i < terr.length; i++) if (terr[i] === t.id) terr[i] = -1;
-  const days = (s.tick - t.foundedTick) / Math.max(1, s.config.dayLength);
-  sim.log('tribe', t.peakMembers >= 10 ? 'major' : 'bad', `${cap(the(t))} have died out after ${days.toFixed(1)} days (peak ${t.peakMembers} members).`, {
-    x: t.homeX,
-    y: t.homeY,
-    tribeId: t.id,
-  });
+  return enemies;
 }
 
 /** Drift the camp toward the members' centroid (members at home), weighted toward members standing on food. */
@@ -1482,11 +1504,12 @@ function split(sim: Simulation, parent: Tribe, founder: Agent, faction: Agent[],
   const how = scarcity > 0.5 ? ' in a time of hunger' : '';
   const mood = scarcity > 0.5 ? '' : ' and part as friends';
   const war = enemies.length ? ` Both are at war with ${listText(enemies.map(the))}.` : '';
-  sim.log('tribe', 'major', `${cap(the(nt))} split from ${the(parent)}${how}: ${faction.length} members follow ${founder.name}${mood}.${war}`, {
+  sim.log('tribe', ofWeight(sim, faction.length) ? 'major' : 'info', `${cap(the(nt))} split from ${the(parent)}${how}: ${faction.length} members follow ${founder.name}${mood}.${war}`, {
     x: nt.homeX,
     y: nt.homeY,
     agentId: founder.id,
     tribeId: nt.id,
+    tribes: [parent, ...enemies].slice(0, 12).map((o) => o.id),
   });
 }
 
@@ -1612,6 +1635,6 @@ function territoryPass(sim: Simulation, c: SocialCache): void {
     const sb = c.groups.get(tb.id)?.scarcity ?? 0;
     // aggressive peoples (mean aggression gene) bristle more at shared borders
     const ferocity = (0.5 + (ta.meanGenes[G.aggression] ?? 0.5) + (tb.meanGenes[G.aggression] ?? 0.5)) / 1.5;
-    changeTribeRelation(sim, ta, tb, -K.borderFriction * Math.min(e.n, K.borderCap) * (0.4 + sa + sb) * agg * ferocity);
+    changeTribeRelation(sim, ta, tb, -K.borderFriction * Math.min(e.n, K.borderCap) * (0.4 + sa + sb) * agg * ferocity, { text: 'over the land between them' });
   }
 }
