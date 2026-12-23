@@ -42,7 +42,7 @@ const TOLD: [RegExp, string][] = [
   [/^Night is falling, heading back to camp$/, 'It is on its way back to the camp because night is falling'],
   [/^Night, heading back to camp to sleep$/, 'It is on its way back to the camp to sleep'],
   [/^Patch grazed bare, moving to the next one$/, 'It is looking for food farther on because the ground here is eaten bare'],
-  [/^Gathering food for the stockpile\b.*$/, "It is gathering food for its tribe's store"],
+  [/^Gathering food for the (?:store|stockpile)\b.*$/, "It is gathering food for its tribe's store"],
   [/^Full, gathering food for the tribe$/, 'It has eaten enough and is gathering food for its tribe'],
   [/^Arrived, (.+)$/, 'It is $1'],
 ];

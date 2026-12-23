@@ -28,10 +28,10 @@ export function landDone(kinds: TerrainType | readonly TerrainType[], tiles = 0,
   return listText([...(ground.length < all.length ? [`built a wall${many && ` of ${many}`}`] : []), ...(ground.length ? [`turned ${many || 'land'} into ${listText(ground)}`] : [])]);
 }
 
-/** "healed Bro", "cured Bro", "fed Bro", "gave Bro rest": the most that was done for a creature, from what its life log says ("Healed and fed by you"). "helped Bro" when that is not known. */
+/** "fed and healed Bro", "fed Bro", "cured Bro", "gave Bro rest": what was done for a creature and nothing that was not, from what its life log says ("Healed and fed by you"). "helped Bro" when that is not known any more. */
 export function careDone(did: string, name: string): string {
-  if (/\brest\b/i.test(did) && !/\b(?:healed|cured|fed)\b/i.test(did)) return `gave ${name} rest`;
-  return `${/\bhealed\b/i.test(did) ? 'healed' : /\bcured\b/i.test(did) ? 'cured' : /\bfed\b/i.test(did) ? 'fed' : 'helped'} ${name}`;
+  const done = ['fed', 'healed', 'cured'].filter((w) => new RegExp(`\\b${w}\\b`, 'i').test(did));
+  return done.length ? `${listText(done)} ${name}` : /\brest\b/i.test(did) ? `gave ${name} rest` : `helped ${name}`;
 }
 
 /** What the user did for a creature at a tick, as its life log has it ("Fed by you"); empty when that is no longer kept. */

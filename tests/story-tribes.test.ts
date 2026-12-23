@@ -10,7 +10,7 @@ import { createAgent } from '../src/sim/lifecycle';
 import { deserializeState, loadSim, serializeSim, validateSave } from '../src/sim/persistence';
 import { Simulation } from '../src/sim/simulation';
 import { SOCIAL_TUNING, attack, changeTribeRelation, foundTribe, joinTribe, leaveTribe, updateSocial } from '../src/sim/social';
-import { worldBeats } from '../src/ui/story-events';
+import { chooseBeats, worldBeats } from '../src/ui/story-events';
 import { NONE, TERRAIN, type Agent, type DeathCause, type ScenarioDef, type SimEvent, type Tribe } from '../src/sim/types';
 
 const EMPTY: ScenarioDef = { id: 'story-test', name: 'Story test', tagline: '', description: '', lookFor: [], config: {}, world: {}, populations: [], scheduled: [] };
@@ -499,12 +499,68 @@ describe('the story page retells these entries', () => {
       'The Reeds were down to 14 members, from 30 on day 1.',
       'Only 1 of the Reeds was left, from 14 on day 2.',
       'The Reeds and the Moor met for the first time.',
-      'Kru killed Hin, founder of the Moor, the first killing between the Reeds and the Moor.',
+      'Kru killed Hin, founder of the Moor. It was the first killing between the Reeds and the Moor.',
       'Kru of the Reeds had now killed five others.',
       'A famine began: 61 creatures had starved within a day, and 221 of the 1050 still alive were very hungry.',
       'The famine was over after 3.2 days. 812 creatures starved, and 9 tribes came to an end.',
       'You changed the land, and 5 creatures died because of it.',
     ]) expect(texts).toContain(line);
+  });
+
+  it('wars, killings and endings go by the tribes, whatever is typed as their names', () => {
+    const sim = makeSim();
+    const a = tribe(sim, 30, 100, 100, 'Salt and the Pepper');
+    const b = tribe(sim, 30, 130, 100, 'Dr. No, Esq.');
+    const c = tribe(sim, 30, 600, 600, 'Dr. No, Esq.'); // one name for two tribes
+    const d = tribe(sim, 30, 600, 100, 'Raided the Your Majesty');
+    sim.state.tick = 3 * DAY;
+    changeTribeRelation(sim, a.t, b.t, -1);
+    const wars = (): string[] => worldBeats(sim).filter((x) => x.group === 'war').map((x) => x.text);
+    expect(wars()).toEqual(['The Salt and the Pepper and the Dr. No, Esq. went to war. They are still at war.']);
+    sim.state.tick += DAY;
+    changeTribeRelation(sim, c.t, a.t, -1);
+    expect(wars()).toEqual(['The Salt and the Pepper went to war with the Dr. No, Esq., and later with the Dr. No, Esq. (day 5).']);
+    sim.state.tick += DAY;
+    changeTribeRelation(sim, d.t, c.t, -1);
+    sim.state.tick += DAY;
+    for (let i = 0; i < 6; i++) changeTribeRelation(sim, c.t, d.t, 0.5);
+    expect(wars()).toContain('The Raided the Your Majesty and the Dr. No, Esq. went to war. They made peace on day 7.');
+
+    // without the second number, as in an older save, the name says who it was
+    for (const e of sim.state.events) delete e.tribes;
+    expect(wars()[0]).toBe('The Salt and the Pepper went to war with the Dr. No, Esq., and later with the Dr. No, Esq. (day 5).');
+
+    const at = { x: 100, y: 100, tribeId: a.t.id, agentId: a.list[1].id, agents: [b.list[0].id], tribes: [b.t.id] };
+    sim.log('conflict', 'bad', 'First blood: Kru of the Salt and the Pepper killed Hin, founder of the Dr. No, Esq..', at);
+    sim.log('conflict', 'bad', 'First killing between the Dr. No, Esq. and the Salt and the Pepper: Dun killed Vex.', { ...at, tribeId: b.t.id, tribes: [a.t.id] });
+    sim.log('tribe', 'info', 'Hin, founder of the Dr. No, Esq., was killed by Kru of the Salt and the Pepper at the age of 5 days. The tribe has 12 members.', { ...at, tribeId: b.t.id });
+    sim.log('tribe', 'info', 'The Raided the Your Majesty and the Dr. No, Esq. meet for the first time, in the north.', { ...at, tribeId: d.t.id, tribes: [c.t.id] });
+    const texts = worldBeats(sim).map((x) => x.text);
+    for (const line of [
+      'Kru of the Salt and the Pepper killed Hin, founder of the Dr. No, Esq.. It was the first killing in this world.',
+      'Dun killed Vex. It was the first killing between the Dr. No, Esq. and the Salt and the Pepper.',
+      'Hin, founder of the Dr. No, Esq., was killed by Kru of the Salt and the Pepper at the age of 5 days.',
+      'The Raided the Your Majesty and the Dr. No, Esq. met for the first time.',
+    ]) expect(texts).toContain(line);
+    expect(texts.filter((x) => /rob/.test(x))).toEqual([]);
+  });
+
+  it('the end of a tribe is told once: with its war, or as an event of its own', () => {
+    const sim = makeSim();
+    const a = tribe(sim, 30, 100, 100, 'Reeds');
+    const b = tribe(sim, 12, 600, 600, 'Fens');
+    sim.state.tick = 3 * DAY;
+    changeTribeRelation(sim, a.t, b.t, -1);
+    sim.state.tick += DAY;
+    die(sim, b.list, 'combat');
+    recount(sim);
+    const beats = worldBeats(sim);
+    const war = beats.find((x) => x.group === 'war')!;
+    const gone = beats.find((x) => x.group === 'gone')!;
+    expect(war.text).toBe('The Reeds and the Fens went to war. It lasted until day 5, when the Fens were gone.');
+    expect(gone.text).toMatch(/^The Fens died out\. They had /);
+    expect(chooseBeats([war]).map((x) => x.text)).toEqual([war.text]);
+    expect(chooseBeats([war, gone]).map((x) => x.text)).toEqual(['The Reeds and the Fens went to war.', gone.text]);
   });
 });
 

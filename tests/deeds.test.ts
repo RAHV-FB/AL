@@ -51,8 +51,8 @@ describe('the words of a deed', () => {
     expect(landDone([TERRAIN.Sand, TERRAIN.Wall, TERRAIN.Water, TERRAIN.Wall])).toBe('built a wall and turned land into sand and shallow water');
   });
 
-  it('help is called after the most it did', () => {
-    expect(['Healed, fed and given rest by you', 'Fed and cured by you', 'Fed and given rest by you', 'Given rest by you', ''].map((d) => careDone(d, 'Bro'))).toEqual(['healed Bro', 'cured Bro', 'fed Bro', 'gave Bro rest', 'helped Bro']);
+  it('help is called what it was, and nothing that was not done', () => {
+    expect(['Healed, fed and given rest by you', 'Fed and cured by you', 'Fed and given rest by you', 'Given rest by you', ''].map((d) => careDone(d, 'Bro'))).toEqual(['fed and healed Bro', 'fed and cured Bro', 'fed Bro', 'gave Bro rest', 'helped Bro']);
   });
 
   it('those hit are named by tribe, the most first and at most three', () => {

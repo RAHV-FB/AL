@@ -5,7 +5,7 @@
   .al.al .insp-story button.insp-person { min-width: 0; } /* within a sentence only the finger's area is 44 px wide (::after), the text has no gaps */
   .al.al button.an-link { min-height: 44px; }
   .al.al summary:is(.an-more-title, .an-sec-title, .insp-sec-title) { min-height: 44px; }
-  .al.al :is(.an-link, .an-mkey-i, .an-tech, .an-tip, .insp-btn-small, .insp-chosen, .insp-trait-eff, .ev-time, .mk-more) { font-size: 0.75rem; }
+  .al.al :is(.an-link, .an-mkey-i, .an-tech, .an-tip, .insp-chosen, .insp-trait-eff, .ev-time, .mk-more) { font-size: 0.75rem; }
 }
 /* a map with little height left above the sheet: the buttons for zooming stay clear of those at the top (the picture
    can be taken with the sheet closed), and a long notice scrolls inside the map */

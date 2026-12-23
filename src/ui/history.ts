@@ -36,26 +36,38 @@ export interface RestorePoint {
   readonly watched: number;
 }
 
+/**
+ * An independent copy of plain data: what structuredClone gives, in a third of its time (a spread takes over the
+ * shape of an object as it is). It is made before every action, and a crowded world is a few megabytes.
+ * What `v` holds under the name `share` is not copied but shared.
+ */
+function copyPlain<T>(v: T, share?: string): T {
+  if (typeof v !== 'object' || v === null) return v;
+  if (ArrayBuffer.isView(v)) return (v as unknown as Uint8Array).slice() as unknown as T;
+  if (Array.isArray(v)) {
+    const list: unknown[] = v.slice();
+    for (let i = 0; i < list.length; i++) if (typeof list[i] === 'object') list[i] = copyPlain(list[i]);
+    return list as T;
+  }
+  const o = { ...v } as Record<string, unknown>;
+  for (const k in o) if (typeof o[k] === 'object' && k !== share) o[k] = copyPlain(o[k]);
+  return o as T;
+}
+
 /** An exact, independent copy of a simulation's state (between ticks); simFromClone() makes it run again. */
 export function copyState(sim: Simulation): SimState {
+  const { state } = sim;
   // the live generators are the truth: state only holds their last snapshot (see Simulation.step)
-  sim.state.rngState = sim.rng.getState();
-  sim.state.disasterRngState = sim.disasterRng.getState();
-  // the stories of the dead and the records set aside never change again: all points share them, instead of
-  // holding up to 1,500 stories each
-  const { lineage, remembered } = sim.state;
-  const stories = lineage.map((l) => l.story);
-  for (const l of lineage) l.story = undefined;
-  sim.state.remembered = undefined;
-  try {
-    const copy = structuredClone(sim.state);
-    copy.lineage.forEach((l, i) => (l.story = stories[i]));
-    copy.remembered = remembered;
-    return copy;
-  } finally {
-    lineage.forEach((l, i) => (l.story = stories[i]));
-    sim.state.remembered = remembered;
-  }
+  state.rngState = sim.rng.getState();
+  state.disasterRngState = sim.disasterRng.getState();
+  // What never changes again is shared by all points, instead of being held by each: the stories of the dead, the
+  // records set aside, and every statistics sample but the newest (taking the next one still changes that).
+  const { lineage, stats } = state;
+  const { samples } = stats;
+  const copy = copyPlain<SimState>({ ...state, lineage: [], stats: { ...stats, samples: samples.slice(-1) } }, 'remembered');
+  copy.lineage = lineage.map((l) => copyPlain(l, 'story'));
+  copy.stats.samples = [...samples.slice(0, -1), ...copy.stats.samples];
+  return copy;
 }
 
 /**
@@ -72,8 +84,9 @@ export function actionLabel(iv: Intervention, sim: Simulation, tick?: number): s
       return `Killed ${sim.getAgent(iv.id)?.name ?? 'a creature'}`;
     case 'boostAgent': {
       const a = sim.getAgent(iv.id);
-      const did = tick !== undefined ? careAt(sim.state, iv.id, tick) : a ? [...kindnesses(a), a.infection > 0 ? 'cured' : ''].join(' ') : '';
-      return cap(careDone(did, a?.name ?? sim.lineageById.get(iv.id)?.name ?? 'a creature'));
+      const name = a?.name ?? sim.lineageById.get(iv.id)?.name;
+      if (!name) return 'Fed and healed a creature'; // as the tool is called
+      return cap(careDone(tick !== undefined ? careAt(sim.state, iv.id, tick) : a ? [...kindnesses(a), a.infection > 0 ? 'cured' : ''].join(' ') : '', name));
     }
     case 'addFood':
       return 'Added food';

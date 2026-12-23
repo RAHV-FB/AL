@@ -856,9 +856,17 @@ function logEnd(sim: Simulation, d: Disaster): void {
   }
 }
 
+/** Whether two disasters of one kind cover the same place: for those who live there, and on the map, they are one. */
+export function samePlace(a: Disaster, b: Disaster): boolean {
+  if (a.kind !== b.kind || a.radius > 0 !== b.radius > 0) return false;
+  const near = 0.25 * Math.min(a.radius, b.radius);
+  return !(a.radius > 0) || (Math.abs(a.radius - b.radius) <= near && hypot(a.x - b.x, a.y - b.y) <= near);
+}
+
 /**
  * Keep the disaster list bounded: drop the oldest finished ones first. When all are active, the oldest of the user's
  * ends early (its effects stop now, and its end entry says so), never one of the world's while the user has any.
+ * Where the same goes on at the same place nothing is over: no entry, and the other one carries its dead.
  */
 function enforceCap(sim: Simulation): void {
   const list = sim.state.disasters;
@@ -868,7 +876,9 @@ function enforceCap(sim: Simulation): void {
     const [d] = list.splice(idx, 1);
     if (!d.active) continue;
     d.active = false;
-    logEnd(sim, d);
+    const other = d.kind === 'meteor' ? undefined : list.find((o) => o.active && samePlace(o, d));
+    if (!other) logEnd(sim, d);
+    else if (deathsOf(d)) other.deaths = deathsOf(other) + deathsOf(d);
   }
 }
 
@@ -913,9 +923,22 @@ export function startDisaster(
   s.disasters.push(d);
   enforceCap(sim);
   applyImmediate(sim, d, origin);
-  refreshClimate(sim);
-  s.env.tempOffset = coldOffset(sim, s.tick);
+  climateWaits.add(sim);
+  if (!sim.intervening) settleClimate(sim);
   return d;
+}
+
+/** Worlds in which disasters were started whose climate is not worked out yet. */
+const climateWaits = new WeakSet<Simulation>();
+
+/**
+ * Work out the climate after disasters were started: once for all the actions of a moment, not once for each. It goes
+ * over the whole map for every disaster, so a thousand at once would hold the page for a minute.
+ */
+export function settleClimate(sim: Simulation): void {
+  if (!climateWaits.delete(sim)) return;
+  refreshClimate(sim);
+  sim.state.env.tempOffset = coldOffset(sim, sim.state.tick);
 }
 
 /** Progress active disasters, maintain world.climateMod / env.tempOffset, spawn random disasters. */

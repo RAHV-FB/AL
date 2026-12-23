@@ -8,13 +8,17 @@ import { LIMITS } from '../sim/constants';
 import { careAt, careDone, landDone } from '../sim/deeds';
 import { findScenario } from '../sim/presets';
 import type { Simulation } from '../sim/simulation';
+import { ageDays } from '../sim/logtext';
 import { theTribe } from '../sim/social';
 import { NONE, type AgentId, type Intervention, type InterventionRecord, type LineageRecord, type SimConfig, type SimEvent, type Tribe } from '../sim/types';
 import { clockOfTick, dayOfTick, tribeSummaries } from './analytics';
 import { fmtInt, plural } from './dom';
 import { describeEvolution } from './evolution';
+import { worldRecords } from './find';
 import { goalOf } from './goals';
 import { changesMade, plainLink, type RunLink } from './link';
+import { myTribe, ordinal, standing } from './mytribe';
+import { linkNames, type Line } from './namelinks';
 import { aliveOf, cap, count, dayLength, deathsBy, deepestFall, DIED, DIED_MANY, firstSentence, flowsOf, lastOnes, listOf, livingDescendants, members, numberIn, populationAt, readWorld, spanText, timesAsMany, tribeEnd, type Point, type Reading } from './story-base';
 import { chooseBeats, disasterBeats, epidemicBeats, tollWeight, worldBeats, type Beat } from './story-events';
 
@@ -33,6 +37,8 @@ export interface StoryTribe {
   name: string;
   hue: number;
   living: boolean;
+  /** The user's own. */
+  mine: boolean;
   text: string;
 }
 
@@ -163,7 +169,7 @@ function yourActs(r: Reading): string[] {
       for (const k of known) {
         const kids = family.children.get(k.id) ?? [];
         const alive = kids.filter((x) => x.deathTick === -1).length;
-        acts.push({ tick: k.deathTick, weight: 28, text: `On ${day(k.deathTick)} you killed ${k.name}, who was ${spanText(sim, k.deathTick - k.birthTick)} old${kids.length ? ` and had ${kids.length === 1 ? 'one child' : `${count(kids.length)} children`}${aliveOf(kids.length, alive)}` : ''}.` });
+        acts.push({ tick: k.deathTick, weight: 28, text: `On ${day(k.deathTick)} you killed ${k.name}, who was ${ageDays(k.deathTick - k.birthTick, dl)} old${kids.length ? ` and had ${kids.length === 1 ? 'one child' : `${count(kids.length)} children`}${aliveOf(kids.length, alive)}` : ''}.` });
       }
     } else acts.push({ tick: known[0]?.deathTick ?? 0, weight: 28 + Math.min(20, killed), text: `You killed ${plural(killed, 'creature')} by hand${known.length ? ` ${when(known.map((x) => ({ tick: x.deathTick })))}` : ''}.` });
   }
@@ -272,7 +278,9 @@ function rememberedPeople(r: Reading): StoryPerson[] {
   if (lin.length < 3) return out;
   const day = (t: number) => dayOfTick(sim, t);
   const ageOf = (x: LineageRecord) => (x.deathTick === -1 ? sim.state.tick : x.deathTick) - x.birthTick;
-  const top = (score: (x: LineageRecord) => number): LineageRecord => lin.reduce((a, b) => (score(b) > score(a) ? b : a));
+  const aged = (x: LineageRecord): string => `${ageDays(ageOf(x), dayLength(sim))} old`;
+  // the same creatures as in "Records of this world", ties included (find.ts)
+  const records = worldRecords(sim);
   const full = (x: LineageRecord): string => {
     const id = sim.getAgent(x.id)?.tribeId ?? x.tribeId;
     const t = id === NONE ? undefined : sim.getTribe(id);
@@ -291,23 +299,23 @@ function rememberedPeople(r: Reading): StoryPerson[] {
   const last = n.now === 0 ? lastOnes(r).records : [];
   if (last.length === 1) {
     const { deathCause: cause, deathTick } = last[0];
-    const age = `${spanText(sim, ageOf(last[0]))} old.`;
+    const age = `${aged(last[0])}.`;
     // how and when it died stands in the headline, unless the user took it
     add(last[0], 'The last one alive', cause && cause !== 'removed' && cause !== 'smitten' ? `Lived to be ${age}` : `${cause ? cap(DIED[cause]) : 'Died'} on day ${day(deathTick)}, ${age}`);
   }
 
-  const old = top(ageOf);
+  const old = family.byId.get(records.find((x) => x.kind === 'life')?.id ?? NONE) ?? lin[0];
   const grown = old.birthTick < 0 ? ' Was already grown when the world began.' : '';
-  add(old, `The oldest${ever}`, (old.deathTick === -1 ? `${cap(spanText(sim, ageOf(old)))} old and still alive.` : old === last[0] && last.length === 1 ? 'Nobody else grew that old.' : `Lived to be ${spanText(sim, ageOf(old))} old and ${old.deathCause ? DIED[old.deathCause] : 'died'} on day ${day(old.deathTick)}.`) + grown);
+  add(old, `The oldest${ever}`, (old.deathTick === -1 ? `${cap(aged(old))} and still alive.` : old === last[0] && last.length === 1 ? 'Nobody else grew that old.' : `Lived to be ${aged(old)} and ${old.deathCause ? DIED[old.deathCause] : 'died'} on day ${day(old.deathTick)}.`) + grown);
 
-  // several with as many children: the one whose family is largest today; many: it was nothing special
-  const most = lin.reduce((m, x) => Math.max(m, x.offspring), 0);
-  const parents = lin.filter((x) => x.offspring === most);
-  if (most >= 2 && parents.length <= 6) {
-    const parent = parents.map((x) => ({ x, k: livingDescendants(family, x.id) })).reduce((a, b) => (b.k > a.k ? b : a)).x;
+  // many with as many children: it was nothing special
+  const parents = records.find((x) => x.kind === 'children');
+  const parent = parents && family.byId.get(parents.id);
+  if (parents && parent && parents.others <= 5) {
+    const most = parents.value;
     const kids = family.children.get(parent.id) ?? [];
     const alive = kids.filter((k) => k.deathTick === -1).length;
-    const tied = parents.length - 1;
+    const tied = parents.others;
     add(parent, `The most children${ever}`, `Had ${count(most)} children${n.now === 0 || kids.length !== most ? '' : aliveOf(most, alive)}.${tied ? ` ${cap(count(tied))} other${tied === 1 ? '' : 's'} had as many.` : ''}`);
   }
 
@@ -387,16 +395,27 @@ function tribeFates(r: Reading): { tribes: StoryTribe[]; note: string | null } {
     const friends = partners(t.id, sim.state.diplomacy?.alliances);
     const rel = `${foes.length ? ` At war with ${few(foes)}.` : ''}${friends.length ? ` Allied with ${few(friends)}.` : ''}`;
     const most = t.peakMembers >= 1.25 * s.members && t.peakMembers - s.members >= 3 ? `, ${fmtInt(t.peakMembers)} at the most` : '';
-    out.push({ id: t.id, name: cap(theTribe(t)), hue: t.hue, living: true, text: `${cap(members(s.members))} today${most}. ${origin(t)}.${rel}` });
+    out.push({ id: t.id, name: cap(theTribe(t)), hue: t.hue, living: true, mine: false, text: `${cap(members(s.members))} today${most}. ${origin(t)}.${rel}` });
   }
   for (const t of sim.state.tribes.filter((x) => x.extinctTick !== -1).sort((a, b) => b.peakMembers - a.peakMembers || a.extinctTick - b.extinctTick)) {
     const end = tribeEnd(r, t) ?? 'ended';
     const same = t.foundedTick > 0 && day(t.foundedTick) === day(t.extinctTick);
-    out.push({ id: t.id, name: cap(theTribe(t)), hue: t.hue, living: false, text: `${origin(t)}, ${end} ${same ? 'the same day' : `on day ${day(t.extinctTick)}`}. ${cap(members(t.peakMembers))} at the most.` });
+    out.push({ id: t.id, name: cap(theTribe(t)), hue: t.hue, living: false, mine: false, text: `${origin(t)}, ${end} ${same ? 'the same day' : `on day ${day(t.extinctTick)}`}. ${cap(members(t.peakMembers))} at the most.` });
   }
   // room for the largest there ever were: one that shrank to a handful matters more to the story than a small new one
   const size = (t: StoryTribe): number => sim.getTribe(t.id)?.peakMembers ?? 0;
   const largest = new Set([...out].sort((a, b) => size(b) - size(a)).slice(0, TRIBES_MAX));
+  // and always for the user's own, whatever its size
+  const own = out.find((t) => t.id === myTribe(sim)?.id);
+  if (own) {
+    const place = standing(sim);
+    own.mine = true;
+    own.text = `Your tribe${own.living && place && place.of > 1 ? `, ${place.rank === 1 ? 'the largest' : `${ordinal(place.rank)} in size`} of ${place.of}` : ''}. ${own.text}`;
+    if (!largest.has(own)) {
+      largest.delete([...largest].pop()!);
+      largest.add(own);
+    }
+  }
   const tribes = out.filter((t) => largest.has(t));
   const notes: string[] = [];
   const more = Math.max(out.length, sim.state.nextTribeId - 1) - tribes.length;
@@ -567,6 +586,29 @@ function goalLines(sim: Simulation): string[] {
   const end = sim.state.goal?.end;
   if (!goal) return [];
   return [`Your goal was to ${lower(goal.title)}. ${end ? `You ${end.won ? 'reached' : 'missed'} it on day ${dayOfTick(sim, end.tick)}. ${end.why}` : 'It is not decided yet.'}`];
+}
+
+// ------------------------------------------------------------------ names that open their pages
+
+/**
+ * A sentence of the story with its names as links. Tribes are found as "the Wolf Pack"; creatures are the ones it is
+ * `about`, those named by the log at `tick`, who founded a tribe or died then, and those the user healed or killed.
+ */
+export function storyLine(sim: Simulation, text: string, about: readonly AgentId[] = [], tick = -1): Line {
+  const s = sim.state;
+  const then = tick < 0 ? [] : s.events.filter((e) => e.tick === tick);
+  const some = (ids: readonly (number | undefined)[]): number[] => ids.filter((id): id is number => id !== undefined && id !== NONE);
+  const creatures = some([
+    ...about,
+    ...then.flatMap((e) => [e.agentId, ...(e.agents ?? [])]),
+    ...(tick < 0 ? [] : [...s.tribes.filter((t) => t.foundedTick === tick).map((t) => t.founderId), ...s.lineage.filter((l) => l.deathTick === tick).map((l) => l.id)]),
+    ...(about.length || tick >= 0 ? [] : s.interventionLog.map((x) => ('id' in x.intervention ? x.intervention.id : undefined))),
+  ]);
+  // a tribe that shares its name with another is known by the log entry only
+  const bare = (t: Tribe): string => theTribe(t).slice(4);
+  const shared = (id: number): boolean => s.tribes.filter((t) => bare(t) === bare(sim.getTribe(id)!)).length > 1;
+  const tribes = some(then.flatMap((e) => [e.tribeId, ...(e.tribes ?? [])])).filter((id) => sim.getTribe(id) && shared(id));
+  return linkNames(sim, text, creatures, tribes, s.tick);
 }
 
 // ------------------------------------------------------------------ the whole story
