@@ -13,7 +13,7 @@
  * note and the scenario text must say "day N+1" (tests/ui-numbers.test.ts checks them). Every config value stays
  * inside its PARAM_SPECS range so saves round-trip without clamping.
  */
-import type { GenomeTemplate, ScenarioDef } from './types';
+import type { GenomeTemplate, ScenarioDef, SpawnSpec } from './types';
 
 const DAY = 600;
 
@@ -48,11 +48,24 @@ const PROLIFIC: GenomeTemplate = {
   altruism: 0.6, fertility: 0.85, longevity: 0.5, immunity: 0.5, efficiency: 0.6, hue: 0.12, spread: 0.07,
 };
 
-/** Crowd-loving islanders with weak immune systems. */
-const ISLANDERS = (hue: number): GenomeTemplate => ({
-  speed: 0.45, size: 0.45, perception: 0.5, metabolism: 0.5, aggression: 0.15, sociability: 0.92,
-  altruism: 0.7, fertility: 0.6, longevity: 0.55, immunity: 0.3, efficiency: 0.55, hue, spread: 0.08,
-});
+/**
+ * A tribe of crowd-loving islanders. Half are born with a weak immune system and half with a strong one: that difference
+ * is what a plague can select on (genes are inherited whole, so the two kinds stay apart until one of them is rare).
+ * `id`: tribes are numbered from 1 in the order they are founded.
+ */
+const ISLANDERS = (x: number, y: number, hue: number, tribeName: string, id: number): SpawnSpec[] => {
+  const born = (immunity: number): GenomeTemplate => ({
+    speed: 0.45, size: 0.45, perception: 0.5, metabolism: 0.5, aggression: 0.15, sociability: 0.92,
+    altruism: 0.7, fertility: 0.6, longevity: 0.55, immunity, efficiency: 0.55, hue, spread: 0.08,
+  });
+  return [
+    { x, y, count: 20, radius: 55, template: born(0.1), tribe: 'new', tribeName },
+    { x, y, count: 20, radius: 55, template: born(0.75), tribe: id },
+  ];
+};
+
+/** The four peoples of the Evolution Laboratory: so unlike that most pairs of two of them cannot have children. */
+const BUILD = (hue: number, build: GenomeTemplate): GenomeTemplate => ({ ...wild(0.1), ...build, hue });
 
 const PREY = (hue: number): GenomeTemplate => ({
   speed: 0.55, size: 0.4, perception: 0.6, metabolism: 0.45, aggression: 0.08, sociability: 0.8,
@@ -70,17 +83,17 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'eden',
     name: 'Garden of Eden',
-    tagline: 'Plenty of food and no disasters',
+    tagline: 'Plenty of food for everyone until a dry season comes',
     description:
-      'Plants regrow twice as fast as normal, each tile holds 50% more food, metabolism is cheap and there are no random disasters. ' +
-      'On day 5 a season of abundance (the large "Bloom" circle) fills the middle of the island with even more food. ' +
-      'Three small, gentle tribes start far apart. The land could feed many times more creatures than the population cap of 1,000, so here the cap is what finally stops growth: ' +
-      'the run shows how a population grows when selection is relaxed.',
+      'Plants regrow twice as fast as normal, each tile holds 50% more food, staying alive costs less and no disaster comes by chance. ' +
+      'Three small, gentle tribes start far apart. On day 5 a season of abundance (the large green circle) fills the middle of the island with even more food. ' +
+      'The land could feed many more than 1,000 creatures, the most that can live here at once, so soon every birth has to wait for a death. ' +
+      'On day 9 a dry season of five days begins, and another follows every twelve days. The run shows how a population grows when life is easy, and what a few lean days do to a crowd.',
     lookFor: [
-      'The population rising steeply, with a baby boom after the day-5 abundance, then levelling off at the population cap of 1,000 around day 6, where each birth replaces a death',
-      'Tribes spreading out until their territories meet, then sharing or contesting the border',
-      'Nobody dies in the first few days. From about day 5 the oldest founders die of old age, and old age stays the main cause of death, with almost no starvation',
-      'Gene spread (standard deviation) widening over the generations instead of narrowing, because selection is weak',
+      'The population rising steeply and then standing still at the cap of 1,000 from day 5 or 6 on, where each birth replaces a death',
+      'Tribes spreading out until their territories meet, almost always in peace',
+      'Nobody dying in the first few days. Then the oldest founders die of old age, and old age stays the main cause of death',
+      'The dry seasons: hardly anyone is born and the crowd shrinks, then a baby boom follows the rain',
     ],
     config: {
       foodRegen: 2,
@@ -103,7 +116,13 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 4 * DAY,
         intervention: { kind: 'disaster', disaster: 'bloom', x: 800, y: 500, radius: 450, intensity: 0.8, duration: 900 },
-        note: 'Day 5: plants bloom across the centre of the island.',
+        note: 'Day 5: plants bloom across the center of the island.',
+      },
+      {
+        tick: 8 * DAY,
+        repeat: 12 * DAY,
+        intervention: { kind: 'disaster', disaster: 'drought', x: 800, y: 500, radius: 0, intensity: 0.7, duration: 5 * DAY },
+        note: 'A dry season comes over the garden.',
       },
     ],
   },
@@ -114,14 +133,14 @@ export const SCENARIOS: ScenarioDef[] = [
     name: 'Survival of the Fittest',
     tagline: 'Little food, much desert and hard weather',
     description:
-      'Food is scarce and slow to regrow, deserts are widespread, metabolism is costly and creatures fight readily. ' +
-      'Four groups of loners start with widely varied genomes and a raised mutation rate. A dry season comes on day 4, a frost on day 8 and a plague on day 11. ' +
-      'The run shows which trait combinations come through strong selection, and whether the loners still band together.',
+      'Food is scarce and slow to regrow, deserts are widespread, staying alive costs 60% more food and creatures fight readily. ' +
+      'Four groups of loners start with widely varied genes and a raised mutation rate. A dry season comes on day 4, a frost on day 8 and a plague on day 11. ' +
+      'The run shows which genes come through such a life, and whether the loners still band together.',
     lookFor: [
-      'A short boom, then a starvation crash that leaves a smaller population',
-      'Gene means shifting fast: survivors get faster and leaner (speed up, metabolism down) while efficiency and fertility rise',
-      'Frequent fights over food, with more combat deaths during the drought',
-      'Whether tribes form at all when everyone starts as a loner',
+      'A short boom, then a crash: the founders grow old together, and hungry creatures have too few children to replace them',
+      'Genes shifting fast: within two weeks the survivors are clearly faster and more fertile than the founders were',
+      'Fights over food on every day of the first week',
+      'Loners founding tribes after all: the first ones usually appear within five days',
     ],
     config: {
       foodRegen: 0.55,
@@ -151,13 +170,13 @@ export const SCENARIOS: ScenarioDef[] = [
       },
       {
         tick: 7 * DAY,
-        intervention: { kind: 'disaster', disaster: 'coldsnap', x: 800, y: 500, radius: 0, intensity: 0.6, duration: 1.5 * DAY },
+        intervention: { kind: 'disaster', disaster: 'coldsnap', x: 800, y: 500, radius: 0, intensity: 0.5, duration: 1.5 * DAY },
         note: 'Day 8: a hard frost. Large, well-fed bodies resist the cold best.',
       },
       {
         tick: 10 * DAY,
         intervention: { kind: 'disaster', disaster: 'plague', x: 800, y: 500, radius: 260, intensity: 0.6, duration: 400 },
-        note: 'Day 11: a plague breaks out in the crowded centre of the island.',
+        note: 'Day 11: a plague breaks out in the center of the island.',
       },
     ],
   },
@@ -173,9 +192,9 @@ export const SCENARIOS: ScenarioDef[] = [
       'A harvest ripens in the west on day 6 and a drought hits the east on day 10.',
     lookFor: [
       'Raiding parties crossing the fords to the foragers\' camps and carrying the loot home',
-      'Combat deaths where the raiders reach the foragers, and the war deepening with every raid',
-      'The foragers\' stockpile shrinking with each raid, and loot arriving at the raiders\' camp',
-      'Which people grows faster: the foragers who gather food or the raiders who take it',
+      'Fights where the raiders reach the foragers. The war may deepen with the raids or cool down between them',
+      'The foragers\' stores: a raid can empty them, and quiet days may fill them again',
+      'The drought on day 10 emptying the raiders\' land, and which people is larger at the end',
     ],
     config: {
       foodRegen: 1,
@@ -212,16 +231,15 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'evolab',
     name: 'Evolution Laboratory',
-    tagline: 'Fast changes from parent to child, shifting climate',
+    tagline: 'Four kinds of creatures and a shifting climate',
     description:
-      'Mutations are about three times as frequent as normal and larger, and mates must be genetically similar, so isolated groups can drift apart into separate species. ' +
-      'Every two days the climate shifts in another quadrant, in an 8-day cycle: drought in the north-west, cold in the north-east, a bloom in the south-west, then drought in the south-east. ' +
-      'A mountain range with passes divides east from west. Plants are sparse, so each region feeds only a small population and gene frequencies drift faster.',
+      'Four tribes start in the four corners, each with a build of its own: the small, lean Pebblefolk in the north-west, the big, slow Boulderkin in the north-east, the fertile but short-lived Mayflies in the south-west and the fast Swiftfeet in the south-east. ' +
+      'Mutations are about three times as frequent as normal and larger, and only creatures with similar genes can have children together, so the four lines can drift further apart. A mountain range with passes divides east from west. ' +
+      'Every two days the climate shifts in another corner, in an 8-day cycle: drought in the north-west, cold in the north-east, a bloom in the south-west, then drought in the south-east.',
     lookFor: [
-      'Colour clusters (the neutral hue gene) separating by region, a sign of reproductive isolation',
-      'Gene histograms with two peaks as regional populations adapt to their own climate',
-      'Populations moving away from each stressed quadrant and back again when it recovers',
-      'Mountain passes acting as bottlenecks between the eastern and western gene pools',
+      'Four peoples that hardly ever mix: few creatures cross the mountains, and unlike ones have no children together',
+      'More than one peak in the chart "Who has which value" for body size, and whether one build crowds out the others',
+      'Droughts and cold snaps striking one corner at a time: hardly anyone is born there while they last, and some creatures leave',
     ],
     config: {
       mutationRate: 0.25,
@@ -237,22 +255,22 @@ export const SCENARIOS: ScenarioDef[] = [
     },
     world: { divide: 'mountains', waterLevel: 0.28, mountainLevel: 0.16, desertLevel: 0.12 },
     populations: [
-      { x: 420, y: 300, count: 45, radius: 90, template: wild(0.2), tribe: 'none' },
-      { x: 1180, y: 300, count: 45, radius: 90, template: wild(0.2), tribe: 'none' },
-      { x: 420, y: 720, count: 45, radius: 90, template: wild(0.2), tribe: 'none' },
-      { x: 1180, y: 720, count: 45, radius: 90, template: wild(0.2), tribe: 'none' },
+      { x: 420, y: 300, count: 45, radius: 90, template: BUILD(0.14, { size: 0.25, metabolism: 0.25, efficiency: 0.7 }), tribe: 'new', tribeName: 'Pebblefolk' },
+      { x: 1180, y: 300, count: 45, radius: 90, template: BUILD(0.6, { size: 0.8, speed: 0.35, metabolism: 0.65 }), tribe: 'new', tribeName: 'Boulderkin' },
+      { x: 420, y: 720, count: 45, radius: 90, template: BUILD(0.36, { fertility: 0.8, longevity: 0.25, sociability: 0.75 }), tribe: 'new', tribeName: 'Mayflies' },
+      { x: 1180, y: 720, count: 45, radius: 90, template: BUILD(0.88, { speed: 0.8, perception: 0.75, efficiency: 0.35 }), tribe: 'new', tribeName: 'Swiftfeet' },
     ],
     scheduled: [
       {
         tick: 2 * DAY,
         repeat: 8 * DAY,
-        intervention: { kind: 'disaster', disaster: 'drought', x: 400, y: 260, radius: 420, intensity: 0.85, duration: 1100 },
+        intervention: { kind: 'disaster', disaster: 'drought', x: 400, y: 260, radius: 420, intensity: 0.65, duration: 1100 },
         note: 'Climate shift: drought in the north-west.',
       },
       {
         tick: 4 * DAY,
         repeat: 8 * DAY,
-        intervention: { kind: 'disaster', disaster: 'coldsnap', x: 1200, y: 260, radius: 420, intensity: 0.8, duration: 1100 },
+        intervention: { kind: 'disaster', disaster: 'coldsnap', x: 1200, y: 260, radius: 420, intensity: 0.65, duration: 1100 },
         note: 'Climate shift: a cold snap in the north-east.',
       },
       {
@@ -264,7 +282,7 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 8 * DAY,
         repeat: 8 * DAY,
-        intervention: { kind: 'disaster', disaster: 'drought', x: 1200, y: 740, radius: 420, intensity: 0.85, duration: 1100 },
+        intervention: { kind: 'disaster', disaster: 'drought', x: 1200, y: 740, radius: 420, intensity: 0.65, duration: 1100 },
         note: 'Climate shift: drought in the south-east.',
       },
     ],
@@ -276,15 +294,14 @@ export const SCENARIOS: ScenarioDef[] = [
     name: 'Civilization Collapse',
     tagline: 'One big, thriving tribe, then a long drought',
     description:
-      'One large, fast-breeding tribe starts on lush land with overgrazing on, so land grazed bare loses fertility. ' +
-      'The land is full of food but regrows only half as fast as normal, so the growing tribe eats it faster than it comes back. ' +
-      'On day 9 a long drought starts across the whole island and blight hits the heartland. A cold snap follows on day 11, and on day 15 rain returns, but only in the far north-east. ' +
-      'The run shows overshoot and collapse, and whether the survivors move and recover.',
+      'One large, fast-breeding tribe starts on lush land. The land is full of food but regrows only half as fast as normal, so the growing tribe eats it faster than it comes back, and land grazed bare loses fertility. ' +
+      'On day 9 a long drought starts across the whole island and blight hits the heartland. A cold snap follows on day 11. On day 15 the rain returns, but at first only in the far north-east. ' +
+      'The run shows how a people outgrows its land, what a famine does to it, and whether the survivors recover.',
     lookFor: [
-      'Rapid growth to about a thousand creatures while the world food total falls day after day: the tribe is living off its stored-up plants',
-      'Mass starvation from about day 11, when the stockpiles and the last plants run out, killing most of the tribe within a few days, and the tribe splitting up',
-      'Survivors gathering on the last fertile patches, and the population growing again after the rain returns on day 15',
-      'Which genomes come through the famine (compare the gene charts before and after)',
+      'Rapid growth to about a thousand creatures while the world\'s food falls day after day: the tribe lives off its stored-up plants and splits again and again',
+      'Mass starvation from about day 11, when the last plants run out: most of the creatures die within a few days, and many of the daughter tribes die out',
+      'Survivors gathering in the green north-east after day 15, and the population growing again',
+      'Which genes come through the famine (compare the gene charts before and after)',
     ],
     config: {
       foodRegen: 0.5,
@@ -299,27 +316,27 @@ export const SCENARIOS: ScenarioDef[] = [
       maxAgents: 1400,
     },
     world: { waterLevel: 0.26, desertLevel: 0.06, mountainLevel: 0.08, fertility: 1.3, initialFood: 1 },
-    populations: [{ x: 800, y: 500, count: 112, radius: 150, template: PROLIFIC, tribe: 'new', tribeName: 'The Golden Realm' }],
+    populations: [{ x: 800, y: 500, count: 90, radius: 150, template: PROLIFIC, tribe: 'new', tribeName: 'The Golden Realm' }],
     scheduled: [
       {
         tick: 8 * DAY,
-        intervention: { kind: 'disaster', disaster: 'drought', x: 800, y: 500, radius: 0, intensity: 0.85, duration: 6 * DAY },
+        intervention: { kind: 'disaster', disaster: 'drought', x: 800, y: 500, radius: 0, intensity: 0.55, duration: 8 * DAY },
         note: 'Day 9: the rain fails across the whole island.',
       },
       {
         tick: 8 * DAY + 60,
-        intervention: { kind: 'disaster', disaster: 'blight', x: 800, y: 500, radius: 300, intensity: 0.9, duration: 3 * DAY },
-        note: 'Blight destroys food and soil fertility in the heartland.',
+        intervention: { kind: 'disaster', disaster: 'blight', x: 800, y: 500, radius: 300, intensity: 0.6, duration: 3 * DAY },
+        note: 'Blight strikes the heartland.',
       },
       {
         tick: 10 * DAY,
-        intervention: { kind: 'disaster', disaster: 'coldsnap', x: 800, y: 500, radius: 0, intensity: 0.8, duration: 2.5 * DAY },
+        intervention: { kind: 'disaster', disaster: 'coldsnap', x: 800, y: 500, radius: 0, intensity: 0.5, duration: 2.5 * DAY },
         note: 'Day 11: a cold snap across the island.',
       },
       {
         tick: 14 * DAY,
-        intervention: { kind: 'disaster', disaster: 'bloom', x: 1250, y: 280, radius: 300, intensity: 0.8, duration: 2 * DAY },
-        note: 'Day 15: rain returns, but only in the far north-east.',
+        intervention: { kind: 'disaster', disaster: 'bloom', x: 1250, y: 280, radius: 300, intensity: 0.8, duration: 3 * DAY },
+        note: 'Day 15: the rain returns, but only in the far north-east.',
       },
     ],
   },
@@ -328,20 +345,19 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'plague-island',
     name: 'Plague Island',
-    tagline: 'Five crowded tribes and two plagues',
+    tagline: 'Five crowded islands, one plague after another',
     description:
-      'Five sociable tribes with weak immune systems live crowded together on an archipelago, and disease is 1.5 times as virulent as normal. ' +
-      'Plague breaks out in the central harbour on day 4, and a second strain appears in the south-east on day 11. ' +
-      'Each small island feeds only so many, so between the outbreaks numbers level off and dip every winter. ' +
-      'The run shows how contact spreads disease, whether water works as a quarantine and how fast immunity evolves.',
+      'Five sociable tribes live crowded on five small islands, joined only by narrow crossings of shallow water. In every tribe half are born with a weak immune system and half with a strong one. ' +
+      'On day 4 plague breaks out in the central harbor, and every three days it comes to another island: north-west, south-east, north-east, south-west, and then to all of them again. ' +
+      'Some die, most recover and stay immune for about five days. The run shows how a crowd spreads a disease, what water does to stop it, and how fast a population becomes resistant.',
     lookFor: [
-      'The infected count rising and falling in waves; compare islands reached early with isolated ones',
-      'Disease deaths concentrated in dense, sociable clusters, while loners and remote islands do better',
-      'Mean immunity rising in the generations after each outbreak, and perhaps sociability falling',
-      'Recovered creatures, immune for a while, slowing the second strain in their tribe',
+      'Each outbreak racing through one crowded camp, while the islands next door stay healthy: few creatures wade across while they are ill',
+      'Who dies: about one in four of the ill, mostly creatures with a weak immune system',
+      'Immunity rising in the gene charts from outbreak to outbreak, because the survivors are the parents of the next generation',
+      'The population growing back within days, until winter (days 10 to 12) or the next outbreak cuts it down again',
     ],
     config: {
-      diseaseVirulence: 1.5,
+      diseaseVirulence: 0.5,
       cooperationBias: 1.5,
       aggressionBias: 0.6,
       foodRegen: 0.75,
@@ -352,26 +368,30 @@ export const SCENARIOS: ScenarioDef[] = [
       reproductionRate: 1.2,
       maxAgents: 1000,
     },
-    world: { waterLevel: 0.5, noiseScale: 22, island: true, mountainLevel: 0.05, desertLevel: 0.04, fertility: 1.2 },
+    world: {
+      waterLevel: 0.5, noiseScale: 22, island: true, mountainLevel: 0.05, desertLevel: 0.04, fertility: 1.2,
+      islands: [{ x: 800, y: 500 }, { x: 430, y: 330 }, { x: 1170, y: 330 }, { x: 430, y: 690 }, { x: 1170, y: 690 }],
+    },
     populations: [
-      { x: 800, y: 500, count: 45, radius: 55, template: ISLANDERS(0.58), tribe: 'new', tribeName: 'Harbourfolk' },
-      { x: 430, y: 330, count: 40, radius: 55, template: ISLANDERS(0.3), tribe: 'new', tribeName: 'Reefkin' },
-      { x: 1170, y: 330, count: 40, radius: 55, template: ISLANDERS(0.8), tribe: 'new', tribeName: 'Saltclan' },
-      { x: 430, y: 690, count: 40, radius: 55, template: ISLANDERS(0.12), tribe: 'new', tribeName: 'Tidewardens' },
-      { x: 1170, y: 690, count: 40, radius: 55, template: ISLANDERS(0.45), tribe: 'new', tribeName: 'Lagoonari' },
+      ...ISLANDERS(800, 500, 0.58, 'Harborfolk', 1),
+      ...ISLANDERS(430, 330, 0.3, 'Reefkin', 2),
+      ...ISLANDERS(1170, 330, 0.8, 'Saltclan', 3),
+      ...ISLANDERS(430, 690, 0.12, 'Tidewardens', 4),
+      ...ISLANDERS(1170, 690, 0.45, 'Lagoonari', 5),
     ],
-    scheduled: [
-      {
-        tick: 3 * DAY,
-        intervention: { kind: 'disaster', disaster: 'plague', x: 800, y: 500, radius: 140, intensity: 0.9, duration: 300 },
-        note: 'Day 4: plague breaks out in the crowded central harbour.',
-      },
-      {
-        tick: 10 * DAY,
-        intervention: { kind: 'disaster', disaster: 'plague', x: 1170, y: 690, radius: 140, intensity: 0.8, duration: 300 },
-        note: 'Day 11: a second plague strain appears in the south-east.',
-      },
-    ],
+    // the plague visits one island after another, a new one every three days, and then starts over
+    scheduled: ([
+      [800, 500, 'in the central harbor'],
+      [430, 330, 'on the north-western island'],
+      [1170, 690, 'on the south-eastern island'],
+      [1170, 330, 'on the north-eastern island'],
+      [430, 690, 'on the south-western island'],
+    ] as const).map(([x, y, where], i) => ({
+      tick: (3 + 3 * i) * DAY,
+      repeat: 15 * DAY,
+      intervention: { kind: 'disaster', disaster: 'plague', x, y, radius: 140, intensity: 0.8, duration: 2 * DAY },
+      note: `Plague breaks out ${where}.`,
+    })),
   },
 
   // ------------------------------------------------------------------ 7. Wolves Among Sheep (bonus)

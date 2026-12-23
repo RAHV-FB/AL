@@ -13,13 +13,15 @@ export type Need = (typeof NEEDS)[number];
 /** Below this share of its health a wounded creature is badly hurt. */
 const BADLY = 0.4;
 
-const healthOf = (a: Agent): number => (a.traits.maxHealth > 0 ? Math.max(0, a.health / a.traits.maxHealth) : 1);
+export const healthOf = (a: Agent): number => (a.traits.maxHealth > 0 ? Math.max(0, a.health / a.traits.maxHealth) : 1);
+
+/** Wounded, with less than this share of its health left. Old age wears a body down as well, but that is no wound (the same words as its thoughts). */
+export const isHurt = (sim: Simulation, a: Agent, below: number): boolean => healthOf(a) < below && weakness(a, sim.state.tick, sim.config.dayLength) === 'Wounded';
 
 export function hasNeed(sim: Simulation, a: Agent, need: Need): boolean {
   if (need === 'starving') return hungerOf(a) >= STARVING;
   if (need === 'ill') return a.infection > 0;
-  // old age wears a body down as well, but that is no wound (the same words as its thoughts)
-  return healthOf(a) < BADLY && weakness(a, sim.state.tick, sim.config.dayLength) === 'Wounded';
+  return isHurt(sim, a, BADLY);
 }
 
 /** Everybody alive with this need, the one worst off first. */
