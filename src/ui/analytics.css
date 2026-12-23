@@ -1276,7 +1276,7 @@ span.insp-person {
   margin: -6px -4px -6px 0;
   padding: 8px 0 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 2px;
   background: none;
   color: var(--_faint);
   cursor: pointer;
