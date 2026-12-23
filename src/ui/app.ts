@@ -189,7 +189,7 @@ export class App {
   private needsApply = false;
   /** An edit was applied while paused, so the panels (which refresh on tick changes) need a forced refresh. */
   private panelsStale = false;
-  /** Set when speed or pause changes so the next perf window is not judged. */
+  /** Set when speed or pause changes, or after a time without frames: measuring the speed starts over. */
   private perfDirty = true;
   private simError = false;
   private renderErrLogged = false;
@@ -2155,6 +2155,8 @@ export class App {
   private frame = (now: number): void => {
     requestAnimationFrame(this.frame);
     const dt = this.lastFrame ? Math.min(250, Math.max(0, now - this.lastFrame)) : 16;
+    // no frames for a second: the page was hidden, not slow
+    if (now - this.lastFrame > 1000) this.perfDirty = true;
     this.lastFrame = now;
     this.applyKeyPan(dt);
     if (this.drag?.kind === 'paint') this.painter.hold(this.settings.radius, performance.now(), this.tool.airbrush);
@@ -2177,17 +2179,19 @@ export class App {
       this.layoutHud();
     }
     this.frames++;
-    if (now - this.lastPerf >= 1000) {
-      const span = now - this.lastPerf;
-      if (this.lastPerf) {
-        const tps = (this.ticksCounted * 1000) / span;
-        const fps = (this.frames * 1000) / span;
-        // CPU-limited = the requested speed is not being met over the last second
-        const sp = SPEEDS[this.speedIdx];
-        if (this.running && sp > 0 && !this.perfDirty && tps < BASE_TPS * sp * 0.85) this.limitedUntil = now + 1100;
-        this.drawer.setPerf(tps, fps, this.running && sp > 0 && now < this.limitedUntil);
-      }
+    if (this.perfDirty) {
       this.perfDirty = false;
+      this.frames = 0;
+      this.ticksCounted = 0;
+      this.lastPerf = now;
+    } else if (now - this.lastPerf >= 1000) {
+      const span = now - this.lastPerf;
+      const tps = (this.ticksCounted * 1000) / span;
+      const fps = (this.frames * 1000) / span;
+      // CPU-limited = the requested speed is not being met over the last second
+      const sp = SPEEDS[this.speedIdx];
+      if (this.running && sp > 0 && tps < BASE_TPS * sp * 0.85) this.limitedUntil = now + 1100;
+      this.drawer.setPerf(tps, fps, this.running && sp > 0 && now < this.limitedUntil);
       this.frames = 0;
       this.ticksCounted = 0;
       this.lastPerf = now;
