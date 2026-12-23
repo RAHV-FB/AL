@@ -762,6 +762,8 @@ export interface ToldState {
   age: number;
   /** Most living descendants of a creature whose death was told. */
   line: number;
+  /** Highest generation told (10, 20, ...); absent before the first one, and in older saves. */
+  gen?: number;
   /** Peoples (the first tribe of each family of tribes) that have met another people. */
   met: TribeId[];
   /** For each living tribe: its largest size since its last fall was told, how many creatures lived then, and when. */

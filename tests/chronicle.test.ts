@@ -246,4 +246,20 @@ describe('the parents of the first child', () => {
     expect(first.message).toMatch(/^First birth: \S+ is born to \S+ and \S+, the first child in this world\.$/);
     expect(first.agentId).not.toBe(NONE);
   });
+
+  it('it is the first one born, also when it died before it was told', () => {
+    const sim = Simulation.create({ scenario: getScenario('eden'), seed: 42, config: { reproductionRate: 0 } });
+    sim.run(5); // births are told with the next sample: hold the first one back until the one at the start is taken
+    sim.state.config.reproductionRate = 1;
+    const born = () => sim.state.lineage.filter((l) => l.parents[0] !== NONE);
+    for (let i = 0; i < 20 && !born().length; i++) sim.step();
+    const [child] = born();
+    const first = () => sim.state.events.find((e) => e.message.startsWith('First birth: '));
+    expect(first()).toBeUndefined();
+    const at = { x: Math.round(sim.getAgent(child.id)!.x), y: Math.round(sim.getAgent(child.id)!.y) }; // as its record keeps it
+    sim.killAgent(sim.getAgent(child.id)!, 'starvation');
+    sim.run(31 - sim.tick);
+    expect(first()!.message).toContain(`First birth: ${child.name} is born to `);
+    expect(first()).toMatchObject({ agentId: child.id, ...at });
+  });
 });
