@@ -269,13 +269,17 @@ function worldDoc(app: Host, sim: Simulation, linked: number, steps: NextStep[])
 
 /** A picture is at most this much taller than wide: a chat makes a thin stripe of anything longer. */
 const TALL = 2.5;
+/** The least width, from `W` on, at which it is no taller than that. */
+export function widthFor(W: number, M: number, write: (p: Sheet) => void): number {
+  while (W < 2400 && tallHeight(W, M, write) > TALL * W) W += 120;
+  return W;
+}
 
 /** The same story as one picture. `brief`: in one column, without the tribes and the people. All of it: in two columns. */
 function worldPicture(sim: Simulation, s: WorldStory, fromLink: string | null, brief: boolean): HTMLCanvasElement {
   const M = 72;
   const high = sim.worldH / sim.worldW;
-  let W = brief ? 1240 : 1720;
-  while (tallHeight(W, M, (p) => writeWorld(p, sim, s, fromLink, brief, { height: Math.round(W * high) })) > TALL * W && W < 2400) W += 120;
+  const W = widthFor(brief ? 1240 : 1720, M, (p) => writeWorld(p, sim, s, fromLink, brief, { height: Math.round(p.w * high) }));
   const map = mapPicture(sim, W, Math.round(W / 2.4));
   return tallPicture(W, M, (p) => writeWorld(p, sim, s, fromLink, brief, map));
 }
