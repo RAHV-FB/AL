@@ -265,9 +265,10 @@ export class Simulation {
     updateDisease(this);
     updateSocial(this);
 
-    // 9. births / deaths (re-index so the next tick starts from the same index a loaded save would build)
+    // 9. births / deaths. The next tick indexes the agents anew before anyone looks (phase 5), so this
+    //    re-index waits until somebody asks in between (and then finds what a loaded save would build)
     this.flush();
-    this.spatial.rebuild(s.agents);
+    this.spatial.rebuildLater(s.agents);
 
     // 10. stats
     updateStats(this);
