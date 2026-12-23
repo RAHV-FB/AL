@@ -888,7 +888,7 @@ export function raidStockpile(sim: Simulation, raider: Agent, target: Tribe): nu
   raider.carried = Math.max(0, raider.carried) + amt;
   learn(raider, 'combat', 0.01);
   addHistory(sim, raider, `Raided the camp of ${the(target)}`);
-  const marker = `plundered the stockpile of ${the(target)}`;
+  const marker = `plundered the store of ${the(target)}`;
   const news = !loggedRecently(sim, own.id, marker, sim.state.config.dayLength);
   const wars = cacheOf(sim).wars;
   const key = pairKey(own.id, target.id);

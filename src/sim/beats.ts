@@ -398,7 +398,7 @@ function endText(sim: Simulation, { t, enemies }: Ended): { text: string; tribes
       if (causeN === total && total > 1 && !byOne && !enemies.length) same = cause;
     }
   }
-  text += ` They were ${t.peakMembers} at their peak.`;
+  if (t.peakMembers > 1) text += ` They were ${t.peakMembers} at their peak.`;
   if (enemies.length) {
     const names = enemies.slice(0, 3).map(name);
     if (enemies.length > 3) names.push(`${enemies.length - 3} others`);

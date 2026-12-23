@@ -362,7 +362,7 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
   }
 
   if (made.length === 0) {
-    sim.log('intervention', 'bad', capped ? 'No creatures were added: the population cap is reached.' : 'No creatures were added: there is no open ground nearby.', { x: cx, y: cy });
+    sim.log('intervention', 'bad', capped ? 'No creatures were added: the population limit is reached.' : 'No creatures were added: there is no open ground nearby.', { x: cx, y: cy });
     return;
   }
 
@@ -447,7 +447,7 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
     msg += founded ? `, founding ${name}` : revived ? `, reviving ${name.replace(/^the /i, 'the extinct ')}` : ` to ${name}`;
   }
   if (full) msg += ` (no new tribe: the limit of ${LIMITS.tribesKept} living tribes is reached${tribe ? ', so they joined the nearest one' : ''})`;
-  if (made.length < count) msg += capped ? ' (population cap reached)' : ` (${count - made.length} found no room)`;
+  if (made.length < count) msg += capped ? ' (population limit reached)' : ` (${count - made.length} found no room)`;
   sim.log('intervention', 'info', `${msg}.`, at);
 }
 

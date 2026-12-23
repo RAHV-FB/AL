@@ -97,7 +97,7 @@ export class Outcome {
       case 'spawn': {
         const n = this.gained;
         if (!this.short) return n === 1 ? 'Added a creature.' : `Added ${creatures(n)}.`;
-        if (this.full) return `Added ${fmtInt(n)} of ${creatures(iv.count)}: the population cap of ${fmtInt(sim.config.maxAgents)} is reached. Raise it under Settings, More settings.`;
+        if (this.full) return `Added ${fmtInt(n)} of ${creatures(iv.count)}: the population limit of ${fmtInt(sim.config.maxAgents)} is reached. Raise it under Settings, More settings.`;
         return n > 0 ? `Added ${fmtInt(n)} of ${creatures(iv.count)}: there was no room for the rest.` : 'No creature was added: there is no open ground here.';
       }
       case 'remove':

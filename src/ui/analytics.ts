@@ -11,6 +11,7 @@ import { MARKER_NAME, isColorMarker } from '../render/geneLayer';
  * in node tests.
  */
 import './analytics.css';
+import type { SimConfig } from '../sim/types';
 import type { Simulation } from '../sim/simulation';
 import {
   DEATH_CAUSES,
@@ -437,6 +438,19 @@ function daysLeftText(d: Disaster, tick: number, dl: number): string {
 
 const capFirst = (t: string): string => (t ? t[0].toUpperCase() + t.slice(1) : t);
 
+/** What it takes to say a distance or a speed in words: tiles of the map and the hours of its day. */
+export type Measures = Pick<SimConfig, 'tileSize' | 'dayLength'>;
+
+/** A distance as readers see it everywhere, in tiles of the map: "9.8 tiles", "154 tiles". */
+export function tilesText(units: number, config: Measures): string {
+  const n = units / config.tileSize;
+  const text = n < 9.95 ? n.toFixed(1).replace(/\.0$/, '') : fmtInt(Math.round(n));
+  return `${text} ${text === '1' ? 'tile' : 'tiles'}`;
+}
+
+/** A speed (units per tick) likewise: "4.4 tiles an hour". */
+export const speedText = (perTick: number, config: Measures): string => `${tilesText((perTick * Math.max(1, config.dayLength)) / 24, config)} an hour`;
+
 /**
  * Text written by the simulation (thoughts, life stories, event messages), shown without dashes: a spaced dash
  * between two clauses becomes a comma, a dash between numbers becomes "to".
@@ -554,7 +568,7 @@ export function nowSentences(sim: Simulation): NowSentence[] {
 
   // the hard population cap (a setting): births and spawns stop there, whatever the food, until somebody dies
   const maxAgents = s.config.maxAgents;
-  if (maxAgents > 0 && pop >= maxAgents) add(0.5, 1.5, `The population has reached the cap of ${fmtInt(maxAgents)} set for this world: a baby can be born only when another creature has died.`);
+  if (maxAgents > 0 && pop >= maxAgents) add(0.5, 1.5, `The population has reached the limit of ${fmtInt(maxAgents)} set for this world: a baby can be born only when another creature has died.`);
 
   // 3. food against what the land can hold, and how many its regrowth could feed
   const { food, capacity: cap } = landFood(sim);
@@ -1154,7 +1168,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     [popChart, 'creatures'],
     [bdChart, 'in the last day'],
     [vitChart, 'average, % of full'],
-    [foodChart, 'food units'],
+    [foodChart, 'food'],
     [fertChart, 'average soil fertility'],
     [tribeChart, 'members'],
     [deathChart, 'deaths in the last day'],
@@ -1274,7 +1288,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const { food, capacity } = landFood(s);
     const pct = Math.round((100 * food) / capacity);
     landShare = capacity > 0 ? (pct > 100 ? 'over 100%' : `${pct}%`) : fmtInt(food);
-    landTitle = `Plant food on the map (${formatNum(Math.round(food))} units), as a share of what the land can hold.`;
+    landTitle = `Plant food on the map (${formatNum(Math.round(food))}), as a share of what the land can hold.`;
     updateNow(s);
   }
 
@@ -1462,7 +1476,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
 
     // population, with the cap once the population comes near it
     const pop = series((v) => v.population);
-    const capLine = pop.some((v) => v >= s.config.maxAgents * 0.6) ? [{ y: s.config.maxAgents, label: `Cap ${fmtInt(s.config.maxAgents)}` }] : [];
+    const capLine = pop.some((v) => v >= s.config.maxAgents * 0.6) ? [{ y: s.config.maxAgents, label: `Limit ${fmtInt(s.config.maxAgents)}` }] : [];
     popChart.setOptions({ refLines: capLine });
     popChart.setData({ x, series: [{ name: 'Population', color: COLORS.sage, values: pop, fill: true }] }, key);
 

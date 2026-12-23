@@ -110,7 +110,7 @@ describe('every experiment does what its description says', () => {
       const label = told(`two-civs, seed ${seed}: ${w.pop.join(' ')}, deaths ${JSON.stringify(w.deaths)}, in the drought ${there.size} then ${still}`);
       // the foragers, or a tribe that split off from them
       const foragers = w.sim.state.tribes.filter((t) => origin(w.sim, t) === 'Verdant Foragers').map((t) => t.name);
-      const robbed = said(w.sim, /^The Crimson Raiders plundered the stockpile of /).filter((m) => foragers.some((n) => m.includes(n)));
+      const robbed = said(w.sim, /^The Crimson Raiders plundered the store of /).filter((m) => foragers.some((n) => m.includes(n)));
       expect(robbed.length, label).toBeGreaterThan(0);
       expect(w.deaths.combat ?? 0, label).toBeGreaterThan(0);
       expect(there.size, label).toBeGreaterThan(40);
