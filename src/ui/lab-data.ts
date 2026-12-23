@@ -2,6 +2,7 @@
 // once untouched and, when the user changed something, once with the same changes. Numbers and wording only: no
 // DOM and no worker, so it is tested in Node. What happens in nearly every world is an effect; the rest is luck.
 import { PARAM_SPECS } from '../sim/config';
+import { landDone } from '../sim/deeds';
 import { GENES } from '../sim/types';
 import type { DeathCause, GeneName, InterventionRecord, StatsSample } from '../sim/types';
 import { CAUSE_WORDS } from '../sim/words';
@@ -304,7 +305,7 @@ export function changesText(replay: readonly InterventionRecord[], dayOf: (tick:
             .join(', ')
         : iv.kind === 'disaster'
           ? `${iv.disaster}${iv.radius > 0 ? '' : ' (whole map)'}`
-          : ({ spawn: 'added creatures', remove: 'removed creatures', killAgent: 'killed a creature', boostAgent: 'fed and healed a creature', addFood: 'added food', removeFood: 'removed food', fertilize: 'changed the soil', paintTerrain: 'painted the land' } as const)[iv.kind];
+          : ({ spawn: 'added creatures', remove: 'removed creatures', killAgent: 'killed a creature', boostAgent: 'fed and healed a creature', addFood: 'added food', removeFood: 'removed food', fertilize: 'changed the soil', paintTerrain: iv.kind === 'paintTerrain' ? landDone(iv.terrain) : '' })[iv.kind];
     out.push(`day ${Math.round(dayOf(r.tick) * 10) / 10}: ${what}`);
   }
   return out.join('; ');

@@ -1,5 +1,5 @@
 // OWNER: UI shell. Start screen: pick an experiment, optionally a seed, then Start.
-// The map behind it shows a paused preview of the chosen world (App renders it in the room() this screen leaves free).
+// The map behind it shows the chosen world, living (preview.ts); App renders it in the room() this screen leaves free.
 // Large windows: the experiments on the left, the island beside them, and everything about the chosen experiment under
 // the island. Phones and small windows: the island on top or on the right, and the details open under the chosen row.
 import { DEFAULT_CONFIG, PARAM_SPECS } from '../sim/config';
@@ -8,7 +8,8 @@ import type { DisasterKind, ScenarioDef } from '../sim/types';
 import { fill, fmtInt, fold, h, icon, isCoarsePointer, mediaMatches, plural, store, toggle } from './dom';
 import { plainText } from './analytics';
 import { rovingIndex } from './a11y';
-import { goalSwitch } from './goalview';
+import { goalIn } from './goals';
+import { goalOffer } from './goalview';
 import { agoText, type KeptMeta } from './keep';
 import './start.css';
 
@@ -35,9 +36,9 @@ export interface StartScreen {
   /**
    * Show the screen with `sc` selected and the seed box set (null = default seed). `mine`: the world it was opened
    * from, in a few words ('': there is none to go back to). The random-disasters switch shows `disasterRate` (the
-   * current run's) or, when undefined, the experiment's own. `goal`: the current run is played for the experiment's goal.
+   * current run's) or, when undefined, the experiment's own.
    */
-  show(sc: ScenarioDef, seed: number | null, mine: string, disasterRate?: number, goal?: boolean): void;
+  show(sc: ScenarioDef, seed: number | null, mine: string, disasterRate?: number): void;
   /** The filled button that goes on with the user's own world (null: there is none, and Start is the filled one). */
   readonly own: HTMLButtonElement | null;
   readonly selected: ScenarioDef;
@@ -53,7 +54,7 @@ export interface StartScreen {
   readonly startPaused: boolean;
   /** Random-disaster rate chosen with the "Random disasters" switch for the selected experiment. */
   readonly disasterRate: number;
-  /** The goal to play for (undefined: none, unless it is switched on). */
+  /** The goal to play for: while a press on "Start with the goal" starts the world (undefined: none). */
   readonly goal: string | undefined;
   /**
    * Worlds kept on this device that can be continued, newest first, without the one it was opened from: `mineKept`
@@ -154,7 +155,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       'button',
       { type: 'button', class: 'st-item', role: 'radio', 'aria-checked': 'false', onclick: () => choose(sc) },
       h('span', { class: 'st-item-name' }, sc.name),
-      h('span', { class: 'st-item-tag' }, plainText(sc.tagline)),
+      h('span', { class: 'st-item-tag' }, plainText(sc.tagline), goalIn(sc.id) ? h('span', { class: 'st-item-goal' }, `Goal: ${goalIn(sc.id)!.brief}`) : null),
       icon('chevronDown', 16, 'st-item-more'),
     );
     rows.set(sc.id, b);
@@ -188,13 +189,12 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     onChange: (v) => store.set('startPaused', v ? '1' : '0'),
   });
   /** Settings of the experiment you are about to start: one row each, a switch with its sentence. */
-  const goal = goalSwitch(() => handlers.onResize());
+  const goal = goalOffer(() => leave(handlers.onStart));
   const options = h(
     'div',
     { class: 'st-options', role: 'group', 'aria-label': 'Options' },
     h('div', { class: 'st-disasters' }, disasters.el, disasterNote),
     h('div', { class: 'st-disasters' }, paused.el, h('p', { class: 'st-note st-dis-note' }, 'The world waits at its first moment until you press Play.')),
-    goal.el,
   );
   const paintDisasterNote = () => (disasterNote.textContent = disasterNoteText(selected, disasters.input.checked));
 
@@ -277,6 +277,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       detail,
       h('h2', { class: 'st-name' }, sc.name),
       h('p', { class: 'st-desc', id: 'st-desc' }, plainText(sc.description)),
+      goal.el,
       look.length ? h('div', { class: 'st-watch' }, h('h3', null, 'What to watch for'), h('ul', { class: 'st-look' }, ...look.map((l) => h('li', null, plainText(l))))) : null,
       options,
       more.el,
@@ -329,7 +330,6 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       entries.get(id)?.classList.toggle('on', on);
     }
     disasters.set(defaultDisasterRateOf(sc) > 0);
-    goal.set(false);
     paintDetail();
     place();
     startName.textContent = `Start ${sc.name}`; // the button says which one is chosen, wherever the list is scrolled to
@@ -531,7 +531,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
 
   return {
     el,
-    show(sc, seed, mineNow, disasterRate, withGoal = false) {
+    show(sc, seed, mineNow, disasterRate) {
       window.clearTimeout(seedTimer);
       el.classList.remove('st-more');
       mine = mineNow;
@@ -547,7 +547,6 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
         disasters.set(disasterRate > 0);
         paintDisasterNote();
       }
-      goal.set(withGoal);
       storyBtn.style.display = mine ? '' : 'none';
     },
     get own() {

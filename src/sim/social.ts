@@ -1172,7 +1172,7 @@ function considerJoinOrFound(sim: Simulation, a: Agent, nb: Agent[]): void {
   const first = sim.state.nextTribeId === 1;
   const t = foundTribe(sim, a, eligible.slice());
   addHistory(sim, a, `Founded ${the(t)} with ${eligible.length} others`);
-  for (const o of eligible) addHistory(sim, o, `Helped ${a.name} found ${the(t)}`, a.id);
+  for (const o of eligible) addHistory(sim, o, `Helped ${a.name} start ${the(t)}`, a.id);
   sim.log(
     'tribe',
     first ? 'major' : 'good',
@@ -1521,8 +1521,8 @@ function split(sim: Simulation, parent: Tribe, founder: Agent, faction: Agent[],
       }
     }
   }
-  addHistory(sim, founder, `Led ${others.length} followers away from ${the(parent)} to found ${the(nt)}`);
-  for (const m of others) addHistory(sim, m, `Followed ${founder.name} to found ${the(nt)}`, founder.id);
+  addHistory(sim, founder, `Led ${others.length} followers away from ${the(parent)} to start ${the(nt)}`);
+  for (const m of others) addHistory(sim, m, `Followed ${founder.name} to start ${the(nt)}`, founder.id);
   markSplit(sim, parent);
   // the friendship and the wars it starts out with are part of this entry: later ones about them would repeat it
   const c = cacheOf(sim);

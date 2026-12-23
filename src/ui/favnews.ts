@@ -2,6 +2,7 @@
 // panel never say different things: what is told, what goes first, and what is too old to tell. It only reads the
 // world. No DOM in here, so it is tested in Node.
 import { recordOf } from '../sim/lifelog';
+import { dayOfTick } from './analytics';
 import type { Simulation } from '../sim/simulation';
 import { NONE, type AgentId, type LifeEvent, type LineageRecord } from '../sim/types';
 import { favoritesOf, isFavorite } from './favorites';
@@ -21,6 +22,8 @@ export interface FavoriteNews {
   good: boolean;
   /** When it has died: whom its story goes on with, if anybody is left. */
   heir: StoryPerson | null;
+  /** It has no star: how the user knows it ("whom you met on day 1"). */
+  bond?: string;
 }
 
 /** The sentence of a life story as it goes on after the name: "had a child with Kal: Bru.", "was attacked by Toa." */
@@ -44,6 +47,8 @@ interface Known {
 }
 
 const NOTHING: readonly FavoriteNews[] = Object.freeze([]);
+/** The user did it, and knows. */
+const BY_HAND = /^(smitten|removed)$/;
 
 /**
  * Watches the favorites. Call step() after every tick: it is quick (it reads a story only when something was added to
@@ -79,8 +84,8 @@ export class FavoriteWatch {
       const last = a?.history.at(-1);
       const lost = this.lost(k.parents, kids);
       const found: FavoriteNews[] = [];
-      if (!a && /^(smitten|removed)$/.test(recordOf(sim, id)?.deathCause ?? '')) {
-        k.alive = false; // the user did it, and knows
+      if (!a && BY_HAND.test(recordOf(sim, id)?.deathCause ?? '')) {
+        k.alive = false;
         continue;
       }
       if (!a || last !== k.last || kids.length !== k.children || lost !== k.lost) {
@@ -125,6 +130,77 @@ export class FavoriteWatch {
   }
 }
 
+/** Of so many creatures healed by hand, the last ones, the death is told. */
+const HELPED = 3;
+
+interface Friend {
+  id: AgentId;
+  /** Its first tick: after going back in time another creature can have the same number. */
+  born: number;
+  bond: string;
+  helped?: boolean;
+}
+
+/**
+ * Creatures the user knows although they have no star: the first one they met in this world, and the last few they
+ * healed. Call step() after every tick: it gives the death of each of them once.
+ */
+export class Friends {
+  private sim: Simulation | null = null;
+  private first: Friend | null = null;
+  /** The newest action when the healed were last looked up. */
+  private action: unknown = null;
+  private all: Friend[] = [];
+  private readonly alive = new Set<AgentId>();
+
+  /** The user opens the page of a creature. The first living one of a world is the one they met. */
+  meet(sim: Simulation, id: AgentId): void {
+    const born = sim.getAgent(id) && recordOf(sim, id)?.birthTick;
+    if (this.first || born === undefined) return;
+    this.first = { id, born, bond: `whom you met on day ${dayOfTick(sim, sim.state.tick)}` };
+    this.action = null;
+    this.step(sim);
+  }
+
+  step(sim: Simulation): readonly FavoriteNews[] {
+    if (sim !== this.sim) {
+      this.alive.clear(); // another moment: whoever is dead there has long been
+      this.sim = sim;
+      this.action = null;
+    }
+    if (sim.state.interventionLog.at(-1) !== this.action) this.lookUp(sim);
+    let news = NOTHING;
+    for (const f of this.all) {
+      if (sim.getAgent(f.id)) {
+        if (!this.alive.has(f.id) && recordOf(sim, f.id)?.birthTick === f.born) this.alive.add(f.id);
+        continue;
+      }
+      if (!this.alive.delete(f.id) || isFavorite(sim, f.id) || BY_HAND.test(recordOf(sim, f.id)?.deathCause ?? '')) continue;
+      const story = creatureStory(sim, f.id);
+      const end = story?.entries.find((e) => e.kind === 'death');
+      if (end && (!f.helped || story!.entries.some((e) => e.byYou))) news = [...news, { id: f.id, name: story!.name, kind: 'death', text: end.text, good: false, heir: story!.heir, bond: f.bond }];
+    }
+    return news;
+  }
+
+  clear(): void {
+    this.first = null;
+    this.sim = null;
+  }
+
+  private lookUp(sim: Simulation): void {
+    const log = sim.state.interventionLog;
+    this.action = log.at(-1);
+    this.all = this.first ? [this.first] : [];
+    for (let i = log.length - 1, n = 0; i >= 0 && n < HELPED; i--) {
+      const { tick, intervention: iv } = log[i];
+      if (iv.kind !== 'boostAgent' || this.all.some((f) => f.id === iv.id)) continue;
+      n++;
+      this.all.push({ id: iv.id, born: recordOf(sim, iv.id)?.birthTick ?? NONE, bond: `whom you helped on day ${dayOfTick(sim, tick)}`, helped: true });
+    }
+  }
+}
+
 /** How long a piece of news may wait to be told (ms). A death waits as long as it takes. */
 const NEWS_WAIT = 25_000;
 /** Everyday news of favorites keep this distance (ms), so that many favorites or a quick clock do not fill the screen. */
@@ -138,6 +214,7 @@ export class FavoriteDesk {
    */
   onNews: ((n: FavoriteNews) => boolean) | null = null;
   private readonly watch = new FavoriteWatch();
+  private readonly friends = new Friends();
   private waiting: { n: FavoriteNews; at: number }[] = [];
   private toldAt = -Infinity;
 
@@ -149,14 +226,20 @@ export class FavoriteDesk {
       this.waiting = this.waiting.filter((w) => w.n.id !== n.id || (n.kind !== 'death' && w.n.kind !== n.kind));
       this.waiting.push({ n, at: now });
     }
+    for (const n of this.friends.step(sim)) if (notices) this.waiting.push({ n, at: now });
+  }
+
+  /** The user opens the page of a creature: the first one in a world is remembered. */
+  meet(sim: Simulation, id: AgentId): void {
+    this.friends.meet(sim, id);
   }
 
   /** The next piece to tell, without taking it (null: nothing waits). */
   peek(sim: Simulation, now: number): FavoriteNews | null {
     this.waiting = this.waiting.filter((w) => (w.n.kind === 'death' || now - w.at <= NEWS_WAIT) && this.stillTrue(sim, w.n));
     let best: FavoriteNews | null = null;
-    for (const { n } of this.waiting) if (!best || WEIGHT[n.kind]! > WEIGHT[best.kind]!) best = n;
-    return best && WEIGHT[best.kind]! < 7 && now - this.toldAt < CALM ? null : best;
+    for (const { n } of this.waiting) if (!best || this.weight(n) > this.weight(best)) best = n;
+    return best && this.weight(best) < 7 && now - this.toldAt < CALM ? null : best;
   }
 
   take(n: FavoriteNews, now: number): void {
@@ -164,12 +247,24 @@ export class FavoriteDesk {
     this.toldAt = now;
   }
 
-  clear(): void {
+  /** What was still to be told of this creature has been said in another way. */
+  said(id: AgentId): void {
+    this.waiting = this.waiting.filter((w) => w.n.id !== id);
+  }
+
+  /** Another world is on screen, or (`sameRun`) another moment of this one. */
+  clear(sameRun = false): void {
     this.waiting = [];
+    if (!sameRun) this.friends.clear();
+  }
+
+  /** The end of a creature without a star is told like everyday news, at a distance from the last. */
+  private weight(n: FavoriteNews): number {
+    return n.bond ? 6 : WEIGHT[n.kind]!;
   }
 
   private stillTrue(sim: Simulation, n: FavoriteNews): boolean {
-    if (!isFavorite(sim, n.id)) return false;
+    if (!n.bond && !isFavorite(sim, n.id)) return false;
     const a = sim.getAgent(n.id);
     if (n.kind === 'death') return !a;
     if (!a) return false;

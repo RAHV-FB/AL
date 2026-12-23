@@ -10,7 +10,7 @@ import { SOCIAL_TUNING, attack, changeTribeRelation, foundTribe, joinTribe } fro
 import { noteKill } from '../src/sim/tribeBooks';
 import type { Agent, DeathCause, Tribe } from '../src/sim/types';
 import { copyState } from '../src/ui/history';
-import { NewsQueue, TribeWatch, carryMyTribe, endCause, isMine, myTribe, ordinal, setMyTribe, standing, standingShort, standingText, type TribeNews } from '../src/ui/mytribe';
+import { NewsQueue, TribeWatch, carryMyTribe, endCause, isMine, myTribe, ordinal, setMyTribe, standing, standingShort, standingText, withOwnLoss, type TribeNews } from '../src/ui/mytribe';
 import { makeSim, spawn } from './behavior-helpers';
 
 const ROUND = SOCIAL_TUNING.tribePeriod;
@@ -122,7 +122,7 @@ describe('its place among the others', () => {
     setMyTribe(sim, hare.id);
     let s = standing(sim)!;
     expect([s.members, s.rank, s.of]).toEqual([20, 2, 2]);
-    expect(standingText(sim, s)).toBe('20 members, 2nd of 2'); // too early to say in which direction
+    expect(standingText(sim, s)).toBe('20 members, 2nd of 2 tribes'); // too early to say in which direction
     expect(standingShort(s)).toBe('20, 2nd of 2');
     kill(sim, wolf, 15, 'starvation');
     s = standing(sim)!;
@@ -309,6 +309,18 @@ describe('the news about it', () => {
     expect(moor.parentTribeId).toBe(hare.id);
     expect(n).toMatchObject({ kind: 'war', tribeId: wolf.id, text: `The ${moor.name} split from the Hare Folk and carry on their war with you.` });
     plain(n.text);
+  });
+
+  it('what the user did to their own tribe is said with the deed, once', () => {
+    const { wolf, hare } = world(5, 5);
+    hare.name = 'The Broumbumari';
+    expect(withOwnLoss('Meteor: 50 killed (41 Sherkin and 9 Broumbumari), 117 injured.', hare, 9)).toBe('Meteor: 50 killed (41 Sherkin and 9 of your Broumbumari), 117 injured.');
+    expect(withOwnLoss('Meteor: 5 killed (3 Sherkin and 2 of the Wolf Pack), 1 injured.', wolf, 2)).toBe('Meteor: 5 killed (3 Sherkin and 2 of your Wolf Pack), 1 injured.');
+    expect(withOwnLoss('Meteor: 9 killed (all from the Broumbumari), 1 injured.', hare, 9)).toBe('Meteor: 9 killed (all from your Broumbumari), 1 injured.');
+    expect(withOwnLoss('Meteor: 50 killed, 117 injured.', hare, 9)).toBe('Meteor: 50 killed, 117 injured. 9 of your Broumbumari died.');
+    expect(withOwnLoss('Removed 12 creatures.', wolf, 1)).toBe('Removed 12 creatures. 1 of your Wolf Pack was among them.');
+    expect(withOwnLoss('Removed 12 creatures.', wolf, 0)).toBe('Removed 12 creatures.');
+    expect(withOwnLoss('Removed 12 creatures.', undefined, 3)).toBe('Removed 12 creatures.');
   });
 
   it('the largest because another tribe fell, while the next largest stayed as it was', () => {

@@ -52,6 +52,8 @@ describe('goals and the world', () => {
       expect(SCENARIOS.some((s) => s.id === g.scenario), g.scenario).toBe(true);
       expect(g.id).toMatch(/^[a-z-]{1,24}$/); // what a save may hold
       plain(`${g.title}.`);
+      plain(`Goal: ${g.brief}.`);
+      expect(g.brief.length, g.brief).toBeLessThan(60); // one or two lines of the list
       plain(g.ask);
       plain(g.rules);
     }
@@ -220,7 +222,7 @@ describe('the winter goal', () => {
       const end = judge(sim)!;
       plain(end.why);
       expect(end.won).toBe(n >= WINTER.need);
-      expect(end.why).toBe(end.won ? `Spring has come and ${n} creatures are alive. It took ${WINTER.need}.` : `Spring has come, but only ${n} of the ${WINTER.need} it takes are alive. 0 were born since day 1; 4 died of hunger.`);
+      expect(end.why).toBe(end.won ? `Spring has come and ${n} creatures are alive. It took ${WINTER.need}.` : `Spring has come, but only ${n} of the ${WINTER.need} it takes are alive: 4 died of hunger.`);
       expect(sim.state.goal!.end).toEqual(end);
       sim.step();
       expect(judge(sim)).toBeUndefined(); // said once
@@ -244,7 +246,7 @@ describe('the winter goal', () => {
     (['old_age', 'starvation', 'combat', 'disaster', 'disease'] as const).forEach((c, i) => kill(sim, sim.state.agents.filter((a) => a.alive), 6 - i, c));
     eve(sim, WINTER.day);
     sim.step();
-    expect(judge(sim)!.why).toBe(`Spring has come, but only 4 of the ${WINTER.need} it takes are alive. 0 were born since day 1; 6 died of old age, 5 of hunger, 4 in fights, 5 of other causes.`);
+    expect(judge(sim)!.why).toBe(`Spring has come, but only 4 of the ${WINTER.need} it takes are alive: 6 died of old age, 5 of hunger, 4 in fights.`);
   });
 
   it('says who was killed by the user and who died', () => {
@@ -254,7 +256,7 @@ describe('the winter goal', () => {
     (['old_age', 'smitten', 'disease', 'combat'] as const).forEach((c, i) => kill(sim, sim.state.agents.filter((a) => a.alive), 6 - i, c));
     eve(sim, WINTER.day);
     sim.step();
-    expect(judge(sim)!.why).toBe(`Spring has come, but only 6 of the ${WINTER.need} it takes are alive. 0 were born since day 1; 6 died of old age, 5 were killed by you, 4 died of disease, 3 in fights.`);
+    expect(judge(sim)!.why).toBe(`Spring has come, but only 6 of the ${WINTER.need} it takes are alive: 6 died of old age, you killed 5 creatures yourself, 4 died of disease.`);
   });
 
   it('is missed at once when nobody is left', () => {
@@ -263,7 +265,7 @@ describe('the winter goal', () => {
     startGoal(sim, 'winter');
     kill(sim, sim.state.agents, 3, 'smitten');
     sim.step();
-    expect(judge(sim)).toMatchObject({ won: false, why: 'Nobody is left. 0 were born since day 1; 3 were killed by you.' });
+    expect(judge(sim)).toMatchObject({ won: false, why: 'Nobody is left: you killed 3 creatures yourself.' });
   });
 });
 

@@ -84,7 +84,7 @@ describe('brush strokes', () => {
       }
     }
     const mine = since(sim, before).filter((e) => e.category === 'intervention');
-    expect(mine.map((e) => e.message.split(' ')[0])).toEqual(['Added', 'Fertilized', 'Painted', 'Removed']);
+    expect(mine.map((e) => e.message.split(' ')[0])).toEqual(['Added', 'Fertilized', 'You', 'Removed']);
     // the stroke id is part of the recorded (canonical) intervention, so a replay merges the same stamps
     expect(sim.state.interventionLog.every((r) => r.intervention.kind === 'spawn' || 'stroke' in r.intervention)).toBe(true);
     const replay = Simulation.create({ scenario: SCENARIO, seed: 5, replay: sim.state.interventionLog });
