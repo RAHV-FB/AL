@@ -13,10 +13,14 @@ import { hungerOf } from '../src/ui/kindness';
 import { descendantsOf } from '../src/ui/story';
 
 const small = { dayLength: 200, maxAgents: 200 };
-/** One world with births, deaths and fights, read by all tests that do not change it. */
+/** One world with births, deaths and fights, read by all tests that do not change it: a few parents have died in it. */
 let shared: Simulation | null = null;
 const world = (): Simulation => {
-  if (!shared) (shared = Simulation.create({ scenario: findScenario('two-civs')!, seed: 7, config: small })).run(1000);
+  if (!shared) {
+    shared = Simulation.create({ scenario: findScenario('two-civs')!, seed: 7, config: small });
+    shared.run(1000);
+    while (shared.tick < 6000 && shared.state.lineage.filter((l) => l.deathTick !== -1 && l.offspring > 0).length < 3) shared.run(100);
+  }
   return shared;
 };
 const q = (more: Partial<Query>): Query => ({ ...EVERYBODY, ...more });

@@ -38,7 +38,7 @@ describe('favorites', () => {
     const low = until(sim, w, 'mine', 1)!;
     expect(low).toEqual([{ text: `${a.name}, your favorite, is ill and close to death.`, x: a.x, y: a.y, agentId: a.id }]);
     expect(until(sim, w, 'mine', 3)).toBeNull();
-    a.health = 1e-9;
+    Object.assign(a, { health: 1e-9, virulence: 1 }); // worse than what a well-fed body heals
     const dead = until(sim, w, 'mine', 3)!;
     expect(dead).toMatchObject([{ text: `${a.name}, your favorite, died of disease.`, agentId: a.id }]);
     expect(sim.lineageById.get(a.id)!.deathTick).toBe(sim.tick - 1); // on that very tick
