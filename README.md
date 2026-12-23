@@ -109,6 +109,8 @@ How far back you can go depends on the device: up to 12 actions and 10 days on a
 
 The top bar shows the Experiments button with the experiment name, play/pause, single step, the speed control (¼× to 64×, and Max), Undo and Go back in time, then the calendar and the population. Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
 
+Creatures move in steps, one per tick, and the map draws them gliding from each step to the next, at every speed except Max. Clicks, the rings and the follow view go by the place where a creature is drawn.
+
 On a phone or a small window (narrower than 700 px or shorter than 500 px at the default text size, which includes a desktop at 200% zoom), the side panel starts closed so the map gets the screen. On a narrow screen the top bar takes two rows and the side panel opens as a sheet under the map, with its own close button; picking a tool closes the sheet. Hiding or showing the panel, or turning the phone, keeps a whole-map view showing the whole map. When the map is too short for every tool, the tool rail wraps into more columns. Text, controls and these breakpoints follow the browser's text-size setting, so large text gets the same small-screen layout instead of an overflowing top bar.
 
 On the map, Layers (top right) picks the data shown over the terrain (food, fertility, density, territory, disease or climate), or Color by gene, which colors every creature by one trait (speed, body size, eyesight and so on) on a color-blind-safe scale from dark blue (low) to yellow (high), with a legend that marks the average at the start and now. It also toggles tribe camps, names, connections, trails and routes, the vision radius and the minimap. The buttons at the bottom right zoom in, zoom out and show the whole map; zooming in heads for the selected creature, else the nearest group of creatures, never empty ground. Map key (top right) explains the dots, rings, camps, territory and lines. Hovering over a creature shows a short card about it.
@@ -276,7 +278,7 @@ src/
     presets.ts       the seven experiments
     persistence.ts   save files: serialize, validate, repair
     spatial.ts       uniform-grid spatial hash; names.ts generates names
-  render/          Canvas 2D: camera, cached terrain and vegetation layer, overlays, agents, disaster effects, minimap
+  render/          Canvas 2D: camera, cached terrain and vegetation layer, overlays, agents and their motion between ticks, disaster effects, minimap
   ui/              app shell and frame loop, start screen, top bar, tools and their options, Layers menu, Settings, side panel (Overview, Creature, Events), population designer, charts;
                    history.ts (undo and restore points), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker), lab.ts, lab-data.ts and lab-run.ts (the experiment repeated in other worlds, run in workers)
 tests/             vitest (node): a unit test per module plus smoke, determinism, invariants, long-run, perf, balance and spec tests
