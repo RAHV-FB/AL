@@ -1936,10 +1936,11 @@ try {
         window.app.setSpeed(4);
         window.app.setPaused(false);
       });
-      // on a busy machine the same walk takes longer
+      // a walk of up to 240 ticks: counted in ticks, because on a busy machine the same walk takes longer
       let extent = 0;
-      for (let i = 0; i < 12 && extent < 20; i++) {
-        await sleep(500);
+      const from = await ev(() => window.app.sim.tick);
+      for (let i = 0; i < 120 && extent < 20 && (await ev(() => window.app.sim.tick)) < from + 240; i++) {
+        await sleep(250);
         extent = await ev(() => {
           const r = window.app.renderer;
           let x0 = Infinity,
