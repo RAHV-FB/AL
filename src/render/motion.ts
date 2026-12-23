@@ -23,6 +23,8 @@ export class Motion {
   xs = new Float64Array(0);
   ys = new Float64Array(0);
   hs = new Float64Array(0);
+  /** The moment the places belong to, in ticks: it changes when anyone may have moved. */
+  moment = -1;
   private ids = new Float64Array(0);
   private n = 0;
   private sim: Simulation | null = null;
@@ -113,6 +115,7 @@ export class Motion {
     this.n = n;
     this.sim = sim;
     this.tick = sim.tick;
+    this.moment = sim.tick - rest;
   }
 
   /** Places for `sim` as it is now: those of the latest pose, or where everyone is if the world moved on without one. */

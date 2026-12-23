@@ -8,13 +8,15 @@ How to verify an Artificial Life build, and the results of each recorded run. Re
 npm ci                                   # clean install (Node 22)
 npm run typecheck                        # tsc --noEmit over src/, tests/, scripts/
 npm test -- --silent=false               # full vitest suite with printed reports
-npm run bench -- --silent=false          # perf benchmark alone (cleanest numbers)
-npx vitest run tests/balance.report.test.ts --silent=false   # per-day balance tables
+npm run bench                            # perf benchmark alone (cleanest numbers)
+npm run balance                          # per-day balance tables
+npm run measure                          # all experiments at the same time, as one table for this file
 npm run build                            # → dist/index.html (single self-contained file)
 node scripts/browser-smoke.mjs           # headless Chromium on dist/index.html + docs/screenshot.png
+npm run audit:ui                         # every control of dist/index.html in headless Chromium
 ```
 
-Environment knobs, with their defaults: `AL_INVARIANT_TICKS` (3000), `AL_LONGRUN_TICKS` (20000), `AL_LONGRUN_HEAP_MB` (150), `AL_PERF_BUDGET_MS` (25), `AL_BALANCE_DAYS` (12), `AL_BALANCE_SCENARIO`, `AL_SEED` (42).
+Environment knobs, with their defaults: `AL_INVARIANT_TICKS` (3000), `AL_LONGRUN_TICKS` (20000), `AL_LONGRUN_HEAP_MB` (150), `AL_PERF_BUDGET_MS` (25), `AL_TIME_SCALE` (the factor for time budgets: 1, or 2 when `CI` is set), `AL_BALANCE_DAYS` (12), `AL_BALANCE_SCENARIO`, `AL_SEED` (42).
 
 ## Release checklist
 
@@ -24,13 +26,14 @@ The recorded results below refer to these checks by number.
 | --- | --- | --- |
 | 1 | Typecheck is clean | `npm run typecheck` |
 | 2 | All tests pass, including save/load (not skipped) | `npm test -- --silent=false` |
-| 3 | Mean ms per tick at about 1000 agents | `npm run bench -- --silent=false` |
-| 4 | A 20k-tick long run stays bounded, with no heap growth | `npx vitest run tests/longrun.test.ts --silent=false` |
-| 5 | No preset goes extinct unintentionally within 12 days | balance report |
+| 3 | Mean ms per tick at about 1000 agents | `npm run bench` |
+| 4 | A 20k-tick long run stays bounded, with no heap growth | `npx vitest run tests/longrun.test.ts tests/longrun-2.test.ts --silent=false` |
+| 5 | No preset goes extinct unintentionally within 12 days | `npm run measure` (or `npm run balance`, day by day) |
 | 6 | The build produces one file that works from file:// | `npm run build` and open `dist/index.html` |
 | 7 | The browser smoke test passes (no console errors, non-blank canvas, controls respond) | `node scripts/browser-smoke.mjs` |
 | 8 | The GitHub Pages deploy is green and https://rahv-fb.github.io/AL/ loads | Actions tab and browser |
 | 9 | Each preset shows its "look for" behavior (manual) | open each preset, about 2 minutes at high speed |
+| 10 | Every control does what it says, in a real browser | `npm run audit:ui` |
 
 ## Recorded results
 
@@ -207,3 +210,13 @@ The 20,000-tick audit found most presets pinned at their hard population cap, so
 - Meteors (`DISASTER_TUNING.meteorCore*`, `meteorBlast*`): everyone inside r·(0.3 + 0.5·intensity) dies and a blast wave wounds agents out to 1.5·r, by up to (0.2 + 0.8·intensity) of their maximum health. Dropped on the Crimson Raiders' camp in Two Civilizations (tick 900, about 315 agents), a 70% meteor of radius 40 now kills 17 and injures 30 (before: 1 killed, as in the focus-group report), a 100% meteor of radius 40 kills 21, and one of radius 120 kills 53 and injures 30.
 - `npm run balance` (12 days, seed 42), population on day 6 and day 12 and the peak: eden 1000, 1000, 1000 (day 6); fittest 186, 78, 285 (day 4); two-civs 406, 362, 424 (day 5); evolab 482, 431, 550 (day 9); collapse 585, 478, 1065 (day 11, crashing); plague-island 687, 666, 848 (day 10); predators 591, 417, 619 (day 6). In `tests/longrun.test.ts` predators (seed 778) peaked at 745 instead of reaching the cap.
 - `tests/preset-dynamics.test.ts` checks that collapse peaks below 90% of its cap, falls below 35% of its peak with starvation as the cause, and recovers, and that eden reaches its cap with old age, not starvation, as the main cause of death.
+
+### 2026-12-17: CI on commit `b885367`
+
+The checks that ran on GitHub for this push, from their logs:
+
+- `npm test`: 58 test files, 518 tests passed.
+- The build equals `release/artificial-life.html` byte for byte (524,113 bytes).
+- `npm run audit:ui -- --no-perf`: 308 passed, 0 failed in 140 s. The frame rate is not measured there.
+- `tests/perf.bench.test.ts`: 1,000 agents took a mean of 6.88 ms per tick (p50 5.86, p95 12.67), about 145 ticks/s, while other tests ran on the same machine.
+- `tests/longrun.test.ts` and `tests/longrun-2.test.ts` (20,000 ticks): eden (seed 777) ran at 4.19 ms/tick with the heap going from 34.5 to 42.8 MB, and predators (seed 778) at 2.65 ms/tick with the heap going from 41.0 to 30.8 MB. Both stayed bounded.
