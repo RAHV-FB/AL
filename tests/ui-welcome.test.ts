@@ -19,6 +19,7 @@ import {
   needsOf,
   newWall,
   pastWallText,
+  pausedText,
   pickCrowd,
   pickNeedy,
   pickSomeone,
@@ -265,16 +266,36 @@ describe('build a wall', () => {
     const was = rollCall(sim);
     const tiles = paint(p.line);
     expect(tiles.size).toBeGreaterThan(20);
-    const { text, watch } = wallText(sim, tiles, was);
+    const { text, watch, named } = wallText(sim, tiles, was);
     if (watch === NONE) expect(text).toMatch(/^Your wall is \d+ tiles long\. No creature can walk through it\./);
     else {
-      expect(text).toMatch(/^Your wall (stands between|shuts) \d+ of the /);
       const a = sim.getAgent(watch)!;
+      if (named) expect(text).toMatch(new RegExp(`^Your wall (stands between|shuts) ${a.name} (and|out of) its camp`));
+      else expect(text).toMatch(/^Your wall (stands between|shuts) \d+ of the /);
       expect(pastWallText(sim, tiles, watch)).toContain(a.name);
       a.x = sim.getTribe(a.tribeId)!.homeX;
       a.y = sim.getTribe(a.tribeId)!.homeY;
       expect(pastWallText(sim, tiles, watch)).toBe(`${a.name} has a clear way home now.`);
     }
+  });
+
+  it('calls the one creature a short wall stands in the way of by its name', () => {
+    const t = sim.state.tribes[0];
+    const a = all(sim).find((q) => q.tribeId === t.id && Math.hypot(q.x - t.homeX, q.y - t.homeY) > 40)!;
+    // everybody else is at home, so that nothing stands in their way
+    for (const q of all(sim)) {
+      const home = sim.getTribe(q.tribeId);
+      if (q !== a && home) [q.x, q.y] = [home.homeX, home.homeY];
+    }
+    const tiles = new Set([sim.tileIndex((a.x + t.homeX) / 2, (a.y + t.homeY) / 2)]);
+    expect(wallText(sim, tiles, rollCall(sim))).toEqual({ text: `Your wall stands between ${a.name} and its camp.`, watch: a.id, named: true });
+    expect(pastWallText(sim, tiles, a.id, true)).toBe('Its way home leads around it.');
+  });
+
+  it('says that a world standing still waits for Play', () => {
+    expect(pausedText('')).toBe('');
+    expect(pausedText('It is eating.')).toBe('It is eating. Press Play to see what happens next.');
+    expect(pausedText('Watch Zo: its way home leads around it.')).toBe('Press Play and watch Zo: its way home leads around it.');
   });
 
   it('measures a wall that stands in the way of nobody', () => {
@@ -285,7 +306,7 @@ describe('build a wall', () => {
     expect(Math.floor((i + 6) / width)).toBe(Math.floor(i / width));
     const tiles = newWall(sim, before);
     expect(tiles.size).toBe(7);
-    expect(wallText(sim, tiles, rollCall(sim))).toEqual({ text: 'Your wall is 7 tiles long. No creature can walk through it.', watch: NONE });
+    expect(wallText(sim, tiles, rollCall(sim))).toEqual({ text: 'Your wall is 7 tiles long. No creature can walk through it.', watch: NONE, named: false });
     expect(pastWallText(sim, tiles, NONE)).toBe('');
   });
 });

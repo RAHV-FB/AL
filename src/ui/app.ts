@@ -320,7 +320,7 @@ export class App {
   /** The day of the last tick, as the clock counts it. */
   private today = 1;
   /** What the "Paused" label on the map says when it was not the user who paused (null), and its button. `at`: the events of this tick are told by it. */
-  private stopped: { text: string; go?: { label: string; run: () => void }; at?: number } | null = null;
+  private stopped: { text: string; go?: { label: string; run: () => void }; at?: number; untouched?: boolean } | null = null;
   /** Whose big moments stop time (Settings, Notices). */
   stopScope: StopScope = STOP_SCOPES.find((s) => s === store.get('stops')) ?? 'mine';
   private readonly moments = new MomentWatch();
@@ -1021,7 +1021,7 @@ export class App {
     this.setSpeed(2);
     this.setPaused(this.start.startPaused);
     if (!this.running) {
-      this.stopped = { text: `Paused. It is ${this.clockWords(this.sim.tick)}, and nothing has happened yet.` };
+      this.stopped = { text: `Paused. It is ${this.clockWords(this.sim.tick)}, and nothing has happened yet.`, untouched: true };
       this.updateTransport();
     }
     this.welcome.open();
@@ -1805,6 +1805,10 @@ export class App {
     // the world as it is now is what Undo goes back to (one point per brush stroke or slider drag)
     const label = actionLabel(iv, this.sim);
     this.trip = null; // it is for the world on screen
+    if (this.stopped?.untouched && iv.kind !== 'setConfig') {
+      this.stopped = null; // "nothing has happened yet" is no longer true
+      this.updateTransport();
+    }
     const left = this.history.end;
     const fresh = this.history.before(this.sim, iv, performance.now());
     if (left && !this.history.end) this.branched();
@@ -1862,10 +1866,11 @@ export class App {
     const sim = this.sim;
     switch (tool) {
       case 'inspect': {
-        const named = this.tribeUnder(sx, sy, false);
+        // the first steps wait for a creature: the one in the ring is meant even under a tribe's name, and a click
+        // beside it is no question about the tribe
+        const named = this.welcome.asked(sx, sy) ? undefined : this.tribeUnder(sx, sy, false);
         const a = named ? null : this.agentAtClick(sx, sy, true, reach);
-        // the first steps wait for a creature: a click beside one is no question about the tribe's land
-        if (!a && !named && this.welcome.missed()) break;
+        if (!a && this.welcome.missed()) break;
         const tribe = named ?? (a ? undefined : this.tribeUnder(sx, sy, true, reach > PICK_PX ? reach / 2 : 0));
         if (tribe) {
           this.openTribe(tribe.id, false);
