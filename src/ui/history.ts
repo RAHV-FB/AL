@@ -28,7 +28,17 @@ export function copyState(sim: Simulation): SimState {
   // the live generators are the truth: state only holds their last snapshot (see Simulation.step)
   sim.state.rngState = sim.rng.getState();
   sim.state.disasterRngState = sim.disasterRng.getState();
-  return structuredClone(sim.state);
+  // the stories of the dead never change again: all points share them, instead of holding up to 1,500 each
+  const lineage = sim.state.lineage;
+  const stories = lineage.map((l) => l.story);
+  for (const l of lineage) l.story = undefined;
+  try {
+    const copy = structuredClone(sim.state);
+    copy.lineage.forEach((l, i) => (l.story = stories[i]));
+    return copy;
+  } finally {
+    lineage.forEach((l, i) => (l.story = stories[i]));
+  }
 }
 
 /** What an intervention does, in a few plain words, for "Undo: …" and the go-back list. */
@@ -132,6 +142,12 @@ export class History {
     if (same) return false;
     this.add('action', actionLabel(iv, sim), sim);
     return true;
+  }
+
+  /** The latest action turned out to change nothing: forget its point, there is nothing to undo. */
+  dropAction(): void {
+    const p = this.undoPoint;
+    if (p) this.pts.splice(this.pts.indexOf(p), 1);
   }
 
   /** Call after ticks ran: makes a point when a new day has begun since the last call. */
