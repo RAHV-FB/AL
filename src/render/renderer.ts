@@ -52,6 +52,8 @@ export interface ViewOptions {
   showMinimap?: boolean;
   /** Overlay legend in the bottom-right corner (default true). */
   showLegend?: boolean;
+  /** Legend of the connection lines at the left edge (default true; off where the tools need the room). */
+  tiesLegend?: boolean;
   /** Screen areas (CSS px) covered by UI panels; minimap & legends stay clear of them. */
   insets?: { top: number; right: number; bottom: number; left: number };
 }
@@ -347,7 +349,7 @@ export class Renderer {
       this.minimap.update(sim, this.terrain, this.fx, this.frame, time, mw, mh, dpr);
       this.minimap.draw(ctx, cam, sim, ins.left + 14, vh - ins.bottom - 14 - mh, mw, mh);
     } else this.minimap.rect.visible = false;
-    this.drawConnectionsLegend(ctx, lines > 0, edges, ins, vh);
+    this.drawConnectionsLegend(ctx, lines > 0 && view.tiesLegend !== false, edges, ins, vh);
 
     const ms = performance.now() - t0;
     this.stats.drawMs = this.stats.drawMs > 0 ? this.stats.drawMs * 0.9 + ms * 0.1 : ms;

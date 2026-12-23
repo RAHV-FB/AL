@@ -4,7 +4,8 @@
  * control is covered in the browser by scripts/ui-audit.mjs.
  */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, METEOR_MAX_RADIUS, Painter, TOOLS, brushIntervention, effectiveRadius, type ToolSettings } from '../src/ui/tools';
+import { DEFAULT_SETTINGS, METEOR_MAX_RADIUS, Painter, TOOLS, brushIntervention, effectiveRadius, toolById, type ToolId, type ToolSettings } from '../src/ui/tools';
+import { toolSummary } from '../src/ui/controls';
 import { DISASTER_KINDS } from '../src/sim/types';
 
 // Vitest stubs CSS imports (even ?raw), so read the stylesheet from disk (no @types/node needed).
@@ -40,6 +41,20 @@ describe('brush tools: preview radius equals the applied radius', () => {
   it('the disaster tool passes intensity and duration (days × day length) through', () => {
     const iv = brushIntervention('disaster', { ...DEFAULT_SETTINGS, disaster: 'plague', intensity: 0.4, durationDays: 1.5 }, 0, 0, 600);
     expect(iv).toMatchObject({ kind: 'disaster', intensity: 0.4, duration: 900 });
+  });
+});
+
+describe('the folded line of the tool options', () => {
+  const line = (id: ToolId, settings: Partial<ToolSettings> = {}) =>
+    toolSummary({ tool: toolById(id), settings: { ...DEFAULT_SETTINGS, ...settings }, designer: { count: 20 }, sim: { state: { world: { tileSize: 8 } } } } as unknown as Parameters<typeof toolSummary>[0]);
+
+  it('says in a few words what the next click on the map will do', () => {
+    expect(line('disaster', { disaster: 'drought', radius: 120 })).toBe('Drought, 30 tiles');
+    expect(line('disaster', { disaster: 'meteor', radius: 300 })).toBe('Meteor, 30 tiles'); // the size it really has
+    expect(line('terrain', { terrain: 7, radius: 4 })).toBe('Wall, 1 tile');
+    expect(line('spawn')).toBe('20 creatures');
+    expect(line('addFood', { radius: 40 })).toBe('10 tiles wide');
+    expect(line('bless')).toBe('Click a creature');
   });
 });
 

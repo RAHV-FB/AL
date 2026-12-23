@@ -79,7 +79,7 @@ On a phone or tablet, tap does what a click does and one finger drags the map. P
 
 ### Tools
 
-The tools sit on a rail at the left edge of the map, and keys `1` to `9` select them. The options of the selected tool open in a panel next to the rail.
+The tools sit on a rail at the left edge of the map, and keys `1` to `9` select them. The options of the selected tool open next to the rail, or as a strip along the bottom of the map on a phone held upright. They fold to one line (the tool, what it will do, an Options button and a cross) as soon as you turn to the map: when the mouse has been on it for a moment, or with the first tap. The tool stays active, so nothing hides what you aim at. Resting the mouse on that line, pressing Options or tabbing into it opens the options again; the cross puts the tool away. While you change the brush size, its circle shows on the free part of the map.
 
 - `1` Inspect: select a creature to see what it is doing and why, or double-click it to follow it. The creature a click would select has a light ring under the pointer.
 - `2` Add creatures: place a group of adult creatures inside the circle. The options set the group size, the tribe (found a new one, join a living one or none; with 64 living tribes no new one is founded and the group joins the nearest tribe), and the genes, from a few ready-made types or gene by gene with an amount of variation.
@@ -95,7 +95,7 @@ Add creatures, Disaster and the painting tools draw a circle that shows where th
 
 ### Undo, going back and continuing
 
-- **Undo** (the curved arrow in the top bar, `Ctrl`+`Z`, or the button in the notice) takes back the last thing you did to the world: a disaster, a kill, a brush stroke, a changed setting. The world returns to the moment just before it, creatures and random numbers included, and goes on as if you had never done it.
+- **Undo** (the curved arrow in the top bar, `Ctrl`+`Z`, or the button in a notice) takes back the last thing you did to the world: a disaster, a kill, a brush stroke, a changed setting. The world returns to the moment just before it, creatures and random numbers included, and goes on as if you had never done it. Where the map itself shows what you did (a meteor, new creatures, painted land), the arrow lights up for a moment instead of a notice that would cover the place.
 - **Go back in time** (the clock next to it) lists the start of each of the last days and each of your last actions. Pick one to continue from there. The world you left is in the list too, so going back loses nothing.
 - **Compare with a world without it** (in the Overview, after you did something) runs a second copy of the world, from the moment before your action, in the background. A card then shows both side by side: a plain sentence, a chart, and the creatures, births, deaths, tribes and genes that differ.
 - **Continue where you left off:** the app keeps your last eight worlds on your device. It stores the current one every 20 seconds while it runs, when you leave the page, and before another run replaces it. The start screen lists them, and after Restart, New seed, Replay or loading a file a notice offers "Back to my run". Only when the browser cannot store the world (private windows, a full disk) does the app ask before a run is replaced, and offers to save it as a file first.
