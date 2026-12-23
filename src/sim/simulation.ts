@@ -47,6 +47,7 @@ import { noteDisasterDeath, updateDisasters } from './disasters';
 import { updateDisease } from './disease';
 import { think, act } from './brain';
 import { updateVitals } from './lifecycle';
+import { keepStory, pruneStories, storyKeepers } from './lifelog';
 import { declareRivalry, updateSocial } from './social';
 import { createStatsState, updateStats } from './stats';
 import { applyIntervention, normalizeIntervention } from './interventions';
@@ -87,6 +88,8 @@ export class Simulation {
   /** True while step() applies interventions (phase 1, before any agent is processed). */
   private intervening = false;
   private deadThisTick = 0;
+  /** How many dead creatures still have their story (LineageRecord.story). */
+  private stories = 0;
   /**
    * True while experiment setup or a scheduled scenario event runs: the events it logs as 'intervention'
    * are filed under 'scenario', so the user's own interventions ("You") stay apart.
@@ -202,7 +205,11 @@ export class Simulation {
     this.tribeById.clear();
     for (const t of this.state.tribes) this.tribeById.set(t.id, t);
     this.lineageById.clear();
-    for (const l of this.state.lineage) this.lineageById.set(l.id, l);
+    this.stories = 0;
+    for (const l of this.state.lineage) {
+      this.lineageById.set(l.id, l);
+      if (l.story) this.stories++;
+    }
     this.spatial.rebuild(this.state.agents);
   }
 
@@ -425,6 +432,7 @@ export class Simulation {
       hue: agent.traits.hue,
       tribeId: agent.tribeId,
       offspring: 0,
+      story: undefined, // declared so every record keeps one shape
     };
     this.state.lineage.push(rec);
     this.lineageById.set(rec.id, rec);
@@ -461,6 +469,8 @@ export class Simulation {
       rec.deathTick = this.state.tick;
       rec.deathCause = cause;
       rec.tribeId = agent.tribeId;
+      rec.story = keepStory(agent);
+      if (++this.stories > LIMITS.stories * 1.1) this.stories = pruneStories(this.state);
     }
     if (!this.stepping) this.flush();
   }
@@ -475,10 +485,11 @@ export class Simulation {
   private pruneLineage(): void {
     const s = this.state;
     const excess = s.lineage.length - Math.floor(LIMITS.lineage * 0.9);
+    const spared = storyKeepers(s);
     let removed = 0;
     const keep: LineageRecord[] = [];
     for (const rec of s.lineage) {
-      if (removed < excess && rec.deathTick !== -1) {
+      if (removed < excess && rec.deathTick !== -1 && !spared.has(rec.id)) {
         this.lineageById.delete(rec.id);
         removed++;
       } else keep.push(rec);
