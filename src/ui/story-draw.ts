@@ -22,10 +22,10 @@ export const SERIF = '"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiq
 /** What a picture needs of a creature. */
 type Sitter = Pick<Agent, 'id' | 'name' | 'alive' | 'x' | 'y' | 'heading' | 'age' | 'traits' | 'health' | 'carried' | 'action' | 'infection' | 'tribeId'>;
 
-/** The same world with nobody in it but `who`. Everything else is read from the simulation itself. */
+/** The same world with nobody in it but `who`, nor the numbers of a strike over it. Everything else is read from the simulation itself. */
 function alone(sim: Simulation, who: Sitter): Simulation {
   return Object.create(sim, {
-    state: { value: { ...sim.state, agents: [who] } },
+    state: { value: { ...sim.state, agents: [who], disasters: [] } },
     getAgent: { value: (id: AgentId) => (id === who.id ? who : undefined) },
   }) as Simulation;
 }
