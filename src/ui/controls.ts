@@ -6,7 +6,7 @@ import { DISASTER_KINDS, type DisasterKind } from '../sim/types';
 import { MARKER_NAME } from '../render/geneLayer';
 import type { OverlayKind, ViewOptions } from '../render/renderer';
 import { minimapFits } from '../render/minimap';
-import { closeOnLeave, tabbables, usingPointer } from './a11y';
+import { closeOnLeave, DialogFocus, tabbables, usingPointer } from './a11y';
 import type { App } from './app';
 import { chips, forPointer, h, icon, isCoarsePointer, plural, slider, toggle, type ToggleCtl } from './dom';
 import { wholeMapOutlook } from './outlook';
@@ -368,6 +368,7 @@ export function buildLayersMenu(app: App): LayersMenu {
     list,
   );
   let open = false;
+  const focus = new DialogFocus();
   const button = h(
     'button',
     { type: 'button', class: 'btn map-btn layers-btn', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: () => set(!open) },
@@ -381,8 +382,8 @@ export function buildLayersMenu(app: App): LayersMenu {
     menu.classList.toggle('show', v);
     button.classList.toggle('on', v);
     button.setAttribute('aria-expanded', String(v));
-    if (v && !usingPointer()) tabbables(menu)[0]?.focus({ preventScroll: true });
-    else if (!v && menu.contains(document.activeElement)) button.focus({ preventScroll: true });
+    if (v) focus.opened(tabbables(menu)[0], button);
+    else focus.menuClosed(menu);
   };
   closeOnLeave(menu, () => set(false));
   return {

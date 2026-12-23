@@ -8,7 +8,7 @@ export const TOUCH_REACH = 24;
 /** A press that moves further than this (px) is a drag. A fingertip wobbles more than a mouse. */
 export const TOUCH_SLOP = 10;
 export const MOUSE_SLOP = 4;
-/** A brush under a finger waits this long (ms) before it paints: a second finger makes it a pinch. */
+/** A brush that keeps adding under a finger held still waits this long (ms) before it starts: a second finger makes it a pinch. */
 export const BRUSH_WAIT_MS = 200;
 /** A touch screen sends the click of a tap within this time (ms) after the lift; a long press may bring none. */
 export const CLICK_WAIT_MS = 120;
@@ -39,17 +39,28 @@ export interface FingerAt extends TapAt {
   sy: number;
 }
 
-/** The longest tap (ms) beside a resting finger. */
-const BESIDE_MS = 600;
+/**
+ * A tap lasts at most TAP_MS: slow and unsteady hands press for up to a second. Within EDGE_PX of the edge of the screen,
+ * where the thumb of a hand that holds the device comes to lie, only a short one is a tap.
+ */
+const TAP_MS = 1500;
+const EDGE_TAP_MS = 500;
+const EDGE_PX = 48;
+
+/** True when (x, y) is close to the edge of a screen of w by h px. */
+export const atEdge = (x: number, y: number, w: number, h: number): boolean => Math.min(x, y, w - x, h - y) < EDGE_PX;
+
+/** True when a finger that lifts after `held` ms without having moved has only rested there: that is no tap. */
+export const onlyRested = (held: number, edge: boolean): boolean => held > (edge ? EDGE_TAP_MS : TAP_MS);
 
 /**
- * Two fingers were on the map and `f` lifts at time `t`. A thumb that holds a tablet rests on the map, and a browser may
- * never report the lift of a finger: every tap beside such a finger looked like a pinch, and nothing answered it. It is
- * a tap when neither finger has moved and the other one (`rest`) was there long before.
+ * Two fingers were on the map and `f` lifts. A thumb that holds a tablet rests on the map, and a browser may never
+ * report the lift of a finger: every tap beside such a finger looked like a pinch, and nothing answered it. It is a
+ * press of its own when neither finger has moved and the other one (`rest`) was there long before.
  */
-export function isTapBeside(f: FingerAt, rest: FingerAt, t: number): boolean {
+export function isPressBeside(f: FingerAt, rest: FingerAt): boolean {
   const still = (q: FingerAt): boolean => Math.hypot(q.x - q.sx, q.y - q.sy) <= TOUCH_SLOP;
-  return f.t - rest.t > PINCH_GAP_MS && t - f.t <= BESIDE_MS && still(f) && still(rest);
+  return f.t - rest.t > PINCH_GAP_MS && still(f) && still(rest);
 }
 
 /** How long (ms) after a tap on the map, and how near to it (px), a press on something else was still meant for the map. */

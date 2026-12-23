@@ -357,7 +357,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     if (/^Born to/.test(e.text) || (e.tick <= 1 && /^Arrived in the world/.test(e.text))) continue;
     let text = e.text;
     for (const [re, to] of REWORDED) text = text.replace(re, to);
-    text = plainText(kind === 'disaster' ? text.replace('a meteor strike', meteorOf(sim, e.tick)) : text);
+    text = plainText(kind === 'disaster' ? text.replace(/a meteor(?: strike)?/, meteorOf(sim, e.tick)) : text);
     // a group that came as a new tribe has it in every log, and its page names the one who founded it
     const own = /^Founded (.+)$/.exec(text);
     if (own && sim.state.tribes.some((t) => t.founderId !== id && Math.abs(t.foundedTick - e.tick) <= 1 && theTribe(t) === own[1])) text = `Helped start ${own[1]}`;

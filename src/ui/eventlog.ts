@@ -43,8 +43,8 @@ export const EVENT_KINDS: readonly EventKind[] = [
   { id: 'fights', label: 'Fights', icon: 'swords', cats: ['conflict'], tip: 'Wars, peace, raids and killings', none: 'No fights' },
   { id: 'tribes', label: 'Tribes', icon: 'flag', cats: ['tribe'], tip: 'Tribes that form, split, grow, make friends or die out', none: 'No news about tribes' },
   { id: 'births', label: 'Births and deaths', icon: 'users', cats: ['population'], tip: 'How many live and die, with a summary of every day', none: 'No births or deaths' },
-  { id: 'disasters', label: 'Disasters', icon: 'bolt', cats: ['disaster'], tip: 'Droughts, cold snaps, blights and meteors, and times of plenty', none: 'No disasters' },
-  { id: 'disease', label: 'Disease', icon: 'virus', cats: ['disease'], tip: 'Plagues and epidemics', none: 'No disease' },
+  { id: 'disasters', label: 'Disasters', icon: 'bolt', cats: ['disaster'], tip: 'Droughts, cold snaps, blights, meteors and abundance', none: 'No disasters' },
+  { id: 'disease', label: 'Disease', icon: 'virus', cats: ['disease'], tip: 'Plagues: where they break out, how they spread and how they end', none: 'No disease' },
   { id: 'evolution', label: 'Evolution', icon: 'dna', cats: ['evolution', 'record'], tip: 'New generations, traits that change, and records', none: 'No news about evolution' },
   { id: 'world', label: 'World', icon: 'sun', cats: ['environment', 'scenario'], tip: 'The seasons, and what the experiment itself sets off', none: 'No change of season' },
   { id: 'you', label: 'You', icon: 'hand', cats: ['intervention'], tip: 'Everything you did to this world', none: 'You have not changed anything' },
@@ -262,7 +262,7 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
     const line = h(
       'div',
       { class: 'ev-line' },
-      h('span', { class: 'ev-icon', tip: isPlenty(ev) ? 'Time of plenty' : k?.label }, icon(isPlenty(ev) ? 'sprout' : (k?.icon ?? 'info'), 15, 'ev-ic')),
+      h('span', { class: 'ev-icon', tip: isPlenty(ev) ? 'Abundance' : k?.label }, icon(isPlenty(ev) ? 'sprout' : (k?.icon ?? 'info'), 15, 'ev-ic')),
       h('span', { class: 'ev-body' }, msg, h('span', { class: 'ev-time', tip: `Tick ${ev.tick}` }, clockOfTick(s, ev.tick))),
     );
     const li = h('li', { class: `ev-row ev-c-${ev.category} ev-s-${ev.severity}`, 'data-id': String(ev.id), hidden: !shows(ev) }, line);

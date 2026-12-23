@@ -6,14 +6,14 @@ import './story.css';
 import type { Simulation } from '../sim/simulation';
 import { placeName } from '../sim/logtext';
 import { tribeColor, tribeMark, tribeMarkPath } from '../render/colors';
-import { pageSpeaker, trapTab } from './a11y';
+import { DialogFocus, pageSpeaker, trapTab } from './a11y';
 import { clockOfTick, dayOfTick, dayPosOfTick } from './analytics';
 import type { App } from './app';
 import { nearestIndex } from './charts';
 import { confirmOpen } from './confirm';
 import { fmtInt, h, icon, plural, Toaster } from './dom';
 import { downloadBlob, exportFileName } from './export';
-import { runLink } from './link';
+import { runLink, type RunLink } from './link';
 import { lineText, linkNames, writeLine, type Line, type NameOpener } from './namelinks';
 import { copyRunLink, copyText } from './share';
 import { buildStory, linkNote, madeWith, storyLine, storyText, type WorldStory } from './story-data';
@@ -243,9 +243,14 @@ function worldDoc(app: Host, sim: Simulation, linked: number, steps: NextStep[])
     section(TITLES.you, h('ul', { class: 'paper-you' }, ...s.you.map((t) => say(h('li', null), t))), note(fromLink)),
     h('footer', null, h('p', { class: 'paper-link' }, about, address)),
   );
+  // the link behind the address brings the changes too, but on paper there is only the address: say what that one brings
+  let full: RunLink | null = null;
+  let onPaper = false;
+  const foot = (): void => void (about.textContent = footLine(s, linkNote(s, onPaper ? null : full)));
   void link.then((l) => {
     if (l && !l.short) address.href = l.url;
-    about.textContent = footLine(s, linkNote(s, l));
+    full = l;
+    foot();
   });
   return {
     name: 'The story of this world',
@@ -257,6 +262,8 @@ function worldDoc(app: Host, sim: Simulation, linked: number, steps: NextStep[])
     next: steps.length ? { text: 'This world is empty now. What would you like to do?', steps } : null,
     layout: (paper) => {
       chart?.layout(paper);
+      onPaper = !!paper;
+      foot();
       if (!paper || printed) return;
       // paper is smaller than the screen: a map with larger names. A canvas, as it is there at once.
       const c = mapPicture(sim, 1800, 540);
@@ -431,7 +438,8 @@ const toPng = (c: HTMLCanvasElement): Promise<Blob | null> => new Promise((resol
 /** Lay a sheet over the app, with its buttons. */
 export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
   closeStory();
-  const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const focus = new DialogFocus();
+  focus.opened(null);
   const wasRunning = app.running;
   app.setPaused(true);
   const root = document.documentElement;
@@ -495,7 +503,7 @@ export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
     root.classList.remove('story-open');
     appEl?.removeAttribute('inert');
     document.title = oldTitle;
-    if (before?.isConnected) before.focus({ preventScroll: true });
+    focus.closed(layer);
     if (wasRunning) app.setPaused(false);
   };
   bar.append(h('span', { class: 'story-name' }, icon('book', 17), doc.name), h('div', { class: 'story-acts' }, ...actions), h('button', { type: 'button', class: 'btn icon story-x', 'aria-label': 'Close', onclick: close }, icon('x', 18)));

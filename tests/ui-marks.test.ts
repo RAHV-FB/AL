@@ -74,9 +74,9 @@ describe('collectMarks', () => {
   it('an outbreak and the entry that says it is spreading are one mark', () => {
     const sim = make('eden', 7, 200);
     const n = kinds(sim).length;
-    sim.log('disease', 'bad', 'Plague outbreak in the north: 28 infected.', { x: 1, y: 2 });
-    sim.log('disease', 'bad', 'Epidemic spreading: 28 infected.');
-    sim.log('disease', 'good', 'The epidemic is over. 3 died; at its peak 31 were infected.');
+    sim.log('disease', 'bad', 'A plague breaks out in the north: 28 infected.', { x: 1, y: 2 });
+    sim.log('disease', 'bad', 'The plague spreads: 28 infected.');
+    sim.log('disease', 'good', 'The plague is over. 3 died; at its peak 31 were infected.');
     expect(kinds(sim).slice(n)).toEqual(['illness']);
   });
 
@@ -144,7 +144,7 @@ describe('groups and texts', () => {
 
   it('the readout text is the news of the entry: no day twice, no brackets, no second sentence', () => {
     expect(shortText('Day 4: a dry season begins in the south-west (radius 234 units). Plant regrowth is down 81%.')).toBe('A dry season begins in the south-west');
-    expect(shortText('Meteor strike in the north (radius 90 units): 12 killed, 5 injured.')).toBe('Meteor strike in the north: 12 killed, 5 injured');
+    expect(shortText('A meteor strikes in the north (30 tiles wide): 12 killed, 5 injured.')).toBe('A meteor strikes in the north: 12 killed, 5 injured');
     expect(shortText('The Reeds have died out after 12.5 days (peak 31 members).')).toBe('The Reeds have died out after 12.5 days');
     expect(shortText('word '.repeat(60)).length).toBeLessThanOrEqual(91);
   });
