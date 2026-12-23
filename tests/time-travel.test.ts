@@ -11,16 +11,27 @@ import type { DisasterKind, Intervention, TerrainType } from '../src/sim/types';
 import { History, HISTORY_LIMITS, Trip, type HistoryLimits } from '../src/ui/history';
 
 /** Everything a save holds, without what waits to be done again. */
-function all(sim: Simulation): string {
+function all(sim: Simulation): unknown {
   const { state } = JSON.parse(serializeSim(sim, { savedAt: '' })) as { state: Record<string, unknown> };
   delete state.pendingReplay;
-  return JSON.stringify(state);
+  return state;
+}
+
+/** Where two such worlds first differ, with both values ('': nowhere). The order of keys does not count. */
+function apart(a: unknown, b: unknown, path = ''): string {
+  if (a === b) return '';
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return `${path}: ${JSON.stringify(a)} / ${JSON.stringify(b)}`;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const d = apart((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], `${path}/${k}`);
+    if (d) return d;
+  }
+  return '';
 }
 
 interface Course {
   /** The hash before anything the user did at that tick. */
   at: Map<number, string>;
-  end: { tick: number; hash: string; all: string };
+  end: { tick: number; hash: string; all: unknown };
 }
 
 function drive(scenario: string, seed: number, ticks: number, limits: HistoryLimits): { wrong: string[]; back: number; made: number } {
@@ -55,7 +66,9 @@ function drive(scenario: string, seed: number, ticks: number, limits: HistoryLim
   const play = (n: number, chance: number, c: Course['at'] | null): void => {
     for (let i = 0; i < n; i++) {
       c?.set(sim.tick, sim.hash());
-      if (dice.next() < chance) for (let k = dice.next() < 0.5 ? 1 : 2; k > 0; k--) act();
+      const act1 = dice.next() < chance;
+      if (!c && sim.tick === h.end?.tick) continue; // only watched, up to its end
+      if (act1) for (let k = dice.next() < 0.5 ? 1 : 2; k > 0; k--) act();
       sim.step();
       h.tick(sim);
     }
@@ -83,7 +96,8 @@ function drive(scenario: string, seed: number, ticks: number, limits: HistoryLim
     if (then !== undefined && sim.hash() !== then) wrong.push(`${k}: it goes on differently after ${t}`);
     if (k % 3 === 2 && h.end) {
       sim = h.goTo(h.end, sim);
-      if (all(sim) !== cur.end.all) wrong.push(`${k}: another world at the end`);
+      const d = apart(cur.end.all, all(sim));
+      if (d) wrong.push(`${k}: another world at the end (${sim.hash() === cur.end.hash ? 'same hash' : 'hash too'}): ${d}`);
     } else if (k % 3 === 1 && h.end) {
       left.push(cur);
       const at = new Map([...cur.at].filter(([u]) => u < sim.tick));
@@ -98,9 +112,9 @@ function drive(scenario: string, seed: number, ticks: number, limits: HistoryLim
   let back = 0;
   for (const p of [...h.left]) {
     sim = h.goTo(p, sim);
-    const was = [...left, cur].find((c) => c.end.tick === p.tick && c.end.all === all(sim));
-    if (was) back++;
-    else wrong.push(`the run left at ${p.tick} came back different`);
+    const d = [...left, cur].filter((c) => c.end.tick === p.tick).map((c) => apart(c.end.all, all(sim)));
+    if (d.includes('')) back++;
+    else wrong.push(`the run left at ${p.tick} came back different: ${d.join(' or ')}`);
   }
   return { wrong, back, made: left.length };
 }

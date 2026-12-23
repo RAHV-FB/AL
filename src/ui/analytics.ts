@@ -1383,7 +1383,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   }
 
   function update(s: Simulation, force = false): void {
-    if (s !== sim) {
+    const fresh = s !== sim;
+    if (fresh) {
       sim = s;
       world++;
       markList.hide();
@@ -1593,6 +1594,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       roleLegend,
       ROLES.map((r) => ({ name: ROLE_LABELS[r], color: ROLE_COLORS[r], value: lastS ? formatValue(Math.round(lastS.roles[r] ?? 0)) : '0' })),
     );
+    if (fresh) for (const [c] of axes) c.describe(true); // also the chart that has the focus: it told of the world before
   }
 
   return { update };

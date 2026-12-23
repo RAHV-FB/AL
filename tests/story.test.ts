@@ -41,10 +41,10 @@ describe('an age', () => {
 describe('names that repeat', () => {
   const sim = make('eden', 0);
   const [hurt, kin, foe] = sim.state.agents;
-  for (const a of [kin, foe]) a.name = sim.lineageById.get(a.id)!.name = 'Dry';
-  addHistory(sim, hurt, 'Attacked by Dry', foe.id);
+  for (const a of [kin, foe]) a.name = sim.lineageById.get(a.id)!.name = 'Twin';
+  addHistory(sim, hurt, 'Attacked by Twin', foe.id);
   const opens = (s: Simulation) => {
-    const e = creatureStory(s, hurt.id)!.entries.find((x) => x.text === 'Attacked by Dry.')!;
+    const e = creatureStory(s, hurt.id)!.entries.find((x) => x.text === 'Attacked by Twin.')!;
     return e.parts.flatMap((p) => p.who?.id ?? []);
   };
 

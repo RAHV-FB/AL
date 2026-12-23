@@ -29,6 +29,7 @@ import { logLife } from './lifelog';
 import { DISASTER_DETAIL_SALT, Rng } from './rng';
 import { DISASTER_KINDS, TERRAIN, type Agent, type DeathCause, type Disaster, type DisasterKind, type TerrainType } from './types';
 import { cap, count, listText, placeName, sizeText } from './logtext';
+import { cos, hypot, pow, sin } from './math';
 
 /** Human-readable explanations (shown in the UI). */
 export const DISASTER_INFO: Record<DisasterKind, { label: string; icon: string; help: string }> = {
@@ -204,7 +205,7 @@ function witherPlants(sim: Simulation): void {
     if (!d.active || (s.tick - d.startTick) % T.climateInterval !== 0) continue;
     const perDay = T.biteWither * bite(d);
     if (!(perDay > 0)) continue;
-    const loss = (1 - Math.pow(1 - perDay, T.climateInterval / dayLength(sim))) * envelope(d, s.tick);
+    const loss = (1 - pow(1 - perDay, T.climateInterval / dayLength(sim))) * envelope(d, s.tick);
     forEachTile(sim, d.x, d.y, d.radius, (i, dist) => {
       food[i] *= 1 - loss * edgeWeight(dist, d.radius);
     });
@@ -539,7 +540,7 @@ function meteorImpact(sim: Simulation, d: Disaster): [number, number, number] {
   let burned = 0;
   for (const t of s.tribes) {
     if (t.extinctTick !== -1 || !(t.stockpile > 0)) continue;
-    const dist = Math.hypot(t.homeX - d.x, t.homeY - d.y);
+    const dist = hypot(t.homeX - d.x, t.homeY - d.y);
     if (!(dist < blastR)) continue;
     const loss = t.stockpile * storeLoss(I) * (dist <= killR ? 1 : (blastR - dist) / (blastR - killR));
     t.stockpile -= loss;
@@ -737,7 +738,7 @@ const RELIEF: Partial<Record<DisasterKind, { text: string; unless: DisasterKind[
 /** Whether two disaster areas have any ground in common (a radius of 0 covers the whole map). */
 function overlap(a: Disaster, b: Disaster): boolean {
   if (a.radius <= 0 || b.radius <= 0) return true;
-  return Math.hypot(a.x - b.x, a.y - b.y) < a.radius + b.radius;
+  return hypot(a.x - b.x, a.y - b.y) < a.radius + b.radius;
 }
 
 /**
@@ -876,7 +877,7 @@ export function startDisaster(
   const ts = s.world.tileSize;
   const cx = Number.isFinite(x) ? clamp(x, 0, sim.worldW) : sim.worldW / 2;
   const cy = Number.isFinite(y) ? clamp(y, 0, sim.worldH) : sim.worldH / 2;
-  let r = Number.isFinite(radius) && radius > 0 ? clamp(radius, ts, Math.hypot(sim.worldW, sim.worldH)) : 0;
+  let r = Number.isFinite(radius) && radius > 0 ? clamp(radius, ts, hypot(sim.worldW, sim.worldH)) : 0;
   if (kind === 'meteor') r = r > 0 ? clamp(r, 2 * ts, 400) : 100;
   const I = Number.isFinite(intensity) ? clamp(intensity, 0.05, 1) : 0.6;
   const dayLen = dayLength(sim);
@@ -976,7 +977,7 @@ function pickLocation(sim: Simulation, radius: number, rng: Rng): { x: number; y
     const ang = rng.next() * Math.PI * 2;
     const off = rng.next() * Math.max(20, radius) * 0.4;
     // an agent killed earlier this tick stays listed until the end-of-tick flush: never centre on it
-    if (a.alive) return { x: sim.clampX(a.x + Math.cos(ang) * off), y: sim.clampY(a.y + Math.sin(ang) * off) };
+    if (a.alive) return { x: sim.clampX(a.x + cos(ang) * off), y: sim.clampY(a.y + sin(ang) * off) };
   }
   let x = sim.worldW / 2;
   let y = sim.worldH / 2;
@@ -1033,10 +1034,5 @@ export function activeDisasterAt(sim: Simulation, x: number, y: number): Disaste
     }
   }
   return best;
-}
-
-/** Fraction 0..1 of the disaster's lifetime elapsed (≥ 1 once finished) — handy for rendering. */
-export function disasterProgress(sim: Simulation, d: Disaster): number {
-  return d.duration > 0 ? Math.max(0, (sim.state.tick - d.startTick) / d.duration) : 1;
 }
 

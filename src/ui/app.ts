@@ -4,7 +4,7 @@ import { Simulation } from '../sim/simulation';
 import { SCENARIOS } from '../sim/presets';
 import { DEFAULT_CONFIG } from '../sim/config';
 import { LIMITS, SEASON_NAMES, TERRAIN_INFO } from '../sim/constants';
-import { deserializeState, loadFailure, MAX_SAVE_CHARS, saveFileName, serializeSim, tooLarge, type LoadOptions } from '../sim/persistence';
+import { deserializeState, loadFailure, MAX_SAVE_CHARS, saveFileName, serializeSim, simFromClone, tooLarge, type LoadOptions } from '../sim/persistence';
 import type { Agent, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType, Tribe } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
@@ -168,6 +168,9 @@ const quoteShort = (t: string): string => `"${t.length > 40 ? `${t.slice(0, 40)}
 
 /** A link's seed that was given but is not a seed (empty counts as not given). */
 const badHashSeed = (hash: { seed: number | undefined; seedText: string | null }): boolean => hash.seed === undefined && (hash.seedText ?? '').trim() !== '';
+
+/** A world as its experiment begins: nothing has happened in it and nobody has changed it. */
+const untouched = (s: Simulation): boolean => s.tick === 0 && !touched(s.state);
 
 export class App {
   sim!: Simulation;
@@ -338,8 +341,8 @@ export class App {
   private keptKey = '';
   private lastKept = 0;
   private keeping: Promise<boolean> = Promise.resolve(true);
-  /** The slot of the run that the current one replaced (null: nothing was left behind). */
-  private leftRun: string | null = null;
+  /** The run that the current one replaced (null: nothing was left behind): its slot, and the world itself, since not every browser keeps worlds. */
+  private leftRun: { id: string; world: () => Simulation } | null = null;
   /** One waiting notice about a simulation event (newest wins). */
   private pendingEvent: { ev: SimEvent; at: number } | null = null;
   private lastEventToast = -Infinity;
@@ -962,6 +965,16 @@ export class App {
     else this.canvas.focus({ preventScroll: true });
   }
 
+  /** The start screen makes way for another world than the one it was opened from. */
+  private leaveStart(): void {
+    this.afterStartClosed();
+    this.startOpen = false;
+    this.preview = null;
+    this.resumeState = null;
+    this.root.classList.remove('start-open');
+    this.relayout();
+  }
+
   /** Close the start screen without changes ("Back to current run"); before the first run it starts the selection. */
   closeStart(): void {
     if (!this.startOpen) return;
@@ -1000,11 +1013,11 @@ export class App {
     // the random-disasters switch: a config override only when it differs from the experiment's own rate
     const rate = this.startOpen ? this.start.disasterRate : (this.runConfig.disasterRate ?? defaultDisasterRateOf(sc));
     const cfg: Partial<SimConfig> = rate === defaultDisasterRateOf(sc) ? {} : { disasterRate: rate };
-    const fits = (s: Simulation) => cfg.disasterRate === undefined || s.config.disasterRate === cfg.disasterRate;
+    const fits = (s: Simulation) => untouched(s) && s.config.disasterRate === rate;
     let sim: Simulation | null = null;
     const p = this.preview;
-    if (p && p.sc.id === sc.id && p.sim.config.seed === want && p.sim.tick === 0 && fits(p.sim)) sim = p.sim;
-    else if (!this.hasRun && this.sim.tick === 0 && this.scenario.id === sc.id && this.sim.config.seed === want && fits(this.sim)) sim = this.sim;
+    if (p && p.sc.id === sc.id && p.sim.config.seed === want && fits(p.sim)) sim = p.sim;
+    else if (!this.hasRun && this.scenario.id === sc.id && this.sim.config.seed === want && fits(this.sim)) sim = this.sim;
     if (!sim) {
       try {
         sim = Simulation.create({ scenario: sc, seed: want, config: cfg });
@@ -1016,12 +1029,7 @@ export class App {
     }
     this.goals.begin(sim, goal);
     const chosen = this.startOpen;
-    if (this.startOpen) this.afterStartClosed();
-    this.startOpen = false;
-    this.preview = null;
-    this.resumeState = null;
-    this.root.classList.remove('start-open');
-    this.relayout();
+    if (chosen) this.leaveStart();
     if (sim !== this.sim) this.setSim(sim, sc);
     this.openView(chosen);
     this.runConfig = cfg;
@@ -1042,7 +1050,7 @@ export class App {
     const want = seed ?? defaultSeedOf(sc);
     const p = this.preview;
     if (p && p.sc.id === sc.id && p.sim.config.seed === want && p.sim.tick === 0) return;
-    if (this.sim.tick === 0 && this.scenario.id === sc.id && this.sim.config.seed === want) this.preview = { sim: this.sim, sc };
+    if (untouched(this.sim) && this.scenario.id === sc.id && this.sim.config.seed === want) this.preview = { sim: this.sim, sc };
     else {
       try {
         this.preview = { sim: Simulation.create({ scenario: sc, seed: want }), sc };
@@ -1095,14 +1103,8 @@ export class App {
       return false;
     }
     const fromStart = this.startOpen;
-    if (fromStart) {
-      this.afterStartClosed();
-      this.startOpen = false;
-      this.preview = null;
-      this.resumeState = null;
-      this.root.classList.remove('start-open');
-      this.relayout();
-    }
+    const still = this.simError || (this.stopped !== null && !this.stopped.untouched);
+    if (fromStart) this.leaveStart();
     this.goals.begin(sim, opts.config ? undefined : this.sim.state.goal?.id); // started again: for the same goal
     this.setSim(sim, sc);
     this.runConfig = cfg;
@@ -1110,6 +1112,7 @@ export class App {
     if (!opts.keepLink) this.forgetLink();
     store.set('lastScenario', sc.id);
     if (fromStart) this.setPaused(false);
+    else if (still) this.setPaused(this.start.startPaused); // time had stopped by itself: that was about the old world
     if (!opts.quiet) this.confirm(this.withSaved(`Started ${sc.name} with seed ${sim.config.seed}.`), { action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 5000 });
     return true;
   }
@@ -1177,7 +1180,9 @@ export class App {
       this.lab?.reset();
       if (sim !== this.sim) {
         void this.keepNow();
-        if (this.keptTick !== -1) this.leftRun = this.runId;
+        const was = this.sim;
+        const { end } = this.history; // an earlier moment is on screen: the run goes on to its end
+        if (end || this.keptTick !== -1) this.leftRun = { id: this.runId, world: () => (end ? simFromClone(end.state) : was) };
       }
       this.history.start(sim);
       this.speaker.clear();
@@ -1268,7 +1273,7 @@ export class App {
     input.click();
   }
 
-  /** True while a file is being read, checked or confirmed (a second load waits its turn by being ignored). */
+  /** True while a file or a kept world is being read, checked or confirmed (a second load waits its turn by being ignored). */
   private loading = false;
 
   async loadFile(file: File): Promise<void> {
@@ -1341,14 +1346,7 @@ export class App {
     const known = SCENARIOS.find((s) => s.id === id);
     const sc: ScenarioDef = known ?? { ...SCENARIOS[0], id, name: id ? `Loaded: ${id}` : 'Loaded world', tagline: 'Loaded from a save file', description: 'A world restored from a save file.', lookFor: [] };
     const fromStart = this.startOpen;
-    if (fromStart) {
-      this.afterStartClosed();
-      this.startOpen = false;
-      this.preview = null;
-      this.resumeState = null;
-      this.root.classList.remove('start-open');
-      this.relayout();
-    }
+    if (fromStart) this.leaveStart();
     this.setSim(sim, sc, false, slot);
     this.runConfig = { ...sim.state.startConfig };
     this.hasRun = true;
@@ -1596,13 +1594,13 @@ export class App {
   /** A "Back to my run" button for the notice about a world that just replaced it (none: there was no run worth keeping). */
   private backToLeftRun(): ToastOpts['action'] {
     const left = this.leftRun;
-    return left ? { label: 'Back to my run', run: () => void this.continueKept(left) } : undefined;
+    return left ? { label: 'Back to my run', run: () => void this.continueKept(left.id, left.world) } : undefined;
   }
 
   /** The other button of that notice: read what happened in the run that was left. */
   private storyOfLeftRun(): ToastOpts['also'] {
     const left = this.leftRun;
-    return left ? { label: 'Read its story', run: () => void openKept(left).then((sim) => this.openStory(sim)).catch(() => this.toaster.show('The browser did not keep that run.', { kind: 'bad', title: 'Its story cannot be told.' })) } : undefined;
+    return left ? { label: 'Read its story', run: () => this.openStory(left.world()) } : undefined;
   }
 
   /** Offered when everyone is dead: their story, and the days before. */
@@ -1616,13 +1614,23 @@ export class App {
     this.start.setKept(all.filter((m) => !(this.hasRun && m.id === this.runId)));
   }
 
-  /** Continue a world kept on this device, in its own slot (or in a new one while another tab goes on with it). */
-  async continueKept(id: string): Promise<void> {
+  /** Continue a world kept on this device, in its own slot (or in a new one while another tab goes on with it). `world`: it was left just now and is still in memory. */
+  async continueKept(id: string, world?: () => Simulation): Promise<void> {
+    if (this.loading) return; // pressed twice
+    this.loading = true;
+    try {
+      await this.continueNow(id, world);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private async continueNow(id: string, world?: () => Simulation): Promise<void> {
     const meta = (await keptWorlds()).find((m) => m.id === id);
     let sim: Simulation;
     const read: LoadOptions = { warnings: [] };
     try {
-      sim = await openKept(id, read);
+      sim = world ? world() : await openKept(id, read);
     } catch (err) {
       console.info('Kept world refused:', errMsg(err));
       this.toaster.show(sentence(errMsg(err).replace(/^Cannot load: /, '')), { kind: 'error', title: 'This world cannot be opened.', timeout: 9000 });
@@ -1631,7 +1639,7 @@ export class App {
     }
     const twice = await openElsewhere(id);
     this.showLoaded(sim, twice ? undefined : id);
-    if (!twice) {
+    if (!twice && !world) {
       this.keptTick = sim.tick;
       this.keptKey = userKey(sim.state);
     }
@@ -2057,10 +2065,19 @@ export class App {
     this.perfDirty = true;
     const text = why.slice(0, 2).map((m) => m.text).join(' ');
     const at = why.find((m) => m.agentId !== undefined || m.x !== undefined);
-    const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : at && { label: 'Take me there', run: () => this.showMoment(at) };
+    const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : at && this.wayOn(at);
     this.stopped = { text: `Paused. ${text}`, go, at: this.sim.tick - 1 };
     this.updateTransport();
     this.speaker.say(`Paused. ${text}${isCoarsePointer() ? '' : ' Space goes on.'}`);
+  }
+
+  /** The button on that label: to the place or the creature; after the death of a favorite on to a living child, as its notice offers. */
+  private wayOn(m: Moment): { label: string; run: () => void } {
+    const id = m.agentId;
+    if (id === undefined || this.sim.getAgent(id)) return { label: 'Take me there', run: () => this.showMoment(m) };
+    const heir = creatureStory(this.sim, id)?.heir;
+    if (heir) return { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) };
+    return { label: 'Read its story', run: () => { this.revealSide(); this.showMoment(m); } };
   }
 
   private showMoment(m: Moment): void {
@@ -2114,14 +2131,7 @@ export class App {
   private safeStep(n: number): number {
     let done = 0;
     try {
-      for (; done < n; done++) {
-        this.renderer.motion.capture(this.sim);
-        this.sim.step();
-        this.mine.tick(this.sim);
-        this.favNews.tick(this.sim, this.notices, performance.now());
-        this.goals.tick(this.sim);
-        this.afterStep();
-      }
+      for (; done < n; done++) this.stepTimed();
     } catch (err) {
       this.onSimError(err);
     }
@@ -3561,7 +3571,7 @@ export class App {
     this.ticksCounted += ticks;
   }
 
-  /** One simulation tick, timed into the smoothed per-tick cost used for frame budgeting. */
+  /** One simulation tick and everything that watches it, timed into the smoothed per-tick cost used for frame budgeting. */
   private stepTimed(): void {
     this.renderer.motion.capture(this.sim);
     const t = performance.now();
@@ -3883,7 +3893,9 @@ export class App {
     this.view.covers = this.mapCovers();
     // a legend taller than the room kept for it (a future renderer change) lays the panel out again
     const tall = !!rect && !!leg && leg.visible && leg.y < rect.y - LEGEND_ZONE ? Math.round(leg.y) : 0;
-    const key = rect ? `${rect.visible}|${Math.round(rect.x)}|${Math.round(rect.y)}|${Math.round(rect.w)}|${Math.round(rect.h)}|${vw}|${vh}|${ties}|${tall}|${strip}` : `none|${vw}|${vh}|${strip}`;
+    const data = this.renderer.legendRect; // of the data layer
+    const layer = data.visible ? `${Math.round(data.x)},${data.h}` : '';
+    const key = rect ? `${rect.visible}|${Math.round(rect.x)}|${Math.round(rect.y)}|${Math.round(rect.w)}|${Math.round(rect.h)}|${vw}|${vh}|${ties}|${tall}|${strip}|${layer}` : `none|${vw}|${vh}|${strip}|${layer}`;
     if (key === this.hudKey) return;
     this.hudKey = key;
     const onLeft = !!rect && rect.visible && rect.x < vw / 2;
@@ -3907,22 +3919,32 @@ export class App {
     const bottom = above ? Math.round(vh - rect!.y + 12) : 14;
     // ... and right of a tool rail that reaches down to it (or would to a longer sentence: its buttons keep their place)
     const hintH = this.el.hint.offsetHeight;
-    if (!folded && hintH > 0 && rail.offsetTop + rail.offsetHeight > vh - bottom - Math.max(hintH, 190)) left = Math.max(left, rail.offsetLeft + rail.offsetWidth + 8);
+    if (!folded && rail.offsetTop + rail.offsetHeight > vh - bottom - Math.max(hintH, 190)) left = Math.max(left, rail.offsetLeft + rail.offsetWidth + 8);
     this.el.hint.style.left = `${left}px`;
     this.el.hint.style.bottom = above ? `${bottom}px` : '';
-    const hintW = Math.round(vw - left - zoomW - 4);
+    const all = Math.round(vw - left - zoomW - 4);
+    // the legend of a data layer stands in the corner at the right, and the hint ends before it. Where that leaves too
+    // little for one row of its buttons (a small window), the legend stands above the hint instead; and where it would
+    // then stand in the middle of the map or under the buttons at the top (a phone), the hint waits
+    const beside = data.visible ? Math.round(data.x) - 12 - left : all;
+    const lift = beside < Math.min(all, 380);
+    const hintW = lift ? all : Math.min(all, beside);
+    const waits = lift && data.h > (vh < 360 ? vh - 174 : data.x < vw / 2 + 30 ? vh / 2 - 250 : Infinity);
     this.el.hint.style.maxWidth = `${Math.max(160, Math.min(580, hintW))}px`;
     // short words on its buttons where the full ones do not fit; on a low map with some width (a phone on its side)
     // the buttons stand beside the sentence, not under it
     const flat = vh < 360 && hintW >= 420;
     // a map too small for it (a phone with the side panel open) goes without: it would cover whom it talks about
-    this.el.hint.classList.toggle('squeezed', hintW < 220 || (vh < 360 && !flat));
+    this.el.hint.classList.toggle('squeezed', hintW < 220 || (vh < 360 && !flat) || waits);
     this.el.hint.classList.toggle('flat', flat);
     this.el.hint.classList.toggle('narrow', flat || hintW < 500);
     this.el.hint.classList.toggle('stack', flat || (hintW < 500 && (hintW < 370 || isCoarsePointer())));
-    this.hintArea = { x0: left, x1: hintH > 0 ? left + this.el.hint.offsetWidth : 0, y: vh - bottom - hintH };
+    const high = this.el.hint.offsetHeight; // in the form it has now
+    this.hintArea = { x0: left, x1: high > 0 ? left + this.el.hint.offsetWidth : 0, y: vh - bottom - high };
+    // (it does not come down again with a shorter sentence: that would be a constant up and down)
+    this.view.insets!.legend = lift && high > 0 ? Math.max(this.view.insets!.legend ?? 0, bottom + high) : 0;
     // notices sit above it
-    this.stage.style.setProperty('--hint-top', `${hintH > 0 ? bottom + hintH + 10 : 18}px`);
+    this.stage.style.setProperty('--hint-top', `${high > 0 ? bottom + high + 10 : 18}px`);
     // the options panel stops above the minimap and the connections legend drawn just above it
     // (read from the style sheet: the panel is often hidden here, with no layout of its own)
     const panel = this.toolPanel.el;
