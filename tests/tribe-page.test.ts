@@ -100,6 +100,34 @@ describe('a warlike world', () => {
     expect(lineText(tribeFacts(sim, other.id)!.size[0])).not.toContain('left with');
   });
 
+  it('compares with the right days: its sentences say what its charts show', () => {
+    const num = (s: string): number => (s === 'nobody' ? 0 : Number(s.replace(/,/g, '')));
+    const day = sim.config.dayLength;
+    let changed = 0;
+    let unlike = 0;
+    for (const t of sim.state.tribes.filter((x) => x.extinctTick === -1)) {
+      const size = tribeFacts(sim, t.id)!.size.map(lineText).join(' ');
+      const now = living(sim, t).length;
+      const m = /^[\d,]+ members?, (?:as many as|([\d,]+) (more|fewer) than) a day ago/.exec(size);
+      if (m) {
+        const { x, y } = sizeSeries(sim, t);
+        let i = x.length - 1;
+        while (x[i] > dayPosOfTick(sim, sim.tick - day) + 1e-9) i--;
+        expect(now - (m[1] ? num(m[1]) * (m[2] === 'more' ? 1 : -1) : 0), `${t.name} a day ago`).toBe(y[i]);
+        if (m[1]) changed++;
+      } else expect(t.foundedTick, t.name).toBeGreaterThan(sim.tick - day - 30); // too young for it
+      const flow = flowSeries(sim, t);
+      const f = /Yesterday (nobody|[\d,]+) (?:was|were) born and (nobody|[\d,]+) died; today so far (nobody|[\d,]+) (?:was|were) born and (nobody|[\d,]+) died/.exec(size);
+      if (!flow || !f) continue;
+      const full = (a: Float64Array): number[] => [...a].filter((v) => !Number.isNaN(v)); // the days that are over
+      expect([num(f[1]), num(f[2])], `${t.name} yesterday`).toEqual([full(flow.born).at(-1), full(flow.died).at(-1)]);
+      expect([num(f[3]), num(f[4])], `${t.name} today`).toEqual([t.books!.births - sum(full(flow.born)), deathsOf(t.books!) - sum(full(flow.died))]);
+      if (f[1] !== f[3] && f[2] !== f[4]) unlike++;
+    }
+    expect(changed).toBeGreaterThan(0); // else a wrong day would go unnoticed
+    expect(unlike).toBeGreaterThan(0);
+  });
+
   it('adds up with the books', () => {
     for (const t of sim.state.tribes) {
       const f = tribeFacts(sim, t.id)!;

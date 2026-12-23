@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
-import { DEATH_CAUSES, type SimConfig, type SimEvent } from '../src/sim/types';
+import { DEATH_CAUSES, TERRAIN, type SimConfig, type SimEvent, type Tribe } from '../src/sim/types';
 import { buildStory, headlineNow, linkNote, storyText, type WorldStory } from '../src/ui/story-data';
 import { chooseBeats, disasterBeats, epidemicBeats, EVENTS_MAX, worldBeats, type Beat } from '../src/ui/story-events';
 import { deepestFall, listOf, readWorld } from '../src/ui/story-base';
@@ -172,7 +172,9 @@ describe('the story of a world', () => {
     expect(you).toMatch(/They founded the Boatmurdered, who (?:have (?:\d+ members|one member) today|were gone by day \d+)\./);
     // a setting that was dragged is one change, from its value at the start to the last one
     if (/plant regrowth/.test(you)) expect(you).toMatch(/changed plant regrowth from 1 to 0\.5\./);
-    expect(s.you.length).toBeLessThanOrEqual(6);
+    // six lines at most, and a word on what is left out
+    expect(s.you.length).toBeLessThanOrEqual(7);
+    if (s.you.length === 7) expect(s.you[6]).toBe('You did more than this. Only what mattered most is listed.');
     expect(s.startedWith).toMatch(/random disasters off/);
     expect(linkNote(s, null)).toMatch(/without its settings from the start .*and what you did\.$/);
     expect(linkNote(s, { url: 'x', changes: 3, short: null })).toMatch(/brings its settings from the start and your 3 changes, each at the same moment\.$/);
@@ -247,7 +249,15 @@ describe('disasters and plagues, from what the log says of them', () => {
       [120, 'disaster', 'A severe cold snap begins in the east (20 tiles wide). Temperatures drop by 16°C.'],
       [200, 'disaster', 'The cold snap in the east is over. Temperatures rise again. The 7 creatures that starved in the area while it lasted are counted with the drought.'],
       [300, 'disaster', 'The drought in the west is over. Plant regrowth is back to normal. 12 creatures starved in the area while it lasted, besides 3 counted with the cold snap.'],
-    ])).toEqual(['A drought came over the west. 12 creatures starved there before it ended on day 4, besides 3 counted with the cold snap.', 'A severe cold snap came over the east. It came on top of the drought and ended on day 3.']);
+    ])).toEqual(['A drought came over the west. 12 creatures starved there before it ended on day 4, besides 3 in the cold snap.', 'A severe cold snap came over the east. It came on top of the drought and ended on day 3.']);
+  });
+
+  it('an end whose beginning the log has forgotten is told in the past, and only when it cost lives', () => {
+    expect(told([
+      [100, 'disaster', 'The drought in the west is over. Plant regrowth is back to normal. 58 creatures starved in the area while it lasted.'],
+      [200, 'disaster', 'Your cold snap in the east is over. Temperatures rise again. 1 creature starved there, and 2 of the 10 creatures there moved away.'],
+      [300, 'disaster', 'The blight in the west is over. The soil can recover now. No one starved in the area while it lasted.'],
+    ])).toEqual(['A drought in the west ended. 58 creatures had starved there while it lasted.', 'The cold snap you started in the east ended. 1 creature had starved there while it lasted.']);
   });
 
   it('tells what the user started, and who got through it', () => {
@@ -277,6 +287,104 @@ describe('disasters and plagues, from what the log says of them', () => {
     // an entry of an older version, and one that is still going on
     expect(told([[290, 'disease', 'The epidemic is over. 9 died; at its peak 31 were infected.']])).toEqual(['A disease spread. At its worst 31 creatures were ill at once. 9 died before it was over on day 4.']);
     expect(told([[300, 'disease', 'Plague outbreak in the west (20 tiles wide): 5 infected (virulence 0.50).']], { epidemic: { fresh: false, active: false, pandemic: false, deaths: 1, peak: 7, cases: 9, recovered: 2, outbreak: { n: 1, user: false, x: 60, y: 500, radius: 80 } } })).toEqual(['A plague broke out in the west. It is not over yet: so far 9 creatures have fallen ill, and 1 has died of it.']);
+  });
+});
+
+describe('no sentence claims what did not happen', () => {
+  /** Look at a world with these entries added to its log, and leave it as it was. */
+  const withLog = <T>(sim: Simulation, list: (Partial<SimEvent> & Pick<SimEvent, 'tick' | 'category' | 'message'>)[], look: () => T): T => {
+    const { events, interventionLog } = sim.state;
+    const [e, i] = [events.length, interventionLog.length];
+    list.forEach((x, k) => events.push({ id: 9900 + k, severity: 'info', ...x }));
+    const out = look();
+    [events.length, interventionLog.length] = [e, i];
+    return out;
+  };
+  const texts = (sim: Simulation): string[] => worldBeats(sim).map((b) => b.text);
+  /** A tribe that is not there otherwise, for as long as `look` takes. */
+  const withTribe = <T>(sim: Simulation, over: Partial<Tribe>, look: () => T): T => {
+    const t: Tribe = { ...sim.state.tribes[0], id: 99, extinctTick: -1, ...over };
+    sim.state.tribes.push(t);
+    sim.tribeById.set(t.id, t);
+    const out = look();
+    sim.state.tribes.pop();
+    sim.tribeById.delete(t.id);
+    return out;
+  };
+
+  it('added creatures founded a tribe only when the log says so', () => {
+    const sim = short('predators');
+    const you = (message: string): string =>
+      withLog(sim, [{ tick: 300, category: 'intervention', message, tribeId: 99 }], () => {
+        sim.state.interventionLog.push({ tick: 300, intervention: { kind: 'spawn', x: 1, y: 1, count: 5, radius: 9 } });
+        return withTribe(sim, { name: 'Foundlings', foundedTick: 200 }, () => buildStory(sim).you.join(' '));
+      });
+    expect(you('Added 5 creatures to the Foundlings (3 found no room).')).toBe('You added 5 creatures on day 4.');
+    expect(you('Added 5 creatures, founding the Foundlings.')).toMatch(/^You added 5 creatures on day 4\. They founded the Foundlings, who have /);
+  });
+
+  it('creatures that painted land left nowhere to go were not killed by hand', () => {
+    const sim = start('two-civs', 7, { disasterRate: 0, maxAgents: 120 });
+    sim.run(30);
+    sim.enqueue({ kind: 'killAgent', id: sim.state.agents[3].id });
+    sim.run(1);
+    const name = sim.state.lineage.find((x) => x.deathCause === 'smitten')!.name;
+    // walls everywhere but in two places; five creatures stand in the one that is painted over
+    const w = sim.state.world;
+    w.terrain.fill(TERRAIN.Wall);
+    for (const [cx, cy] of [[25, 25], [100, 62]]) for (let y = cy - 3; y <= cy + 3; y++) for (let x = cx - 3; x <= cx + 3; x++) w.terrain[y * w.width + x] = TERRAIN.Grass;
+    sim.state.agents.forEach((a, i) => Object.assign(a, i < 5 ? { x: 804, y: 500 } : { x: 204, y: 204 }));
+    sim.enqueue({ kind: 'paintTerrain', x: 804, y: 500, radius: 60, terrain: TERRAIN.Wall });
+    sim.run(1);
+    const trapped = sim.state.lineage.filter((x) => x.deathCause === 'smitten').length - 1;
+    expect(trapped).toBe(5);
+    const you = buildStory(sim).you.join(' ');
+    expect(you).toContain(`On day 1 you killed ${name}, who was `);
+    expect(you).toMatch(new RegExp(`You painted \\w+ onto the map on day 1, and ${trapped} creatures died because of it\\.`));
+    expect(you).not.toMatch(/by hand/);
+  });
+
+  it('a summary of the day is no event, and an arrival is told once', () => {
+    const sim = short('predators');
+    const told = withLog(sim, [
+      { tick: 300, category: 'population', message: 'The past day: 12 born, 5 added, 3 died (2 of hunger, 1 of old age). Population 200.' },
+      { tick: 310, category: 'population', message: 'The past 2 days: 12 born, 9 removed by you. Population 203.' },
+      { tick: 320, category: 'environment', severity: 'major', tribeId: 99, message: 'Day 4: a second pack of ten raiders appears in the south-west. They are the Second Pack.' },
+    ], () => withTribe(sim, { name: 'The Second Pack', foundedTick: 320 }, () => texts(sim)));
+    expect(told.filter((t) => / born, |removed by you/.test(t))).toEqual([]);
+    expect(told.filter((t) => /Second Pack/.test(t))).toEqual(['A second pack of ten raiders appeared in the south-west: the Second Pack.']);
+  });
+
+  it('a first killing inside one tribe is not one between two tribes', () => {
+    const say = (message: string): string => withLog(short('eden'), [{ tick: 300, category: 'conflict', message }], () => texts(short('eden')).find((t) => /Seix/.test(t))!);
+    expect(say('First blood: Seix of the Fokclan killed Ulm of the Fokclan.')).toBe('Seix killed Ulm, the first to die in a fight. Both belonged to the Fokclan.');
+    expect(say('First blood: Seix of the Fokclan killed Ulm of the Rourari.')).toBe('Seix of the Fokclan killed Ulm of the Rourari, the first killing between the two tribes.');
+  });
+
+  it('a tribe that shrank is still among the tribes, before small ones that came later', () => {
+    const sim = Simulation.create({ scenario: getScenario('two-civs'), seed: 1 });
+    const [a, b] = sim.state.tribes;
+    for (let id = 3; id <= 12; id++) {
+      const t: Tribe = { ...b, id, name: `T${id}`, peakMembers: 5 };
+      sim.state.tribes.push(t);
+      sim.tribeById.set(id, t);
+    }
+    sim.state.nextTribeId = 13;
+    sim.state.agents.forEach((x, i) => (x.tribeId = i < 2 ? a.id : 3 + (i % 10)));
+    const s = buildStory(sim);
+    expect(s.tribes).toHaveLength(8);
+    expect(s.tribes.map((t) => t.id)).toContain(a.id);
+    expect(s.tribesNote).toMatch(/^[A-Z][a-z]+ more tribes are not listed\./);
+  });
+
+  it('the headline of a picture counts only members among the tribes', () => {
+    const sim = Simulation.create({ scenario: getScenario('eden'), seed: 1 });
+    const n = sim.population;
+    expect(headlineNow(sim)).toBe(`${n} creatures live in three tribes.`);
+    sim.state.agents.forEach((a, i) => i % 2 && (a.tribeId = -1));
+    expect(headlineNow(sim)).toBe(`${n} creatures live here, ${Math.ceil(n / 2)} of them in three tribes.`);
+    for (const a of sim.state.agents) a.tribeId = -1;
+    expect(headlineNow(sim)).toBe(`${n} creatures live here.`);
   });
 });
 

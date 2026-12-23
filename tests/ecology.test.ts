@@ -415,6 +415,24 @@ describe('ecology: findFood', () => {
 });
 
 describe('ecology: robustness & aggregates', () => {
+  it('a full tile on its best soil stays as it is to the last bit, and a broken one there is still repaired', () => {
+    const sim = makeSim({ terrain: (x) => (x % 3 ? TERRAIN.Grass : TERRAIN.Forest) });
+    const w = sim.state.world;
+    for (let i = 0; i < w.food.length; i++) {
+      w.fertility[i] = w.baseFertility[i] = 0.4 + (i % 61) / 100;
+      w.food[i] = tileCapacity(sim, i);
+    }
+    const food = w.food.slice();
+    w.fertility[7] = NaN;
+    const grazed = 3 * w.width + 8;
+    const left = (w.food[grazed] *= 0.9);
+    advance(sim, 400);
+    expect(w.fertility).toEqual(w.baseFertility);
+    expect(w.food[grazed]).toBeGreaterThan(left + 0.001); // what was eaten grows back
+    w.food[grazed] = food[grazed];
+    expect(w.food).toEqual(food);
+  });
+
   it('stays finite and in range over 20k ticks with disasters, grazing and corrupted values', () => {
     const terrains: TerrainType[] = [TERRAIN.Grass, TERRAIN.Forest, TERRAIN.Sand, TERRAIN.Desert, TERRAIN.Rock, TERRAIN.Water, TERRAIN.DeepWater, TERRAIN.Wall];
     const sim = makeSim({ w: 48, h: 32, config: { foodRegen: 3 }, terrain: (x, y) => terrains[(x * 7 + y * 3) % terrains.length] });

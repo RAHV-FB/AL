@@ -8,7 +8,7 @@ import { deserializeState, serializeSim, simFromClone } from '../src/sim/persist
 import { Simulation } from '../src/sim/simulation';
 import { findScenario } from '../src/sim/presets';
 import type { Intervention } from '../src/sim/types';
-import { actionLabel, copyState, History, inSentence } from '../src/ui/history';
+import { actionLabel, copyState, History, inSentence, Trip } from '../src/ui/history';
 import { agoText } from '../src/ui/keep';
 
 const make = (id: string, ticks: number, seed = 7): Simulation => {
@@ -116,6 +116,41 @@ describe('restore points', () => {
     h.dropAction();
     h.dropAction();
     expect(h.undoPoint).toBeNull();
+  });
+
+  it('an action that changed nothing at an earlier moment begins no other run: that moment is still only watched again', () => {
+    let w = make('eden', 0);
+    const h = new History();
+    h.start(w);
+    const go = (n: number) => {
+      for (let i = 0; i < n; i++) {
+        w.step();
+        h.tick(w);
+      }
+    };
+    go(20);
+    h.before(w, food(1), 0);
+    w.enqueue(food(1));
+    w.applyPending();
+    go(20);
+    const end = w.hash();
+    const trip = new Trip(h.route(10, w)!);
+    while (!trip.run(1000));
+    w = h.arrive(trip, w);
+    const there = w.hash();
+    const nothing: Intervention = { kind: 'remove', x: 1, y: 1, radius: 2, stroke: 2 };
+    h.before(w, nothing, 10_000);
+    w.enqueue(nothing);
+    w.applyPending();
+    expect(h.end).toBeNull();
+    w = h.dropAction()!;
+    expect(w.hash()).toBe(there);
+    expect(h.left).toEqual([]);
+    expect(h.end?.tick).toBe(40);
+    go(30); // what the user did later happens again, as in the run itself
+    expect(h.end?.tick).toBe(40);
+    expect(w.tick).toBe(40);
+    expect(w.hash()).toBe(end);
   });
 
   it('going back to a day forgets the points after it but keeps that day', () => {

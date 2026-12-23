@@ -13,6 +13,8 @@ import { bareAddress, openPaper, type Doc, type Host } from './story-page';
 
 /** Width of the picture in pixels. */
 const WIDTH = 1400;
+/** iPhones show nothing on a canvas of more than 16.7 million pixels. */
+const PIXELS_MAX = 16e6;
 
 /**
  * What the map shows now, `width` pixels wide: no pointer, brush or minimap, and cut to the world where the view goes
@@ -24,17 +26,19 @@ function takeMap(sim: Simulation, canvas: HTMLCanvasElement, renderer: Renderer,
   const right = Math.min(cam.viewW, cam.viewW / 2 + (sim.worldW - cam.x) * cam.zoom);
   const top = Math.max(0, cam.viewH / 2 - cam.y * cam.zoom);
   const bottom = Math.min(cam.viewH, cam.viewH / 2 + (sim.worldH - cam.y) * cam.zoom);
-  const k = width / Math.max(1, right - left);
+  const scale = width / Math.max(1, right - left);
+  // far zoomed out the world is a small part of the view, and all of the view is drawn
+  const k = Math.min(scale, Math.sqrt(PIXELS_MAX / Math.max(1, cam.viewW * cam.viewH)));
   const was = { w: canvas.width, h: canvas.height };
   const now = performance.now();
   const out = document.createElement('canvas');
   out.width = width;
-  out.height = Math.round((bottom - top) * k);
+  out.height = Math.round((bottom - top) * scale);
   try {
     canvas.width = Math.round(cam.viewW * k);
     canvas.height = Math.round(cam.viewH * k);
     renderer.render(sim, { ...view, hoverId: -1, brush: null, showMinimap: false, tiesLegend: false, insets: undefined, covers: undefined }, now);
-    out.getContext('2d')!.drawImage(canvas, Math.round(left * k), Math.round(top * k), out.width, out.height, 0, 0, out.width, out.height);
+    out.getContext('2d')!.drawImage(canvas, Math.round(left * k), Math.round(top * k), Math.round((right - left) * k), Math.round((bottom - top) * k), 0, 0, out.width, out.height);
   } finally {
     canvas.width = was.w;
     canvas.height = was.h;

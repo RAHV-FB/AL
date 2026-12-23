@@ -34,6 +34,7 @@
 import type { Simulation } from './simulation';
 import { ACTIONS, NONE, TERRAIN, type ActionKind, type Agent, type Relationship, type TerrainType, type Tribe } from './types';
 import { LIMITS, TERRAIN_INFO } from './constants';
+import { atan2, cos, pow, sin } from './math';
 import { consumeFood, findFood, foodAt, tileCapacity } from './ecology';
 import {
   SOCIAL_TUNING,
@@ -134,8 +135,8 @@ const FLEE_COS = new Float64Array(7);
 const FLEE_SIN = new Float64Array(7);
 for (let k = 0; k < 7; k++) {
   const ang = (k === 0 ? 0 : (k & 1 ? 1 : -1) * Math.ceil(k / 2)) * (Math.PI / 6);
-  FLEE_COS[k] = Math.cos(ang);
-  FLEE_SIN[k] = Math.sin(ang);
+  FLEE_COS[k] = cos(ang);
+  FLEE_SIN[k] = sin(ang);
 }
 
 // ------------------------------------------------------------------ scratch (module-level, reused)
@@ -256,7 +257,6 @@ function clearLists(): void {
 // food candidates, best first (think only); the chosen one is copied to fX/fY/...
 const fcX = new Float64Array(FOOD_CANDS);
 const fcY = new Float64Array(FOOD_CANDS);
-const fcFood = new Float64Array(FOOD_CANDS);
 const fcScore = new Float64Array(FOOD_CANDS);
 const fcDist = new Float64Array(FOOD_CANDS);
 const fcMem = new Uint8Array(FOOD_CANDS);
@@ -266,7 +266,6 @@ let localFood = 0;
 // chosen food target (think only; also written by adjacentFood for act)
 let fX = NaN;
 let fY = NaN;
-let fFood = 0;
 let fScore = 0;
 let fDist = 0;
 let fFromMemory = false;
@@ -316,7 +315,7 @@ function terrainName(sim: Simulation, x: number, y: number): string {
 }
 
 function compass(dx: number, dy: number): string {
-  const oct = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) & 7;
+  const oct = Math.round(atan2(dy, dx) / (Math.PI / 4)) & 7;
   return COMPASS[oct];
 }
 
@@ -579,7 +578,6 @@ function considerFood(a: Agent, x: number, y: number, food: number, bonus: numbe
   }
   fcX[i] = x;
   fcY[i] = y;
-  fcFood[i] = food;
   fcScore[i] = sc;
   fcDist[i] = d;
   fcMem[i] = fromMemory ? 1 : 0;
@@ -588,7 +586,6 @@ function considerFood(a: Agent, x: number, y: number, food: number, bonus: numbe
 function moveFoodCand(from: number, to: number): void {
   fcX[to] = fcX[from];
   fcY[to] = fcY[from];
-  fcFood[to] = fcFood[from];
   fcScore[to] = fcScore[from];
   fcDist[to] = fcDist[from];
   fcMem[to] = fcMem[from];
@@ -601,7 +598,7 @@ export const TREK_TICKS = 1800;
 const DETOUR_FOOD_FACTOR = 0.6;
 
 /**
- * Choose the best food candidate (fX/fY/fFood/fScore/fDist/fFromMemory). Candidates that can be walked to in
+ * Choose the best food candidate (fX/fY/fScore/fDist/fFromMemory). Candidates that can be walked to in
  * a straight line win; only when none can does the agent settle for food it must detour to (across a river
  * at a ford, round a lake — steering plans the route), at a discount. Food that cannot be reached at all
  * (another island, walled off) is skipped. Returns false (fScore 0) when no candidate is reachable.
@@ -614,7 +611,6 @@ function chooseFood(sim: Simulation, a: Agent): boolean {
       }
       fX = fcX[i];
       fY = fcY[i];
-      fFood = fcFood[i];
       fScore = pass === 0 ? fcScore[i] : fcScore[i] * DETOUR_FOOD_FACTOR;
       fDist = fcDist[i];
       fFromMemory = fcMem[i] === 1;
@@ -623,7 +619,6 @@ function chooseFood(sim: Simulation, a: Agent): boolean {
   }
   fX = NaN;
   fY = NaN;
-  fFood = 0;
   fScore = 0;
   fDist = 0;
   fFromMemory = false;
@@ -1031,8 +1026,8 @@ function pickExploreTarget(sim: Simulation, a: Agent, tribe: Tribe | undefined, 
     const ang = sim.rng.next() * Math.PI * 2;
     const dist = reach * (0.6 + 0.9 * sim.rng.next());
     const jitter = sim.rng.next();
-    const tx = clamp(a.x + Math.cos(ang) * dist, margin, W - margin);
-    const ty = clamp(a.y + Math.sin(ang) * dist, margin, H - margin);
+    const tx = clamp(a.x + cos(ang) * dist, margin, W - margin);
+    const ty = clamp(a.y + sin(ang) * dist, margin, H - margin);
     if (!sim.passableAt(tx, ty)) continue;
     let sc = jitter * 0.4;
     const mem = a.memory.food;
@@ -1243,7 +1238,6 @@ export function think(sim: Simulation, a: Agent): void {
   const env = s.env;
   const tick = s.tick;
   const tr = a.traits;
-  const rng = sim.rng;
 
   // ---- needs & state
   const maxFood = tr.maxFood > 0 ? tr.maxFood : 1;
@@ -1540,7 +1534,7 @@ function weigh(sim: Simulation, a: Agent, t: Thought): Choice {
   let migrateDrive = 0;
 
   // ================================================================ utilities
-  const hungerDrive = Math.pow(hunger, 1.4) * 1.25 + (hunger > 0.75 ? (hunger - 0.75) * 2 : 0);
+  const hungerDrive = pow(hunger, 1.4) * 1.25 + (hunger > 0.75 ? (hunger - 0.75) * 2 : 0);
   const foodDrive = hungerDrive * (1 + 0.25 * skForage) * (0.75 + 0.25 * clamp(tr.efficiency, 0.3, 1.5));
   U.fill(0);
 
@@ -1769,7 +1763,7 @@ function weigh(sim: Simulation, a: Agent, t: Thought): Choice {
     const foodAtHand = hereFood >= 1 || (haveFoodTarget && fDist < Math.max(24, 120 * urgency));
     U[I_REST] = Math.max(
       0.005,
-      Math.pow(fatigue, 1.5) * 1.3 +
+      fatigue * Math.sqrt(fatigue) * 1.3 +
         (a.energy < 0.12 ? 0.5 : 0) +
         0.08 * chill +
         sick * 0.3 +
@@ -1975,7 +1969,7 @@ function begin(sim: Simulation, a: Agent, t: Thought, choice: Choice): void {
       if (a.energy < 0.15) thought = `Exhausted (energy ${pct(a.energy)}%), resting`;
       else if (sick > 0) thought = 'Feeling sick, resting to recover';
       else if (hp < 0.5) thought = `${weakness(a, tick, sim.config.dayLength)} (${pct(hp)}% health), resting`;
-      else if (sleepy > 0 && (night > 0.5 || sleepy * NIGHT_SLEEP > Math.pow(fatigue, 1.5) * 1.3))
+      else if (sleepy > 0 && (night > 0.5 || sleepy * NIGHT_SLEEP > fatigue * Math.sqrt(fatigue) * 1.3))
         thought =
           night <= 0.5
             ? env.timeOfDay > 0.5
@@ -2002,8 +1996,8 @@ function begin(sim: Simulation, a: Agent, t: Thought, choice: Choice): void {
       let el = Math.sqrt(ex * ex + ey * ey);
       if (!(el > 1e-6)) {
         const ang = rng.next() * Math.PI * 2;
-        ex = Math.cos(ang);
-        ey = Math.sin(ang);
+        ex = cos(ang);
+        ey = sin(ang);
         el = 1;
       }
       let towardCamp = false;
@@ -2230,7 +2224,7 @@ function begin(sim: Simulation, a: Agent, t: Thought, choice: Choice): void {
         ax += (dx / d) * mem[i].value;
         ay += (dy / d) * mem[i].value;
       }
-      if (ax !== 0 || ay !== 0) a.heading = Math.atan2(ay, ax);
+      if (ax !== 0 || ay !== 0) a.heading = atan2(ay, ax);
       thought = 'Uneasy, avoiding a dangerous place';
     }
   }
@@ -2460,8 +2454,8 @@ function actFlee(sim: Simulation, a: Agent): void {
       dx = ex / d;
       dy = ey / d;
     } else {
-      dx = Math.cos(a.heading);
-      dy = Math.sin(a.heading);
+      dx = cos(a.heading);
+      dy = sin(a.heading);
     }
   }
   if (Number.isFinite(a.targetX) && Number.isFinite(a.targetY)) {
@@ -2507,7 +2501,7 @@ function actAttack(sim: Simulation, a: Agent): void {
   // blow; halting here let any fleeing target slip out before the strike window came round)
   if (d > reach * 0.6) moveToward(sim, a, t.x, t.y, 1, reach * 0.5);
   else halt(a);
-  if (d > 1e-6) a.heading = Math.atan2(dy, dx);
+  if (d > 1e-6) a.heading = atan2(dy, dx);
   if ((sim.state.tick + a.id) % ATTACK_INTERVAL === 0) {
     if (!inTouch(sim, a.x, a.y, t.x, t.y)) {
       rethink(a); // a wall between them: big creatures would reach across one
@@ -2704,8 +2698,8 @@ function plunder(sim: Simulation, a: Agent): void {
 
 function actWander(sim: Simulation, a: Agent): void {
   const h = (Number.isFinite(a.heading) ? a.heading : 0) + (sim.rng.next() - 0.5) * 0.6;
-  let dx = Math.cos(h);
-  let dy = Math.sin(h);
+  let dx = cos(h);
+  let dy = sin(h);
   let factor = 0.5;
   if (a.targetId !== NONE) {
     // juvenile following its mother

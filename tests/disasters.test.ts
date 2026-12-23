@@ -148,6 +148,17 @@ describe('disasters: climate effects', () => {
     expect(temperatureAt(sim, 800, 500)).toBe(sim.state.env.temperature);
     expect(w.climateMod[idx(sim, 800, 500)]).toBe(1);
   });
+
+  it('the log names the loss of growth in a drought that the tool promises and the land gets', () => {
+    // (it said 63% for a drought at 70%, whose circle loses 90% and whose whole map loses 76%)
+    for (const radius of [160, 0]) {
+      const sim = makeSim();
+      startDisaster(sim, 'drought', 800, 500, radius, 0.7, 600);
+      const slower = Math.round(100 * (1 - disasterForce('drought', 0.7, radius).growth));
+      expect(sim.state.events.at(-1)?.message).toContain(`Plant regrowth is down ${slower}%.`);
+      expect(Math.round(100 * (1 - sim.state.world.climateMod[idx(sim, 800, 500)]))).toBe(slower);
+    }
+  });
 });
 
 describe('disasters: what is there suffers too', () => {

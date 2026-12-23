@@ -15,6 +15,7 @@ import { expressTraits, randomGenes } from './genetics';
 import { addHistory, createAgent } from './lifecycle';
 import { foundTribe, joinTribe, theTribe } from './social';
 import { defaultFertility, findPassableNear } from './world';
+import { sq } from './math';
 import {
   DISASTER_KINDS,
   GENES,
@@ -390,7 +391,7 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
       let best = Infinity;
       for (const t of sim.state.tribes) {
         if (t.extinctTick !== -1) continue;
-        const d = (t.homeX - cx) ** 2 + (t.homeY - cy) ** 2;
+        const d = sq(t.homeX - cx) + sq(t.homeY - cy);
         if (d < best) {
           best = d;
           tribe = t;

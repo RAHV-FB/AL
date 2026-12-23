@@ -41,6 +41,8 @@ const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 export function stopsFor(sim: Simulation, n: TribeNews, scope: StopScope): boolean {
   if (scope === 'never') return false;
   if (n.kind === 'war' || n.kind === 'split') return true;
+  // the last creature of all: time has stopped for that already (the tribes are counted a moment later)
+  if (n.kind === 'gone' && !sim.population) return false;
   return (n.kind === 'few' || n.kind === 'gone') && !byHand(sim.getTribe(n.tribeId));
 }
 
@@ -130,7 +132,7 @@ export class MomentWatch {
     for (const t of sim.state.tribes) {
       if (t.extinctTick === -1 || this.gone.has(t.id)) continue;
       this.gone.add(t.id);
-      if (isMine(sim, t.id) || t.peakMembers < BIG || byHand(t)) continue; // its own news tells the first
+      if (isMine(sim, t.id) || t.peakMembers < BIG || byHand(t) || !sim.population) continue; // its own news tells the first, "Nobody is left" the last
       const why = endCause(t);
       out.push({ text: `${cap(theTribe(t))} are gone${why ? `: ${why}` : ''}.`, x: t.homeX, y: t.homeY });
     }

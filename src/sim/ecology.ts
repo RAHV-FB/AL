@@ -20,6 +20,7 @@
  */
 import type { Simulation } from './simulation';
 import { SEASON_NAMES, TERRAIN_INFO } from './constants';
+import { cos, pow } from './math';
 import { TERRAIN_COUNT, type EnvState, type SimConfig, type TerrainType } from './types';
 
 // ------------------------------------------------------------------ tunables
@@ -89,7 +90,7 @@ const FIND_MAX_READS = 150;
 /** Tile radius up to which findFood scans every tile (π·r² ≈ FIND_MAX_READS). */
 const FIND_FULL_RES = Math.sqrt(FIND_MAX_READS / Math.PI);
 
-const OVERFILL_KEEP = Math.pow(1 - OVERFILL_DECAY, RESOURCE_STAGGER);
+const OVERFILL_KEEP = pow(1 - OVERFILL_DECAY, RESOURCE_STAGGER);
 
 // Per-terrain lookups (256 entries so corrupt terrain bytes read as barren instead of crashing).
 const MAX_FOOD = new Float64Array(256);
@@ -140,7 +141,7 @@ function seasonal(table: readonly number[], pos: number): number {
 
 /** Daylight 0..1 for a time of day: 0 at night, 1 through the middle of the day, smooth dawn and dusk. */
 export function daylightAt(timeOfDay: number): number {
-  const sun = -Math.cos(2 * Math.PI * timeOfDay); // −1 at midnight … +1 at noon
+  const sun = -cos(2 * Math.PI * timeOfDay); // −1 at midnight … +1 at noon
   return smooth01((sun + 0.45) / 0.7); // dawn ≈ 0.18–0.29, dusk ≈ 0.71–0.82
 }
 
@@ -173,7 +174,7 @@ function computeClock(env: EnvState, config: SimConfig, tick: number): void {
     env.seasonProgress = 0.5;
     env.seasonGrowth = 1;
   }
-  const swing = config.dayNight ? -DAILY_TEMP_SWING * Math.cos(2 * Math.PI * (timeOfDay - 0.15)) : 0;
+  const swing = config.dayNight ? -DAILY_TEMP_SWING * cos(2 * Math.PI * (timeOfDay - 0.15)) : 0;
   const offset = Number.isFinite(env.tempOffset) ? env.tempOffset : 0;
   env.temperature = seasonal(SEASON_TEMPERATURE, pos) + swing + offset;
 }
@@ -286,6 +287,8 @@ export function updateResources(sim: Simulation): void {
         food[i] = 0;
         continue;
       }
+      // full, on soil at its best: neither growth nor soil nor ceiling would change what is stored
+      if (base && fe === base[i] && fe === fert[i] && f === Math.fround(cap)) continue;
       let c = cm ? cm[i] : 1;
       if (!(c >= 0)) c = c < 0 ? 0 : 1;
       else if (c > 20) c = 20;

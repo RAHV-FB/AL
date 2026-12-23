@@ -5,7 +5,7 @@
 //    severity and by the lives it names, so new kinds of log entries find their way in by themselves.
 //  - Nothing is guessed: what the state does not record is left out.
 import { placeName } from '../sim/logtext';
-import { NONE, type AgentId, type DeathCause, type Disaster, type DisasterKind, type SimEvent, type StatsSample, type Tribe } from '../sim/types';
+import { NONE, type DeathCause, type Disaster, type DisasterKind, type SimEvent, type StatsSample, type Tribe } from '../sim/types';
 import type { Simulation } from '../sim/simulation';
 import { theTribe } from '../sim/social';
 import { dayOfTick } from './analytics';
@@ -21,6 +21,8 @@ export interface Beat {
   text: string;
   /** Shorter wording for when the peak of the population is told as well (it holds the same number). */
   afterPeak?: string;
+  /** The same as news of this very moment, for the headline of a picture (headlineNow). */
+  news?: string;
   /** Disasters and diseases: what it was, how many it cost (null: not known), and whether the user started it. */
   kind?: DisasterKind;
   dead?: number | null;
@@ -30,8 +32,8 @@ export interface Beat {
 /** Weight of losing `dead` of `pop` creatures: 3 for each percent. */
 export const tollWeight = (dead: number | null, pop: number | null): number => (dead && dead > 0 ? Math.min(100, (300 * dead) / Math.max(dead, pop ?? dead, 1)) : 0);
 
-/** The daily summaries of the log ("The past day: 12 born, 3 died"). */
-const DAILY = /\b[\d,]+ born, [\d,]+ died\b/i;
+/** The daily summaries of the log ("The past day: 12 born, 5 added, 3 died"). */
+const DAILY = /^The (?:first hours|past (?:[\d.]+ )?days?):|\b[\d,]+ born, /i;
 
 // ------------------------------------------------------------------ the start
 
@@ -51,14 +53,15 @@ function openingBeat(r: Reading): Beat[] {
 
 // ------------------------------------------------------------------ rise and fall
 
-/** What the dead of a period died of: "Of the 256 who had died since day 4, most had starved." */
-function causeText(f: Flows, since: string): string {
+/** What the dead of a period died of: "Of the 256 who had died since day 4, most had starved." `now`: "who have died ..., most have starved". */
+function causeText(f: Flows, since: string, now = false): string {
   const [first, second] = f.causes;
   if (!first || f.deaths < 3) return '';
-  const who = `${fmtInt(f.deaths)} who had died ${since}`;
-  if (first[1] === f.deaths) return `All ${who} had ${HAD_DIED[first[0]]}.`;
-  if (first[1] > f.deaths / 2) return `Of the ${who}, most had ${HAD_DIED[first[0]]}.`;
-  return second ? `Of the ${who}, ${fmtInt(first[1])} had ${HAD_DIED[first[0]]} and ${fmtInt(second[1])} had ${HAD_DIED[second[0]]}.` : '';
+  const had = now ? 'have' : 'had';
+  const who = `${fmtInt(f.deaths)} who ${had} died ${since}`;
+  if (first[1] === f.deaths) return `All ${who} ${had} ${HAD_DIED[first[0]]}.`;
+  if (first[1] > f.deaths / 2) return `Of the ${who}, most ${had} ${HAD_DIED[first[0]]}.`;
+  return second ? `Of the ${who}, ${fmtInt(first[1])} ${had} ${HAD_DIED[first[0]]} and ${fmtInt(second[1])} ${had} ${HAD_DIED[second[0]]}.` : '';
 }
 
 function populationBeats(r: Reading): Beat[] {
@@ -100,12 +103,14 @@ function populationBeats(r: Reading): Beat[] {
       weight: 24 + (70 * (from - to) * Math.min(1, from / Math.max(1, n.peak))) / from,
       text: `${left}, down from ${fmtInt(from)} on day ${day(fall.from.tick)}. ${causeText(f, 'since then')}`.trim(),
       afterPeak: from === n.peak && f.deaths >= 3 ? `${left}. ${causeText(f, `since day ${day(fall.from.tick)}`)}` : undefined,
+      news: n.now > 0 && n.now <= 1.1 * to ? `Only ${plural(n.now, 'creature')} ${n.now === 1 ? 'is' : 'are'} left, down from ${fmtInt(from)} on day ${day(fall.from.tick)}. ${causeText(flowsOf([...sim.state.stats.samples, { ...sim.state.stats.counters, tick: sim.state.tick } as StatsSample], fall.from.tick, sim.state.tick), 'since then', true)}`.trim() : undefined,
     });
     // the way back up
     let top = fall.to;
     for (const p of n.series) if (p.tick > fall.to.tick && p.population > top.population) top = p;
     if (to > 0 && top.population >= 1.4 * to && top.population - to >= 10 && top.tick !== n.peakTick) {
-      out.push({ tick: top.tick, group: 'recovery', weight: 20 + Math.min(20, 10 * Math.log2(top.population / to)), text: `The population had recovered to ${fmtInt(top.population)} creatures.` });
+      const news = n.now >= 0.9 * top.population ? `The population has recovered to ${fmtInt(n.now)} creatures, from ${fmtInt(to)} on day ${day(fall.to.tick)}.` : undefined;
+      out.push({ tick: top.tick, group: 'recovery', weight: 20 + Math.min(20, 10 * Math.log2(top.population / to)), text: `The population had recovered to ${fmtInt(top.population)} creatures.`, news });
     }
   }
 
@@ -151,7 +156,7 @@ function tribeBeats(r: Reading): Beat[] {
   const out: Beat[] = [];
   const dl = dayLength(sim);
   const day = (t: number) => dayOfTick(sim, t);
-  const near = (t: Tribe, tick: number) => events.filter((e) => e.tribeId === t.id && Math.abs(e.tick - tick) <= 1 && (e.category === 'tribe' || e.category === 'scenario' || e.category === 'intervention'));
+  const near = (t: Tribe, tick: number) => events.filter((e) => e.tribeId === t.id && Math.abs(e.tick - tick) <= 1 && (e.category === 'tribe' || e.category === 'scenario' || e.category === 'environment' || e.category === 'intervention'));
   const share = (ts: readonly Tribe[]) => Math.min(1, Math.max(...ts.map((t) => t.peakMembers)) / Math.max(1, n.peak));
   const founder = (t: Tribe): string => family.byId.get(t.founderId)?.name ?? '';
   const tell = (t: Tribe, tick: number) => near(t, tick).forEach((e) => e.category === 'tribe' && used.add(e));
@@ -170,7 +175,8 @@ function tribeBeats(r: Reading): Beat[] {
     const others = near(t, t.foundedTick).map((e) => numberIn(/(\d+) others/.exec(e.message)?.[1])).find(Number.isFinite);
     const soon = formed.filter((x) => x !== t && x.foundedTick - t.foundedTick <= 3 * dl);
     let text = founder(t) ? `${founder(t)} ${others ? `gathered ${count(others)} others and founded` : 'founded'} the first tribe, ${theTribe(t)}.` : `The first tribe formed, ${theTribe(t)}.`;
-    if (soon.length) text += ` ${cap(count(soon.length))} more ${soon.length === 1 ? 'tribe' : 'tribes'} followed by day ${day(soon[soon.length - 1].foundedTick)}.`;
+    const until = day((soon[soon.length - 1] ?? t).foundedTick);
+    if (soon.length) text += ` ${cap(count(soon.length))} more ${soon.length === 1 ? 'tribe' : 'tribes'} followed ${until === day(t.foundedTick) ? 'the same day' : soon.length === 1 ? `on day ${until}` : `by day ${until}`}.`;
     out.push({ tick: t.foundedTick, group: 'founding', weight: 38, text });
     for (const x of [t, ...soon]) {
       formed.splice(formed.indexOf(x), 1);
@@ -217,7 +223,7 @@ function tribeBeats(r: Reading): Beat[] {
         at = x.tick;
       }
     }
-    if (most >= 5 && at > 0) out.push({ tick: at, group: 'tribes', weight: 14 + Math.min(14, most), text: `There were ${count(most)} tribes, more than ever before${k < most ? ' or since' : ''}.` });
+    if (most >= 5 && at > 0) out.push({ tick: at, group: 'tribes', weight: 14 + Math.min(14, most), text: `There were ${count(most)} tribes, more than ever before${k < most ? ' or since' : ''}.`, news: k === most ? `There are ${count(most)} tribes, more than ever before.` : undefined });
   }
 
   // tribes that are gone
@@ -351,7 +357,8 @@ export function placeOf(sim: Simulation, x: number, y: number): string {
 export type DisasterBeat = Beat & Required<Pick<Beat, 'kind' | 'dead' | 'you'>> & { times: number; end: number | null; away?: string };
 
 const OVER = /\b(?:is|are) over\b|no longer contagious|\bended\b/i;
-const WHOLE = /whole|everywhere|across the island/i;
+/** The width that the start of every disaster gives, unless it is on the whole map ("30 tiles wide"; "radius 116 units" in older worlds). */
+const AREA = /\((?:radius [\d.]+ units|\d+ tiles? wide)\b/i;
 
 /** The disaster a log entry tells of the start of, while the world still lists it. */
 const listed = (sim: Simulation, e: SimEvent): Disaster | undefined => sim.state.disasters.find((d) => d.startTick === e.tick && d.x === e.x && d.y === e.y);
@@ -392,13 +399,13 @@ export function disasterBeats(r: Reading): DisasterBeat[] {
     if (end) used.add(end);
     const active = d?.active === true && !end;
     const you = byUser(sim, e, kind);
-    const whole = d ? d.radius <= 0 : WHOLE.test(e.message);
+    const whole = d ? d.radius <= 0 : !AREA.test(e.message);
     const place = whole ? 'the whole world' : placeOf(sim, x, y);
     const there = whole ? '' : ' there';
     const strength = /\bsevere\b/i.test(e.message) ? 'severe ' : /\bmild\b/i.test(e.message) ? 'mild ' : '';
     const pop = populationAt(n.series, e.tick - 1) ?? populationAt(n.series, e.tick);
     const toll = starvedIn(d, end?.message);
-    const dead = kind === 'bloom' ? null : kind === 'meteor' ? (d?.killed ?? deadIn(e.message)) : (toll.own ?? (active ? 0 : null));
+    const dead = kind === 'bloom' ? null : kind === 'meteor' ? (d?.killed ?? (/\bnobody was hit\b/i.test(e.message) ? 0 : deadIn(e.message))) : (toll.own ?? (active ? 0 : null));
     const noun = DISASTER_NOUN[kind];
     let text: string;
     if (kind === 'meteor') {
@@ -409,7 +416,7 @@ export function disasterBeats(r: Reading): DisasterBeat[] {
       const until = end ? `it ended on day ${dayOfTick(sim, end.tick)}` : '';
       if (kind === 'bloom') text = you ? `You made food grow in plenty in ${place}.` : `Food grew in plenty in ${place}.`;
       else text = you ? `You started a ${strength}${noun} in ${place}.` : `A ${strength}${noun} came over ${place}.`;
-      const beside = toll.beside ? `, besides ${fmtInt(toll.beside)} counted with ${toll.others}` : '';
+      const beside = toll.beside ? `, besides ${fmtInt(toll.beside)} in ${toll.others}` : '';
       if (dead) text += until ? ` ${plural(dead, 'creature')} starved${there} before ${until}${beside}.` : active ? ` It is not over yet, and ${plural(dead, 'creature')} ${dead === 1 ? 'has' : 'have'} starved${there} so far.` : ` ${plural(dead, 'creature')} starved${there}${beside}.`;
       else if (toll.beside) text += ` It came on top of ${toll.others}${until ? ` and ${until.slice(3)}` : ''}.`;
       else if (until && kind !== 'bloom') text += dead === 0 ? ` ${cap(until)}, and nobody${there} starved.` : ` ${cap(until)}.`;
@@ -419,8 +426,18 @@ export function disasterBeats(r: Reading): DisasterBeat[] {
     const away = /(?:^|, and |\. )((?:all \d[\d,]*|\d[\d,]* of the \d[\d,]*) creatures there moved away)/i.exec(end?.message ?? '')?.[1];
     out.push({ tick: e.tick, group: 'disaster', weight, text, kind, dead, you, times: 1, end: end?.tick ?? null, ...(away ? { away: `${cap(away)}.` } : {}) });
   }
-  // an end whose beginning the log no longer holds
-  for (const e of list) if (e.category === 'disaster' && OVER.test(e.message) && !used.has(e) && !deadIn(e.message)) used.add(e);
+  // an end whose beginning the log no longer holds is told when it cost lives
+  for (const e of list) {
+    if (e.category !== 'disaster' || !OVER.test(e.message) || used.has(e)) continue;
+    used.add(e);
+    const kind = disasterKindOf(e.message);
+    const dead = deadIn(e.message);
+    if (!kind || !dead) continue;
+    const you = /^Your\b/.test(e.message);
+    const local = / in the [a-z-]+ (?:is|are) over\b/i.test(e.message);
+    const text = `${you ? `The ${DISASTER_NOUN[kind]} you started` : `A ${DISASTER_NOUN[kind]}`}${local ? ` in ${placeOf(sim, e.x!, e.y!)}` : ''} ended. ${plural(dead, 'creature')} had starved${local ? ' there' : ''} while it lasted.`;
+    out.push({ tick: e.tick, group: 'disaster', weight: 14 + tollWeight(dead, populationAt(n.series, e.tick)), text, kind, dead, you, times: 1, end: e.tick });
+  }
   return out;
 }
 
@@ -452,7 +469,7 @@ export function epidemicBeats(r: Reading): DisasterBeat[] {
     const mine = starts.filter((e) => byUser(sim, e, 'plague'));
     const you = starts.length > 0 && mine.length === starts.length;
     const tick = starts[0]?.tick ?? list[0]?.tick ?? end!.tick;
-    const place = (e: SimEvent): string => (WHOLE.test(e.message) || listed(sim, e)?.radius === 0 ? 'the whole world' : placeOf(sim, e.x!, e.y!));
+    const place = (e: SimEvent): string => (AREA.test(e.message) ? placeOf(sim, e.x!, e.y!) : 'the whole world');
     const places = [...new Set(starts.map(place))];
     const from = /that broke out in the ([a-z-]+)/i.exec(end?.message ?? '')?.[1];
     const where = places.length && places.length <= 3 ? ` in ${listOf(places)}` : '';
@@ -521,10 +538,12 @@ function ordinal(n: number): string {
   const t = n % 100;
   return `${n}${t >= 11 && t <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
 }
+/** "a 6th", "an 8th". */
+const anOrdinal = (n: number): string => `${/^(?:8|11$|18$)/.test(String(n)) ? 'an' : 'a'} ${ordinal(n)}`;
 
 /** Main verbs of scripted notes, for a list that is told in the past tense. */
 const PAST: Record<string, string> = { appears: 'appeared', arrives: 'arrived', begins: 'began', breaks: 'broke', brings: 'brought', comes: 'came', crosses: 'crossed', fails: 'failed', hits: 'hit', returns: 'returned', slows: 'slowed', spreads: 'spread', strikes: 'struck' };
-const inPast = (t: string): string => t.replace(new RegExp(`\\b(?:${Object.keys(PAST).join('|')})\\b`), (v) => PAST[v]);
+const inPast = (t: string): string => t.replace(new RegExp(`\\b(?:${Object.keys(PAST).join('|')})\\b`), (v) => PAST[v]).replace(/\. They are (the [^.]+)\.$/, ': $1.');
 
 /** How known entries read in the story, and how much they weigh in a young world and later. */
 const RETELL: [RegExp, (m: RegExpExecArray) => string, number, number?][] = [
@@ -534,14 +553,17 @@ const RETELL: [RegExp, (m: RegExpExecArray) => string, number, number?][] = [
   [/^First death in a fight: (.+?) was killed/i, (m) => `${m[1]} was killed, the first to die in a fight.`, 18, 9],
   [/^First death from disease: (.+?) died/i, (m) => `${m[1]} was the first to die of disease.`, 16, 8],
   [/^First killing between (the .+?) and (the .+?): (.+?) killed (.+?)\.$/i, (m) => `${m[3]} killed ${m[4]}, the first killing between ${m[1]} and ${m[2]}.`, 16, 11],
-  [/^First blood: (.+?) of (the .+?) killed (.+?) of (the .+?)\.?$/i, (m) => `${m[1]} of ${m[2]} killed ${m[3]} of ${m[4]}, the first killing between the two tribes.`, 16, 11],
+  [/^First blood: (.+?) of (the .+?) killed (.+?) of (the .+?)\.?$/i, (m) => (m[2] === m[4] ? `${m[1]} killed ${m[3]}, the first to die in a fight. Both belonged to ${m[2]}.` : `${m[1]} of ${m[2]} killed ${m[3]} of ${m[4]}, the first killing between the two tribes.`), 16, 11],
   [/^First blood: (.+?) killed (.+?)\.$/i, (m) => `${m[1]} killed ${m[2]}, the first to die in a fight.`, 18, 9],
   [/^First blood: (.+?) died of wounds/i, (m) => `${m[1]} died of wounds, the first to die in a fight.`, 18, 9],
   [/^Generation 2\b/i, () => "The founders' first grandchildren were born.", 20, 8],
   [/^Generation (\d+) reached with the birth of (.+?), child of (.+?)\.?$/i, (m) => `${m[2]}, child of ${m[3]}, was the first of the ${ordinal(Number(m[1]))} generation.`, 15],
   [/^Generation (\d+) reached/i, (m) => `The first of the ${ordinal(Number(m[1]))} generation was born.`, 13],
   [/^(.+?) has (?:now )?killed (\d+) others/i, (m) => `${m[1]} had now killed ${count(Number(m[2]))} others.`, 22],
-  [/^(.+?) has had (\d+) children/i, (m) => `${m[1]} had a ${ordinal(Number(m[2]))} child.`, 13],
+  [/^(.+?) has had (\d+) children/i, (m) => `${m[1]} had ${anOrdinal(Number(m[2]))} child.`, 13],
+  // how many members or descendants it left was true on that day only
+  [/^(?:First [a-z ]+: )?(.+?, founder of the .+?, (?:died|was killed)\b.*?)\.(?= \d+ living desc| The tribe has |$)(?: (\d+) living descendants)?/i, (m) => `${m[1]}.${m[2] ? ` It left ${m[2]} living descendants.` : ''}`, 10],
+  [/^(.+? (?:died|was killed)\b[^.]*, older than any creature before)\.(?: (\d+) living descendants)?/i, (m) => `${m[1]}.${m[2] ? ` It left ${m[2]} living descendants.` : ''}`, 9],
   [/^(.+?) are down to (\d+) members, from (\d+) on day (\d+)/i, (m) => `${cap(m[1])} were down to ${m[2]} members, from ${m[3]} on day ${m[4]}.`, 26],
   [/^Only (\d+) of (.+?) (?:is|are) left, from (\d+) on day (\d+)/i, (m) => `Only ${m[1]} of ${m[2]} ${m[1] === '1' ? 'was' : 'were'} left, from ${m[3]} on day ${m[4]}.`, 20],
   [/^(.+?) and (.+?) meet for the first time/i, (m) => `${cap(m[1])} and ${m[2]} met for the first time.`, 10],
@@ -587,8 +609,8 @@ function otherBeats(r: Reading): Beat[] {
 
   for (const e of events) {
     if (used.has(e) || e.category === 'intervention' || e.category === 'scenario' || DAILY.test(e.message)) continue;
-    // the turn of the seasons and the drift of single genes are not events of a story
-    if ((e.category === 'environment' && e.severity !== 'major') || /^Average\b/i.test(e.message)) continue;
+    // the turn of the seasons and the change of single genes ("How they changed" sums it up) are not events of a story
+    if ((e.category === 'environment' && e.severity !== 'major') || /^(?:Average|Evolution since)\b/i.test(e.message)) continue;
     const known = RETELL.find(([re]) => re.test(e.message));
     if (known) {
       const [re, say, early, late] = known;
@@ -641,6 +663,3 @@ export function worldBeats(sim: Simulation, r: Reading = readWorld(sim)): Beat[]
   const wars = warBeats(r);
   return [...start, ...population, ...tribes, ...wars, ...epidemicBeats(r), ...disasterBeats(r), ...userBeats(r), ...otherBeats(r)];
 }
-
-/** Used by the life pages: the name a creature had, or a neutral word. */
-export const nameOf = (r: Reading, id: AgentId): string => r.family.byId.get(id)?.name ?? 'a creature';

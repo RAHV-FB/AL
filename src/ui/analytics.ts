@@ -35,7 +35,7 @@ import { TERRAIN_INFO } from '../sim/constants';
 import { ROLES, currentSummary, emptyCauses } from '../sim/stats';
 import { DAY_START, estimateCarryingCapacity, tileCapacity } from '../sim/ecology';
 import { SOCIAL_TUNING } from '../sim/social';
-import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc, formatNum, formatPct, formatValue } from './charts';
+import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc, formatNum, formatValue } from './charts';
 import { GENE_WORDS, describeEvolution, type EvolutionRow, type EvolutionSummary } from './evolution';
 import { lastDeaths } from '../sim/chronicle';
 import { CAUSE_WORDS } from '../sim/words';
@@ -728,6 +728,8 @@ const dayFmt = dayTickLabel;
 // "Day 10, 23:50", truncated like the clock, never rounded up into the next day
 const dayHover = clockOfDayPos;
 const pctFmt = (v: number) => `${Math.round(v * 100)}%`;
+/** In place of a chart of this moment. */
+const NOBODY = 'Nobody is alive.';
 
 const RANGES: { label: string; days: number }[] = [
   { label: 'All', days: Infinity },
@@ -1117,6 +1119,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     labelEvery: 2,
     showShare: true,
     color: COLORS.sage,
+    emptyText: NOBODY,
     tipHeader: (_d, i) => `Gene value ${(i / HIST_BINS).toFixed(1)} to ${((i + 1) / HIST_BINS).toFixed(1)}`,
     ariaLabel: 'Gene values now',
   });
@@ -1140,7 +1143,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
 
   // behaviour
   const secBeh = section('Behavior', 'What the creatures are doing right now, and how many hold each role over time.');
-  const actChart = new BarChart(sub(secBeh, 'Doing now'), { height: 190, orientation: 'horizontal', color: COLORS.sage, showShare: true, ariaLabel: 'What creatures are doing now' });
+  const actChart = new BarChart(sub(secBeh, 'Doing now'), { height: 190, orientation: 'horizontal', color: COLORS.sage, showShare: true, emptyText: NOBODY, ariaLabel: 'What creatures are doing now' });
   const roleWrap = sub(secBeh, 'Roles over time');
   const roleChart = new StackedAreaChart(roleWrap, { height: 130, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Roles over time' });
   const roleLegend = h('div', 'an-legend');
@@ -1258,7 +1261,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const topGen = sum.population ? sum.maxGeneration : s.state.stats.samples.reduce((g, x) => Math.max(g, x.maxGeneration), 0);
     setText(kGen.value, fmtInt(topGen));
     kGen.root.dataset.tip = sum.population ? `${GENERATION_TIP} The average creature alive is generation ${sum.meanGeneration.toFixed(1)}.` : `${GENERATION_TIP} Nobody is alive now: this is as far as it got.`;
-    setText(kInf.value, sum.population && sum.infected ? `${fmtInt(sum.infected)} (${formatPct(sum.infected / sum.population)})` : fmtInt(sum.infected));
+    setText(kInf.value, sum.population && sum.infected ? `${fmtInt(sum.infected)} (${shareText(sum.infected / sum.population)})` : fmtInt(sum.infected));
     // a row that has nothing to tell is left out: nobody is ill, and nobody was in the days its trend line covers
     kInf.root.hidden = !sum.infected && !s.state.stats.samples.slice(-TREND_SAMPLES).some((v) => v.infected > 0);
     kInf.root.classList.toggle('an-alert', sum.infected > 0 && sum.infected >= sum.population * 0.1);
@@ -1286,7 +1289,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     renderLegend(
       tribeLegend,
       tribeRows.map(({ id, name, color }) => ({ name: name + (id >= 0 && !count(id) ? ' (died out)' : ''), color, value: fmtInt(count(id)) })),
-      'No tribes have formed yet.',
+      !sim?.config.tribesEnabled ? 'Tribes are turned off in this run.' : sim.state.tribes.length ? 'Nobody was in a tribe in this time range.' : 'No tribes have formed yet.',
     );
   }
 
@@ -1334,6 +1337,9 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const gname = GENES[g];
     setText(geneDesc, `${GENE_LABELS[gname]}: ${GENE_WORDS[gname].about}`);
     const gkey = `${key}|${g}`;
+    geneLine.setOptions({ ariaLabel: `${GENE_LABELS[gname]}: average and spread` });
+    geneHeat.setOptions({ ariaLabel: `${GENE_LABELS[gname]}: who has which value over time` });
+    geneHist.setOptions({ ariaLabel: `${GENE_LABELS[gname]}: who has which value now` });
     const mean = new Float64Array(n);
     const lo = new Float64Array(n);
     const hi = new Float64Array(n);
@@ -1364,14 +1370,13 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     );
     const last = samples[n - 1];
     const bars = [];
-    for (let b = 0; b < HIST_BINS; b++) {
-      bars.push({ label: (b / HIST_BINS).toFixed(1), value: last ? Math.round(last.geneHist[g * HIST_BINS + b] ?? 0) : 0 });
-    }
+    for (let b = 0; b < HIST_BINS && last?.population > 0; b++) bars.push({ label: (b / HIST_BINS).toFixed(1), value: Math.round(last.geneHist[g * HIST_BINS + b] ?? 0) });
     geneHist.setData({ bars }, gkey);
   }
 
   function update(s: Simulation, force = false): void {
-    if (s !== sim) {
+    const fresh = s !== sim;
+    if (fresh) {
       sim = s;
       world++;
       markList.hide();
@@ -1432,7 +1437,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     kBirths.spark.set(birthsAll.subarray(sp0), key);
     kDeaths.spark.set(deathsAll.subarray(sp0), key);
     kTribes.spark.set(col((v) => v.tribeCount), key);
-    kGen.spark.set(col((v) => v.maxGeneration), key);
+    kGen.spark.set(col((v) => (v.population > 0 ? v.maxGeneration : NaN)), key); // the line ends with the last creature
     kInf.spark.set(col((v) => v.infected), key);
     kFood.spark.set(col((v) => v.totalFood), key);
 
@@ -1559,9 +1564,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       const first = all.length ? (all[0].geneMeans[g] ?? NaN) : NaN;
       const d = cur - first;
       setText(m.val, Number.isFinite(cur) ? cur.toFixed(2) : '');
-      const change = !Number.isFinite(d) || Math.abs(d) < 0.02 ? 'about the same as at the start' : `${d > 0 ? 'up' : 'down'} ${Math.abs(d).toFixed(2)} since the start`;
-      m.cell.dataset.tip = `${GENE_WORDS[GENES[g]].about} Average now ${Number.isFinite(cur) ? cur.toFixed(2) : 'unknown'}, ${change}.`;
-      m.cell.setAttribute('aria-label', `${GENE_LABELS[GENES[g]]}: average ${Number.isFinite(cur) ? cur.toFixed(2) : 'unknown'}, ${change}`);
+      const change = !Number.isFinite(d) ? '' : Math.abs(d) < 0.02 ? ', about the same as at the start' : `, ${d > 0 ? 'up' : 'down'} ${Math.abs(d).toFixed(2)} since the start`;
+      const alive = Number.isFinite(cur);
+      m.cell.dataset.tip = `${GENE_WORDS[GENES[g]].about} ${alive ? `Average now ${cur.toFixed(2)}${change}` : 'Nobody is alive now'}.`;
+      m.cell.setAttribute('aria-label', `${GENE_LABELS[GENES[g]]}: ${alive ? `average ${cur.toFixed(2)}${change}` : 'nobody is alive now'}`);
     }
 
     // behaviour
@@ -1580,6 +1586,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       roleLegend,
       ROLES.map((r) => ({ name: ROLE_LABELS[r], color: ROLE_COLORS[r], value: lastS ? formatValue(Math.round(lastS.roles[r] ?? 0)) : '0' })),
     );
+    if (fresh) for (const [c] of axes) c.describe(true); // also the chart that has the focus: it told of the world before
   }
 
   return { update };

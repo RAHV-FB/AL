@@ -168,7 +168,7 @@ describe('what the files say about births, deaths, changes and an empty world', 
   });
 
   it('the same world runs again from its settings and actions file', () => {
-    const [header, ...body] = parseCsv(runCsv(sim, { url: 'https://example.org/#run=eden' }));
+    const [header, ...body] = parseCsv(runCsv(sim, { url: 'https://example.org/#run=eden', short: null }));
     const get = (r: string[], name: string) => r[header.indexOf(name)];
     const of = (...kinds: string[]) => body.filter((r) => kinds.includes(get(r, 'row')));
     const exact = (r: string[]) => JSON.parse(get(r, 'exact'));
@@ -187,6 +187,34 @@ describe('what the files say about births, deaths, changes and an empty world', 
     expect([get(setting, 'name'), get(setting, 'value'), get(food, 'name'), get(food, 'x_units')]).toEqual(['Changed plant regrowth', '0.3', 'Added food', '300']);
   });
 
+  it('says truly why its link leaves out your actions, and when the rows do not hold them all either', () => {
+    const notes = (s: Simulation, short: 'too-long' | 'incomplete' | null) => parseCsv(runCsv(s, { url: 'x', short })).filter((r) => r[5] === 'note').map((r) => r[6]).join(' ');
+    expect(notes(sim, null)).toBe('');
+    expect(notes(sim, 'too-long')).toBe('This link starts the run without your actions. They do not fit into a link. The rows below hold all of them.');
+    const long = make();
+    long.run(35);
+    long.state.interventionLogDropped = 3; // the log keeps the newest 5,000
+    expect(notes(long, 'incomplete')).toBe('This link starts the run without your actions. The 3 oldest entries of what you did are no longer on record, so this run cannot be made again from this file.');
+  });
+
+  it('leaves empty what the forgotten entries would have told: how much you did, and a setting before the entries left', () => {
+    const long = make();
+    long.run(60);
+    long.enqueue({ kind: 'setConfig', patch: { foodRegen: 0.3 } });
+    long.run(60);
+    long.enqueue({ kind: 'addFood', x: 300, y: 300, radius: 30, amount: 3 });
+    long.run(60);
+    const told = () => {
+      const t = table(long);
+      return [0, 90, 150].map((tick) => t.body.find((r) => t.num(r, 'tick') >= tick)!).map((r) => [t.text(r, 'your_actions_so_far'), t.text(r, 'setting_plant_regrowth'), t.text(r, 'setting_random_disasters')]);
+    };
+    const [regrowth, disasters] = [control.config.foodRegen, control.config.disasterRate].map(String);
+    expect(told()).toEqual([['0', regrowth, disasters], ['0', '0.3', disasters], ['1', '0.3', disasters]]);
+    long.state.interventionLog.shift();
+    long.state.interventionLogDropped = 1;
+    expect(told()).toEqual([['', '', disasters], ['', '', disasters], ['', '0.3', disasters]]);
+  });
+
   it('leaves averages empty when nobody is alive', () => {
     const gone = make();
     gone.run(35);
@@ -195,7 +223,7 @@ describe('what the files say about births, deaths, changes and an empty world', 
     const t = table(gone);
     const last = t.body[t.body.length - 1];
     expect(t.num(last, 'population')).toBe(0);
-    for (const h of ['avg_health_pct', 'avg_hunger_pct', 'avg_age_days', 'mean_generation', 'gene_speed_mean_0to1', 'gene_speed_sd_0to1']) expect(t.text(last, h), h).toBe('');
+    for (const h of ['avg_health_pct', 'avg_hunger_pct', 'avg_age_days', 'mean_generation', 'max_generation', 'gene_speed_mean_0to1', 'gene_speed_sd_0to1']) expect(t.text(last, h), h).toBe('');
     expect(parseCsv(creaturesCsv(gone)).length).toBe(1);
   });
 });

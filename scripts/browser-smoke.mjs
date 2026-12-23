@@ -154,7 +154,7 @@ try {
   await page.getByRole('button', { name: 'Slower' }).click();
 
   // ---- zoom in on a camp with the wheel, then click an agent with friends or family there
-  const target = await ev(() => {
+  let target = await ev(() => {
     const sim = window.app.sim;
     const camps = sim.state.tribes.filter((t) => t.extinctTick === -1 && t.members > 0).sort((a, b) => b.members - a.members);
     let best = null;
@@ -195,6 +195,22 @@ try {
     await page.waitForTimeout(60);
   }
   await page.waitForFunction(() => !window.app.camera.animating, null, { timeout: 5000 });
+  // a click on a tribe's name opens the tribe, also where the name lies over a creature: take one with nothing over it
+  target = await ev((t) => {
+    const { sim, camera, renderer } = window.app;
+    const r = renderer.canvas.getBoundingClientRect();
+    const free = (a) => {
+      const q = camera.worldToScreen(a.x, a.y);
+      const top = document.elementFromPoint(r.left + q.x, r.top + q.y);
+      if (top !== renderer.canvas || renderer.tribeAt(q.x, q.y, 4) >= 0) return false;
+      return sim.state.agents.every((b) => b === a || Math.hypot(b.x - a.x, b.y - a.y) * camera.zoom > 24);
+    };
+    const first = sim.getAgent(t.id);
+    if (first && free(first)) return t;
+    const ties = (a) => a.relationships.filter((o) => sim.getAgent(o.id)).length + a.children.length;
+    const a = sim.state.agents.filter((o) => o.alive && o.tribeId >= 0 && free(o)).sort((x, y) => ties(y) - ties(x))[0];
+    return a ? { id: a.id, name: a.name, x: a.x, y: a.y } : t;
+  }, target);
   p = await screenOf(target);
   await page.mouse.click(p.x, p.y);
   await page.waitForTimeout(400);
