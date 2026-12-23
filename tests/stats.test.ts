@@ -97,12 +97,14 @@ describe('stats', () => {
     expect(JSON.stringify(a.state.stats)).toBe(JSON.stringify(b.state.stats));
   });
 
-  it('merges oldest samples to stay within the cap, conserving flows', () => {
+  it('merges neighboring samples to stay within the cap, conserving flows, but never the first or the newest', () => {
     const samples: StatsSample[] = [];
     for (let i = 0; i < 2501; i++) samples.push(fakeSample(i * 30, 100 + (i % 7), 2, 1));
     const birthsBefore = samples.reduce((a, s) => a + s.births, 0);
     const lastBefore = samples[samples.length - 1];
+    const firstBefore = samples[0];
     compactSamples(samples, 1200);
+    expect(samples[0]).toBe(firstBefore); // every "since the start" compares with it
     expect(samples.length).toBeLessThanOrEqual(1200);
     expect(samples.reduce((a, s) => a + s.births, 0)).toBe(birthsBefore);
     expect(samples[samples.length - 1]).toBe(lastBefore); // recent history untouched

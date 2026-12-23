@@ -47,10 +47,12 @@ import { noteDisasterDeath, updateDisasters } from './disasters';
 import { updateDisease } from './disease';
 import { think, act } from './brain';
 import { updateVitals } from './lifecycle';
+import { keepStory, pruneStories, rememberFamilies } from './lifelog';
 import { declareRivalry, updateSocial } from './social';
 import { createStatsState, updateStats } from './stats';
 import { applyIntervention, normalizeIntervention } from './interventions';
 import { resetNavBudget } from './pathfinding';
+import { noteArrival, noteDeath, openBooks } from './tribeBooks';
 
 export interface CreateOptions {
   scenario: ScenarioDef;
@@ -87,6 +89,8 @@ export class Simulation {
   /** True while step() applies interventions (phase 1, before any agent is processed). */
   private intervening = false;
   private deadThisTick = 0;
+  /** How many dead creatures still have their story (LineageRecord.story). */
+  private stories = 0;
   /**
    * True while experiment setup or a scheduled scenario event runs: the events it logs as 'intervention'
    * are filed under 'scenario', so the user's own interventions ("You") stay apart.
@@ -202,7 +206,11 @@ export class Simulation {
     this.tribeById.clear();
     for (const t of this.state.tribes) this.tribeById.set(t.id, t);
     this.lineageById.clear();
-    for (const l of this.state.lineage) this.lineageById.set(l.id, l);
+    this.stories = 0;
+    for (const l of this.state.lineage) {
+      this.lineageById.set(l.id, l);
+      if (l.story) this.stories++;
+    }
     this.spatial.rebuild(this.state.agents);
   }
 
@@ -377,9 +385,8 @@ export class Simulation {
     this.deadThisTick = 0;
     if (this.pendingBirths.length) {
       for (const b of this.pendingBirths) {
-        if (!b.alive) continue;
-        agents.push(b);
-        this.agentById.set(b.id, b);
+        if (b.alive) agents.push(b);
+        else this.agentById.delete(b.id); // died in the tick it was born
       }
       this.pendingBirths.length = 0;
     }
@@ -425,9 +432,11 @@ export class Simulation {
       hue: agent.traits.hue,
       tribeId: agent.tribeId,
       offspring: 0,
+      story: undefined, // declared so every record keeps one shape
     };
     this.state.lineage.push(rec);
     this.lineageById.set(rec.id, rec);
+    noteArrival(this, agent);
     if (agent.parents[0] !== NONE) {
       this.state.stats.counters.births++;
       this.state.stats.totals.births++;
@@ -435,12 +444,16 @@ export class Simulation {
         const pr = this.lineageById.get(pid);
         if (pr) pr.offspring++;
       }
+    } else if (this.state.stats.samples.length > 0) {
+      // not born here: added by the user or by the experiment's script (the founders come before the first sample)
+      const c = this.state.stats.counters;
+      c.added = (c.added ?? 0) + 1;
     }
+    // known by id at once, also before it joins the array: its parents bond with it in this same tick, and a
+    // child that getAgent() could not find looked dead, so its link was the first to go from a full list
+    this.agentById.set(agent.id, agent);
     if (this.stepping && !this.intervening) this.pendingBirths.push(agent);
-    else {
-      this.state.agents.push(agent);
-      this.agentById.set(agent.id, agent);
-    }
+    else this.state.agents.push(agent);
   }
 
   /** Kill an agent (idempotent). It is removed from the world at the end of the tick. */
@@ -456,11 +469,14 @@ export class Simulation {
     c.deathsByCause[cause] = (c.deathsByCause[cause] ?? 0) + 1;
     this.state.stats.totals.deaths++;
     noteDisasterDeath(this, agent, cause);
+    noteDeath(this, agent, cause);
     const rec = this.lineageById.get(agent.id);
     if (rec) {
       rec.deathTick = this.state.tick;
       rec.deathCause = cause;
       rec.tribeId = agent.tribeId;
+      rec.story = keepStory(agent);
+      if (++this.stories > LIMITS.stories * 1.1) this.stories = pruneStories(this.state);
     }
     if (!this.stepping) this.flush();
   }
@@ -475,14 +491,15 @@ export class Simulation {
   private pruneLineage(): void {
     const s = this.state;
     const excess = s.lineage.length - Math.floor(LIMITS.lineage * 0.9);
-    let removed = 0;
+    const gone: LineageRecord[] = [];
     const keep: LineageRecord[] = [];
     for (const rec of s.lineage) {
-      if (removed < excess && rec.deathTick !== -1) {
+      if (gone.length < excess && rec.deathTick !== -1) {
         this.lineageById.delete(rec.id);
-        removed++;
+        gone.push(rec);
       } else keep.push(rec);
     }
+    rememberFamilies(s, gone);
     s.lineage = keep;
   }
 
@@ -516,6 +533,7 @@ export class Simulation {
     };
     s.tribes.push(t);
     this.tribeById.set(t.id, t);
+    openBooks(this, t, founder);
     // cap stored tribes: drop oldest extinct ones
     if (s.tribes.length > LIMITS.tribesKept) {
       const idx = s.tribes.findIndex((tr) => tr.extinctTick !== -1);
@@ -548,7 +566,7 @@ export class Simulation {
     category: EventCategory,
     severity: SimEvent['severity'],
     message: string,
-    extra?: { x?: number; y?: number; agentId?: AgentId; tribeId?: TribeId },
+    extra?: Pick<SimEvent, 'x' | 'y' | 'agentId' | 'tribeId' | 'agents' | 'tribes'>,
   ): void {
     const s = this.state;
     if (category === 'intervention' && this.scripted) category = 'scenario';
