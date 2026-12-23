@@ -54,18 +54,22 @@ Wording: the app calls the simulated individuals **creatures** and their groups 
 | `F` | Follow the selected creature (press again to stop) |
 | `[` `]` | Shrink or grow the brush |
 | `O`, `Shift`+`O` | Next or previous data layer |
-| `Esc` | Close the open menu or Settings; otherwise deselect the creature, stop following and go back to Inspect |
+| `V`, `C`, `E` | Go to the Overview, Creature or Events tab of the side panel (opens the panel when it is hidden) |
+| `M` | Go to the map |
+| `Esc` | One step back each time: close the open menu, the map key or Settings; from the tool panel or the side panel to the map; put the tool away; stop following and deselect the creature |
 | `H` or `?` | Open Help |
 | `Ctrl`+`Z` (`⌘` on macOS) | Undo what you did last |
 | `Ctrl`+`S`, `Ctrl`+`O` (`⌘` on macOS) | Save the world, or load a saved one |
 
-Everything works from the keyboard. Choosing a tool with its number key (or its button) puts keyboard focus on the map with the tool's circle in the middle; the arrow keys move the map under it, a tap a little and a held key faster. The circle goes back to the mouse as soon as the mouse moves over the map. Every use of a tool says what it did ("Meteor: 26 killed, 64 injured."), in a notice with an Undo button and to screen readers. `Tab` moves between controls, and `Space` or `Enter` presses the one with keyboard focus; on the map, or after a mouse click, `Space` pauses as usual. The other shortcuts work everywhere except in text boxes. The arrow keys move between the side panel tabs, the options of a choice and the experiments on the start screen, where `Enter` starts the highlighted experiment. On a chart, the left and right arrows read one sample after the other, `Home` and `End` go to its ends, the up and down arrows go from one marked event to the next, `Enter` shows that event on the map and `Escape` closes the readout. The start screen and the list of controls keep focus inside them until closed, and focus goes back to where it was. Screen readers hear a short summary of new events at most every 10 seconds, the charts describe their latest values and trend, and with the system's reduce-motion setting the camera jumps instead of gliding and animations stop.
+Everything works from the keyboard. Choosing a tool with its number key (or its button) puts keyboard focus on the map with the tool's circle in the middle; the arrow keys move the map under it, a tap a little and a held key faster. The circle goes back to the mouse as soon as the mouse moves over the map. Every use of a tool says what it did ("Meteor: 26 killed, 64 injured."), in a notice with an Undo button and to screen readers. `Tab` moves between controls, and `Space` or `Enter` presses the one with keyboard focus; on the map, or after a mouse click, `Space` pauses as usual. The other shortcuts work everywhere except in text boxes. The arrow keys move between the tools, the side panel tabs, the items of a menu, the options of a choice and the experiments on the start screen, where `Enter` starts the highlighted experiment; inside a panel they scroll it. On a chart, the left and right arrows read one sample after the other, `Home` and `End` go to its ends, the up and down arrows go from one marked event to the next, `Enter` shows that event on the map and `Escape` closes the readout. The start screen and Help keep focus inside them until closed, and while Settings is open what it covers cannot be reached.
+
+Keyboard focus is never lost. Closing a menu or panel gives it back to the control that opened it; after an action on a creature (heal, kill, show on map) or in a notice it goes to the map; a name in the Creature tab leads to that creature's name; and when a control with focus disappears by itself, the last place focus was at takes it. The gold focus ring shows while the keyboard moves the focus, and not after a click. Screen readers hear once, briefly, what an action did (paused, the new speed, who was killed, what was undone, the day you went back to), and a short summary of new events at most every 10 seconds; the charts describe their latest values and trend, and with the system's reduce-motion setting the camera jumps instead of gliding and animations stop.
 
 ### Mouse
 
 | Input | Action |
 | --- | --- |
-| Wheel | Zoom in or out at the cursor (`Alt`+wheel changes the brush size) |
+| Wheel, or a pinch on a trackpad | Zoom in or out at the cursor (`Alt`+wheel changes the brush size) |
 | Left-drag | Move the map with Inspect, Add creatures, Disaster and Heal or kill; paint with Remove creatures, Add food, Remove food, Fertilize and Paint terrain |
 | Right-drag or middle-drag | Move the map, with any tool |
 | Click (Inspect) | Select the creature under the pointer (within 12 pixels of its dot, at any zoom) and show it in the Creature tab; click the same spot again for the next creature there |
@@ -77,7 +81,9 @@ Everything works from the keyboard. Choosing a tool with its number key (or its 
 
 ### Touch
 
-On a phone or tablet, tap does what a click does and one finger drags the map. Pinch with two fingers to zoom; a second finger cancels the first finger's tap or brush stroke. To kill a creature without a `Shift` key, select it and press Kill in the Creature tab. Hints and tool descriptions say "tap" and "pinch" on touch screens, and buttons, tools and option controls are at least 44 px tall.
+On a phone or tablet, tap does what a click does and one finger drags the map, which glides on for a moment after a quick swipe (not with the system's reduce-motion setting). A tap picks a creature within 24 pixels of its dot, and a double-tap follows it up close. Right after a tap, presses on whatever has just come up under the finger do nothing.
+
+Pinch with two fingers to zoom. They may land on the buttons around the map too, and when one of them lifts the other drags the map on. A second finger cancels the first one's tap, and a painting tool waits a fifth of a second for it before it starts under a finger that holds still. In the side panel, Settings and Help a pinch zooms the page for reading, and a finger that only scrolls past a slider leaves its value alone. To kill a creature without a `Shift` key, select it and press Kill in the Creature tab. Hints and tool descriptions say "tap" and "pinch" on touch screens, and buttons, tools and option controls are at least 44 px tall.
 
 ### Tools
 
@@ -90,7 +96,7 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 - `5` Remove food: strip all standing food from the tiles under the circle. Plants grow back over time.
 - `6` Fertilize: make the soil richer, so tiles hold more food and regrow faster. This also repairs overgrazed land.
 - `7` Paint terrain: change the land under the circle to the chosen terrain, including impassable walls and deep water.
-- `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. A button in the options starts it on the whole map instead; a meteor always strikes one spot.
+- `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. A button in the options starts it on the whole map instead; a meteor always strikes one spot. Quick clicks strike again and again; three seconds after the last strike the tool goes back to Inspect, so that a click on a creature that was hit shows it and does not hit it again.
 - `9` Heal or kill: click a creature to fully heal, feed and rest it (bless), or `Shift`+click it to kill it (smite). Its death is recorded as "Smitten by you", apart from creatures taken away with Remove creatures ("Removed by you").
   - Healing also cures an illness: the creature is then immune for a while, as after a recovery of its own.
 
