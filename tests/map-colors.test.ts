@@ -26,6 +26,18 @@ describe('creatures stand out on the land', () => {
   });
 });
 
+describe('layers of the ground', () => {
+  it('brighter means more in every one, in five steps that differ in lightness alone', () => {
+    // CIE lightness, 0 (black) to 100 (white)
+    const light = (c: C): number => 116 * Math.cbrt(lum(c)) - 16;
+    for (const kind of ['food', 'fertility', 'density', 'disease'] as const) {
+      const steps = legendSteps(kind).map((s) => light(parse(s!)));
+      for (let i = 1; i < steps.length; i++) expect(steps[i] - steps[i - 1], `${kind}: step ${i + 1} against step ${i}`).toBeGreaterThan(9);
+      expect(steps[4] - steps[0], `${kind}: most against least`).toBeGreaterThan(55);
+    }
+  });
+});
+
 describe('climate layer', () => {
   it('tells slower from faster regrowth in hue and lightness, for every kind of color vision', () => {
     const steps = legendSteps('climate');

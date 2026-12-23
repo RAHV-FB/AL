@@ -4,8 +4,8 @@ import { TERRAIN_INFO } from '../sim/constants';
 import { DISASTER_INFO } from '../sim/disasters';
 import { DISASTER_KINDS, type DisasterKind } from '../sim/types';
 import type { OverlayKind, ViewOptions } from '../render/renderer';
+import { closeOnLeave, tabbables, usingPointer } from './a11y';
 import type { App } from './app';
-import { usingPointer } from './a11y';
 import { chips, forPointer, h, icon, isCoarsePointer, plural, slider, toggle, type ToggleCtl } from './dom';
 import { wholeMapOutlook } from './outlook';
 import { MAX_RADIUS, MIN_RADIUS, TERRAIN_ORDER, choiceHelp, effectiveRadius, maxRadius, readyText, takeSize, terrainColor, type ToolId } from './tools';
@@ -38,7 +38,7 @@ export const CONFIG_TOGGLES: { key: 'overgrazing' | 'seasons' | 'dayNight' | 'tr
   { key: 'overgrazing', label: 'Overgrazing', tip: 'Land grazed bare loses fertility and slowly turns barren. When off, land always recovers.' },
   { key: 'seasons', label: 'Seasons', tip: 'Plant growth and temperature change through spring, summer, autumn and winter. When off, it is always a mild spring.' },
   { key: 'dayNight', label: 'Day / night', tip: 'At night creatures see less and tend to rest.' },
-  { key: 'tribesEnabled', label: 'Tribes', tip: 'Creatures can found, join and split tribes with camps, shared food stores, territory and wars.' },
+  { key: 'tribesEnabled', label: 'Tribes', tip: 'Creatures can found, join and split tribes with camps, shared food stores, territory and wars. When off, no new tribes form, and the members of those there are act on their own.' },
 ];
 
 /** View flags persisted per viewer (overlay excluded). */
@@ -98,7 +98,7 @@ export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
   const sum = h('span', { class: 'tp-sum' });
   const how = h('p', { class: 'tp-how' });
   const foldBtn = h('button', { type: 'button', class: 'btn tp-fold', 'aria-controls': 'tool-options', onclick: () => fold(!folded) });
-  const close = h('button', { type: 'button', class: 'btn icon ghost tp-x', 'aria-label': 'Put the tool away and go back to Inspect', tip: 'Back to Inspect (Esc)', onclick: () => app.setTool('inspect') }, icon('x', 16));
+  const close = h('button', { type: 'button', class: 'btn icon ghost tp-x', 'aria-label': 'Put the tool away and go back to Inspect', tip: 'Back to Inspect (Esc)', onclick: () => app.pickTool('inspect') }, icon('x', 16));
   const head = h('div', { class: 'tp-head' }, title, foldBtn, close);
   const body = h('div', { class: 'tp-body' });
   const more = h('div', { class: 'tp-more', id: 'tool-options' }, how, body);
@@ -145,6 +145,7 @@ export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
     },
     'rows two',
   );
+  terrainPick.el.setAttribute('aria-label', 'Terrain');
   blocks.terrain = h('div', null, h('div', { class: 'sub-title' }, 'Terrain'), terrainPick.el, notes.terrain);
 
   const disasterPick = chips(
@@ -159,6 +160,7 @@ export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
     },
     'rows two',
   );
+  disasterPick.el.setAttribute('aria-label', 'Type of disaster');
   const intensity = slider({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, value: app.settings.intensity, help: 'How strong the disaster is: below 50% is mild, 50 to 75% is serious and 80% or more is severe. The note above says what to expect at this strength. A plague is also deadlier the higher the disease virulence is in the settings.', fmt: (v) => `${Math.round(v * 100)}%`, onInput: (v) => { app.settings.intensity = v; refreshChoice(); refreshDisaster(); } });
   const duration = slider({ label: 'Duration', min: 0.25, max: 12, step: 0.25, value: app.settings.durationDays, help: 'How long it lasts, in days.', fmt: fmtDays, onInput: (v) => (app.settings.durationDays = v) });
   const wholeLabel = h('span');
@@ -317,6 +319,7 @@ export function buildLayersMenu(app: App): LayersMenu {
     (k) => app.setOverlay(k),
     'rows radio',
   );
+  overlayPick.el.setAttribute('aria-label', 'Data on the map');
   // the trait of the "Color by gene" layer: shown only while that layer is on
   const genePick = chips(
     EVOLVING_GENES.map((g) => ({ value: GENES.indexOf(g), label: GENE_WORDS[g].name, tip: `Color by ${GENE_WORDS[g].name.toLowerCase()}: ${GENE_WORDS[g].lo} (dark blue) to ${GENE_WORDS[g].hi} (yellow).` })),
@@ -324,6 +327,7 @@ export function buildLayersMenu(app: App): LayersMenu {
     (g) => app.setGeneLayer(g),
     'rows two',
   );
+  genePick.el.setAttribute('aria-label', 'Trait');
   const geneBlock = h('div', { class: 'layers-gene' }, h('div', { class: 'sub-title' }, 'Trait'), genePick.el);
   const showGene = (k: OverlayKind) => (geneBlock.style.display = k === 'gene' ? '' : 'none');
   showGene(app.view.overlay);
@@ -357,7 +361,7 @@ export function buildLayersMenu(app: App): LayersMenu {
   let open = false;
   const button = h(
     'button',
-    { type: 'button', class: 'btn map-btn layers-btn', 'aria-haspopup': 'true', 'aria-expanded': 'false', onclick: () => set(!open) },
+    { type: 'button', class: 'btn map-btn layers-btn', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: () => set(!open) },
     icon('layers', 16),
     h('span', null, 'Layers'),
   );
@@ -366,7 +370,10 @@ export function buildLayersMenu(app: App): LayersMenu {
     menu.classList.toggle('show', v);
     button.classList.toggle('on', v);
     button.setAttribute('aria-expanded', String(v));
+    if (v && !usingPointer()) tabbables(menu)[0]?.focus({ preventScroll: true });
+    else if (!v && menu.contains(document.activeElement)) button.focus({ preventScroll: true });
   };
+  closeOnLeave(menu, () => set(false));
   return {
     button,
     menu,

@@ -626,7 +626,9 @@ function startText(sim: Simulation, d: Disaster, origin: DisasterOrigin, noun: s
     const size = d.radius > 0 ? ` (${sizeText(d.radius, sim.state.world.tileSize)})` : '';
     const head = /[.!?]$/.test(n) ? `${n.slice(0, -1)}${size}${n.slice(-1)}` : `${n}${size}.`;
     // the note tells it in its own words ("the rain fails"): give the disaster the name its end entry uses, too
-    return n.toLowerCase().includes(noun) ? `${head} ${effect}` : `${head} ${cap(noun)}: ${effect.charAt(0).toLowerCase()}${effect.slice(1)}`;
+    if (!n.toLowerCase().includes(noun)) return `${head} ${cap(noun)}: ${effect.charAt(0).toLowerCase()}${effect.slice(1)}`;
+    // "Blight destroys food and soil fertility in the heartland" has said it all
+    return d.kind === 'blight' && /\bsoil\b/i.test(n) ? head : `${head} ${effect}`;
   }
   if (origin === 'user') return `You started ${article(d, noun).replace(/^A /, 'a ')}${where}. ${effect}`;
   return `${article(d, noun)} begins${where}. ${effect}`;
@@ -675,10 +677,11 @@ function applyImmediate(sim: Simulation, d: Disaster, origin: DisasterOrigin): v
       d.deaths = killed;
       d.killed = killed;
       d.injured = injured;
-      const effect = `${killed} killed, ${injured} injured.${burned > 0 ? ` ${burned} food stored at a camp burned.` : ''}`;
+      const hit = killed + injured > 0;
+      const effect = `${hit ? `${killed} killed, ${injured} injured.` : 'nobody was hit.'}${burned > 0 ? ` ${burned} food stored at a camp burned.` : ''}`;
       const where = areaText(sim, d);
       const msg = scripted ? startText(sim, d, origin, 'meteor strike', effect) : origin === 'user' ? `You dropped a meteor${where}: ${effect}` : `Meteor strike${where}: ${effect}`;
-      sim.log('disaster', 'major', msg, at);
+      sim.log('disaster', hit || burned > 0 ? 'major' : 'info', msg, at);
       break;
     }
     case 'coldsnap':
@@ -1002,7 +1005,7 @@ function maybeRandomDisaster(sim: Simulation): void {
   if (stream.next() >= Math.min(1, (rate * T.randomPerDay) / dayLen)) return;
   const rng = new Rng(stream.nextU32(), DISASTER_DETAIL_SALT);
   let active = 0;
-  for (const d of sim.state.disasters) if (d.active) active++;
+  for (const d of sim.state.disasters) if (d.active && d.origin !== 'user') active++; // the user's own hold nothing back
   if (active >= T.randomMaxActive) return;
   const kind = pickKind(rng.next());
   const [r0, r1] = kind === 'meteor' ? T.randomMeteorRadius : T.randomRadius;
