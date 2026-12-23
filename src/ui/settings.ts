@@ -6,7 +6,8 @@ import type { App } from './app';
 import { CONFIG_TOGGLES } from './controls';
 import { exportActions } from './export';
 import { DialogFocus } from './a11y';
-import { fmtInt, fold, h, icon, slider, toggle, type SliderCtl, type ToggleCtl } from './dom';
+import { chips, fmtInt, fold, h, icon, slider, toggle, type SliderCtl, type ToggleCtl } from './dom';
+import type { StopScope } from './moments';
 import { countActions, replayKey, replayLog } from './replay';
 import { parseSeed, SEED_RULE } from './start';
 
@@ -135,6 +136,31 @@ export function buildSettings(app: App): SettingsDrawer {
 
   // ---------------------------------------------------------------- notices and performance
   const notices = toggle({ label: 'Pop-up notices', value: app.notices, help: 'Short notices for wars, tribes dying out, epidemics, big disasters, population crashes and what happens to your tribe.', onChange: (v) => app.setNotices(v) });
+  // ---------------------------------------------------------------- time stops by itself
+  const stopNote = h('p', { class: 'note', id: 'stops-note' });
+  const stopNotes: Record<StopScope, string> = {
+    never: 'Time runs on, whatever happens.',
+    mine: 'Time pauses when your tribe goes to war, splits, is about to die out or has died out, and when a favorite is close to death or has died. The label on the map says why. Nothing about the world changes.',
+    all: 'Time pauses for your tribe and favorites, and also when any other large tribe is about to die out or has died out, when an epidemic spreads and when nobody is left. The label on the map says why. Nothing about the world changes.',
+  };
+  const setStops = (v: StopScope) => {
+    app.setStopScope(v);
+    stops.set(v);
+    stopNote.textContent = stopNotes[v];
+  };
+  const stops = chips<StopScope>(
+    [
+      { value: 'never', label: 'Never' },
+      { value: 'mine', label: 'For my tribe and favorites' },
+      { value: 'all', label: 'For everybody' },
+    ],
+    app.stopScope,
+    setStops,
+    'rows',
+  );
+  stops.el.setAttribute('aria-labelledby', 'stops-label');
+  stops.el.setAttribute('aria-describedby', 'stops-note');
+  stopNote.textContent = stopNotes[app.stopScope];
   const tpsEl = h('span', { class: 'num' }, '0');
   const fpsEl = h('span', { class: 'num' }, '0');
   const limitEl = h('p', { class: 'note warn', style: 'display:none' }, 'Your computer cannot keep up with this speed, so the simulation runs as fast as it can.');
@@ -170,6 +196,7 @@ export function buildSettings(app: App): SettingsDrawer {
         h('button', { type: 'button', class: 'btn wide', onclick: () => app.save(), tip: 'Download this world as a file: the land, every creature, the tribes, the history, the charts and your interventions (Ctrl+S).' }, icon('save', 15), 'Save this world'),
         h('button', { type: 'button', class: 'btn wide mt6', onclick: () => app.openLoadDialog(), tip: 'Open a saved world and carry on where it left off (Ctrl+O).' }, icon('load', 15), 'Load a saved world'),
         h('p', { class: 'note' }, 'You can also drop a save file onto the window.'),
+        h('button', { type: 'button', class: 'btn wide mt10', onclick: () => app.openStory(), tip: 'One page about this world: what happened, who mattered and what you did. Read it, print it, save it as a picture or send it to someone.' }, icon('book', 15), 'The story of this world'),
         h(
           'div',
           { class: 'row gap6 mt10' },
@@ -179,7 +206,7 @@ export function buildSettings(app: App): SettingsDrawer {
         ),
         h('p', { class: 'note' }, 'Spreadsheet files for Excel, R or Python. The charts can be saved as an image from the Overview.'),
       ),
-      h('section', { class: 'dsec' }, h('h3', null, 'Notices'), notices.el),
+      h('section', { class: 'dsec' }, h('h3', null, 'Notices'), notices.el, h('div', { class: 'ctl-label mt10', id: 'stops-label' }, 'Stop time at big moments'), stops.el, stopNote),
       h(
         'section',
         { class: 'dsec' },
