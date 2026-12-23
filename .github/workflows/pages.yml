@@ -32,8 +32,9 @@ jobs:
 
   deploy:
     needs: ci
-    # a copy (fork) of this repository runs the checks, but has no site of its own to deploy to
-    if: github.repository == 'rahv-fb/AL'
+    # a copy (fork) of this repository runs the checks, but has no site of its own to deploy to; and a run started by
+    # hand can be on any branch, but the site shows main
+    if: github.repository == 'rahv-fb/AL' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

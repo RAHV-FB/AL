@@ -38,6 +38,7 @@ import { addHistory, createAgent, isAdult } from './lifecycle';
 import { tellChildren } from './beats';
 import { adjustRelationship } from './social';
 import { localFoodFraction } from './ecology';
+import { cos, sin } from './math';
 
 // ------------------------------------------------------------------ helpers
 
@@ -314,8 +315,8 @@ function birthPosition(sim: Simulation, a: Agent, b: Agent): { x: number; y: num
   for (let tries = 0; tries < 8; tries++) {
     const ang = sim.rng.next() * Math.PI * 2;
     const r = 1 + sim.rng.next() * (REPRO.spawnRadius - 1);
-    const x = sim.clampX(mx + Math.cos(ang) * r);
-    const y = sim.clampY(my + Math.sin(ang) * r);
+    const x = sim.clampX(mx + cos(ang) * r);
+    const y = sim.clampY(my + sin(ang) * r);
     if (sim.passableAt(x, y)) return { x, y };
   }
   if (sim.passableAt(mx, my)) return { x: sim.clampX(mx), y: sim.clampY(my) };

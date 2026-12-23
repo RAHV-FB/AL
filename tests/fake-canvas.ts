@@ -36,7 +36,7 @@ export class FakeCanvas {
         (state.fills as string[]).push(String(state.fillStyle));
       },
       measureText: (t: string) => ({ width: t.length * 6 }),
-      setTransform: (a: number, b: number, c: number, d: number, e: number, f: number) => void (state.at = { a, b, c, d, e, f }),
+      setTransform: (a: number | object, b: number, c: number, d: number, e: number, f: number) => void (state.at = typeof a === 'object' ? a : { a, b, c, d, e, f }),
       getTransform: () => state.at ?? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 },
     };
     this.context = new Proxy(state, {

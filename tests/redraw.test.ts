@@ -238,6 +238,47 @@ describe('the first frame of another world (start, load, undo)', () => {
   });
 });
 
+describe('the ground while the view stands still', () => {
+  it('is copied from the frame before, and painted again as soon as the ground, the view or the world is another', () => {
+    const { canvas, renderer, sim, view, frames } = setup(60);
+    const layer = (renderer as unknown as { terrain: { overview: { canvas: object }; still: { canvas: object } } }).terrain;
+    /** From now on, note what is drawn onto a canvas. The result returns the pictures since it was last asked. */
+    const watch = (context: object): (() => object[]) => {
+      let drawn: object[] = [];
+      (context as { drawImage: unknown }).drawImage = (picture: object) => void drawn.push(picture);
+      return () => drawn.splice(0);
+    };
+    frames(2);
+    const map = watch(canvas.context);
+    const kept = watch(layer.still);
+
+    frames(3);
+    expect(map().filter((c) => c === layer.still.canvas)).toHaveLength(3);
+    expect(kept()).toEqual([]);
+
+    const i = richTile(sim);
+    const { width, tileSize } = sim.state.world;
+    sim.enqueue({ kind: 'removeFood', x: ((i % width) + 0.5) * tileSize, y: (Math.floor(i / width) + 0.5) * tileSize, radius: 30 });
+    sim.applyPending();
+    renderer.invalidate();
+    frames(1);
+    expect(kept()).toEqual([layer.overview.canvas]);
+
+    renderer.camera.x += 5;
+    map();
+    frames(1);
+    expect(map()).toContain(layer.overview.canvas);
+    expect(map()).not.toContain(layer.still.canvas);
+
+    frames(3);
+    const old = layer.overview.canvas;
+    kept();
+    renderer.render(Simulation.create({ scenario: getScenario('eden'), seed: 43 }), view, 3000);
+    expect(layer.overview.canvas).not.toBe(old);
+    expect(kept()).toEqual([layer.overview.canvas]);
+  });
+});
+
 describe('a new season', () => {
   it('changes the colors of the whole screen at once, and only when they differ', () => {
     const { renderer, sim, frames } = setup(0);

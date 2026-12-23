@@ -123,8 +123,9 @@ function numbersOf(sim: Simulation): Numbers {
   for (const a of s.agents) if (a.alive) now++;
   const start = Number.isFinite(st.chronicle?.startPop) ? (st.chronicle?.startPop ?? null) : s.tick === 0 ? now : null;
   const series: Point[] = [];
-  if (start !== null && (st.samples[0]?.tick ?? 1) > 0) series.push({ tick: 0, population: start });
-  for (const x of st.samples) if (x.tick < s.tick) series.push({ tick: x.tick, population: x.population });
+  // the first sample is taken at the end of the first tick, when children may have been born: the start is what was there before
+  if (start !== null) series.push({ tick: 0, population: start });
+  for (const x of st.samples) if (x.tick < s.tick && (x.tick > 0 || start === null)) series.push({ tick: x.tick, population: x.population });
   series.push({ tick: s.tick, population: now });
   const older = st.totals.peakPopulation >= now && st.totals.peakPopulation > 0;
   const peak = older ? st.totals.peakPopulation : now;
