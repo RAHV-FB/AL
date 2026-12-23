@@ -3933,6 +3933,11 @@ try {
       assert(st.ids.every((v, i) => i === 0 || st.ids[i - 1] > v), `not newest first: ${st.ids.join(',')}`);
       return `${st.rows} rows`;
     });
+    await check('the oldest entry tells which experiment began, with how many creatures of which tribes', async () => {
+      const first = await ev(() => [...document.querySelectorAll('.ev-row')].pop().querySelector('.ev-msg').textContent);
+      assert(/^Experiment "Two Civilizations" started \(seed 12345\) with 220 creatures in two tribes: the Verdant Foragers \(110\) and the Crimson Raiders \(110\)\.$/.test(first), first);
+      return first;
+    });
     const eventsShown = () => ev(() => [...document.querySelectorAll('.ev-row')].filter((r) => window.__ui.visible(r)).map((r) => Number(r.dataset.id)));
     const kind = (name) => page.locator('.ev-kinds .chip', { hasText: name });
     await check('the filter: All plus eight kinds, each with an icon, a word and its number of rows', async () => {
