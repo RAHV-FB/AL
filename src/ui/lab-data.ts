@@ -259,8 +259,9 @@ export function geneReading(rows: readonly GeneRow[]): string {
   const n = rows.find((r) => r.gene === NEUTRAL);
   const plain = Boolean(n?.plain?.clear);
   const mine = Boolean(n?.mine?.clear);
-  if (plain || mine) return `Even the color gene moved the same way nearly everywhere${plain ? '' : ' with your changes'}, although nothing selects for it. So a whole group gained or lost ground, and all its traits with it; single traits were not picked out.`;
-  return 'What moves the same way in nearly every world is natural selection at work. Nothing selects for the color gene, so its range shows what chance alone can do.';
+  const name = `the ${GENE_LABELS[NEUTRAL].toLowerCase()} gene`;
+  if (plain || mine) return `Even ${name} moved the same way nearly everywhere${plain ? '' : ' with your changes'}, although nothing selects for it. So a whole group gained or lost ground, and all its traits with it; single traits were not picked out.`;
+  return `What moves the same way in nearly every world is natural selection at work. Nothing selects for ${name}, so its range shows what chance alone can do.`;
 }
 
 /** What the changes did to the average creature, when that is clear: "" otherwise. */

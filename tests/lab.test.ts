@@ -115,7 +115,7 @@ describe('repeated worlds', () => {
     const chance = geneRows(seeds(10).map((s) => run('plain', s, [100, 90], { speed: 0.6, hue: drift(s) })));
     expect(geneReading(chance)).toMatch(/natural selection at work/);
     const group = geneRows(seeds(10).flatMap((s) => [run('plain', s, [100, 90], { hue: drift(s) }), run('mine', s, [100, 60], { aggression: 0.57, hue: 0.47 })]));
-    expect(geneReading(group)).toMatch(/^Even the color gene moved the same way nearly everywhere with your changes/);
+    expect(geneReading(group)).toMatch(/^Even the .+ gene moved the same way nearly everywhere with your changes/);
     expect(geneReading(group)).not.toContain('natural selection');
     // what is not clear shows its range, not a direction
     expect(geneText(group.find((r) => r.gene === 'aggression')!, 'plain')).toBe('0');
