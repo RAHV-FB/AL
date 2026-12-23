@@ -415,6 +415,8 @@ export class App {
   private besideThere = 0;
   private keepCost = 0;
   private keeping: Promise<boolean> = Promise.resolve(true);
+  /** The last copy is still on its way. */
+  private copying = false;
   /** The run that the current one replaced (null: nothing was left behind): its slot, and the world itself, since not every browser keeps worlds. The panel behind the clock leads there too. */
   leftRun: LeftRun | null = null;
   /** One waiting notice about a simulation event (newest wins). */
@@ -645,7 +647,10 @@ export class App {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.keepNow();
     });
-    window.addEventListener('pagehide', () => this.keepNow());
+    window.addEventListener('pagehide', () => {
+      this.keepNow(); // the quick way: a slow machine may get no further before the browser closes the tab
+      this.keepNow(true); // the sure one
+    });
     window.addEventListener('beforeprint', () => !this.startOpen && printStory(() => this.openStory()));
     try {
       window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => {
@@ -1877,9 +1882,10 @@ export class App {
 
   /**
    * Keep the current run on this device, when it has something worth keeping that is not kept yet. Resolves
-   * true when nothing would be lost by leaving it now, false when this browser could not keep it.
+   * true when nothing would be lost by leaving it now, false when this browser could not keep it. `closing`: the page
+   * goes away, so a copy that is still on its way does not count.
    */
-  private keepNow(): Promise<boolean> {
+  private keepNow(closing = false): Promise<boolean> {
     const sim = this.sim;
     // What is on screen must come back, also when it is an earlier moment or a world in which something was undone. Beside
     // it stays the world that there is a way back to: the end of this run, or the run that was left for it.
@@ -1887,7 +1893,7 @@ export class App {
     if (!this.hasRun || (sim.tick < KEEP_MIN_TICKS && !touched(sim.state) && !beside)) return Promise.resolve(true);
     const done = userKey(sim.state);
     const second = beside?.id ?? 0;
-    if (sim.tick === this.keptTick && done === this.keptKey && second === this.keptBeside) return this.keeping;
+    if (sim.tick === this.keptTick && done === this.keptKey && second === this.keptBeside && !(closing && this.copying)) return this.keeping;
     this.lastKept = performance.now();
     this.keptTick = sim.tick;
     this.keptKey = done;
@@ -1897,12 +1903,14 @@ export class App {
     if (beside) meta.beside = { ...numbersOf(beside.state), left: beside !== this.history.end };
     const there = this.besideThere === second;
     if (!there) this.besideThere = -1; // until this copy has arrived, if no other one has begun by then
-    this.keeping = keepWorld(sim, meta, there ? undefined : beside?.state).then((kept) => {
+    this.copying = true;
+    const copy: Promise<boolean> = keepWorld(sim, meta, there ? undefined : beside?.state, closing).then((kept) => {
       if (kept && slot === this.runId && second === this.keptBeside) this.besideThere = second;
+      if (kept && copy === this.keeping) this.copying = false;
       return kept;
     });
     this.keepCost = performance.now() - this.lastKept;
-    return this.keeping;
+    return (this.keeping = copy);
   }
 
   /** What the start screen will show about a world of this run in its slot. */

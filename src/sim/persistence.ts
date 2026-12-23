@@ -492,7 +492,7 @@ function reviver(key: string, value: unknown): unknown {
 // ---------------------------------------------------------------- public API
 
 /** The text of a save file for `state`, with the version the state itself names. */
-function stateToText(state: SimState, savedAt: string, pretty = false, sent?: readonly InterventionRecord[]): string {
+export function stateToText(state: SimState, savedAt: string, pretty = false, sent?: readonly InterventionRecord[]): string {
   const file = {
     format: SAVE_FORMAT,
     version: state.version,

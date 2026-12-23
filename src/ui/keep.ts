@@ -1,7 +1,7 @@
 // OWNER: UI shell (time machine). Worlds kept in the browser's own storage (IndexedDB), so a reload or a closed
 // tab loses nothing: the start screen offers to continue them. Each run has its own slot and the newest few are
 // kept. This is a convenience on this device, not a backup: "Save this world" still makes a file.
-import { simFromClone, type LoadOptions } from '../sim/persistence';
+import { loadSim, simFromClone, stateToText, type LoadOptions } from '../sim/persistence';
 import type { Simulation } from '../sim/simulation';
 import type { InterventionRecord, SimState } from '../sim/types';
 
@@ -42,6 +42,13 @@ const META = 'meta';
 const WORLDS = 'worlds';
 /** Where the world on screen is kept while there is a second one: that one then has the slot `id` itself, since it does not change any more. */
 const momentOf = (id: string): string => `${id}@`;
+/**
+ * A page that is closing hands its world over as text, in pieces of so many characters. A value of more than 64 KB, as
+ * every world is, Chrome only fetches from the page afterwards; when the page is gone by then, the copy is lost.
+ */
+const PIECE = 30_000;
+/** All that a world in `key` may consist of: the world as the browser copies it, or its pieces. */
+const partsOf = (key: string): (string | IDBKeyRange)[] => [key, IDBKeyRange.bound([key], [key, []])];
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 /** The same once it is open: a page that is closing cannot wait for it. */
@@ -129,9 +136,9 @@ export async function openElsewhere(id: string): Promise<boolean> {
  * Keep `sim` in the slot `meta.id`, replacing what was there. The state is copied by the browser during this
  * call, so the simulation may run on at once. False when it could not be kept (no storage, or it is full).
  * `beside`: the world of `meta.beside`, where the slot does not hold it yet. Without `sim`, that second world is the one
- * that stays, and `meta` is about it.
+ * that stays, and `meta` is about it. `closing`: this page is going away. That way takes three times as long.
  */
-export async function keepWorld(sim: Simulation | null, meta: Omit<KeptMeta, 'at'>, beside?: SimState): Promise<boolean> {
+export async function keepWorld(sim: Simulation | null, meta: Omit<KeptMeta, 'at'>, beside?: SimState, closing = false): Promise<boolean> {
   const d = opened ?? (await db());
   if (!d) return false;
   try {
@@ -144,13 +151,20 @@ export async function keepWorld(sim: Simulation | null, meta: Omit<KeptMeta, 'at
     const tx = d.transaction([META, WORLDS], 'readwrite');
     const ok = done(tx);
     const worlds = tx.objectStore(WORLDS);
-    if (beside) worlds.put(beside, meta.id);
+    const clear = (key: string): void => partsOf(key).forEach((part) => worlds.delete(part));
+    const put = (state: SimState, key: string, sent?: KeptMeta['sent']): void => {
+      clear(key);
+      if (!closing) return void worlds.put(state, key);
+      const text = stateToText(state, '', false, sent);
+      for (let i = 0; i < text.length; i += PIECE) worlds.put(text.slice(i, i + PIECE), [key, i]);
+    };
+    if (beside) put(beside, meta.id);
     if (sim) {
       sim.state.rngState = sim.rng.getState();
       sim.state.disasterRngState = sim.disasterRng.getState();
-      worlds.put(sim.state, meta.beside ? momentOf(meta.id) : meta.id);
+      put(sim.state, meta.beside ? momentOf(meta.id) : meta.id, meta.sent);
     }
-    if (!meta.beside) worlds.delete(momentOf(meta.id));
+    if (!meta.beside) clear(momentOf(meta.id));
     tx.objectStore(META).put({ ...meta, at: Date.now() } satisfies KeptMeta);
     // Finished here and now. The page may be closing or reloading: then it hears no more answers, and a transaction
     // that waits for one is thrown away, with the world in it.
@@ -178,8 +192,7 @@ function dropOldest(d: IDBDatabase, id: string): void {
     metas.onsuccess = () => {
       for (const { id } of metas.result.sort((a, b) => b.at - a.at).slice(KEPT_MAX)) {
         tx.objectStore(META).delete(id);
-        tx.objectStore(WORLDS).delete(id);
-        tx.objectStore(WORLDS).delete(momentOf(id));
+        for (const part of [id, momentOf(id)].flatMap(partsOf)) tx.objectStore(WORLDS).delete(part);
       }
     };
   } catch {
@@ -211,17 +224,22 @@ export async function keptWorlds(): Promise<KeptMeta[]> {
  */
 export async function openKept(id: string, options: LoadOptions = {}): Promise<{ sim: Simulation; beside?: Simulation }> {
   const d = await db();
-  const read = d?.transaction(WORLDS).objectStore(WORLDS);
-  const [state, moment] = (await Promise.all([id, momentOf(id)].map((k) => read && result(read.get(k))))) as (SimState | undefined)[];
+  const worlds = d?.transaction(WORLDS).objectStore(WORLDS);
+  const read = async (key: string): Promise<SimState | string | undefined> => {
+    const [whole, pieces] = await Promise.all(partsOf(key).map((part) => worlds && result(worlds.getAll(part))));
+    return pieces?.length ? pieces.join('') : whole?.[0];
+  };
+  const open = (kept: SimState | string, options?: LoadOptions): Simulation => (typeof kept === 'string' ? loadSim(kept, options) : simFromClone(kept, options));
+  const [state, moment] = await Promise.all([read(id), read(momentOf(id))]);
   if (!state) throw new Error('This world is no longer on this device.');
-  if (!moment) return { sim: simFromClone(state, options) };
+  if (!moment) return { sim: open(state, options) };
   let beside: Simulation | undefined;
   try {
-    beside = simFromClone(state);
-    return { sim: simFromClone(moment, options), beside };
+    beside = open(state);
+    return { sim: open(moment, options), beside };
   } catch (err) {
     console.info('One of the two worlds kept in this slot cannot be read:', err);
-    return { sim: beside ?? simFromClone(moment, options) };
+    return { sim: beside ?? open(moment, options) };
   }
 }
 
@@ -232,20 +250,19 @@ export async function forgetKept(id: string): Promise<(() => Promise<void>) | nu
   try {
     const tx = d.transaction([META, WORLDS], 'readwrite');
     const gone = done(tx);
+    const worlds = tx.objectStore(WORLDS);
+    const parts = [id, momentOf(id)].flatMap(partsOf);
     const meta = result(tx.objectStore(META).get(id));
-    const world = result(tx.objectStore(WORLDS).get(id));
-    const moment = result(tx.objectStore(WORLDS).get(momentOf(id)));
+    const held = parts.map((part) => Promise.all([result(worlds.getAllKeys(part)), result(worlds.getAll(part))]));
     tx.objectStore(META).delete(id);
-    tx.objectStore(WORLDS).delete(id);
-    tx.objectStore(WORLDS).delete(momentOf(id));
+    for (const part of parts) worlds.delete(part);
     tx.commit?.();
-    const [m, w, at] = await Promise.all([meta, world, moment]);
-    if (!(await gone) || !m || !w) return null;
+    const [m, all] = await Promise.all([meta, Promise.all(held)]);
+    if (!(await gone) || !m || !all.some(([keys]) => keys?.length)) return null;
     return async () => {
       const back = (await db())?.transaction([META, WORLDS], 'readwrite');
       back?.objectStore(META).put(m);
-      back?.objectStore(WORLDS).put(w, id);
-      if (at) back?.objectStore(WORLDS).put(at, momentOf(id));
+      for (const [keys, values] of all) keys?.forEach((key, i) => back?.objectStore(WORLDS).put(values?.[i], key));
       if (back) await done(back);
     };
   } catch {

@@ -5400,7 +5400,11 @@ try {
         });
         await page.getByRole('button', { name, exact: true }).click();
         await sleep(600);
-        return ev(() => (window.__stepEar.disconnect(), window.__steps.filter(Boolean).at(-1) ?? ''));
+        return ev(() => {
+          window.__stepEar.disconnect();
+          const all = window.__steps.filter(Boolean);
+          return all.filter((t) => /^Day /.test(t)).at(-1) ?? all.at(-1) ?? ''; // (a notice of the run itself may be said right after it)
+        });
       };
       const hour = await said('Hour before');
       assert(/^Day 2, \d\d:\d\d\. \d+ creatures/.test(hour), `an hour before says "${hour}"`);
@@ -6013,7 +6017,9 @@ try {
     const leaveAndContinue = async (p, how, leave = (page) => page.reload().then(() => page)) => {
       await p.evaluate(() => {
         const a = window.app;
-        window.addEventListener('pagehide', () => localStorage.setItem('left', JSON.stringify({ tick: a.sim.tick, day: Math.floor(a.sim.state.env.day) + 1, hash: a.sim.hash() })));
+        // before the app makes its copy, and nothing after it: any work there would give the browser the time that a real page has not
+        const note = () => localStorage.setItem('left', JSON.stringify({ tick: a.sim.tick, day: Math.floor(a.sim.state.env.day) + 1, hash: a.sim.hash() }));
+        window.addEventListener('pagehide', note, true);
       });
       p = await leave(p);
       const go = p.locator('.st-kept .st-kept-go').first();
@@ -6054,7 +6060,19 @@ try {
         };
         await running(700);
         await p.evaluate(() => history.replaceState(null, '', location.pathname));
+        // A larger value than 64 KB Chrome fetches from the page after the page has handed it over: often it was gone by then.
+        const inPieces = async (how) => {
+          const longest = await p.evaluate(() => new Promise((done) => {
+            const open = indexedDB.open('artificial-life');
+            open.onsuccess = () => {
+              const all = open.result.transaction('worlds').objectStore('worlds').getAll();
+              all.onsuccess = () => (open.result.close(), done(all.result.map((v) => (typeof v === 'string' ? v.length * 2 : Infinity)).sort((a, b) => b - a)[0]));
+            };
+          }));
+          assert(longest < 65_536, `${how}: the page that closed handed its world over in one piece, which is lost when the page is gone too soon`);
+        };
         await leaveAndContinue(p, 'reload');
+        await inPieces('reload');
 
         await running(100);
         await leaveAndContinue(p, 'closed tab', async (old) => {
@@ -6065,6 +6083,7 @@ try {
           await p.goto(url);
           return p;
         });
+        await inPieces('closed tab');
 
         // back to just before something the user did, and away without pressing Play
         const at = (await stepOn(p, 0)).tick;
