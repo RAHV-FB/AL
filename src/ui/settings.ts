@@ -133,7 +133,7 @@ export function buildSettings(app: App): SettingsDrawer {
   );
 
   // ---------------------------------------------------------------- notices and performance
-  const notices = toggle({ label: 'Pop-up notices', value: app.notices, help: 'Short notices for wars, tribes dying out, epidemics, big disasters and population crashes.', onChange: (v) => app.setNotices(v) });
+  const notices = toggle({ label: 'Pop-up notices', value: app.notices, help: 'Short notices for wars, tribes dying out, epidemics, big disasters, population crashes and what happens to your tribe.', onChange: (v) => app.setNotices(v) });
   const tpsEl = h('span', { class: 'num' }, '0');
   const fpsEl = h('span', { class: 'num' }, '0');
   const limitEl = h('p', { class: 'note warn', style: 'display:none' }, 'Your computer cannot keep up with this speed, so the simulation runs as fast as it can.');
@@ -160,6 +160,7 @@ export function buildSettings(app: App): SettingsDrawer {
           h('button', { type: 'button', class: 'btn grow', onclick: () => app.restart(Math.floor(Math.random() * 1e9)), tip: 'Start this experiment again in a new world.' }, icon('dice', 15), 'New seed'),
         ),
         replayBtn,
+        h('button', { type: 'button', class: 'btn wide mt6', onclick: () => app.copyLink(), tip: 'A link to this run: the experiment, the seed, the settings you started with and everything you did. Whoever opens it gets the same world from day 1, with your changes at the same moments.' }, icon('link', 15), 'Copy a link to this run'),
       ),
       h(
         'section',

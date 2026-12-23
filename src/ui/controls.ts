@@ -5,8 +5,9 @@ import { DISASTER_INFO } from '../sim/disasters';
 import { DISASTER_KINDS, type DisasterKind } from '../sim/types';
 import type { OverlayKind, ViewOptions } from '../render/renderer';
 import type { App } from './app';
-import { chips, forPointer, h, icon, slider, toggle, type ToggleCtl } from './dom';
-import { TERRAIN_ORDER, choiceHelp, effectiveRadius, terrainColor, type ToolId } from './tools';
+import { usingPointer } from './a11y';
+import { chips, forPointer, h, icon, isCoarsePointer, plural, slider, toggle, type ToggleCtl } from './dom';
+import { TERRAIN_ORDER, choiceHelp, effectiveRadius, readyText, terrainColor, type ToolId } from './tools';
 import { GENES } from '../sim/types';
 import { EVOLVING_GENES, GENE_WORDS } from './evolution';
 
@@ -61,7 +62,14 @@ export interface ToolPanel {
   onToolChanged(): void;
   /** Reflect values changed elsewhere (brush size keys). */
   sync(): void;
+  /** The options in full (false) or as one line that leaves the map free (true). The tool stays active either way. */
+  fold(v: boolean): void;
+  readonly folded: boolean;
 }
+
+/** How long (ms) a mouse is on the map before the options fold, and rests on the folded line before they open again. */
+const FOLD_AFTER = 300;
+const OPEN_AFTER = 250;
 
 const fmtDays = (v: number): string => `${v} ${v === 1 ? 'day' : 'days'}`;
 
@@ -71,13 +79,29 @@ export function brushText(radius: number, tileSize: number): string {
   return `${n} ${n === 1 ? 'tile' : 'tiles'} wide`;
 }
 
-export function buildToolPanel(app: App): ToolPanel {
+/** What the active tool would do now, in a few words: "Meteor, 30 tiles". */
+export function toolSummary(app: Pick<App, 'tool' | 'settings' | 'designer' | 'sim'>): string {
+  const { tool, settings } = app;
+  const what = tool.id === 'disaster' ? DISASTER_INFO[settings.disaster].label : tool.id === 'terrain' ? TERRAIN_INFO[settings.terrain].name : tool.id === 'spawn' ? plural(app.designer.count, 'creature') : '';
+  if (tool.id === 'spawn' || !tool.brush) return what || forPointer('Click a creature');
+  const size = brushText(effectiveRadius(tool.id, settings), app.sim.state.world.tileSize);
+  return what ? `${what}, ${size.replace(' wide', '')}` : size;
+}
+
+/**
+ * The options of the active tool. They open in full when a tool is picked and fold to one line as soon as the
+ * user turns to the map (`map`), so that they never hide what the tool is aimed at.
+ */
+export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
   const title = h('div', { class: 'tp-title' });
+  const sum = h('span', { class: 'tp-sum' });
   const how = h('p', { class: 'tp-how' });
-  const close = h('button', { type: 'button', class: 'btn icon ghost tp-x', 'aria-label': 'Close and go back to Inspect', tip: 'Back to Inspect (Esc)', onclick: () => app.setTool('inspect') }, icon('x', 16));
-  const el = h('div', { class: 'tool-panel', role: 'dialog', 'aria-label': 'Tool settings' }, h('div', { class: 'tp-head' }, title, close), how);
+  const foldBtn = h('button', { type: 'button', class: 'btn tp-fold', 'aria-controls': 'tool-options', onclick: () => fold(!folded) });
+  const close = h('button', { type: 'button', class: 'btn icon ghost tp-x', 'aria-label': 'Put the tool away and go back to Inspect', tip: 'Back to Inspect (Esc)', onclick: () => app.setTool('inspect') }, icon('x', 16));
+  const head = h('div', { class: 'tp-head' }, title, foldBtn, close);
   const body = h('div', { class: 'tp-body' });
-  el.append(body);
+  const more = h('div', { class: 'tp-more', id: 'tool-options' }, how, body);
+  const el = h('div', { class: 'tool-panel', role: 'dialog', 'aria-label': 'Tool settings' }, head, more);
 
   const radius = slider({
     label: 'Brush size',
@@ -92,9 +116,16 @@ export function buildToolPanel(app: App): ToolPanel {
 
   // one line about the current choice; each tool has its own element so blocks never share a node
   const notes: Partial<Record<ToolId, HTMLElement>> = { terrain: h('p', { class: 'tp-note' }), disaster: h('p', { class: 'tp-note' }), remove: h('p', { class: 'tp-note' }) };
+  /** How to use the tool: with the mouse, or with the keys once they have taken over. */
+  const showHow = () => {
+    const text = app.keyAim ? readyText(app.tool, app.settings) : forPointer(app.tool.how);
+    if (how.textContent !== text) how.textContent = text;
+  };
   const refreshChoice = () => {
     const n = notes[app.tool.id];
     if (n) n.textContent = choiceHelp(app.tool, app.settings);
+    showHow();
+    app.describeMap();
   };
 
   // --- per-tool blocks
@@ -153,13 +184,70 @@ export function buildToolPanel(app: App): ToolPanel {
 
   const sizeSlot = h('div', { class: 'tp-size' }, radius.el);
 
+  let folded = false;
+  let timer = 0;
+  const showFold = () => {
+    el.classList.toggle('folded', folded);
+    foldBtn.textContent = folded ? 'Options' : 'Done';
+    foldBtn.setAttribute('aria-expanded', String(!folded));
+    if (folded) sum.textContent = toolSummary(app);
+    else more.scrollTop = 0; // the first line and the most important choice, not where the last visit ended
+    app.toolPanelMoved();
+  };
+  const fold = (v: boolean) => {
+    window.clearTimeout(timer);
+    timer = 0;
+    if (v === folded || !el.classList.contains('show')) return;
+    folded = v;
+    showFold();
+  };
+  const later = (v: boolean, ms: number) => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => fold(v), ms);
+  };
+  // A press on the map folds the options, and so does a mouse that has come onto it: quick clicks meant for the map
+  // must not land on a setting. Resting on the folded line, clicking it or tabbing into it opens them again.
+  let mouseOnMap = false;
+  let pressed = -Infinity;
+  const onMap = (e: PointerEvent, on: boolean) => (mouseOnMap = on && e.pointerType !== 'touch');
+  map.addEventListener('pointerdown', () => {
+    pressed = performance.now();
+    fold(true);
+  });
+  map.addEventListener('pointermove', (e) => {
+    onMap(e, true);
+    const inUse = el.contains(document.activeElement) && !usingPointer(); // someone types or tabs in here while the mouse lies on the map
+    if (mouseOnMap && !e.buttons && !folded && !timer && !inUse) later(true, FOLD_AFTER);
+  });
+  map.addEventListener('pointerleave', (e) => {
+    onMap(e, false);
+    window.clearTimeout(timer);
+    timer = 0;
+  });
+  el.addEventListener('pointerenter', (e) => {
+    window.clearTimeout(timer);
+    timer = 0;
+    if (folded && e.pointerType !== 'touch' && !e.buttons) later(false, performance.now() - pressed < 1000 ? 4 * OPEN_AFTER : OPEN_AFTER);
+  });
+  el.addEventListener('pointerleave', () => {
+    window.clearTimeout(timer);
+    timer = 0;
+  });
+  el.addEventListener('focusin', () => {
+    if (!usingPointer()) fold(false);
+  });
+  head.addEventListener('click', (e) => {
+    if (folded && !(e.target as Element).closest('button')) fold(false);
+  });
+
   const onToolChanged = () => {
     const t = app.tool;
     const show = t.id !== 'inspect';
     el.classList.toggle('show', show);
-    if (!show) return;
-    title.replaceChildren(icon(t.icon, 18), h('span', null, t.name), h('kbd', { tip: 'Shortcut' }, t.key));
-    how.textContent = forPointer(t.how);
+    if (!show) return app.toolPanelMoved();
+    // picked by key with the mouse already on the map: the aim comes first
+    folded = mouseOnMap && !isCoarsePointer();
+    title.replaceChildren(icon(t.icon, 18), h('span', null, t.name), h('kbd', { tip: 'Shortcut' }, t.key), sum);
     refreshChoice();
     const block = blocks[t.id];
     body.replaceChildren();
@@ -169,17 +257,28 @@ export function buildToolPanel(app: App): ToolPanel {
     if (t.id === 'remove') body.append(notes.remove!);
     if (t.id === 'spawn') app.designer.refreshTribes();
     sync();
+    showFold();
   };
 
   const sync = () => {
+    showHow();
     radius.set(app.settings.radius);
     const eff = Math.round(effectiveRadius(app.tool.id, app.settings));
     const capped = eff < Math.round(app.settings.radius);
     const tile = app.sim.state.world.tileSize;
     radius.el.querySelector('.ctl-val')!.textContent = capped ? `${brushText(eff, tile)} (meteor limit)` : brushText(app.settings.radius, tile);
+    if (folded) sum.textContent = toolSummary(app);
   };
 
-  return { el, onToolChanged, sync };
+  return {
+    el,
+    onToolChanged,
+    sync,
+    fold,
+    get folded() {
+      return folded;
+    },
+  };
 }
 
 /** A disaster over the whole map (radius 0), as the old world-wide events did. */
@@ -193,8 +292,7 @@ export function wholeMap(app: App, kind: DisasterKind, intensity: number, days: 
     radius: 0,
     intensity,
     duration: Math.max(1, Math.round(days * sim.config.dayLength)),
-  });
-  app.confirm(`${DISASTER_INFO[kind].label} started on the whole map for ${fmtDays(days)}.`);
+  }); // the notice about it, with Undo, comes from there
 }
 
 // ================================================================ layers menu

@@ -34,6 +34,10 @@ import { SOCIAL_TUNING } from '../sim/social';
 import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc, formatNum, formatPct } from './charts';
 import { GENE_WORDS, describeEvolution } from './evolution';
 import { buildExportBar } from './export';
+import { createMarkList, renderMarkKey, type EventMark } from './marklist';
+import { collectMarks, shortText } from './marks';
+import { isMine } from './mytribe';
+import type { MineButton } from './mytribeview';
 
 export interface AnalyticsPanel {
   /** Refresh from the simulation (called a few times a second by the app; cheap when nothing changed). */
@@ -47,6 +51,8 @@ export interface AnalyticsPanelOptions {
   onShowGene?(gene: number): void;
   /** Short confirmation (e.g. after an export download). */
   onNotify?(message: string): void;
+  /** The button that makes the tribe of a row the user's own (mytribeview.ts). */
+  mineButton?(): MineButton;
 }
 
 // ------------------------------------------------------------------ shared labels and colours
@@ -630,6 +636,9 @@ interface TribeRow {
   name: HTMLElement;
   count: HTMLElement;
   rel: HTMLElement;
+  /** The row's own button and, beside it, the one that makes this tribe the user's. */
+  box: HTMLElement;
+  mine?: MineButton;
   pos: { x: number; y: number };
 }
 
@@ -746,6 +755,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   // --- population chart
   const popB = block('Population');
   const popChart = new LineChart(popB.body, { height: 120, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Population over time' });
+  // what happened (marks.ts), on the time axis of this and every other time chart, and its key
+  const markKey = h('p', 'an-mkey');
+  popB.body.append(markKey);
+  const markList = createMarkList(container, { when: (t) => (sim ? clockOfTick(sim, t) : ''), onShow: (x, y) => opts.onJump?.(x, y) });
   // data export (CSV of the history and the creatures, the open charts as a PNG): see export.ts
   popB.body.append(buildExportBar({ getSim: () => sim, charts: container, notify: (m) => opts.onNotify?.(m) }));
 
@@ -779,7 +792,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const top = h('span', 'an-tribe-top');
     top.append(sw, name, count);
     el.append(top, rel);
-    const row: TribeRow = { el, sw, name, count, rel, pos: { x: NaN, y: NaN } };
+    const mine = opts.mineButton?.();
+    const box = h('div', 'an-tribe-row');
+    box.append(el, ...(mine ? [mine.el] : []));
+    const row: TribeRow = { el, sw, name, count, rel, box, mine, pos: { x: NaN, y: NaN } };
     el.addEventListener('click', () => {
       if (opts.onJump && Number.isFinite(row.pos.x) && Number.isFinite(row.pos.y)) opts.onJump(row.pos.x, row.pos.y);
     });
@@ -958,11 +974,13 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     [geneHeat, 'gene value (0 to 1)'],
     [roleChart, 'creatures'],
   ];
-  for (const [c, yLabel] of axes) c.setOptions({ yLabel, xTicks: dayTicks });
+  for (const [c, yLabel] of axes) c.setOptions({ yLabel, xTicks: dayTicks, lane: true, onMark: (m) => markList.show(c.el, m as EventMark[]) });
   geneHist.setOptions({ yLabel: 'creatures' });
 
   // ------------------------------------------------------------------ state
   let sim: Simulation | null = null;
+  /** Counts the simulations shown, so a chart never keeps the lines of the world before (part of every redraw key). */
+  let world = 0;
   let lastTick = -1;
   let lastAlive = -1;
   let lastKey = '';
@@ -1066,13 +1084,14 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       paintTribeSwatch(row.sw, t.hue);
       setText(row.name, t.name);
       setText(row.count, `${plural(t.members, 'member')}, ${fmtInt(t.stored)} food`);
-      setText(row.rel, t.relations);
+      setText(row.rel, `${isMine(s, t.id) ? 'My tribe. ' : ''}${t.relations}`);
+      row.mine?.update(s.getTribe(t.id));
       row.el.dataset.tip = `${t.name}: ${plural(t.members, 'member')}, ${fmtInt(t.stored)} food stored at the camp.${opts.onJump ? ' Click to show the camp on the map.' : ''}`;
-      if (triList.children[i] !== row.el) triList.insertBefore(row.el, triList.children[i] ?? null);
+      if (triList.children[i] !== row.box) triList.insertBefore(row.box, triList.children[i] ?? null);
     });
     for (const [id, row] of triRows) {
       if (!seen.has(id)) {
-        row.el.remove();
+        row.box.remove();
         triRows.delete(id);
       }
     }
@@ -1123,6 +1142,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   function update(s: Simulation, force = false): void {
     if (s !== sim) {
       sim = s;
+      world++;
+      markList.hide();
       force = true;
     }
     const tick = s.state.tick;
@@ -1142,9 +1163,17 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const all = st.samples;
     const n0 = all.length;
     const lastSample = all[n0 - 1];
-    const key = `${n0}|${lastSample ? lastSample.tick : -1}|${rangeIdx}|${s.config.maxAgents}`;
+    const key = `${world}|${n0}|${lastSample ? lastSample.tick : -1}|${rangeIdx}|${s.config.maxAgents}|${s.state.nextEventId}|${s.eventEdits}`;
     if (!force && key === lastKey) return;
     lastKey = key;
+
+    const { marks, logFrom } = collectMarks(s);
+    const onAxis: EventMark[] = marks.map((m) => {
+      const text = plainText(m.text);
+      return { pos: dayPosOfTick(s, m.tick), kind: m.kind, major: m.major, text: shortText(text), event: { ...m, text } };
+    });
+    for (const [c] of axes) c.setMarks(onAxis);
+    renderMarkKey(markKey, onAxis, logFrom === null ? '' : `Disasters, wars and illness are marked from day ${dayOfTick(s, logFrom)} on. Older entries are no longer kept.`);
 
     const dayLen = Math.max(1, s.config.dayLength || 600);
     const interval = Math.max(1, st.sampleInterval);

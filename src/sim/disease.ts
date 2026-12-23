@@ -19,8 +19,9 @@
  * epidemic event logging, never the simulation trajectory, so save/load is exact.
  */
 import type { Simulation } from './simulation';
-import { LIMITS } from './constants';
-import type { Agent } from './types';
+import { logLife } from './lifelog';
+import { placeName } from './logtext';
+import type { Agent, Disaster, SimState } from './types';
 
 /** Tunable disease constants. */
 export const DISEASE = {
@@ -100,22 +101,12 @@ function vulnerability(a: Agent): number {
 }
 
 function pushHistory(sim: Simulation, a: Agent, text: string): void {
-  a.history.push({ tick: sim.state.tick, text });
-  if (a.history.length > LIMITS.history) a.history.splice(0, a.history.length - LIMITS.history);
+  logLife(sim, a, text);
 }
 
 // ---------------------------------------------------------------- epidemic tracking (logging only)
 
-interface EpidemicState {
-  fresh: boolean;
-  active: boolean;
-  pandemic: boolean;
-  deaths: number;
-  peak: number;
-  /** Who caught it and who got over it since nobody was ill (undefined: it began before these were counted). */
-  cases?: number;
-  recovered?: number;
-}
+type EpidemicState = NonNullable<SimState['epidemic']>;
 
 /**
  * The bookkeeping lives in SimState (saved), so a loaded run logs the same epidemic summary as the
@@ -124,48 +115,104 @@ interface EpidemicState {
 function epidemicState(sim: Simulation): EpidemicState {
   let st = sim.state.epidemic;
   if (!st) {
-    st = { fresh: true, active: false, pandemic: false, deaths: 0, peak: 0, cases: 0, recovered: 0 };
+    st = { fresh: true, active: false, pandemic: false, deaths: 0, peak: 0 };
+    // someone is ill already when the counting begins: the totals of this epidemic are not known
+    if (infectedCount(sim) === 0) st.cases = st.recovered = 0;
     sim.state.epidemic = st;
   }
   return st;
+}
+
+/** A plague has broken out (disasters.ts): its entry in the log said that n creatures were infected. */
+export function noteOutbreak(sim: Simulation, d: Disaster, n: number): void {
+  const st = epidemicState(sim);
+  const user = d.origin === 'user';
+  if (st.outbreak) {
+    st.outbreak.n++;
+    st.outbreak.user = st.outbreak.user && user;
+  } else st.outbreak = { n: 1, user, x: d.x, y: d.y, radius: d.radius };
+  st.told = Math.max(st.told ?? 0, n);
+}
+
+/** Where an entry about the sick leads: to the one closest to the middle of them all. */
+function amongTheSick(sim: Simulation): { x: number; y: number } | undefined {
+  const sick = sim.state.agents.filter((a) => a.alive && a.infection > 0);
+  let x = 0;
+  let y = 0;
+  for (const a of sick) {
+    x += a.x / sick.length;
+    y += a.y / sick.length;
+  }
+  let best: Agent | null = null;
+  for (const a of sick) if (!best || Math.hypot(a.x - x, a.y - y) < Math.hypot(best.x - x, best.y - y)) best = a;
+  return best ? { x: best.x, y: best.y } : undefined;
+}
+
+/** "There were 84 cases: 64 recovered and 20 died. At the worst moment 35 were ill." */
+function casesText(cases: number, recovered: number, deaths: number, peak: number): string {
+  if (cases === 0) return 'No one caught it.';
+  if (cases === 1) return `One creature caught it and ${recovered ? 'recovered' : deaths ? 'died of it' : 'died of something else'}.`;
+  const other = Math.max(0, cases - recovered - deaths);
+  let fate = `${recovered || 'none'} recovered and ${deaths || 'none'} died`;
+  if (recovered === cases) fate = 'all recovered';
+  else if (deaths === cases) fate = 'all died';
+  else if (other) fate = `${recovered || 'none'} recovered, ${deaths || 'none'} died of it and ${other} of something else`;
+  return `There were ${cases} cases: ${fate}.${peak > 1 && peak < cases ? ` At the worst moment ${peak} were ill.` : ''}`;
+}
+
+/** The single end entry of a plague or an epidemic: nobody is ill any more and no plague area is left. */
+function logEpidemicEnd(sim: Simulation, st: EpidemicState): void {
+  const o = st.outbreak;
+  const name = st.active ? 'epidemic' : 'plague';
+  let head = `The ${name} is over.`;
+  if (o && o.n > 1) head = o.n === 2 ? 'Both plagues are over.' : `All ${o.n} plagues are over.`;
+  else if (o) {
+    const where = o.radius > 0 ? ` in the ${placeName(sim, o.x, o.y)}` : '';
+    head = o.user ? `Your plague${where} is over.` : `The ${name}${where && ` that broke out${where}`} is over.`;
+  }
+  const toll = st.cases === undefined ? `${st.deaths || 'No one'} died; at its peak ${st.peak} were infected.` : casesText(st.cases, st.recovered ?? 0, st.deaths, st.peak);
+  sim.log('disease', st.cases === 0 ? 'info' : 'good', `${head} ${toll}`, o && o.radius > 0 ? { x: o.x, y: o.y } : undefined);
 }
 
 function trackEpidemic(sim: Simulation, st: EpidemicState, infected: number): void {
   const threshold = DISEASE.epidemicThreshold;
   if (st.fresh) {
     st.fresh = false;
-    // someone was ill already when the counting began: the totals of this epidemic are not known
-    if (sim.state.tick > 0 && infected > 0) st.cases = st.recovered = undefined;
     // Loaded mid-run with an epidemic under way: adopt it silently (no duplicate log).
-    if (sim.state.tick > 0 && infected > threshold) {
-      st.active = true;
+    if (sim.state.tick > 0 && infected > threshold && !st.outbreak) {
+      st.active = st.spread = true;
       st.peak = infected;
       return;
     }
   }
   if (infected > st.peak) st.peak = infected;
-  if (!st.active && infected > threshold) {
-    st.active = true;
-    sim.log('disease', 'bad', `Epidemic spreading: ${infected} infected.`);
-  }
+  if (infected > threshold) st.active = true;
   if (st.active && !st.pandemic) {
     const pop = sim.state.agents.length;
     if (infected > Math.max(50, 0.25 * pop)) {
-      st.pandemic = true;
+      st.pandemic = st.spread = true;
       const pct = pop > 0 ? Math.round((100 * infected) / pop) : 100;
-      sim.log('disease', 'major', `Pandemic: ${infected} infected, ${pct}% of the population.`);
+      sim.log('disease', 'major', `Pandemic: ${infected} infected, ${pct}% of the population.`, amongTheSick(sim));
     }
   }
-  if (infected === 0) {
-    if (st.active) {
-      sim.log('disease', 'good', `The epidemic is over. ${st.deaths === 0 ? 'No one' : st.deaths} died; at its peak ${st.peak} were infected.`);
-    }
+  // said once, and only when it is news: not right after an outbreak whose entry gave about the same number
+  if (st.active && !st.spread && infected >= 2 * (st.told ?? 0)) {
+    st.spread = true;
+    sim.log('disease', 'bad', `Epidemic spreading: ${infected} infected.`, amongTheSick(sim));
+  }
+  if (infected === 0 && (st.active || st.outbreak || st.peak > 0 || st.cases !== 0)) {
+    // while a plague area is left the ground can still make somebody ill: its end is the end of the story
+    if (st.outbreak && sim.state.disasters?.some((d) => d.active && d.kind === 'plague')) return;
+    if (st.active || st.outbreak) logEpidemicEnd(sim, st);
     st.active = false;
     st.pandemic = false;
     st.deaths = 0;
     st.peak = 0;
     st.cases = 0;
     st.recovered = 0;
+    delete st.told;
+    delete st.spread;
+    delete st.outbreak;
   }
 }
 
@@ -179,6 +226,7 @@ function trackEpidemic(sim: Simulation, st: EpidemicState, infected: number): vo
 export function infect(sim: Simulation, agent: Agent, virulence: number): boolean {
   if (!agent.alive || agent.infection > 0 || agent.immuneTicks > 0) return false;
   if (!(virulence > 0)) return false;
+  const ep = epidemicState(sim); // before this case: the counting begins with it
   const v = clampVirulence(virulence);
   const imm = immunityOf(agent);
   const base = DISEASE.durationMin + sim.rng.next() * (DISEASE.durationMax - DISEASE.durationMin);
@@ -189,7 +237,6 @@ export function infect(sim: Simulation, agent: Agent, virulence: number): boolea
   // the books of the statistics (per sample) and of this epidemic
   const c = sim.state.stats.counters;
   c.infections = (c.infections ?? 0) + 1;
-  const ep = epidemicState(sim);
   if (ep.cases !== undefined) ep.cases++;
   return true;
 }
