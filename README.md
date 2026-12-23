@@ -42,7 +42,7 @@ The app opens on a start screen. It lists the [experiments](#experiments) and sh
 - **Seed:** type a whole number from 0 to 4294967295, or leave the box empty for the experiment's own seed. The same seed gives the same world. Start refuses a seed that is not valid instead of quietly using another one, and so does the seed box in Settings.
 - **Random disasters:** the switch starts at the experiment's own setting. Restart and Replay keep your choice.
 - **Start paused:** the new world waits at its first moment until you press Play. The choice is remembered.
-- **With a goal:** two experiments can be played for a [goal](#goals).
+- **With a goal:** two experiments can be played for a [goal](#goals). The list says which.
 
 A run starts at 1× (30 ticks per second). The start screen also continues a world you ran before, loads a saved one and shows the keyboard shortcuts. The Experiments button, with the experiment's name, at the top left brings it back.
 
@@ -99,15 +99,15 @@ The Creature tab tells a life. Under what the creature is doing now comes its st
 
 ### Goals
 
-Two experiments can be played for a goal. The switch "With a goal" stands in their description on the start screen, with the goal below it, and is off unless you turn it on. While it is off, nothing else about goals appears anywhere.
+Two experiments can be played for a goal. The list on the start screen says it ("Goal: 120 alive when spring comes"), and the description of the experiment has a second button for it, "Start with the goal", with what counts above it. The ordinary Start is free play, and in free play nothing about goals appears anywhere.
 
 | Experiment | Goal | What counts |
 | --- | --- | --- |
 | Survival of the Fittest | Bring them through the first winter | At least 120 creatures alive when spring comes on day 13; those you add, and their descendants, do not count |
 | Two Civilizations | Let a small tribe of your own last 20 days | Place at most 20 creatures as a new tribe; 20 days later it must have at least 40 members, and those you add later do not count |
 
-- One line above "Now" in the Overview says what to reach and how it stands. The x beside it leaves the goal, and the world goes on.
-- Once the goal is decided, time stops and one notice says how and why, with "Try again" (the same world from its first day) and "Go on".
+- One line at the top of the map says how it stands: "Goal: 227 of 120 alive, 12 days left". A click on it opens the Overview, where the goal stands in full above "Now". The x beside it there leaves the goal, and the world goes on.
+- Once the goal is decided, time stops and the same place on the map says how and why ("Goal missed. Nobody is left: you removed 227 creatures yourself."), with "Try again" (the same world from its first day) and "Go on without it". It stays until you choose or time goes on.
 - Every tool is allowed. The simulation knows nothing of the goal and never helps: a run with a goal goes exactly like the same run without one. The goal is saved with the world, going back in time opens a decided one again, and a link to a run leaves it out.
 
 ### Share a run as a link

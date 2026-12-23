@@ -44,7 +44,7 @@ import { FavoriteDesk } from './favnews';
 import type { Query } from './find';
 import { creatureStory } from './story';
 import { createNeedsCard, type NeedsCard } from './needs';
-import { carryGoal, goalOf } from './goals';
+import { carryGoal } from './goals';
 import { Goals } from './goalview';
 import { carryMyTribe } from './mytribe';
 import { MyTribe, tribeMarkEl } from './mytribeview';
@@ -440,9 +440,13 @@ export class App {
     };
     this.goals = new Goals({
       sim: () => this.sim,
-      stop: (why) => {
-        if (this.sim.tick !== this.stepped) this.due.unshift({ text: why }); // (afterStep stops time; after an edit while paused it stands still already)
-        this.mine.news.clear(); // the goal's own notice says it
+      stop: (said) => {
+        this.running = false;
+        this.stopped = null; // (the line on the map says why)
+        this.updateTransport();
+        this.speaker.say(said);
+        for (let i = this.due.length - 1; i >= 0; i--) if ('kind' in this.due[i]) this.due.splice(i, 1); // the same end of the tribe
+        this.mine.news.clear();
       },
       goOn: () => this.setPaused(false),
       again: () => {
@@ -451,6 +455,10 @@ export class App {
         this.setPaused(this.start.startPaused);
       },
       changed: () => this.markChanged(),
+      open: () => {
+        this.revealSide();
+        this.setTab('stats');
+      },
       say: (m, o) => this.toaster.show(m, o),
     });
 
@@ -834,7 +842,7 @@ export class App {
     // hover card near the cursor
     el.hover = h('div', { class: 'hover-card', 'aria-hidden': 'true' });
     el.rail = this.rail.el;
-    this.stage.append(this.rail.fold, this.rail.el, this.toolPanel.el, el.pills, el.mapTr, this.mapKey.panel, el.zoom, this.extinct.el, el.hover);
+    this.stage.append(this.rail.fold, this.rail.el, this.toolPanel.el, this.goals.map, el.pills, el.mapTr, this.mapKey.panel, el.zoom, this.extinct.el, el.hover);
   }
 
   private buildHelp(): HTMLElement {
@@ -944,7 +952,7 @@ export class App {
     this.root.classList.add('start-open');
     const seed = this.sim.config.seed;
     // a loaded world from an experiment this version does not have: nothing in the list matches it
-    this.start.show(this.unknownScenario ? SCENARIOS[0] : this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun, this.hasRun ? this.sim.config.disasterRate : undefined, this.hasRun && !!goalOf(this.sim));
+    this.start.show(this.unknownScenario ? SCENARIOS[0] : this.scenario, seed === defaultSeedOf(this.scenario) ? null : seed, this.hasRun, this.hasRun ? this.sim.config.disasterRate : undefined);
     this.keepNow();
     void this.refreshKept();
     this.canvas.tabIndex = -1; // the map behind the start screen is not part of the dialog
@@ -3892,11 +3900,12 @@ export class App {
     if (lost) this.where.update(this.camera, this.sim.worldW, this.sim.worldH);
     // beside an open panel on a small screen there is no room for the card, and the Overview says the same
     const cramped = mediaMatches(COMPACT_QUERY) && !this.root.classList.contains('no-side');
-    this.extinct.update(this.sim, this.tool.id === 'inspect' && !this.startOpen && !cramped);
+    this.extinct.update(this.sim, this.tool.id === 'inspect' && !this.startOpen && !cramped && !this.goals.ended);
     this.stage.classList.toggle('shallow', upright && vh < 246); // no room for four buttons under those at the top (phone.css)
     const strip = upright ? this.bottomStack() : 0;
     this.view.insets!.bottom = strip;
     this.view.insets!.right = this.rightInset();
+    this.placeGoal(upright);
     this.placePills(upright);
     this.placeToasts(upright);
     this.view.covers = this.mapCovers();
@@ -3982,6 +3991,24 @@ export class App {
   }
   private menusKey = '';
 
+  /** The line about a goal stands at the top of the map like the status pills, which come under it, as notices there do; on an upright phone it has its own row under the buttons. */
+  private placeGoal(upright: boolean): void {
+    const el = this.goals.map;
+    const { mapTr: tr } = this.el;
+    const x0 = this.toolsRight() + 8;
+    const x1 = tr.offsetLeft - 8;
+    const vw = this.camera.viewW;
+    const w = el.offsetWidth;
+    const fits = !upright && x1 - x0 >= 270;
+    const st = this.stage.style;
+    st.setProperty('--goal-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, vw / 2)) : vw / 2)}px`);
+    st.setProperty('--goal-y', fits ? '10px' : `${tr.offsetTop + tr.offsetHeight + 6}px`);
+    st.setProperty('--goal-w', `${fits ? x1 - x0 : vw - 16}px`);
+    this.goalFoot = w ? el.offsetTop + el.offsetHeight + 6 : 0;
+    st.setProperty('--goal-foot', `${this.goalFoot}px`);
+  }
+  private goalFoot = 0;
+
   /**
    * The status pills stand at the top in the middle of the map, or as near to it as the tools on the left (with
    * their options) and the buttons on the right allow; where they do not fit between those, one row lower. On an
@@ -4000,12 +4027,12 @@ export class App {
     const x1 = Math.min(tr.offsetLeft, mapKey?.offsetLeft ?? tr.offsetLeft) - 8;
     const right = tr.offsetLeft + tr.offsetWidth;
     const fits = x1 - x0 >= (why ? Math.min(w, 250) : w);
-    const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}`;
+    const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}|${this.goalFoot}`;
     if (key === this.pillsKey) return;
     this.pillsKey = key;
     const st = this.stage.style;
     st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, this.camera.viewW / 2)) : right - Math.min(w, right - x0) / 2)}px`);
-    st.setProperty('--pills-y', fits ? '10px' : `${tr.offsetTop + tr.offsetHeight + 6}px`);
+    st.setProperty('--pills-y', `${Math.max(this.goalFoot, fits ? 10 : tr.offsetTop + tr.offsetHeight + 6)}px`);
     st.setProperty('--pills-w', `${fits && why ? x1 - x0 : Math.max(100, right - x0)}px`);
   }
   private pillsKey = '';
