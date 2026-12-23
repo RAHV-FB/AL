@@ -144,7 +144,7 @@ describe('firsts and lasts', () => {
     ['combat', 'First blood', 'died of wounds from a fight'],
   ] as const)('the first death from %s is told at its moment, with its place, and only the first', (cause, head, how) => {
     const sim = world();
-    const [a, b, c] = sim.state.agents;
+    const [, a, b, c] = sim.state.agents; // (the first one founded the tribe)
     const { name } = sim.getTribe(a.tribeId)!;
     /** At the end of its strength: it dies in the next tick. */
     const fell = (x: Agent) => Object.assign(x, { health: -5, ...(cause === 'disease' ? { infection: 5 } : cause === 'combat' ? { lastAttackerId: c.id } : {}) });

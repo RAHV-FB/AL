@@ -34,7 +34,7 @@ import type { Simulation } from './simulation';
 import { LIMITS, MAX_TRIBE_ID, TERRAIN_INFO } from './constants';
 import { addHistory, growthFactor, isAdult } from './lifecycle';
 import { daysText, listText, numberWord } from './logtext';
-import { foundedBy, haveMet, markSplit, ofWeight, sameRoot, tellBeats, tellDeath, tellEnds, tellKills, tellMeeting, toldKilled, toldOf, type Ended } from './beats';
+import { foundedBy, haveMet, markSplit, ofWeight, rootOf, sameRoot, tellBeats, tellDeath, tellEnds, tellKills, tellMeeting, toldKilled, toldOf, type Ended } from './beats';
 import { noteEnd, noteJoin, noteKill, noteLeave, notePeace, noteWar } from './tribeBooks';
 import {
   G,
@@ -252,7 +252,7 @@ interface SocialCache {
   /** Pairs of tribes currently at war / allied (log hysteresis only) — backed by state.diplomacy. */
   wars: KeySet;
   alliances: KeySet;
-  /** Tribe pairs that already had a "first blood" kill logged — backed by state.diplomacy. */
+  /** Pairs of peoples (beats.ts, rootOf) of which the first killing was logged — backed by state.diplomacy. */
   feuds: KeySet;
   /** Members per living tribe — rebuilt by every tribe pass and only used within it. */
   groups: Map<TribeId, Group>;
@@ -670,8 +670,8 @@ function handleKill(sim: Simulation, killer: Agent, victim: Agent): void {
   addHistory(sim, victim, `Killed by ${killer.name}`);
   const tk = liveTribe(sim, killer.tribeId);
   const tv = liveTribe(sim, victim.tribeId);
-  // one entry for the first killing in this world, and for the first between any two tribes: as the reason for the
-  // war when it starts one
+  // one entry for the first killing in this world, and for the first between any two peoples (not once more for every
+  // tribe that splits off one of them): as the reason for the war when it starts one
   const told = toldOf(sim);
   const where = { x: victim.x, y: victim.y, agentId: killer.id, agents: [victim.id], ...(tk ? { tribeId: tk.id } : {}), ...(tv && tv !== tk ? { tribes: [tv.id] } : {}) };
   const first = !told.blood;
@@ -681,8 +681,8 @@ function handleKill(sim: Simulation, killer: Agent, victim: Agent): void {
   const fallen = fallenName(sim, victim);
   if (tk && tv && tk !== tv) {
     const c = cacheOf(sim);
-    const key = pairKey(tk.id, tv.id);
-    const news = first || !c.feuds.has(key);
+    const key = pairKey(rootOf(sim, tk), rootOf(sim, tv));
+    const news = first || !(c.feuds.has(key) || c.feuds.has(pairKey(tk.id, tv.id))); // (older saves keep tribes, not peoples)
     haveMet(sim, tk, tv);
     c.feuds.add(key);
     changeTribeRelation(sim, tk, tv, K.tribeKill * hostilitySink(tk, tv, 0.3) * actWeight(tk, tv, 16, 0.35), { text: `after ${killer.name}${of(tk)} killed ${fallen}`, agents: [killer.id, victim.id] });
@@ -1361,7 +1361,6 @@ function markExtinct(sim: Simulation, t: Tribe, c: SocialCache): Tribe[] {
     const key = pairKey(t.id, o.id);
     c.wars.delete(key);
     c.alliances.delete(key);
-    c.feuds.delete(key);
     dropRival(sim, key);
   }
   t.relations = {};
