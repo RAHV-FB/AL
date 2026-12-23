@@ -68,6 +68,9 @@ export function geneLayerIndex(gene: number | undefined): number {
   return typeof gene === 'number' && Number.isInteger(gene) && gene >= 0 && gene < GENES.length ? gene : 0;
 }
 
+/** What the map calls the colour marker: the layer is "Color by gene" already, so "Color" alone would say nothing. */
+export const MARKER_NAME = 'Color marker';
+
 /** The colour marker: creatures show the colour itself, not a place between low and high. */
 export function isColorMarker(gene: number): boolean {
   return GENES[gene] === 'hue';
@@ -106,7 +109,7 @@ export function drawGeneLegend(ctx: CanvasRenderingContext2D, sim: Simulation, g
   ctx.fillText('Color by gene', x + pad, y + pad + 9);
   ctx.font = `600 12px ${FONT}`;
   ctx.fillStyle = C_TEXT;
-  ctx.fillText(clip(ctx, words.name, W - pad * 2), x + pad, y + pad + 25);
+  ctx.fillText(clip(ctx, isColorMarker(gene) ? MARKER_NAME : words.name, W - pad * 2), x + pad, y + pad + 25);
   const bw = W - pad * 2;
   const bx = x + pad;
   const by = y + 42;

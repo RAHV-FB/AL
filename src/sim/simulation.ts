@@ -49,7 +49,7 @@ import { think, act } from './brain';
 import { updateVitals } from './lifecycle';
 import { keepStory, pruneStories, rememberFamilies } from './lifelog';
 import { foundersText } from './beats';
-import { declareRivalry, updateSocial } from './social';
+import { declareRivalry, recountMembers, updateSocial } from './social';
 import { createStatsState, updateStats } from './stats';
 import { applyIntervention, normalizeIntervention } from './interventions';
 import { resetNavBudget } from './pathfinding';
@@ -343,7 +343,7 @@ export class Simulation {
       if (ev.tick === s.tick) {
         this.scripted = true;
         this.scriptNote = ev.note || null;
-        applyIntervention(this, structuredCloneSafe(ev.intervention));
+        this.applyOne(structuredCloneSafe(ev.intervention));
         this.scripted = false;
         // a scheduled disaster takes the note as its start entry (and clears it): one entry, not three
         if (this.scriptNote) this.log('environment', 'major', this.scriptNote);
@@ -374,7 +374,15 @@ export class Simulation {
         this.log('intervention', 'bad', `You have changed this world more than ${LIMITS.interventionLog} times. The oldest of these changes are no longer kept, so a replay of this run is no longer exact.`);
       }
     }
-    applyIntervention(this, n);
+    this.applyOne(n);
+  }
+
+  /** Apply one intervention. When it adds or removes creatures, the member counts of the tribes follow at once. */
+  private applyOne(iv: Intervention): void {
+    const n = this.state.agents.length;
+    const dead = this.deadThisTick;
+    applyIntervention(this, iv);
+    if (this.state.agents.length !== n || this.deadThisTick !== dead) recountMembers(this);
   }
 
   /** Remove dead agents and append newborns. Safe to call outside step(). */

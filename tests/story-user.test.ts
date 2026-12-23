@@ -109,6 +109,7 @@ describe('healing', () => {
     add(sim, 3, 240, 240);
     const [a, b] = sim.state.agents;
     infect(sim, a, 0.6);
+    for (const x of [a, b]) [x.health, x.food, x.energy] = [0.5 * x.traits.maxHealth, 0.3 * x.traits.maxFood, 1];
     const [before, recovered] = [sim.rng.getState(), sim.state.stats.counters.recoveries ?? 0];
     applyIntervention(sim, { kind: 'boostAgent', id: a.id });
     expect([a.infection, a.virulence, a.diseaseHp]).toEqual([0, 0, undefined]);

@@ -1,4 +1,5 @@
 import { paintTribeSwatch, tribeColor as paletteColor } from '../render/colors';
+import { MARKER_NAME, isColorMarker } from '../render/geneLayer';
 /**
  * Overview panel (OWNER: UI panels). From top to bottom: a few plain sentences about what is happening now
  * (describeNow), key numbers with small trend lines, one population chart, the tribes list, and the detailed
@@ -31,15 +32,17 @@ import {
 import { ROLES, currentSummary, emptyCauses } from '../sim/stats';
 import { DAY_START, estimateCarryingCapacity, tileCapacity } from '../sim/ecology';
 import { SOCIAL_TUNING } from '../sim/social';
-import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc, formatNum, formatPct } from './charts';
+import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc, formatNum, formatPct, formatValue } from './charts';
 import { GENE_WORDS, describeEvolution, type EvolutionRow, type EvolutionSummary } from './evolution';
 import { lastDeaths } from '../sim/chronicle';
 import { CAUSE_WORDS } from '../sim/words';
 import { buildExportBar } from './export';
+import { createChoice, createFigures } from './figures';
 import { createMarkList, renderMarkKey, type EventMark } from './marklist';
 import { collectMarks, shortText } from './marks';
 import { isMine } from './mytribe';
 import type { MineButton } from './mytribeview';
+import { samplesNow } from './samples';
 
 export interface AnalyticsPanel {
   /** Refresh from the simulation (called a few times a second by the app; cheap when nothing changed). */
@@ -196,7 +199,7 @@ export function timeOfDayPos(pos: number): string {
 
 /** "Day 3, 14:00" for a calendar position (dayPosOfTick), as the event log and the clock write it. */
 export function clockOfDayPos(pos: number): string {
-  return `Day ${Math.floor(pos + 1e-9)}, ${timeOfDayPos(pos)}`;
+  return `Day ${fmtInt(Math.floor(pos + 1e-9))}, ${timeOfDayPos(pos)}`;
 }
 
 const HOUR = 1 / 24;
@@ -205,27 +208,44 @@ const DAY_STEPS = [HOUR, 2 * HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, 1, 2, 5, 10, 2
 
 /**
  * Tick positions for a chart x axis in calendar positions (dayPosOfTick): on the clock's hours when the range
- * is short, otherwise on whole days (midnight), so the labels read "Day 3" or "12:00", never "Day 1.32".
+ * is short, otherwise on whole days (midnight), so the labels read "Day 3" or "12:00", never "Day 1.32". The left
+ * end stands for the first day, and the right end for the last day unless its midnight is on the axis, so every
+ * chart says from when to when it runs; with room for three labels there are at least three.
  */
 export function dayTicks(x0: number, x1: number, target: number): number[] {
   if (!(x1 > x0) || !Number.isFinite(x0) || !Number.isFinite(x1)) return Number.isFinite(x0) ? [x0] : [];
   const want = (x1 - x0) / Math.max(1, target);
-  const step = DAY_STEPS.find((st) => st >= want) ?? DAY_STEPS[DAY_STEPS.length - 1];
-  const out: number[] = [];
+  let k = DAY_STEPS.findIndex((st) => st >= want * 0.75);
+  if (k < 0) k = DAY_STEPS.length - 1;
+  let out = ticksEvery(DAY_STEPS[k], x0, x1, target);
+  while (out.length < Math.min(3, target) && k > 0) out = ticksEvery(DAY_STEPS[--k], x0, x1, target);
+  return out;
+}
+
+function ticksEvery(step: number, x0: number, x1: number, target: number): number[] {
+  const near = (0.65 * (x1 - x0)) / (target + 1); // labels closer than this would touch
+  const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+  const out = [x0];
   // whole-day steps start on Day 1 + k * step, so a step of 5 reads Day 1, 6, 11 ... like a calendar
   const base = step >= 1 ? 1 : 0;
   for (let k = Math.ceil((x0 - base) / step - 1e-9); out.length < 60; k++) {
-    const v = base + k * step;
+    const v = Number((base + k * step).toFixed(6));
     if (v > x1 + 1e-9) break;
-    out.push(Number(v.toFixed(6)));
+    if (v - x0 >= near) out.push(v);
+  }
+  const lastDay = Math.floor(x1 + 1e-9);
+  if (Math.floor(x0 + 1e-9) !== lastDay && !out.some((v) => same(v, lastDay))) {
+    while (out.length > 1 && x1 - out[out.length - 1] < near) out.pop();
+    out.push(x1);
   }
   return out;
 }
 
-/** Axis label for a calendar position from dayTicks: "Day 3" at midnight, otherwise the time of day. */
-export function dayTickLabel(pos: number): string {
+/** Axis label for a calendar position from dayTicks: "Day 3" at midnight and at the ends of the axis, otherwise the time of day. */
+export function dayTickLabel(pos: number, end = false): string {
   const day = Math.round(pos);
-  return Math.abs(pos - day) < 1e-6 ? `Day ${day}` : timeOfDayPos(pos);
+  if (Math.abs(pos - day) < 1e-6) return `Day ${fmtInt(day)}`;
+  return end ? `Day ${fmtInt(Math.floor(pos))}` : timeOfDayPos(pos);
 }
 
 // ------------------------------------------------------------------ plain-language summaries (pure)
@@ -640,8 +660,10 @@ function renderLegend(el: HTMLElement, items: { name: string; color: string; val
  * Trailing-window rate per day of a flow counter (window in ticks). The window is never shorter than
  * `windowTicks`: early in a run it reaches back before the start, when nothing was counted, so the first
  * births are not extrapolated into a spike (37 births in the first 60 ticks used to read as 370 a day).
+ * `slack`: a window that is longer by less than this (ticks) still counts as `windowTicks`, so between two
+ * samples the count is not scaled down.
  */
-export function rollingRate(samples: StatsSample[], get: (s: StatsSample) => number, windowTicks: number, dayLen: number): Float64Array {
+export function rollingRate(samples: StatsSample[], get: (s: StatsSample) => number, windowTicks: number, dayLen: number, slack = 0): Float64Array {
   const n = samples.length;
   const out = new Float64Array(n);
   let first = 0;
@@ -654,16 +676,26 @@ export function rollingRate(samples: StatsSample[], get: (s: StatsSample) => num
     }
     // a row counts from the row before it, and the first from the start of the run (however much it covers)
     const startTick = first > 0 ? samples[first - 1].tick : 0;
-    out[i] = (sum / Math.max(1, windowTicks, samples[i].tick - startTick)) * dayLen;
+    const span = samples[i].tick - startTick;
+    out[i] = (sum / Math.max(1, windowTicks, span < windowTicks + slack ? 0 : span)) * dayLen;
   }
   return out;
+}
+
+/**
+ * Births, deaths, ... over the last day at each sample: the one way they are counted in charts, files and Key
+ * numbers (lastDayFlows). In the first day it is the count since the start; where old samples were merged into
+ * rows longer than a day, it is the average per day.
+ */
+export function overLastDay(sim: Simulation, samples: StatsSample[], get: (s: StatsSample) => number): Float64Array {
+  const dl = dayLenOf(sim);
+  return rollingRate(samples, get, dl, dl, Math.max(1, sim.state.stats.sampleInterval));
 }
 
 const dayFmt = dayTickLabel;
 // "Day 10, 23:50", truncated like the clock, never rounded up into the next day
 const dayHover = clockOfDayPos;
 const pctFmt = (v: number) => `${Math.round(v * 100)}%`;
-const rateFmt = (v: number) => (Number.isInteger(v) ? formatNum(v) : v < 10 ? v.toFixed(1) : formatNum(Math.round(v)));
 
 const RANGES: { label: string; days: number }[] = [
   { label: 'All', days: Infinity },
@@ -671,6 +703,9 @@ const RANGES: { label: string; days: number }[] = [
   { label: '5 days', days: 5 },
   { label: '1 day', days: 1 },
 ];
+
+/** The trend lines of the Key numbers cover this many samples (15 days). */
+const TREND_SAMPLES = 300;
 
 interface KeyRow {
   root: HTMLElement;
@@ -751,7 +786,7 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
       if (onShowGene && sim.population > 0) {
         // while the map is coloured by a trait, the same button takes the colours off again
         const gi = shown >= 0 ? shown : show ? show.index : GENES.indexOf('speed');
-        const name = GENE_WORDS[GENES[gi]].name.toLowerCase();
+        const name = (isColorMarker(gi) ? MARKER_NAME : GENE_WORDS[GENES[gi]].name).toLowerCase();
         const b = h('button', 'an-chip', shown >= 0 ? `Stop coloring the map by ${name}` : `Color the map by ${name}`);
         b.type = 'button';
         b.dataset.tip =
@@ -858,11 +893,29 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
 
   // --- population chart
   const popB = block('Population');
+  // one time range for all charts: chosen here, above "More charts" or in the enlarged view
+  let rangeIdx = 0;
+  const range = createChoice(RANGES.map((r) => r.label), 'Time range of the charts', (i) => {
+    rangeIdx = i;
+    refresh(true);
+    for (const [c] of axes) c.describe(true);
+  });
+  const popHead = h('div', 'an-h-row');
+  popB.head.before(popHead);
+  popHead.append(popB.head, range.control());
   const popChart = new LineChart(popB.body, { height: 120, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Population over time' });
   // what happened (marks.ts), on the time axis of this and every other time chart, and its key
   const markKey = h('p', 'an-mkey');
   popB.body.append(markKey);
-  const markList = createMarkList(container, { when: (t) => (sim ? clockOfTick(sim, t) : ''), onShow: (x, y) => opts.onJump?.(x, y) });
+  const markList = createMarkList(container, {
+    when: (t) => (sim ? clockOfTick(sim, t) : ''),
+    onShow: (x, y) => {
+      figures.close();
+      opts.onJump?.(x, y);
+    },
+  });
+  const figures = createFigures({ range: range.control(), below: markKey, onClose: () => markList.hide() });
+  figures.add(popChart, { title: () => 'Population' });
   // data export (CSV of the history and the creatures, the open charts as a PNG): see export.ts
   popB.body.append(buildExportBar({ getSim: () => sim, charts: container, notify: (m) => opts.onNotify?.(m) }));
 
@@ -912,25 +965,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   more.append(moreSum);
   container.append(more);
   const bar = h('div', 'an-toolbar');
-  bar.append(h('span', 'an-toolbar-label', 'Time range'));
-  const seg = h('div', 'an-segs');
-  seg.setAttribute('role', 'group');
-  seg.setAttribute('aria-label', 'Time range of the charts');
-  bar.append(seg);
-  const rangeBtns: HTMLButtonElement[] = [];
-  let rangeIdx = 0;
-  RANGES.forEach((r, i) => {
-    const b = h('button', 'an-seg', r.label);
-    b.type = 'button';
-    b.setAttribute('aria-pressed', String(i === rangeIdx));
-    b.addEventListener('click', () => {
-      rangeIdx = i;
-      rangeBtns.forEach((bb, j) => bb.setAttribute('aria-pressed', String(j === i)));
-      refresh(true);
-    });
-    rangeBtns.push(b);
-    seg.append(b);
-  });
+  bar.append(h('span', 'an-toolbar-label', 'Time range'), range.control());
   more.append(bar);
 
   const sections: HTMLDetailsElement[] = [];
@@ -951,14 +986,20 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     return w;
   };
 
+  // tribes
+  const secTribes = section('Tribe sizes', 'Members per tribe, stacked, in the tribe colors of the map. Tribes beyond the 8 largest are grouped as other tribes.', true);
+  const tribeChart = new StackedAreaChart(secTribes, { height: 140, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Tribe sizes' });
+  const tribeLegend = h('div', 'an-legend');
+  secTribes.append(tribeLegend);
+
   // births and deaths
-  const secBD = section('Births and deaths', 'Births and deaths per day. While births are above deaths, the population grows.', true);
+  const secBD = section('Births and deaths', 'Births and deaths over the last day, counted anew at every moment. While births are above deaths, the population grows.', true);
   const bdLegend = h('div', 'an-legend');
   secBD.append(bdLegend);
-  const bdChart = new LineChart(secBD, { height: 110, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Births and deaths per day' });
+  const bdChart = new LineChart(secBD, { height: 110, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Births and deaths over the last day' });
   renderLegend(bdLegend, [
-    { name: 'Births per day', color: COLORS.sage },
-    { name: 'Deaths per day', color: COLORS.rust },
+    { name: 'Births, last day', color: COLORS.sage },
+    { name: 'Deaths, last day', color: COLORS.rust },
   ]);
 
   // vitals
@@ -977,14 +1018,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const foodChart = new LineChart(sub(secRes, 'Food on the map'), { height: 100, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Total food' });
   const fertChart = new LineChart(sub(secRes, 'Average fertility'), { height: 100, yMin: 0, yMax: 1, yFormat: pctFmt, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Average fertility' });
 
-  // tribes
-  const secTribes = section('Tribe sizes', 'Members per tribe, stacked, in the tribe colors of the map. Tribes beyond the 8 largest are grouped as other tribes.');
-  const tribeChart = new StackedAreaChart(secTribes, { height: 140, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Tribe sizes' });
-  const tribeLegend = h('div', 'an-legend');
-  secTribes.append(tribeLegend);
-
   // deaths
-  const secDeaths = section('Causes of death', 'Deaths per day by cause, stacked. The legend shows the totals since the start.');
+  const secDeaths = section('Causes of death', 'Deaths over the last day by cause, stacked. The numbers in the legend are the totals since the start.');
   const deathChart = new StackedAreaChart(secDeaths, {
     height: 130,
     xFormat: dayFmt,
@@ -1023,7 +1058,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const geneDesc = h('p', 'an-gene-desc');
   secGen.append(geneDesc);
   const geneLine = new LineChart(sub(secGen, 'Average and spread'), { height: 100, yMin: 0, yMax: 1, xFormat: dayFmt, xHoverFormat: dayHover, ariaLabel: 'Gene average over time' });
-  const geneHeat = new Heatmap(sub(secGen, 'Who has which value, over time (brighter means more creatures)'), {
+  const geneHeat = new Heatmap(sub(secGen, 'Who has which value, over time (brightest: the most common value at that moment)'), {
     height: 110,
     xFormat: dayFmt,
     xHoverFormat: dayHover,
@@ -1068,12 +1103,12 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   // axis units, and x ticks on the clock's days and hours ("Day 3", "12:00", never "Day 1.32")
   const axes: [LineChart | StackedAreaChart | Heatmap, string][] = [
     [popChart, 'creatures'],
-    [bdChart, 'per day'],
+    [bdChart, 'in the last day'],
     [vitChart, 'average, % of full'],
     [foodChart, 'food units'],
     [fertChart, 'average soil fertility'],
     [tribeChart, 'members'],
-    [deathChart, 'deaths per day'],
+    [deathChart, 'deaths in the last day'],
     [geneLine, 'gene value (0 to 1)'],
     [geneHeat, 'gene value (0 to 1)'],
     [roleChart, 'creatures'],
@@ -1081,12 +1116,33 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   for (const [c, yLabel] of axes) c.setOptions({ yLabel, xTicks: dayTicks, lane: true, onMark: (m) => markList.show(c.el, m as EventMark[]) });
   geneHist.setOptions({ yLabel: 'creatures' });
 
+  // every chart can be enlarged
+  const inSection = (body: HTMLElement): { title: () => string; note?: string } => ({
+    title: () => body.parentElement!.querySelector('summary')!.textContent!,
+    note: body.parentElement!.querySelector('.an-explain')?.textContent ?? undefined,
+  });
+  const part = (body: HTMLElement, name: () => string) => ({ title: () => `${inSection(body).title()}: ${name()}` });
+  const geneName = () => GENE_LABELS[GENES[gene]].toLowerCase();
+  figures.add(tribeChart, { ...inSection(secTribes), legend: tribeLegend });
+  figures.add(bdChart, { ...inSection(secBD), legend: bdLegend });
+  figures.add(vitChart, { ...inSection(secVit), legend: vitLegend });
+  figures.add(foodChart, part(secRes, () => 'food on the map'));
+  figures.add(fertChart, part(secRes, () => 'average fertility'));
+  figures.add(deathChart, { ...inSection(secDeaths), legend: deathLegend });
+  figures.add(geneLine, { ...part(secGen, () => `${geneName()}, average and spread`), note: 'The line is the average creature. The band around it shows how much creatures differ from each other.' });
+  figures.add(geneHeat, { ...part(secGen, () => `${geneName()}, who has which value over time`), note: 'Brightest: the most common value at that moment. The line is the average.' });
+  figures.add(geneHist, { ...part(secGen, () => `${geneName()}, who has which value now`), note: 'Number of creatures by gene value, from 0 to 1.' });
+  figures.add(actChart, { ...part(secBeh, () => 'doing now'), row: true });
+  figures.add(roleChart, { ...part(secBeh, () => 'roles over time'), legend: roleLegend });
+
   // ------------------------------------------------------------------ state
   let sim: Simulation | null = null;
   /** Counts the simulations shown, so a chart never keeps the lines of the world before (part of every redraw key). */
   let world = 0;
   let lastTick = -1;
-  let lastAlive = -1;
+  let lastEdits = '';
+  /** The charts show the world as it stands now, not as it was at the last sample (see update). */
+  let settled = false;
   let lastKey = '';
   let view: { samples: StatsSample[]; x: Float64Array; key: string } | null = null;
 
@@ -1143,18 +1199,20 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const nd = flows ? flows.deaths : sum.totalDeaths;
     setText(kBirths.value, young ? `${fmtInt(nb)} so far` : fmtInt(nb));
     kBirths.root.dataset.tip = young
-      ? 'Births since the start (the run is less than a day old). The trend line is the birth rate per day.'
-      : `Births over the last day, ${fmtInt(sum.totalBirths)} since the start. The trend line is the birth rate per day.`;
+      ? 'Births since the start (the run is less than a day old). The trend line shows the births over the last day at each moment.'
+      : `Births over the last day, ${fmtInt(sum.totalBirths)} since the start. The trend line shows this count at each moment.`;
     setText(kDeaths.value, young ? `${fmtInt(nd)} so far` : fmtInt(nd));
     kDeaths.root.dataset.tip = young
-      ? 'Deaths since the start (the run is less than a day old). The trend line is the death rate per day.'
-      : `Deaths over the last day, ${fmtInt(sum.totalDeaths)} since the start. The trend line is the death rate per day.`;
+      ? 'Deaths since the start (the run is less than a day old). The trend line shows the deaths over the last day at each moment.'
+      : `Deaths over the last day, ${fmtInt(sum.totalDeaths)} since the start. The trend line shows this count at each moment.`;
     setText(kTribes.value, fmtInt(sum.tribes));
     // with nobody alive: how far the family tree got
     const topGen = sum.population ? sum.maxGeneration : s.state.stats.samples.reduce((g, x) => Math.max(g, x.maxGeneration), 0);
     setText(kGen.value, fmtInt(topGen));
     kGen.root.dataset.tip = sum.population ? `${GENERATION_TIP} The average creature alive is generation ${sum.meanGeneration.toFixed(1)}.` : `${GENERATION_TIP} Nobody is alive now: this is as far as it got.`;
     setText(kInf.value, sum.population && sum.infected ? `${fmtInt(sum.infected)} (${formatPct(sum.infected / sum.population)})` : fmtInt(sum.infected));
+    // a row that has nothing to tell is left out: nobody is ill, and nobody was in the days its trend line covers
+    kInf.root.hidden = !sum.infected && !s.state.stats.samples.slice(-TREND_SAMPLES).some((v) => v.infected > 0);
     kInf.root.classList.toggle('an-alert', sum.infected > 0 && sum.infected >= sum.population * 0.1);
     setText(kFood.value, landShare);
     kFood.root.dataset.tip = landTitle;
@@ -1254,12 +1312,16 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       force = true;
     }
     const tick = s.state.tick;
-    // a spawn or removal while paused changes the population without a tick: refresh then too
+    // an edit while paused changes the world without a tick: refresh then too
     let alive = 0;
     for (const a of s.state.agents) if (a.alive) alive++;
-    if (!force && tick === lastTick && alive === lastAlive) return;
+    const edits = `${alive}|${s.state.nextEventId}|${s.eventEdits}`;
+    // time stands still (paused): one more pass brings the charts to this very moment, then there is nothing to do
+    const still = tick === lastTick && edits === lastEdits;
+    if (!force && still && settled) return;
+    settled = still;
     lastTick = tick;
-    lastAlive = alive;
+    lastEdits = edits;
     // "Now", Key numbers and the tribe list are read in one pass, at the same tick (and the app writes the
     // top bar's population in the same frame), so every population figure on screen agrees
     updateSlow(s);
@@ -1267,12 +1329,13 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     updateTribes(s);
     evo.update(s);
     const st = s.state.stats;
-    const all = st.samples;
-    const n0 = all.length;
-    const lastSample = all[n0 - 1];
-    const key = `${world}|${n0}|${lastSample ? lastSample.tick : -1}|${rangeIdx}|${s.config.maxAgents}|${s.state.nextEventId}|${s.eventEdits}`;
+    const taken = st.samples.length;
+    const key = `${world}|${taken}|${taken ? st.samples[taken - 1].tick : -1}|${still ? tick : ''}|${rangeIdx}|${s.config.maxAgents}|${edits}`;
     if (!force && key === lastKey) return;
     lastKey = key;
+    const all = samplesNow(s);
+    const n0 = all.length;
+    const lastSample = all[n0 - 1];
 
     const { marks, logFrom } = collectMarks(s);
     const onAxis: EventMark[] = marks.map((m) => {
@@ -1280,21 +1343,20 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       return { pos: dayPosOfTick(s, m.tick), kind: m.kind, major: m.major, text: shortText(text), event: { ...m, text } };
     });
     for (const [c] of axes) c.setMarks(onAxis);
-    renderMarkKey(markKey, onAxis, logFrom === null ? '' : `Disasters, wars and illness are marked from day ${dayOfTick(s, logFrom)} on. Older entries are no longer kept.`);
 
     const dayLen = Math.max(1, s.config.dayLength || 600);
     const interval = Math.max(1, st.sampleInterval);
-    seg.dataset.tip = n0 ? `${fmtInt(n0)} samples, one every ${interval} ticks` : 'No samples yet';
-    // rates over the full history, then sliced to the selected range
-    const halfDay = dayLen / 2;
-    const birthsAll = rollingRate(all, (x) => x.births, halfDay, dayLen);
-    const deathsAll = rollingRate(all, (x) => x.deaths, halfDay, dayLen);
-    const causeAll = DEATH_CAUSES.map((c) => rollingRate(all, (x) => x.deathsByCause[c] ?? 0, dayLen, dayLen));
+    const merged = taken > 1 && st.samples.some((v, i) => i > 0 && v.tick - st.samples[i - 1].tick > interval);
+    range.tip(`The time shown in all charts. There is a sample every ${interval} ticks (${Math.round((interval / dayLen) * 1440)} minutes on the clock)${merged ? '; older ones are averaged in groups, so the distant past has fewer points' : ''}.`);
+    // counts over the last day from the full history, then cut to the selected range
+    const birthsAll = overLastDay(s, all, (x) => x.births);
+    const deathsAll = overLastDay(s, all, (x) => x.deaths);
+    const causeAll = DEATH_CAUSES.map((c) => overLastDay(s, all, (x) => x.deathsByCause[c] ?? 0));
     const xAll = new Float64Array(n0);
     for (let i = 0; i < n0; i++) xAll[i] = dayPosOfTick(s, all[i].tick); // the clock's day numbering
 
-    // key number trend lines (last ~300 samples)
-    const sp0 = Math.max(0, n0 - 300);
+    // key number trend lines
+    const sp0 = Math.max(0, n0 - TREND_SAMPLES);
     const col = (get: (x: StatsSample) => number) => {
       const out = new Float64Array(n0 - sp0);
       for (let i = sp0; i < n0; i++) out[i - sp0] = get(all[i]);
@@ -1308,27 +1370,18 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     kInf.spark.set(col((v) => v.infected), key);
     kFood.spark.set(col((v) => v.totalFood), key);
 
-    // overview population chart: the whole run, the cap shown once the population approaches it
-    const popAll = new Float64Array(n0);
-    let popMaxAll = 0;
-    for (let i = 0; i < n0; i++) {
-      popAll[i] = all[i].population;
-      if (popAll[i] > popMaxAll) popMaxAll = popAll[i];
-    }
-    const capLine = popMaxAll >= s.config.maxAgents * 0.6 ? [{ y: s.config.maxAgents, label: `Cap ${fmtInt(s.config.maxAgents)}` }] : [];
-    popChart.setOptions({ refLines: capLine });
-    popChart.setData({ x: xAll, series: [{ name: 'Population', color: COLORS.sage, values: popAll, fill: true }] }, key);
-
-    // the folded charts use the selected range
-    const range = RANGES[rangeIdx];
+    // the selected range
+    const { days } = RANGES[rangeIdx];
     let start = 0;
-    if (Number.isFinite(range.days) && lastSample) {
-      const from = lastSample.tick - range.days * dayLen;
+    if (Number.isFinite(days)) {
+      const from = lastSample.tick - days * dayLen;
       while (start < n0 - 1 && all[start].tick < from) start++;
     }
     const samples = start > 0 ? all.slice(start) : all;
     const n = samples.length;
     const x = start > 0 ? xAll.slice(start) : xAll;
+    const gone = logFrom !== null && logFrom > samples[0].tick;
+    renderMarkKey(markKey, onAxis.filter((m) => m.pos >= x[0]), gone ? `Disasters, wars and illness are marked from day ${dayOfTick(s, logFrom)} on. Older entries are no longer kept.` : '');
     view = { samples, x, key };
     const series = (get: (x: StatsSample) => number) => {
       const out = new Float64Array(n);
@@ -1336,12 +1389,18 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       return out;
     };
 
+    // population, with the cap once the population comes near it
+    const pop = series((v) => v.population);
+    const capLine = pop.some((v) => v >= s.config.maxAgents * 0.6) ? [{ y: s.config.maxAgents, label: `Cap ${fmtInt(s.config.maxAgents)}` }] : [];
+    popChart.setOptions({ refLines: capLine });
+    popChart.setData({ x, series: [{ name: 'Population', color: COLORS.sage, values: pop, fill: true }] }, key);
+
     bdChart.setData(
       {
         x,
         series: [
-          { name: 'Births per day', color: COLORS.sage, values: birthsAll.subarray(start), format: rateFmt },
-          { name: 'Deaths per day', color: COLORS.rust, values: deathsAll.subarray(start), format: rateFmt },
+          { name: 'Births, last day', color: COLORS.sage, values: birthsAll.subarray(start) },
+          { name: 'Deaths, last day', color: COLORS.rust, values: deathsAll.subarray(start) },
         ],
       },
       key,
@@ -1400,9 +1459,9 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     for (let i = 0; i < n; i++) if (other[i] > 0) anyOther = true;
     if (anyOther) {
       tSeries.push({ name: 'Other tribes', color: OTHER, values: other });
-      tLegend.push({ name: 'Other tribes', color: OTHER, value: formatNum(other[n - 1] ?? 0) });
+      tLegend.push({ name: 'Other tribes', color: OTHER, value: formatValue(other[n - 1] ?? 0) });
     }
-    tLegend.push({ name: 'No tribe', color: NEUTRAL, value: formatNum(none[n - 1] ?? 0) });
+    tLegend.push({ name: 'No tribe', color: NEUTRAL, value: formatValue(none[n - 1] ?? 0) });
     tribeChart.setData({ x, series: tSeries, totalLabel: 'Population' }, key);
     renderLegend(tribeLegend, top.length || anyOther ? tLegend : [], 'No tribes have formed yet.');
 
@@ -1416,13 +1475,13 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       {
         x: anyDeath ? x : new Float64Array(0),
         series: DEATH_CAUSES.map((c, k) => ({ name: CAUSE_LABELS[c], color: CAUSE_COLORS[c], values: causeAll[k].subarray(start) })),
-        totalLabel: 'All deaths per day',
+        totalLabel: 'All deaths, last day',
       },
       key,
     );
     renderLegend(
       deathLegend,
-      DEATH_CAUSES.map((c) => ({ name: CAUSE_LABELS[c], color: CAUSE_COLORS[c], value: formatNum(totals[c]) })),
+      DEATH_CAUSES.map((c) => ({ name: CAUSE_LABELS[c], color: CAUSE_COLORS[c], value: formatValue(totals[c]) })),
     );
 
     // genetics
@@ -1454,7 +1513,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     );
     renderLegend(
       roleLegend,
-      ROLES.map((r) => ({ name: ROLE_LABELS[r], color: ROLE_COLORS[r], value: lastS ? formatNum(Math.round(lastS.roles[r] ?? 0)) : '0' })),
+      ROLES.map((r) => ({ name: ROLE_LABELS[r], color: ROLE_COLORS[r], value: lastS ? formatValue(Math.round(lastS.roles[r] ?? 0)) : '0' })),
     );
   }
 
