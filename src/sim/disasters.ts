@@ -641,7 +641,7 @@ function applyImmediate(sim: Simulation, d: Disaster, origin: DisasterOrigin): v
   const sev = big || scripted ? 'major' : 'bad';
   switch (d.kind) {
     case 'drought':
-      sim.log('disaster', sev, startText(sim, d, origin, 'drought', `Plant regrowth is down ${Math.round(90 * d.intensity)}%.`), at);
+      sim.log('disaster', sev, startText(sim, d, origin, 'drought', `Plant regrowth is down ${Math.round(100 * (1 - climateFactor(d)))}%.`), at);
       break;
     case 'blight':
       blightArea(sim, d);
@@ -1033,10 +1033,5 @@ export function activeDisasterAt(sim: Simulation, x: number, y: number): Disaste
     }
   }
   return best;
-}
-
-/** Fraction 0..1 of the disaster's lifetime elapsed (≥ 1 once finished) — handy for rendering. */
-export function disasterProgress(sim: Simulation, d: Disaster): number {
-  return d.duration > 0 ? Math.max(0, (sim.state.tick - d.startTick) / d.duration) : 1;
 }
 
