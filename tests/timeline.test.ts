@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import type { Intervention, ScenarioDef } from '../src/sim/types';
 import { History, Trip, undoneWords } from '../src/ui/history';
-import { justBefore, spacedOut } from '../src/ui/timeline';
+import { clockOfTick, dayOfTick, seasonOfDay } from '../src/ui/analytics';
+import { justBefore, momentWords, spacedOut } from '../src/ui/timeline';
 
 const folk = { speed: 0.5, size: 0.45, perception: 0.5, metabolism: 0.45, aggression: 0.35, sociability: 0.75, altruism: 0.5, fertility: 0.7, longevity: 0.5, immunity: 0.5, efficiency: 0.6, spread: 0.1 };
 /** A small island: a day of it takes a fraction of a second. */
@@ -263,5 +264,46 @@ describe('the words of the timeline', () => {
       expect(all).toBe(`all ${n} are alive again`);
       expect(undo(food(9, 100), 5)).toBe('added food');
     }
+  });
+
+  it('has one clock: what is done now stands in the log at the time it is now, also across ten minutes and midnight', () => {
+    const r = new Run(() => false);
+    const said = (tick: number) => clockOfTick(r.sim, tick).toLowerCase();
+    // 11:00 becomes 11:10 with tick 100, and day 1 day 2 with tick 420
+    for (const [at, now] of [[99, 'day 1, 11:00'], [100, 'day 1, 11:10'], [419, 'day 1, 23:50'], [420, 'day 2, 00:00']] as const) {
+      r.to(at);
+      expect(momentWords(r.sim, r.sim.tick)).toBe(now);
+      r.act(food(at, 180)); // while time stands still
+      expect(said(r.sim.state.events.at(-1)!.tick)).toBe(now);
+      expect(momentWords(r.sim, r.h.undoPoint!.tick)).toBe(now);
+    }
+    r.act(food(7, 200), false); // while time runs: with the next tick, and by then it is at least as late
+    r.to(421);
+    const { tick } = r.sim.state.interventionLog.at(-1)!;
+    expect(tick).toBeLessThanOrEqual(r.sim.tick);
+    expect(said(tick) <= momentWords(r.sim, r.sim.tick)).toBe(true);
+  });
+
+  it('dates a tick as the simulation does, with its season and year', () => {
+    const sim = Simulation.create({ scenario: ISLET, seed: 3, config: { dayLength: 20, daysPerSeason: 2 } });
+    for (let t = 0; t < 400; t++) {
+      sim.step();
+      const { env } = sim.state;
+      const day = dayOfTick(sim, t);
+      expect([day, seasonOfDay(sim, day)]).toEqual([env.day + 1, { season: env.season, year: env.year + 1 }]);
+    }
+    expect(sim.state.env.year).toBe(2);
+  });
+
+  it('remembers of each world that was left what was done last in it', () => {
+    const r = new Run(() => false);
+    r.to(40);
+    const { name, id } = r.sim.state.agents[2];
+    for (const iv of [{ kind: 'killAgent', id }, meteor(300, 170)] as Intervention[]) {
+      r.act(iv);
+      r.to(r.sim.tick + 60);
+      r.sim = r.h.goTo(r.h.undoPoint!, r.sim);
+    }
+    expect(r.h.left.map((p) => p.label)).toEqual(['Meteor', `Killed ${name}`]);
   });
 });

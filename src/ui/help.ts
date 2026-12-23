@@ -9,7 +9,7 @@ import { layerScale } from '../render/overlays';
 import type { OverlayKind } from '../render/renderer';
 import { GENES } from '../sim/types';
 import { GENE_WORDS } from '../sim/words';
-import { usingPointer } from './a11y';
+import { DialogFocus } from './a11y';
 import { COMPACT_QUERY, forPointer, h, icon, isCoarsePointer, mediaMatches, store } from './dom';
 import './help.css';
 
@@ -202,16 +202,18 @@ export function buildMapKey(onHelp: () => void): MapKey {
   let open = false;
   /** Opened or closed by hand since the page was loaded (on a phone that is not kept for the next visit). */
   let touched = false;
+  const focus = new DialogFocus();
   const show = (v: boolean): void => {
     open = v;
     panel.classList.toggle('show', v);
     button.classList.toggle('on', v);
     button.setAttribute('aria-expanded', String(v));
-    if (!v && !usingPointer() && panel.contains(document.activeElement)) button.focus({ preventScroll: true });
+    if (!v) focus.menuClosed(panel, button);
   };
   const set = (v: boolean): void => {
     touched = true;
     show(v);
+    if (v) focus.opened(null, button);
     if (!mediaMatches(COMPACT_QUERY)) store.set('mapkey', v ? '1' : '0');
   };
   const always = keyList(KEY_ALWAYS, false);

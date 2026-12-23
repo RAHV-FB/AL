@@ -6,7 +6,7 @@ import './story.css';
 import type { Simulation } from '../sim/simulation';
 import { placeName } from '../sim/logtext';
 import { tribeColor, tribeMark, tribeMarkPath } from '../render/colors';
-import { pageSpeaker, trapTab } from './a11y';
+import { DialogFocus, pageSpeaker, trapTab } from './a11y';
 import { clockOfTick, dayOfTick, dayPosOfTick } from './analytics';
 import type { App } from './app';
 import { nearestIndex } from './charts';
@@ -431,7 +431,8 @@ const toPng = (c: HTMLCanvasElement): Promise<Blob | null> => new Promise((resol
 /** Lay a sheet over the app, with its buttons. */
 export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
   closeStory();
-  const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const focus = new DialogFocus();
+  focus.opened(null);
   const wasRunning = app.running;
   app.setPaused(true);
   const root = document.documentElement;
@@ -495,7 +496,7 @@ export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
     root.classList.remove('story-open');
     appEl?.removeAttribute('inert');
     document.title = oldTitle;
-    if (before?.isConnected) before.focus({ preventScroll: true });
+    focus.closed(layer);
     if (wasRunning) app.setPaused(false);
   };
   bar.append(h('span', { class: 'story-name' }, icon('book', 17), doc.name), h('div', { class: 'story-acts' }, ...actions), h('button', { type: 'button', class: 'btn icon story-x', 'aria-label': 'Close', onclick: close }, icon('x', 18)));
