@@ -40,6 +40,13 @@ export function groupColor(sim: Simulation, tribe: 'new' | 'none' | number, colo
   return { tribe: true, hue: pickTribeHue(sim.state.tribes, own) };
 }
 
+/** A typed name that a tribe of this world already has gets a number: "Redfolk 2". Two of one name could not be told apart. */
+export function freeName(name: string, taken: readonly string[]): string {
+  let free = name;
+  for (let n = 2; taken.includes(free); n++) free = `${name} ${n}`;
+  return free;
+}
+
 export class PopulationDesigner {
   readonly el: HTMLElement;
   genes = {} as Record<GeneName, number>;
@@ -177,7 +184,7 @@ export class PopulationDesigner {
   /** Spawn spec for a click at (x,y). */
   spec(x: number, y: number, radius: number): SpawnSpec {
     const s: SpawnSpec = { x, y, count: this.count, radius: Math.max(4, radius), template: this.template(), tribe: this.tribe };
-    if (this.tribe === 'new' && this.tribeName) s.tribeName = this.tribeName;
+    if (this.tribe === 'new' && this.tribeName) s.tribeName = freeName(this.tribeName, this.getSim().state.tribes.map((t) => t.name));
     return s;
   }
 

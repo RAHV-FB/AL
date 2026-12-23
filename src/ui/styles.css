@@ -765,6 +765,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 @media (max-width: 35em) and (max-height: 31.25em) {
   .al { grid-template-rows: var(--top-h) minmax(0, 1fr) 0; }
   .side { grid-area: stage; z-index: 5; border-top: 0; }
+  .al:not(.no-side) .tool-panel { z-index: 4; }
 }
 /* short windows: two columns of speeds */
 @media (max-height: 31.25em) and (min-width: 35.0625em) {
