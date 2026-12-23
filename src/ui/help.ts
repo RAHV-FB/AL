@@ -2,6 +2,7 @@
 // key, "Things to try", a few words explained) and the small Map key panel on the map. Content only: the
 // dialog itself (opening, closing, focus) lives in app.ts.
 import { PAL, TIE } from '../render/colors';
+import { usingPointer } from './a11y';
 import { h, icon, store } from './dom';
 
 /** A sample tribe colour and its outline, like a dot on the map. */
@@ -133,6 +134,7 @@ export function buildMapKey(): MapKey {
     button.classList.toggle('on', v);
     button.setAttribute('aria-expanded', String(v));
     store.set('mapkey', v ? '1' : '0');
+    if (!v && !usingPointer() && panel.contains(document.activeElement)) button.focus({ preventScroll: true });
   };
   panel.classList.toggle('show', open);
   button.classList.toggle('on', open);
