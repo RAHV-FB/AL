@@ -398,15 +398,16 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'predators',
     name: 'Wolves Among Sheep',
-    tagline: 'Twelve giant raiders among 200 small foragers',
+    tagline: 'Twelve giant raiders hunt 200 small foragers',
     description:
-      'Two hundred small, peaceful foragers share the land with a pack of twelve giant, aggressive raiders who are poor at gathering plants. A second pack of ten appears on day 7. ' +
-      'Once food runs short, hungry raiders hunt the foragers, and the run shows whether numbers and speed keep the foragers alive.',
+      'Two hundred small, gentle foragers share the land with a pack of twelve giant raiders, who are fast and strong but poor at gathering plants. ' +
+      'A kill is a meal: whoever kills another creature eats it, so hungry raiders hunt, and they leave alone whoever would get away. A second pack of ten appears on day 7. ' +
+      'The run shows how many hunters the foragers can feed, and what the hunt does to the genes of the foragers.',
     lookFor: [
-      'Attacks starting as plant food grows scarce, from around day 5',
-      'Raider numbers rising and falling behind forager numbers, as in predator and prey cycles',
-      'Foragers evolving higher speed and perception, or banding tightly together for safety',
-      'Raiders starving when prey is scarce or well defended',
+      'The first kills, usually between day 3 and day 5: raiders run down foragers who are too slow to get away, and eat them',
+      'The pack growing to twice its size within about four days, because well-fed raiders raise many young',
+      'Whether the foragers go on growing in number once the second pack hunts, too, or start to shrink',
+      'Foragers may become faster from generation to generation, because the slow ones are eaten (see "speed" in the gene charts)',
     ],
     config: {
       aggressionBias: 1.8,
