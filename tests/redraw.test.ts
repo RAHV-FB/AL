@@ -103,6 +103,65 @@ describe('steady light', () => {
   });
 });
 
+describe('marks and names close up', () => {
+  /** A close look at two creatures and nobody else. `strokes`: widths of the marks drawn since it was last emptied, `texts`: what was written. */
+  function closeUp(sim: Simulation, view: Partial<ViewOptions> = {}) {
+    const { canvas, renderer, view: v } = setup(0, view);
+    const [a, b] = (sim.state.agents = sim.state.agents.slice(0, 2));
+    a.action = b.action = 'idle';
+    const strokes: number[] = [];
+    const texts: string[] = [];
+    const ctx = canvas.context as unknown as { lineWidth: number; stroke: (path?: object) => void; fillText: (text: string) => void };
+    ctx.stroke = (path) => void (path && strokes.push(ctx.lineWidth));
+    ctx.fillText = (text) => void texts.push(text);
+    let t = 5000;
+    const look = (n = 1): void => {
+      for (let i = 0; i < n; i++) {
+        strokes.length = texts.length = 0;
+        renderer.invalidate();
+        renderer.render(sim, v, (t += 1000 / 60));
+      }
+    };
+    return { renderer, view: v, a, b, strokes, texts, look };
+  }
+
+  it('a sleeper has its moon while the map is light, and not when the days fly by', () => {
+    const sim = Simulation.create({ scenario: getScenario('eden'), seed: 42 });
+    const { renderer, view, a, strokes, look } = closeUp(sim);
+    a.action = 'rest';
+    renderer.camera.setZoom(5, false);
+    Object.assign(renderer.camera, { x: a.x, y: a.y });
+    /** Only the marks of what a creature does have an outline of this width. */
+    const moon = (): boolean => (look(40), strokes.includes(3.4));
+    sim.state.env.daylight = 1;
+    expect(moon()).toBe(true);
+    sim.state.env.daylight = 0;
+    expect(moon()).toBe(false); // the dark map says it
+    view.steadyLight = true;
+    expect(moon()).toBe(true); // night on a light map
+    view.daysFlyBy = true;
+    expect(moon()).toBe(false);
+    sim.state.env.daylight = 1;
+    expect(moon()).toBe(false);
+  });
+
+  it('no name of a creature covers the hut of a camp', () => {
+    const sim = Simulation.create({ scenario: getScenario('two-civs'), seed: 42 });
+    const { renderer, view, a, b, texts, look } = closeUp(sim);
+    const home = sim.state.tribes[0];
+    Object.assign(a, { x: home.homeX, y: home.homeY - 5, name: 'Overhut' }); // its name would be written on the hut
+    Object.assign(b, { x: home.homeX + 40, y: home.homeY - 30, name: 'Faraway' });
+    renderer.camera.setZoom(5, false);
+    Object.assign(renderer.camera, { x: home.homeX, y: home.homeY });
+    look(2);
+    expect(texts).toContain('Faraway');
+    expect(texts).not.toContain('Overhut');
+    view.showCamps = false; // no huts on the map
+    look(2);
+    expect(texts).toContain('Overhut');
+  });
+});
+
 describe('a world that stands still', () => {
   /** A paused world whose picture is complete. */
   const still = (view: Partial<ViewOptions> = {}) => {

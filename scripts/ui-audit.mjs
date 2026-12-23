@@ -1098,6 +1098,9 @@ try {
       await page.getByRole('button', { name: 'Close settings' }).click();
       const c = await page.locator('.drawer').isVisible();
       assert(a && !b && !c, `open ${a}, after second click ${b}, after close ${c}`);
+      // each way of closing it gives the page behind it back (the x once left the side panel dead)
+      const left = await ev(() => ({ off: document.querySelectorAll('[inert]').length, on: document.querySelector('.settings-open, .topbar .btn[aria-label="Settings"].on') !== null }));
+      assert(!left.off && !left.on, `after the x: ${JSON.stringify(left)}`);
     });
     await check('top bar: clock in words with a sun or moon, agent count, no TPS or FPS', async () => {
       await frames(4);
@@ -1451,6 +1454,7 @@ try {
       return G.map((g) => `${g} ${r.mean[g].toFixed(2)}`).join(' ');
     });
     await check('add agents: the trait preview and colour swatch follow the genes', async () => {
+      await openTool();
       await page.locator(`${designer} select`).selectOption('none'); // a tribe has one color for all, creatures without a tribe show their own
       const a = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.background }));
       await setRange(slider(designer, 'Speed'), 0.95);
@@ -1793,9 +1797,11 @@ try {
       await openTool();
       await chip('.tool-panel .rows.two', 'Drought').click();
       await frames(2);
+      // the options first: they fold as soon as the mouse is on the map
+      const after = await ev(() => ({ dur: window.__ui.sliderLabels('.tool-panel').includes('Duration'), whole: [...document.querySelectorAll('.tool-panel .tp-whole .btn')].some((b) => window.__ui.visible(b)) }));
       await page.mouse.move(p.x, p.y);
       await frames(3);
-      const after = await ev(() => ({ preview: window.app.view.brush?.radius, dur: window.__ui.sliderLabels('.tool-panel').includes('Duration'), whole: [...document.querySelectorAll('.tool-panel .tp-whole .btn')].some((b) => window.__ui.visible(b)) }));
+      after.preview = await ev(() => window.app.view.brush?.radius);
       assert(iv.kind === 'disaster' && iv.disaster === 'meteor', JSON.stringify(iv));
       assert(preview === iv.radius, `brush preview radius ${preview} but the meteor hits radius ${iv.radius}`);
       assert(st0.size === `${Math.max(1, Math.round((2 * iv.radius) / 8))} tiles wide` && iv.radius === 120, `brush size shows "${st0.size}" for an impact radius of ${iv.radius}`);
@@ -4311,7 +4317,7 @@ try {
       return text;
     });
     await check('reached: the same, with what was reached', async () => {
-      await ev(() => window.app.toaster.clear());
+      await ev(() => { window.app.restart(); window.app.setPaused(true); window.app.toaster.clear(); }); // for the same goal, whatever became of the check before
       await eve(13);
       await waitFor(() => /^Goal reached/.test(window.__ui.text('.toasts .toast')), null, 15_000);
       const st = await goal();
@@ -4322,11 +4328,24 @@ try {
       assert(after.id === undefined && after.line === '', JSON.stringify(after));
       return st.line;
     });
-    await check('free play shows nothing about goals', async () => {
+    await check('free play shows nothing about goals, also for a user who had one a moment ago', async () => {
+      const start = async (on) => {
+        await ev(() => window.app.openStart());
+        await frames(3);
+        await ev(() => document.querySelector('.start').classList.add('st-more'));
+        await page.locator('.st-item', { hasText: 'Survival of the Fittest' }).first().click();
+        const box = page.locator('.st-goal input');
+        if ((await box.isChecked()) !== on) await page.locator('.st-goal label').click();
+        await page.locator('.st-start').click();
+        await waitFor(() => !window.app.startOpen, null, 15_000);
+        await ev(() => { window.app.setPaused(true); window.app.updatePanels(true); });
+        return goal();
+      };
+      const had = await start(true);
+      const st = await start(false);
+      assert(had.id === 'winter' && had.line !== '' && st.id === undefined && st.line === '', JSON.stringify({ had, st }));
       await fresh('fittest', 12345, 5);
-      await ev(() => window.app.updatePanels(true));
-      const st = await goal();
-      assert(st.id === undefined && st.line === '', JSON.stringify(st));
+      assert((await goal()).id === undefined, 'a world started again has a goal that nobody chose');
     });
   });
 
@@ -6256,6 +6275,7 @@ try {
       await sleep(300);
       const st = await ev(() => ({ tool: window.app.tool.id, open: window.__ui.visible(document.querySelector('.rail')) }));
       assert(st.tool === 'addFood' && !st.open && (await log()) === n, `after the tap ${JSON.stringify(st)}, ${(await log()) - n} changes to the world`);
+      await page.locator('.tp-fold', { hasText: 'Done' }).tap(); // the cross that puts the tool away is on the folded line
       await page.locator('.tp-x').tap();
       await page.locator('[aria-label="Add food again"]').tap();
       const again = await ev(() => ({ tool: window.app.tool.id, folded: window.app.toolPanel.folded }));
@@ -6293,6 +6313,7 @@ try {
       const c = await ev(() => window.__ui.canvasRect());
       await page.touchscreen.tap(Math.max(at.x, c.x + 90), Math.min(at.y, c.y + c.h * 0.3));
       await sleep(300);
+      await ev(() => window.clearTimeout(window.app.awayTimer)); // after a strike the tool goes away by itself (a check of the touch group); a slow machine would meet that here
       const used = await strip();
       const n = await ev(() => window.app.sim.state.interventionLog.length);
       await page.locator('.tp-fold', { hasText: 'Options' }).tap();
@@ -6354,6 +6375,8 @@ try {
         const at = (a) => ({ id: a.id, ...window.__ui.screenOf(a.x, a.y) });
         return sim.state.agents.map(at).filter((a) => a.x > 60 && a.x < 320 && a.y > 400 && a.y < 600).sort((p, q) => q.y - p.y)[0];
       });
+      const over = await ev(({ x, y }) => document.elementFromPoint(x, y)?.className, low);
+      assert(over === 'world', `the creature at ${Math.round(low.x)}, ${Math.round(low.y)} lies under "${over}"`);
       await page.touchscreen.tap(low.x, low.y);
       await sleep(900);
       const st = () =>

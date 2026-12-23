@@ -170,7 +170,7 @@ export function buildSettings(app: App): SettingsDrawer {
   const fpsEl = h('span', { class: 'num' }, '0');
   const limitEl = h('p', { class: 'note warn', style: 'display:none' }, 'Your computer cannot keep up with this speed, so the simulation runs as fast as it can.');
 
-  const close = h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Close settings', onclick: () => set(false) }, icon('x', 16));
+  const close = h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Close settings', onclick: () => app.showSettings(false) }, icon('x', 16));
   const el = h(
     'aside',
     { class: 'drawer', role: 'dialog', 'aria-label': 'Settings', 'data-tip-side': 'left' },

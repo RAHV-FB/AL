@@ -488,7 +488,7 @@ export class AgentPainter {
   /**
    * Screen-space pass (ctx in CSS px; camX/camY/zoom/vw/vh describe the camera): action glyphs and labels
    * at close zoom, in the places left free (see beginLabels, reserve, drawSelectedName). `showLabels` false
-   * writes no names.
+   * writes no names, `restMarks` false draws no moon by those who sleep. No name covers `huts` (boxes in CSS px).
    */
   drawScreen(
     ctx: CanvasRenderingContext2D,
@@ -500,7 +500,8 @@ export class AgentPainter {
     vh: number,
     showLabels: boolean,
     selId: number,
-    night = 0,
+    restMarks = true,
+    huts: readonly number[] = [],
   ): void {
     const agents = sim.state.agents;
     const hx = vw / 2;
@@ -512,7 +513,7 @@ export class AgentPainter {
     ctx.globalAlpha = 1;
     const n = this.visN;
     if (!n || zoom < DETAIL_ZOOM) return;
-    if (n < 700) this.drawGlyphs(ctx, agents, zoom, camX, camY, vw, vh, night < 0.5);
+    if (n < 700) this.drawGlyphs(ctx, agents, zoom, camX, camY, vw, vh, restMarks);
     const names = showLabels && ((zoom >= NAME_ZOOM && this.onScreen < LABEL_MAX_AGENTS) || zoom >= ACTION_LABEL_ZOOM);
     if (!names) return;
     const withAction = zoom >= ACTION_LABEL_ZOOM;
@@ -521,6 +522,7 @@ export class AgentPainter {
     const ly = this.ly;
     const lname = this.lname;
     const lact = this.lact;
+    for (const v of huts) boxes.push(v);
     let m = 0;
     for (let k = 0; k < n && m < MAX_LABELS; k++) {
       const a = agents[this.vis[k]];
@@ -614,8 +616,7 @@ export class AgentPainter {
   }
 
   /**
-   * Small vector glyphs for eating, resting, attacking, fleeing and courting, batched per kind. Resting is
-   * marked by day only (at night nearly everyone sleeps, so the marks would only add clutter).
+   * Small vector glyphs for eating, resting (with `restMarks`), attacking, fleeing and courting, batched per kind.
    */
   private drawGlyphs(ctx: CanvasRenderingContext2D, agents: Agent[], zoom: number, camX: number, camY: number, vw: number, vh: number, restMarks: boolean): void {
     const hx = vw / 2;

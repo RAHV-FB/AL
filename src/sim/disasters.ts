@@ -1018,21 +1018,3 @@ function maybeRandomDisaster(sim: Simulation): void {
   startDisaster(sim, kind, pos.x, pos.y, radius, intensity, duration);
 }
 
-/**
- * The most relevant active disaster covering (x,y), or null. Local disasters take
- * precedence over global ones, then higher intensity. (For the UI and agent brains.)
- */
-export function activeDisasterAt(sim: Simulation, x: number, y: number): Disaster | null {
-  let best: Disaster | null = null;
-  let bestScore = -Infinity;
-  for (const d of sim.state.disasters) {
-    if (!d.active || !inside(d, x, y)) continue;
-    const score = d.intensity + (d.radius > 0 ? 2 : 0);
-    if (score > bestScore) {
-      bestScore = score;
-      best = d;
-    }
-  }
-  return best;
-}
-

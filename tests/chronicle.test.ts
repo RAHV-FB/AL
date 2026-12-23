@@ -91,6 +91,20 @@ describe('daily entries', () => {
   });
 });
 
+describe('a steady rise after two weeks', () => {
+  it('is not told anew every day', () => {
+    const w = fake();
+    w.founders(100);
+    for (let d = 1; d <= 14; d++) w.sampleAt(600 * d, { births: 2, deaths: { old_age: 2 } });
+    w.log.length = 0;
+    for (let d = 15; d <= 20; d++) w.sampleAt(600 * d, { births: 15 });
+    expect(w.said(/^The past/)).toEqual([
+      'The past 2 days: 30 born, 0 died. Population from 100 to 130 (+30).',
+      'The past 3 days: 45 born, 0 died. Population from 130 to 175 (+45).',
+    ]);
+  });
+});
+
 describe('milestones and falls', () => {
   it('a size reached and a doubling in one go are one entry, and added creatures are not called growth', () => {
     const w = fake();
@@ -245,5 +259,21 @@ describe('the parents of the first child', () => {
     const first = sim.state.events.find((e) => e.message.startsWith('First birth: '))!;
     expect(first.message).toMatch(/^First birth: \S+ is born to \S+ and \S+, the first child in this world\.$/);
     expect(first.agentId).not.toBe(NONE);
+  });
+
+  it('it is the first one born, also when it died before it was told', () => {
+    const sim = Simulation.create({ scenario: getScenario('eden'), seed: 42, config: { reproductionRate: 0 } });
+    sim.run(5); // births are told with the next sample: hold the first one back until the one at the start is taken
+    sim.state.config.reproductionRate = 1;
+    const born = () => sim.state.lineage.filter((l) => l.parents[0] !== NONE);
+    for (let i = 0; i < 20 && !born().length; i++) sim.step();
+    const [child] = born();
+    const first = () => sim.state.events.find((e) => e.message.startsWith('First birth: '));
+    expect(first()).toBeUndefined();
+    const at = { x: Math.round(sim.getAgent(child.id)!.x), y: Math.round(sim.getAgent(child.id)!.y) }; // as its record keeps it
+    sim.killAgent(sim.getAgent(child.id)!, 'starvation');
+    sim.run(31 - sim.tick);
+    expect(first()!.message).toContain(`First birth: ${child.name} is born to `);
+    expect(first()).toMatchObject({ agentId: child.id, ...at });
   });
 });
