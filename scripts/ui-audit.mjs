@@ -5027,6 +5027,53 @@ try {
       return r.says;
     });
 
+    await check('comparison: two clicks while paused are one change, and a removal while time stands still shows at once', async () => {
+      await fresh('eden', 12345, 100);
+      await setTab('Overview');
+      const group = (x) => ev((x) => window.app.enqueue({ kind: 'spawn', x, y: 400, radius: 60, count: 20, tribe: 'new' }), x);
+      await group(400);
+      await waitFor(() => window.app.sim.state.interventionLog.length === 1);
+      await group(700);
+      await waitFor(() => window.app.sim.state.interventionLog.length === 2);
+      const go = page.locator('.twin-go');
+      await waitFor(() => /without the 40 creatures you added on day 1,/.test(document.querySelector('.twin').textContent), null, 15_000);
+      await go.click();
+      await ev(() => {
+        const a = window.app;
+        for (let i = 0; i < 100; i++) a.sim.step();
+        a.updatePanels(false);
+      });
+      const row = (name) => ev((name) => [...(document.querySelectorAll('.twin-table tbody tr') ?? [])].filter((t) => t.cells[0].textContent === name).map((t) => [t.cells[1].textContent, t.cells[2].textContent])[0], name);
+      const same = () =>
+        waitFor(
+          () => {
+            window.app.updatePanels(false);
+            const r = [...document.querySelectorAll('.twin-table tbody tr')].find((t) => t.cells[0].textContent === 'Creatures');
+            return r && Number(r.cells[1].textContent) === window.app.sim.population;
+          },
+          null,
+          40_000,
+        );
+      await same();
+      const says = await page.locator('.twin .twin-verdict').first().textContent();
+      assert(/^\d+ more creatures live here than would without the 40 creatures you added on day 1\.$/.test(says), says);
+      const tribe = await ev(() => window.app.sim.state.tribes.filter((t) => t.foundedTick >= 100 && t.members > 0)[0].name);
+      assert((await row(tribe))[1] === 'not there', `${tribe}: ${await row(tribe)}`);
+      // everybody goes while time stands still
+      await ev(() => {
+        const a = window.app;
+        const ids = a.sim.state.agents.map((g) => [g.x, g.y]);
+        for (const [x, y] of ids) a.sim.enqueue({ kind: 'remove', x, y, radius: 40, stroke: 99 });
+        a.needsApply = true;
+      });
+      await waitFor(() => window.app.sim.population === 0);
+      await same();
+      const last = await page.locator('.twin .twin-verdict').first().textContent();
+      assert((await row('Creatures'))[0] === '0' && /^Nobody is left here\./.test(last), last);
+      await page.locator('.twin').getByRole('button', { name: 'Stop comparing' }).click();
+      return says;
+    });
+
     await check('"Would it happen again?" repeats the experiment in other worlds, with and without the meteor, and leaves this world alone', async () => {
       await fresh('two-civs', 12345, 60);
       await setTab('Overview');
