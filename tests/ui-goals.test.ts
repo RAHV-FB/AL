@@ -137,6 +137,25 @@ describe('goals and the world', () => {
     carryGoal(sim, left, true);
     expect(left.state.goal?.end?.won).toBe(false);
   });
+
+  it('is not judged a second time at a moment after it was decided, and keeps its tribe on the way there', () => {
+    const sim = world('two-civs');
+    group(sim, 5, 100, 100);
+    startGoal(sim, 'own-tribe');
+    // the way to another moment is played from an older copy, where the goal is still open and has no tribe
+    const later = Simulation.fromState(copyState(sim));
+    for (const w of [sim, later]) people(w, 6, 300, 300, 'Wolf Pack');
+    const id = sim.state.tribes.at(-1)!.id;
+    const end = { won: false, tick: 40, why: 'The Wolf Pack are gone.' };
+    sim.state.goal = { id: 'own-tribe', first: 12, tribe: id, end };
+    later.state.tick = 39;
+    carryGoal(sim, later, false);
+    expect(later.state.goal).toEqual({ id: 'own-tribe', first: 12, tribe: id });
+    later.state.tick = 40;
+    carryGoal(sim, later, false);
+    expect(later.state.goal).toEqual({ id: 'own-tribe', first: 12, tribe: id, end });
+    expect(judge(later)).toBeUndefined();
+  });
 });
 
 describe('the winter goal', () => {

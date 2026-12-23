@@ -174,11 +174,15 @@ export function judge(sim: Simulation): GoalState['end'] {
 }
 
 /**
- * Undo and going back in time open a decided goal again, as it was at that moment. A goal the user has left stays
- * left, except in a world that was left and is returned to (`returning`).
+ * Going back to before a goal was decided opens it again, as it was at that moment; decided earlier, it stays decided
+ * (the way there is played without judging). A goal the user has left stays left, except in a world that was left and
+ * is returned to (`returning`).
  */
 export function carryGoal(from: Simulation, to: Simulation, returning: boolean): void {
   const g = from.state.goal;
-  if (g) to.state.goal ??= { id: g.id, first: g.first, ...(g.tribe !== undefined && to.getTribe(g.tribe) ? { tribe: g.tribe } : {}) };
-  else if (!returning) delete to.state.goal;
+  if (g) {
+    const at = (to.state.goal ??= { id: g.id, first: g.first });
+    if (at.tribe === undefined && g.tribe !== undefined && to.getTribe(g.tribe)) Object.assign(at, { first: g.first, tribe: g.tribe });
+    if (!at.end && g.end && g.end.tick <= to.tick) at.end = { ...g.end };
+  } else if (!returning) delete to.state.goal;
 }

@@ -434,14 +434,14 @@ export class App {
     this.goals = new Goals({
       sim: () => this.sim,
       stop: (why) => {
-        this.halt([{ text: why }]);
+        if (this.sim.tick !== this.stepped) this.due.unshift({ text: why }); // (afterStep stops time; after an edit while paused it stands still already)
         this.mine.news.clear(); // the goal's own notice says it
       },
       goOn: () => this.setPaused(false),
       again: () => {
         this.restart();
         this.setSpeed(2); // as after Start: at Max the first days would be over before anything can be done
-        this.setPaused(false);
+        this.setPaused(this.start.startPaused);
       },
       changed: () => this.markChanged(),
       say: (m, o) => this.toaster.show(m, o),
@@ -497,8 +497,8 @@ export class App {
       mineButton: () => this.mine.button(false),
     });
     this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.prepend(this.mine.line);
-    this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.append(storyButton(this));
     this.panes.get('stats')!.querySelector('.an-now')?.before(this.goals.line);
+    this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.append(storyButton(this));
     this.panes.get('stats')!.querySelector('.an-tribes')?.parentElement?.append(this.mine.hint);
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
@@ -3491,7 +3491,7 @@ export class App {
     // Another tick is run only if it is expected to finish inside the budget. Checking only
     // "budget not yet exceeded" overshoots by up to one tick (several ms at ~1000 agents), which
     // pushes busy frames past the display refresh.
-    const fits = () => this.running && performance.now() - t0 + this.tickCost <= STEP_BUDGET_MS; // (afterStep may stop time, and so does a goal that is decided)
+    const fits = () => this.running && performance.now() - t0 + this.tickCost <= STEP_BUDGET_MS; // (afterStep may stop time)
     try {
       if (this.running) {
         const sp = SPEEDS[this.speedIdx];

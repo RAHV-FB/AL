@@ -9,7 +9,7 @@ import { goalIn, goalOf, judge, startGoal } from './goals';
 export interface GoalHost {
   /** The world on screen. */
   sim(): Simulation;
-  /** Time stops on this very tick; the map says why. */
+  /** Time stops on this very tick; the pause label says why (a sentence). */
   stop(why: string): void;
   /** Time goes on. */
   goOn(): void;
