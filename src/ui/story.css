@@ -98,6 +98,11 @@
 .paper-link a { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; overflow-wrap: anywhere; }
 .paper a:focus-visible, .paper button:focus-visible { outline: 2px solid var(--leaf); outline-offset: 3px; }
 
+/* a moment: the map with its headline */
+.paper-moment { padding-top: 44px; padding-bottom: 40px; }
+.paper-moment h2 { margin: 0; font-size: 32px; line-height: 1.22; }
+.paper-moment .paper-top { margin-top: 18px; }
+
 @media (max-width: 60em) {
   .story-name { overflow: hidden; }
   .story-acts .long { display: none; }

@@ -45,12 +45,13 @@ import { carryMyTribe } from './mytribe';
 import { MyTribe, tribeMarkEl } from './mytribeview';
 import { createTwinCard, type TwinCard } from './twin';
 import { createLabCard, type LabCard } from './lab';
-import { changesMade, onGrid, readRecipe, type RunRecipe } from './link';
+import { changesMade, linkRules, onGrid, OTHER_RULES, otherRules, readRecipe, type RunRecipe } from './link';
 import { askAboutLink, copyRunLink } from './share';
 import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
 import { WhereMap } from './where';
 import { openWorldStory, storyButton } from './story-page';
+import { openMoment } from './moment';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
@@ -139,13 +140,15 @@ interface Finger extends TapAt {
 }
 
 /** URL hash options: #run starts the default experiment at once; #run=<id>&seed=<n> picks one, &log= adds what was done in it (link.ts). */
-function readHash(): { run: string | null; seed: number | undefined; seedText: string | null; log: string | null } {
+function readHash(): { run: string | null; seed: number | undefined; seedText: string | null; log: string | null; other: boolean } {
   try {
     const p = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const seedText = p.get('seed');
-    return { run: p.has('run') ? (p.get('run') ?? '') : null, seed: parseSeed(seedText ?? ''), seedText, log: p.get('log') };
+    const seed = parseSeed(seedText ?? '');
+    // `other`: the link promises a certain world (it has a seed), but was made under other rules
+    return { run: p.has('run') ? (p.get('run') ?? '') : null, seed, seedText, log: p.get('log'), other: seed !== undefined && otherRules(linkRules(p.get('rules'))) };
   } catch {
-    return { run: null, seed: undefined, seedText: null, log: null };
+    return { run: null, seed: undefined, seedText: null, log: null, other: false };
   }
 }
 
@@ -522,12 +525,12 @@ export class App {
     this.updateTransport();
     if (hash.run !== null && hash.log !== null && first.id === hash.run && !badHashSeed(hash)) {
       this.hasRun = true;
-      void this.followLink(hash.log, first, this.sim.config.seed, true);
+      void this.followLink(hash.log, first, this.sim.config.seed, true, hash.other);
     } else if (hash.run !== null) {
       this.hasRun = true;
       this.setPaused(false);
       this.maybeShowHint();
-      void this.offerSameRun();
+      void this.offerSameRun(hash.other);
     } else {
       this.openStart();
     }
@@ -541,10 +544,11 @@ export class App {
   }
 
   /** The page opened on a link to a run that is also kept on this device (a reload, or an old bookmark): offer to go on with it. */
-  private async offerSameRun(): Promise<void> {
+  private async offerSameRun(other: boolean): Promise<void> {
     const { scenarioId, config } = this.sim.state;
     const mine = (await keptWorlds()).find((m) => m.scenarioId === scenarioId && m.seed === config.seed && m.id !== this.runId);
-    if (mine && !this.startOpen) this.confirm(`You have been in this world before: day ${fmtInt(mine.day)}, ${plural(mine.creatures, 'creature')}.`, { timeout: 12000, action: { label: 'Continue it', run: () => void this.continueKept(mine.id) } });
+    if (other && !mine && !this.toaster.visible) this.confirm(OTHER_RULES, { title: `Started ${this.scenario.name} with seed ${config.seed}.`, timeout: 12000 });
+    if (mine && !this.startOpen) this.confirm(`${other ? `${OTHER_RULES} ` : ''}You have been in this world before: day ${fmtInt(mine.day)}, ${plural(mine.creatures, 'creature')}.`, { timeout: 12000, action: { label: 'Continue it', run: () => void this.continueKept(mine.id) } });
   }
 
   /** Say what was used instead when the link at load named an unknown experiment or an invalid seed. */
@@ -570,16 +574,17 @@ export class App {
       return;
     }
     const seed = hash.seed ?? defaultSeedOf(sc);
-    if (hash.log !== null) return this.followLink(hash.log, sc, seed, false);
+    if (hash.log !== null) return this.followLink(hash.log, sc, seed, false, hash.other);
     if (!(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it'))) return;
-    this.startScenario(sc, { seed, config: {} });
+    if (this.startScenario(sc, { seed, config: {}, quiet: hash.other }) && hash.other) this.confirm(OTHER_RULES, { title: `Started ${sc.name} with seed ${seed}.`, action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 12000 });
   }
 
   /**
    * Start the run a link holds: its settings, and everything its maker did, at the same moments. What it will do is
    * said before it starts. `opening`: the page was opened on the link, so the world it begins with is on screen.
+   * `other`: it was made under other rules.
    */
-  private async followLink(packed: string, sc: ScenarioDef, seed: number, opening: boolean): Promise<void> {
+  private async followLink(packed: string, sc: ScenarioDef, seed: number, opening: boolean, other: boolean): Promise<void> {
     let recipe: RunRecipe;
     try {
       recipe = await readRecipe(packed, sc);
@@ -590,13 +595,13 @@ export class App {
     }
     const n = changesMade(recipe.replay).length;
     const sim = Simulation.create({ scenario: sc, seed, config: recipe.config });
-    const choice = n ? await askAboutLink(recipe, sc, sim, opening) : 'ok';
+    const choice = n ? await askAboutLink(recipe, sc, sim, opening, other) : 'ok';
     if (!opening && (choice === 'cancel' || !(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it')))) return;
     const all = choice === 'ok' && n > 0;
     if (!this.startScenario(sc, { seed, config: recipe.config, replay: all ? recipe.replay : [], quiet: true, keepLink: opening })) return;
     this.linked = all ? recipe.replay.length : 0;
     this.setPaused(false);
-    this.confirm(`Started ${sc.name} with seed ${seed}.${all ? ` The link's ${plural(n, 'change')} will happen at the same moments as before.` : ''}`, { action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 7000 });
+    this.confirm(`Started ${sc.name} with seed ${seed}.${all ? ` The link's ${plural(n, 'change')} will happen at the same moments as before.` : ''}${other && !n ? ` ${OTHER_RULES}` : ''}`, { action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 7000 });
   }
 
   /** How many entries of the intervention log came with the link this run was started from (0: all are the user's own). */
@@ -608,6 +613,11 @@ export class App {
     const next = [then('Start again', () => this.restart()), then('Add creatures', () => this.setTool('spawn'))];
     if (this.history.points.length) next.unshift(then('Go back in time', () => this.toggleBackMenu(true)));
     openWorldStory(this, sim, sim === this.sim && sim.population === 0 ? next : []);
+  }
+
+  /** "This moment": the map as it is on screen with the latest news, as a picture to save or send. */
+  shareMoment(): void {
+    openMoment(this, this.canvas);
   }
 
   /** Put a link to this run on the clipboard. */
@@ -756,7 +766,8 @@ export class App {
     // zoom (bottom right)
     el.zoom = h(
       'div',
-      { class: 'zoom', role: 'group', 'aria-label': 'Zoom', 'data-tip-side': 'left' },
+      { class: 'zoom', role: 'group', 'aria-label': 'Picture and zoom', 'data-tip-side': 'left' },
+      h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Take a picture of this moment: the map as it is now with the latest news, to save or send', 'aria-label': 'Take a picture of this moment', onclick: () => this.shareMoment() }, icon('camera', 18)),
       h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Zoom in (+)', 'aria-label': 'Zoom in', onclick: () => this.zoomBy(ZOOM_STEP) }, icon('plus', 18)),
       h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Zoom out (-)', 'aria-label': 'Zoom out', onclick: () => this.zoomBy(1 / ZOOM_STEP) }, icon('minus', 18)),
       h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Show the whole map (0)', 'aria-label': 'Show the whole map', onclick: () => this.fitWorld() }, icon('fit', 17, 'fit-ic'), this.where.el),

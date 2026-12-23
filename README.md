@@ -38,6 +38,8 @@ Hover over a control to see what it does, or press `H` for Help: what the map sh
 
 Wording: the app calls the simulated individuals **creatures** and their groups **tribes**; this README keeps the technical word *agent* when it describes the model and the code. Two tribes are *on bad terms* when their members treat each other as enemies, and *at war* once a war has been declared.
 
+Every link the app makes also names the version of the rules it was made under (`&rules=2`). When those differ from the rules of the app that opens it (a link without the number counts as version 1), a notice says that the rules have changed since and the world will go another way: before it starts when there are changes to repeat, otherwise as it starts.
+
 ### Keyboard
 
 | Key | Action |
@@ -182,6 +184,8 @@ Exports are built in the browser and downloaded as files; nothing is sent anywhe
 "Read the story of this world" in the Overview opens one page about the world on screen: a title and a headline, the map, what happened (the six to ten events that mattered most, each marked on a chart of the population), the tribes and what became of them, who is worth remembering, how the creatures changed, what you did and what came of it, and the address that starts the same world. It is also in Settings, on the start screen while a run is waiting, in the notice about a run that was just replaced, and offered when everyone has died. Every sentence comes from the world's own records; what is not on record is left out. The world stands still while the page is open.
 
 Print it or save it as a PDF (one or two pages of A4 or Letter), save it as a picture (PNG, 1,240 pixels wide), copy it as text, or copy the link to the run. On phones, Share hands a shorter picture to the system's share sheet.
+
+The camera button at the map takes a picture of this moment: the map as it is on screen, without the controls, with the latest news above it and the day below ("I dropped a meteor in the east. It killed 8 creatures and injured 32."). Save it, or on a phone share it.
 
 ## Experiment presets
 
@@ -334,7 +338,7 @@ src/
   ui/              app shell and frame loop, start screen, top bar, tools and their options, Layers menu, Settings, side panel (Overview, Creature, Events), population designer, charts;
                    history.ts (undo, restore points and the way to any moment), timeline.ts (the "Go back in time" panel), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker), lab.ts, lab-data.ts and lab-run.ts (the experiment repeated in other worlds, run in workers), link.ts and share.ts (a run as a link)
                    history.ts (undo and restore points), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker), lab.ts, lab-data.ts and lab-run.ts (the experiment repeated in other worlds, run in workers), link.ts and share.ts (a run as a link)
-                   story-page.ts, story-draw.ts and story.css (the story of this world as a page, on paper and as a picture), story-data.ts, story-events.ts and story-base.ts (its sentences, chosen from the state)
+                   moment.ts (the map on screen as a picture), story-page.ts, story-draw.ts and story.css (the story of this world as a page, on paper and as a picture), story-data.ts, story-events.ts and story-base.ts (its sentences, chosen from the state)
 tests/             vitest (node): a unit test per module plus smoke, determinism, invariants, long-run, perf, balance and spec tests
 scripts/           QA helpers, the Playwright browser smoke test and UI audit, and the measuring of the experiments
 release/           committed single-file build (artificial-life.html)

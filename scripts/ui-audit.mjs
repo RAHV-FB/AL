@@ -5538,6 +5538,21 @@ try {
       assert(png.readUInt32BE(16) >= 1200 && png.readUInt32BE(20) > 1200, `${png.readUInt32BE(16)} x ${png.readUInt32BE(20)}`);
       assert(text.startsWith(title) && text.includes('What happened') && text.includes('#run=two-civs&seed=77'), text.slice(0, 600));
     });
+    await check('a picture of this moment: the map on screen with the latest news, saved as a large PNG, with the map left as it was', async () => {
+      const ctx = await opened();
+      const before = await ev(() => { const { app } = window; const c = document.querySelector('canvas.world'); return { hash: app.sim.hash(), w: c.width, h: c.height, z: app.camera.zoom }; });
+      await page.getByRole('button', { name: 'Take a picture of this moment' }).click();
+      await waitFor(() => document.querySelector('.paper-moment canvas'));
+      const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as picture' }).click()]);
+      const png = readFileSync(await file.path());
+      const seen = await ev(() => ({ news: document.querySelector('.paper-moment h2').textContent, when: document.querySelector('.paper-moment .paper-top').textContent }));
+      await page.keyboard.press('Escape');
+      const after = await ev(() => { const { app } = window; const c = document.querySelector('canvas.world'); return { w: c.width, h: c.height, z: app.camera.zoom, open: !!document.querySelector('.story') }; });
+      await ctx.close();
+      assert(png.readUInt32BE(16) >= 1200, `${png.readUInt32BE(16)} px wide`);
+      assert(seen.news.length > 10 && /^Day \d+, \d\d:\d\d\. Two Civilizations, \d+ creatures alive\./.test(seen.when), JSON.stringify(seen));
+      assert(!after.open && after.w === before.w && after.h === before.h && after.z === before.z, JSON.stringify({ before, after }));
+    });
   });
 
   // =================================================================== layout and contrast

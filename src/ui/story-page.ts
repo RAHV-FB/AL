@@ -18,7 +18,7 @@ import { copyRunLink, copyText } from './share';
 import { buildStory, linkNote, storyText, type WorldStory } from './story-data';
 import { chartShape, mapPicture, NUMBER_R, PAPER, paintChart, paintMark, paintNumber, tallPicture, type ChartShape, type Run, type Sheet } from './story-draw';
 
-type Host = Pick<App, 'sim' | 'running' | 'setPaused' | 'save' | 'linked'>;
+export type Host = Pick<App, 'sim' | 'running' | 'setPaused' | 'save' | 'linked'>;
 /** Something to do next, offered at the end of the page. */
 export interface NextStep {
   label: string;
@@ -26,7 +26,7 @@ export interface NextStep {
 }
 
 /** What stands on the sheet, and how it leaves it. */
-interface Doc {
+export interface Doc {
   /** Name of the page, for the bar and for screen readers. */
   name: string;
   /** Title of the browser window meanwhile: browsers offer it as the name of the PDF. */
@@ -191,7 +191,7 @@ function mapWords(sim: Simulation, s: WorldStory): string {
 
 const mapCaption = (s: WorldStory): string => (s.extinct ? `The empty world on ${s.clock.replace(/^Day/, 'day')}.` : `The world as it is on ${s.clock.replace(/^Day/, 'day')}.`);
 const toldLine = (s: WorldStory): string => `This is a world of Artificial Life, a simulation of evolution. Experiment: ${s.experiment}. Seed: ${s.seed}. Told on ${s.clock.replace(/^Day/, 'day')}.${s.startedWith ? ` It started with ${s.startedWith}.` : ''}`;
-const bareAddress = (url: string): string => url.replace(/^https?:\/\//, '');
+export const bareAddress = (url: string): string => url.replace(/^https?:\/\//, '');
 /** Said when the changes of a run came with a link: the reader did not make them. */
 const linkedNote = (sim: Simulation, linked: number): string | null => (linked > 0 && sim.state.interventionLog.length ? `This world was started from a link, and the link brought ${linked >= sim.state.interventionLog.length ? 'these changes' : 'the first of these changes'} with it.` : null);
 
@@ -382,7 +382,8 @@ function fitPrint(paper: HTMLElement): void {
 
 const toPng = (c: HTMLCanvasElement): Promise<Blob | null> => new Promise((resolve) => c.toBlob(resolve, 'image/png'));
 
-function openPaper(app: Host, sim: Simulation, doc: Doc): void {
+/** Lay a sheet over the app, with its buttons. */
+export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
   closeStory();
   const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const wasRunning = app.running;
