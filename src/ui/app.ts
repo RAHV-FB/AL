@@ -40,7 +40,7 @@ import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope, nearDe
 import { againText, createTimePanel, momentWords, type TimePanel } from './timeline';
 import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept, type KeptMeta, type WorldNumbers } from './keep';
 import { LivingPreview } from './preview';
-import { ownDeeds } from './sender';
+import { markSent, ownDeeds, sameSender, sentOf, whoDid } from './sender';
 import { OLDER_RULES, countActions, firstMoment, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
 import { openedWords } from './loadnote';
 import { StepBudget } from './budget';
@@ -742,10 +742,9 @@ export class App {
     const choice = n ? await askAboutLink(recipe, sc, sim, opening, other, wishes) : 'ok';
     if (choice === 'cancel' || (!opening && !(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it')))) return;
     const all = choice !== 'without' && n > 0;
-    if (!this.startScenario(sc, { seed, config: recipe.config, replay: all ? recipe.replay : [], quiet: true, keepLink: opening })) return;
-    this.linked = all ? recipe.replay.length : 0;
+    if (!this.startScenario(sc, { seed, config: recipe.config, replay: all ? recipe.replay : [], sent: all ? recipe.replay : undefined, quiet: true, keepLink: opening })) return;
     this.beginLinked(wishes);
-    if (all) this.showChanges(recipe, choice === 'alt');
+    if (all) this.showChanges(choice === 'alt');
     if (opening && n) return; // the box has said it all
     this.confirm(`Started ${sc.name} with seed ${seed}.${other && !n ? ` ${OTHER_RULES}` : ''}`, { action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 7000 });
   }
@@ -761,12 +760,10 @@ export class App {
   }
 
   /** What the maker of a link did is shown as it happens. `quick`: the days before the first of it go by quickly. */
-  private showChanges(recipe: RunRecipe, quick: boolean): void {
-    this.show = new LinkShow(recipe.replay);
-    this.show.goTo(this.sim);
+  private showChanges(quick: boolean): void {
     if (quick) return this.goToNextChange();
     this.setWatchSpeed();
-    if (this.running) this.waitUntil = performance.now() + Math.max(0, 2000 - (this.show.scenes[0].tick * 1000) / BASE_TPS); // time to look where it happens
+    if (this.running) this.waitUntil = performance.now() + Math.max(0, 2000 - (this.show!.scenes[0].tick * 1000) / BASE_TPS); // time to look where it happens
   }
 
   /** The days until the next change of the link go by quickly. Shortly before it time slows down, and the map goes there. */
@@ -830,9 +827,6 @@ export class App {
       app.toaster.show(text, { timeout: 9000 });
     },
   }))(this);
-
-  /** How many entries of the intervention log came with the link this run was started from (0: all are the user's own). */
-  linked = 0;
 
   /** "The story of this world": a page to read, print, save or send. Where everyone is dead it ends with what to do next. */
   openStory(sim: Simulation = this.sim): void {
@@ -1282,8 +1276,8 @@ export class App {
   }
 
   // ============================================================== experiment lifecycle
-  /** Start a scenario from tick 0 (optionally with a seed and interventions to replay). */
-  startScenario(sc: ScenarioDef, opts: { seed?: number; replay?: InterventionRecord[]; quiet?: boolean; config?: Partial<SimConfig>; keepLink?: boolean } = {}): boolean {
+  /** Start a scenario from tick 0 (optionally with a seed and interventions to replay). `sent`: those that the maker of a link made. */
+  startScenario(sc: ScenarioDef, opts: { seed?: number; replay?: InterventionRecord[]; sent?: readonly InterventionRecord[]; quiet?: boolean; config?: Partial<SimConfig>; keepLink?: boolean } = {}): boolean {
     let sim: Simulation;
     // the same experiment keeps the start screen's choices (random disasters on or off); a link brings its own
     const cfg = opts.config ?? (sc.id === this.scenario.id ? this.runConfig : {});
@@ -1294,6 +1288,7 @@ export class App {
       this.toaster.show(errMsg(err), { kind: 'error', title: `Could not start ${sc.name}.` });
       return false;
     }
+    if (opts.sent) markSent(sim, opts.sent);
     const fromStart = this.startOpen;
     const still = this.simError || (this.stopped !== null && !this.stopped.untouched);
     if (fromStart) this.leaveStart();
@@ -1349,7 +1344,7 @@ export class App {
     // the log keeps only the newest entries: once any were dropped the replay cannot match the run
     const incomplete = (s.interventionLogDropped ?? 0) > 0;
     const other = seed === s.config.seed && olderRules(s);
-    if (!this.startScenario(this.scenario, { seed, replay: log, quiet: true })) return;
+    if (!this.startScenario(this.scenario, { seed, replay: log, sent: sentOf(this.sim), quiet: true })) return;
     const action = this.backToLeftRun();
     if (incomplete) {
       this.toaster.show('You did more than the app can remember, so your first actions are missing and this replay will differ from your world.', { kind: 'bad', title: 'Replay is incomplete.', timeout: 9000, action, also: this.storyOfLeftRun() });
@@ -1376,12 +1371,12 @@ export class App {
         const { end, beside } = this.history; // an earlier moment is on screen: the run goes on to its end
         const left = end ?? was;
         const many = left.population ? ` with ${plural(left.population, 'creature')}` : ', when nobody was left';
-        if (end || this.keptTick !== -1) this.leftRun = { id: this.runId, about: `You left ${this.scenario.name} on day ${fmtInt(dayOfTick(was, left.tick))}${many}.`, world: () => (end ? simFromClone(end.state) : was), beside };
+        if (end || this.keptTick !== -1) this.leftRun = { id: this.runId, about: `You left ${this.scenario.name} on day ${fmtInt(dayOfTick(was, left.tick))}${many}.`, world: () => (end ? this.copyOf(was, end.state) : was), beside };
       }
       this.history.start(sim);
       this.speaker.clear();
-      this.linked = 0;
-      this.show = null;
+      const theirs = sentOf(sim);
+      this.show = theirs ? new LinkShow(theirs) : null;
       this.useSlot(slot);
     }
     // the page stays open when time goes back in the same run and the tribe was there already
@@ -1428,6 +1423,13 @@ export class App {
     this.welcome.worldChanged(sameRun);
   }
 
+  /** Another moment of the run of `sim`, as a world of its own. */
+  private copyOf(sim: Simulation, state: SimState): Simulation {
+    const copy = simFromClone(state);
+    sameSender(sim, copy);
+    return copy;
+  }
+
   /** The current experiment's starting configuration (for "reset to experiment defaults"). */
   scenarioConfig(): SimConfig {
     return { ...DEFAULT_CONFIG, ...this.scenario.config, ...this.runConfig, seed: this.sim.config.seed };
@@ -1440,7 +1442,7 @@ export class App {
   save(): boolean {
     let json: string;
     try {
-      json = serializeSim(this.sim);
+      json = serializeSim(this.sim, { sent: sentOf(this.sim) });
     } catch (err) {
       console.error(err);
       this.toaster.show(errMsg(err), { kind: 'error', title: 'Could not save the world.' });
@@ -1515,6 +1517,7 @@ export class App {
     const read: LoadOptions = { warnings: [] };
     try {
       sim = Simulation.fromState(deserializeState(text, read));
+      if (read.sent) markSent(sim, read.sent);
     } catch (err) {
       this.loadRefused(file, err);
       return;
@@ -1892,6 +1895,7 @@ export class App {
       ...numbersOf(s),
       // behind the start screen the camera shows the preview: the run's own view waits in resumeState
       view: this.startOpen ? (this.resumeState ?? undefined) : { x: cam.x, y: cam.y, zoom: cam.targetZoom },
+      sent: sentOf(this.sim),
     };
   }
 
@@ -1944,13 +1948,15 @@ export class App {
     const meta = (await keptWorlds()).find((m) => m.id === id);
     let sim: Simulation;
     let beside: Beside | null | undefined;
-    const read: LoadOptions = { warnings: [] };
+    const read: LoadOptions = { warnings: [], sent: meta?.sent };
     try {
       if (left) [sim, beside] = [left.world(), left.beside && { world: left.beside, own: false }];
       else {
         const kept = await openKept(id, read);
         sim = kept.sim;
         beside = kept.beside && { world: kept.beside, own: !meta?.beside?.left };
+        if (read.sent) markSent(sim, read.sent);
+        if (kept.beside) sameSender(sim, kept.beside);
       }
     } catch (err) {
       console.info('Kept world refused:', errMsg(err));
@@ -2031,7 +2037,7 @@ export class App {
     const end = !this.sim.population && /^Extinction\b/.test(ev.message);
     const quiet = end && this.extinct.told; // (the card was there first)
     if (end) this.extinct.told = true;
-    this.toaster.show(plainText(ev.message), {
+    this.toaster.show(whoDid(this.sim, ev, plainText(ev.message)), {
       kind: ev.severity === 'good' ? 'good' : 'major',
       quiet,
       ...(this.sim.population === 0 ? { timeout: 20000, ...this.afterTheEnd() } : { timeout: 5500 }),
