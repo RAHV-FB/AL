@@ -11,7 +11,6 @@ import { icon } from './dom';
 import { isFavorite } from './favorites';
 import type { Query } from './find';
 import { createFinder } from './finder';
-import type { MineButton } from './mytribeview';
 import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type Relationship, type Traits } from '../sim/types';
 import { ACTION_LABELS, OPTION_LABELS, ROLE_LABELS, clockOfTick, plainText, speedText, tilesText, type Measures } from './analytics';
@@ -52,8 +51,6 @@ export interface InspectorHandlers {
   onLife?(id: number): void;
   /** A button did something to the creature: keyboard focus may go to the map, where that can be seen. */
   onActed?(): void;
-  /** The button that makes the creature's tribe the user's own (mytribeview.ts). */
-  mineButton?(): MineButton;
 }
 
 export interface Inspector {
@@ -424,8 +421,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     const tribeName = h('button', 'insp-tribe name-link');
     tribeName.type = 'button';
     tribeName.addEventListener('click', () => handlers.onTribe?.(Number(tribeName.dataset.tribe)));
-    const mine = handlers.mineButton?.();
-    meta1.append(sw, tribeName, ...(mine ? [mine.el] : []));
+    meta1.append(sw, tribeName);
     const meta2 = h('span', 'insp-meta-2');
     const bFind = h('button', 'insp-find', 'Find another');
     bFind.type = 'button';
@@ -609,7 +605,6 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       const tribe = story.tribe;
       if (tribe) paintTribeSwatch(sw, tribe.hue);
       else paintLonerSwatch(sw, story.hue);
-      mine?.update(tribe ? s2.getTribe(tribe.id) : undefined);
       setText(tribeName, tribe ? tribe.name + (tribe.diedOut ? ' (died out)' : '') : 'No tribe');
       const members = tribe ? s2.state.agents.reduce((n, x) => n + (x.alive && x.tribeId === tribe.id ? 1 : 0), 0) : 0; // now: Tribe.members lags behind
       const page = Boolean(tribe && s2.getTribe(tribe.id)); // the world forgets tribes that are long gone

@@ -1370,7 +1370,7 @@ try {
     }
     const designer = '.tool-panel .designer';
     /** The color that the designer's dot shows, or '' while it is hidden: with every tribe color in use nobody can say. */
-    const dot = () => ev(() => ((s) => (getComputedStyle(s).visibility === 'hidden' ? '' : s.style.background))(document.querySelector('.designer-swatch')));
+    const dot = () => ev(() => ((s) => (getComputedStyle(s).visibility === 'hidden' ? '' : s.style.backgroundColor))(document.querySelector('.designer-swatch')));
     /** The color of a living tribe, as the dot shows it for a group that joins it. */
     async function dotOf(tribe) {
       await openTool();
@@ -1477,10 +1477,10 @@ try {
     await check('add agents: the trait preview and colour swatch follow the genes', async () => {
       await openTool();
       await page.locator(`${designer} select`).selectOption('none'); // a tribe has one color for all, creatures without a tribe show their own
-      const a = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.background }));
+      const a = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.backgroundColor }));
       await setRange(slider(designer, 'Speed'), 0.95);
       await setRange(slider(designer, 'Color marker'), 0.33);
-      const b = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.background, keys: [...document.querySelectorAll('.designer-preview .pv-k')].map((k) => k.textContent) }));
+      const b = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.backgroundColor, keys: [...document.querySelectorAll('.designer-preview .pv-k')].map((k) => k.textContent) }));
       assert(a.t !== b.t && b.keys.join(',') === 'Speed,Eyesight,Health,Lifespan' && /Lifespan\d+\.\d days$/.test(b.t), `preview "${a.t}" then "${b.t}"`);
       assert(a.c !== b.c && b.c.startsWith('rgb'), `swatch ${a.c} then ${b.c}`);
     });
@@ -3775,7 +3775,7 @@ try {
     });
     await check('tribes list: colour, name, members, food and relations in words', async () => {
       const st = await ev(() => ({
-        rows: [...document.querySelectorAll('.pane-stats .an-tribe')].map((r) => ({ name: r.querySelector('.an-tribe-name').textContent, n: r.querySelector('.an-tribe-n').textContent, rel: r.querySelector('.an-tribe-rel').textContent, sw: r.querySelector('.an-sw').style.background })),
+        rows: [...document.querySelectorAll('.pane-stats .an-tribe')].map((r) => ({ name: r.querySelector('.an-tribe-name').textContent, n: r.querySelector('.an-tribe-n').textContent, rel: r.querySelector('.an-tribe-rel').innerText, sw: r.querySelector('.an-sw').style.backgroundColor })),
         living: window.app.sim.state.tribes.filter((t) => t.extinctTick === -1 && t.members > 0).length,
       }));
       assert(st.rows.length === Math.min(8, st.living) && st.rows.length >= 2, `${st.rows.length} rows for ${st.living} tribes`);
@@ -4155,21 +4155,23 @@ try {
     await fresh('two-civs', 12345, 40);
     await setTab('Overview');
     let name = '';
-    await check('the flag beside a tribe makes it the user\'s, with the keyboard, and says so in words', async () => {
+    const button = page.locator('.tri-page .mt-flag'); // there is one, on the tribe's page
+    await check('the button on a tribe\'s page makes it the user\'s, with the keyboard, and the list says so in words', async () => {
       const row = page.locator('.pane-stats .an-tribe-row').nth(1);
       name = await row.locator('.an-tribe-name').textContent();
-      const flag = row.locator('.mt-flag');
       const before = await mine();
       assert(before.id === undefined && !before.line && !before.chip, JSON.stringify(before));
-      assert((await flag.getAttribute('aria-label')) === `Make the ${name} my tribe`, await flag.getAttribute('aria-label'));
-      await flag.focus();
+      await row.locator('.an-tribe').click();
+      assert((await button.textContent()) === 'Make this my tribe' && (await page.locator('.mt-flag').count()) === 1, `${await page.locator('.mt-flag').count()} buttons`);
+      await button.focus();
       await page.keyboard.press('Enter');
       await frames(3);
+      assert((await button.textContent()) === 'My tribe' && (await button.getAttribute('aria-pressed')) === 'true' && (await button.evaluate((b) => b === document.activeElement)), 'the button is not pressed or lost the focus');
+      await setTab('Overview');
       const st = await mine();
-      assert((await flag.getAttribute('aria-pressed')) === 'true' && (await flag.evaluate((b) => b === document.activeElement)), 'the flag is not pressed or lost the focus');
       assert(new RegExp(`^My tribe: ${name}, ${st.n} members, (1st|2nd) of 2`).test(st.line), `"${st.line}" for ${st.n} members`);
       assert(new RegExp(`^${st.n}, (1st|2nd) of 2$`).test(st.chip) && st.label.startsWith(`My tribe: ${name}, ${st.n} members`), `"${st.chip}", "${st.label}"`);
-      assert((await row.locator('.an-tribe-rel').textContent()).startsWith('My tribe. '), 'the row does not say it in words');
+      assert(/^\s*My tribe\. /.test(await row.locator('.an-tribe-rel').innerText()), 'the row does not say it in words');
       return st.line;
     });
     await check('with the panel closed the top bar still shows it, and a click leads to its camp', async () => {
@@ -4245,12 +4247,50 @@ try {
     });
     await check('another world starts without one', async () => {
       await setTab('Overview');
-      await page.locator('.pane-stats .mt-flag').first().click();
+      await page.locator('.pane-stats .an-tribe').first().click();
+      await button.click();
+      await setTab('Overview');
       assert((await mine()).id !== undefined, 'no tribe chosen');
       await fresh('eden', 12346, 5);
       await ev(() => window.app.updatePanels(true));
       const st = await mine();
       assert(st.id === undefined && !st.line && !st.chip, JSON.stringify(st));
+    });
+    await check('the list of tribes gives the place that the top bar gives, shows it also beyond its end, and holds still while somebody is in it', async () => {
+      const list = () => ev(() => [...document.querySelectorAll('.pane-stats .an-tribe')].map((b) => `${b.querySelector('.an-place').textContent} ${b.querySelector('.an-tribe-name').textContent}${b.querySelector('.an-mine').hidden ? '' : ', mine'}`));
+      await fresh('eden', 12345, 5);
+      await setTab('Overview');
+      // eleven tribes, the user's the smallest of them
+      await ev(() => {
+        const { sim } = window.app;
+        const { homeX: x, homeY: y } = sim.state.tribes[0];
+        for (let k = 0; k < 8; k++) sim.enqueue({ kind: 'spawn', x, y, count: 14 - k, radius: 40, tribe: 'new', tribeName: `Audit ${k}` });
+        sim.step();
+        sim.state.myTribe = sim.state.tribes.find((t) => t.name === 'Audit 7').id;
+        window.app.updatePanels(true);
+      });
+      await page.mouse.move(5, 5);
+      const rows = await list();
+      const top = await ev(() => window.__ui.text('.mt-chip-n'));
+      assert(rows.length === 9 && /, mine$/.test(rows[8]) && rows.filter((r) => /mine/.test(r)).length === 1, rows.join(' | '));
+      assert(top.endsWith(`, ${rows[8].split(' ')[0]}th of 11`), `"${rows[8]}" in the list, "${top}" at the top`);
+      // the first tribe loses nearly everybody: with the keyboard in the list the numbers change, not the order
+      await page.keyboard.press('Shift');
+      await page.locator('.pane-stats .an-tribe').first().focus();
+      await ev(() => {
+        const { sim } = window.app;
+        const id = sim.state.tribes.find((t) => t.name === document.querySelector('.pane-stats .an-tribe-name').textContent).id;
+        sim.state.agents.filter((a) => a.alive && a.tribeId === id).slice(2).forEach((a) => (a.tribeId = -1));
+        window.app.updatePanels(true);
+      });
+      const held = await list();
+      const names = (l) => l.map((r) => r.replace(/^\d+ /, '')).join();
+      assert(names(held).startsWith(names(rows)) && !held[0].startsWith('1 '), `before ${rows.join(' | ')}, then ${held.join(' | ')}`);
+      await page.locator('.tab.on').focus();
+      await frames(4);
+      const after = await list();
+      assert(after[0].startsWith('1 ') && names(after) !== names(rows), after.join(' | '));
+      return `${rows[8]}; ${top}`;
     });
   });
 
