@@ -15,7 +15,7 @@ import type { MineButton } from './mytribeview';
 import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type Relationship, type Traits } from '../sim/types';
 import { ACTION_LABELS, OPTION_LABELS, ROLE_LABELS, clockOfTick, plainText, speedText, tilesText, type Measures } from './analytics';
-import { creatureStory, storyPerson, type CreatureStory, type StoryEntry, type StoryPerson } from './story';
+import { FORGOTTEN, creatureStory, storyPerson, type CreatureStory, type StoryEntry, type StoryPerson } from './story';
 import { GENE_WORDS } from '../sim/words';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 import { REPRO, mateFoodThreshold, rangeFoodThreshold } from '../sim/genetics';
@@ -328,7 +328,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       el.dataset.who = String(p.id);
       el.dataset.tip = tip ?? personTip(p);
     }
-    el.textContent = p.alive || inSentence ? p.name : `${p.name} (dead)`;
+    el.textContent = p.alive || inSentence || p.name === FORGOTTEN ? p.name : `${p.name} (dead)`;
     return el;
   };
 
@@ -753,7 +753,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
 
       // family (rebuilt only when somebody was born or died)
       const ids = (list: StoryPerson[]): string => list.map((p) => `${p.id}${p.alive ? '' : 'd'}`).join(',');
-      const { living, total } = story.descendants;
+      const { living, total, whole } = story.descendants;
       const fk = [story.parents, story.grandparents, story.siblings, story.children, story.grandchildren].map(ids).concat(`${story.childCount}`, `${living}/${total}`).join('|');
       if (force || fk !== famKey) {
         famKey = fk;
@@ -765,11 +765,11 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
         row(famGrand, 'Grandparents', story.grandparents, '');
         row(famSibs, 'Siblings', [...story.siblings].sort((x, y) => Number(y.alive) - Number(x.alive)), '');
         const lost = story.childCount - story.children.length;
-        row(famKids, 'Children', story.children, alive ? 'None yet' : 'None', lost > 0 ? `${lost} earlier ones are no longer on record` : '', 8);
+        row(famKids, 'Children', story.children, alive ? 'None yet' : 'None', lost > 0 ? `${lost} earlier ${lost === 1 ? 'one is' : 'ones are'} no longer on record` : '', 8);
         row(famGrandkids, 'Grandchildren', [...story.grandchildren].sort((x, y) => Number(y.alive) - Number(x.alive)), '');
         famDesc.hidden = total <= story.children.length;
         if (!famDesc.hidden) {
-          const text = `${living} living, ${total} in all`;
+          const text = `${living} living, ${total} ${whole ? 'in all' : 'on record'}`;
           redrawn(famDesc, () => {
             nameRow(famDesc, 'Descendants', [], '', living ? '' : text);
             if (!living) return;

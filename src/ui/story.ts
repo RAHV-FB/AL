@@ -10,6 +10,9 @@ import { SOCIAL_TUNING, theTribe } from '../sim/social';
 import { CAUSE_WORDS } from '../sim/words';
 import { dayOfTick, plainText } from './analytics';
 
+/** What a story calls somebody the records have let go, and whose name is told nowhere else. */
+export const FORGOTTEN = 'one no longer on record';
+
 /** Somebody in a story. `known` means the records still have it, so it can be opened. */
 export interface StoryPerson {
   id: AgentId;
@@ -92,8 +95,8 @@ export interface CreatureStory {
   grandchildren: StoryPerson[];
   /** How many children it ever had (more than are listed once very old records were let go). */
   childCount: number;
-  /** Children, grandchildren and so on: how many ever, and those alive, the nearest first. */
-  descendants: { living: number; total: number; ids: AgentId[] };
+  /** Children, grandchildren and so on that are on record: how many, and those alive, the nearest first. `whole`: none is missing. */
+  descendants: { living: number; total: number; ids: AgentId[]; whole: boolean };
   /** Who its story goes on with: its youngest living child, or else a living one of the next generation that has any. */
   heir: StoryPerson | null;
   friends: StoryPerson[];
@@ -194,12 +197,15 @@ export function descendantsOf(sim: Simulation, id: AgentId): CreatureStory['desc
   const { children } = registryOf(sim);
   const seen = new Set<AgentId>([id]);
   const ids: AgentId[] = [];
+  let whole = true;
   let next = [id];
   while (next.length) {
     const now = next;
     next = [];
     for (const p of now) {
-      for (const c of children.get(p) ?? []) {
+      const kids = children.get(p) ?? [];
+      if (kids.length < (recordOf(sim, p)?.offspring ?? 0)) whole = false; // very old records are let go
+      for (const c of kids) {
         if (seen.has(c.id)) continue;
         seen.add(c.id);
         next.push(c.id);
@@ -207,12 +213,13 @@ export function descendantsOf(sim: Simulation, id: AgentId): CreatureStory['desc
       }
     }
   }
-  return { living: ids.length, total: seen.size - 1, ids };
+  return { living: ids.length, total: seen.size - 1, ids, whole };
 }
 
-export function storyPerson(sim: Simulation, id: AgentId): StoryPerson {
+/** `name`: what it was called, if that is told elsewhere, for when the records have let it go. */
+export function storyPerson(sim: Simulation, id: AgentId, name = FORGOTTEN): StoryPerson {
   const l = recordOf(sim, id);
-  if (!l) return { id, name: `Creature ${id}`, alive: false, known: false, born: null, died: null, fate: '' };
+  if (!l) return { id, name, alive: false, known: false, born: null, died: null, fate: '' };
   const alive = !!sim.getAgent(id);
   const died = l.deathTick === -1 ? null : l.deathTick;
   const age = `${ageDays((died ?? sim.state.tick) - l.birthTick, dayLength(sim))} old`;
@@ -327,9 +334,12 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     entries.push({ tick, day: dayOfTick(sim, tick), kind, parts, text: parts.map((p) => p.text).join(''), byYou: kind === 'kindness', ...more });
   };
 
+  // the log of its own days still names parents whom the records have let go
+  const said = /^Born to (\S+) and (\S+)/.exec(log?.[0]?.text ?? '');
+  const parents = parentIds.map((p, i) => storyPerson(sim, p, said?.[i + 1])).sort((x, y) => Number(x.name === FORGOTTEN) - Number(y.name === FORGOTTEN));
+  const named = parents.filter((p) => p.name !== FORGOTTEN);
   if (!founder) {
-    const names = parentIds.map((p): StoryPart => ({ text: person(p).name, who: person(p) }));
-    push(rec.birthTick, 'birth', [{ text: 'Born to ' }, ...nameList(names), { text: '.' }]);
+    push(rec.birthTick, 'birth', named.length ? [{ text: 'Born to ' }, ...nameList(parents.map((p): StoryPart => (p.known ? { text: p.name, who: p } : { text: p.name }))), { text: '.' }] : [{ text: 'Born to parents no longer on record.' }]);
   } else {
     // without parents: already grown up when it came, and the first thing in its log is its arrival
     const first = log?.[0];
@@ -465,7 +475,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     ageTicks,
     age: `${ageDays(ageTicks, dl)} old`,
     death,
-    parents: parentIds.map(person),
+    parents: named.length ? parents : [],
     grandparents: grandIds.map(person),
     siblings: siblingIds.map(person),
     children: kids.map((c) => person(c.id)),
