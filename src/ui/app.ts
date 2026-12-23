@@ -2976,10 +2976,12 @@ export class App {
     if (!this.toolsFolded && !rail.offsetWidth) return;
     const x = this.toolsFolded ? 8 : Math.round(rail.offsetLeft + rail.offsetWidth + 8);
     this.stage.style.setProperty('--rail-r', `${x}px`);
-    // a tablet held upright with the panel open: no room beside the buttons at the top right, so the options stand
-    // below them; so they do where the tools are behind a button, which stands at the left
+    // a tablet held upright with the panel open: no room beside the buttons at the top right, so the options stand below them
     const { mapTr: tr, zoom } = this.el;
-    this.optionsLow = !mediaMatches(SHEET_QUERY) && (this.toolsFolded || x + OPTIONS_W > tr.offsetLeft - 6);
+    const sheet = mediaMatches(SHEET_QUERY);
+    this.optionsLow = !sheet && x + OPTIONS_W > tr.offsetLeft - 6;
+    // where they take the place of the button that opens the tools, it comes back when the tool is put away
+    this.rail.fold.style.visibility = this.toolsFolded && !sheet && !this.optionsLow && this.toolPanel.el.offsetWidth ? 'hidden' : '';
     const y = tr.offsetTop + tr.offsetHeight + 8;
     this.stage.style.setProperty('--tool-y', this.optionsLow ? `${y}px` : '10px');
     // on a very low map the buttons for zooming reach up to them
@@ -4437,7 +4439,9 @@ export class App {
     // would cover whom it talks about (but not when the user asked for it in Help)
     const fold = tight || (mediaMatches(COMPACT_QUERY) && !this.root.classList.contains('no-side'));
     this.el.hint.classList.toggle('fold', fold);
-    this.el.hint.classList.toggle('squeezed', hintW < 220 || (!fold && !this.welcome.wanted && ((vh < 360 && !flat) || waits)));
+    // (nor is there room for that line between a legend and the status pills on the map above a phone's sheet)
+    const crowded = upright && fold && data.visible && vh < tr.offsetTop + tr.offsetHeight + data.h + 84 + 2 * tr.offsetHeight;
+    this.el.hint.classList.toggle('squeezed', hintW < 220 || crowded || (!fold && !this.welcome.wanted && ((vh < 360 && !flat) || waits)));
     this.el.hint.classList.toggle('flat', !fold && flat);
     this.el.hint.classList.toggle('narrow', !fold && (flat || hintW < 500));
     this.el.hint.classList.toggle('stack', !fold && (flat || (hintW < 500 && (hintW < 370 || isCoarsePointer()))));
@@ -4505,17 +4509,33 @@ export class App {
     const vw = this.camera.viewW;
     const w = el.offsetWidth;
     const fits = !upright && x1 - x0 >= 270;
-    // (one row lower the tools and their options are still on the left)
-    const right = fits ? x1 : upright ? vw - 8 : this.pillsRight(tr);
+    // under the options of a tool where a narrow map has no room beside them. Open on a low map they leave none under
+    // them either: the line waits, for the Overview has it; how the goal ended is told at once, and folds them
+    const options = this.toolPanel;
+    const low = !fits && options.el.offsetWidth > 0 && !upright && (this.optionsLow || this.pillsRight(tr) - x0 < 200);
+    const above = low ? options.el : tr;
+    const y = fits ? 10 : above.offsetTop + above.offsetHeight + 6;
+    if (el.offsetHeight) this.goalH = el.offsetHeight;
+    const full = low && y + this.goalH > this.stage.clientHeight - 8;
+    const news = this.goals.ended && !this.endTold;
+    this.endTold = this.goals.ended;
+    if (full && news && !options.folded) return options.fold(true); // (once: they can be opened again)
+    el.classList.toggle('waits', full);
+    // (one row lower the tools and their options are still on the left, and on a low map the zoom buttons on the right)
+    const { zoom } = this.el;
+    const beside = upright && zoom.offsetHeight > 0 && y + el.offsetHeight > zoom.offsetTop - 4;
+    const right = fits ? x1 : upright ? (beside ? zoom.offsetLeft : vw) - 8 : this.pillsRight(tr);
     const left = upright || right - x0 < 200 ? 8 : x0;
     const st = this.stage.style;
     st.setProperty('--goal-x', `${Math.round(Math.max(left + w / 2, Math.min(right - w / 2, vw / 2)))}px`);
-    st.setProperty('--goal-y', fits ? '10px' : `${tr.offsetTop + tr.offsetHeight + 6}px`);
+    st.setProperty('--goal-y', `${y}px`);
     st.setProperty('--goal-w', `${right - left}px`);
     this.goalFoot = w ? el.offsetTop + el.offsetHeight + 6 : 0;
     st.setProperty('--goal-foot', `${this.goalFoot}px`);
   }
   private goalFoot = 0;
+  private goalH = 44;
+  private endTold = false;
 
   /**
    * The status pills stand at the top in the middle of the map, or as near to it as the tools on the left (with
@@ -4525,9 +4545,11 @@ export class App {
   private placePills(upright: boolean): void {
     const shown = ([...this.el.pills.children] as HTMLElement[]).filter((p) => p.offsetWidth);
     const tr = this.stage.querySelector<HTMLElement>('.map-tr');
+    const { pills } = this.el;
+    pills.style.visibility = '';
     if (upright || !shown.length || !tr) return;
     const w = shown.reduce((sum, p) => sum + p.offsetWidth + 8, -8);
-    const x0 = this.toolsRight() + 8;
+    let x0 = this.toolsRight() + 8;
     // a label that says why time stopped is taller than the buttons: it stays clear of the map key too, and
     // wraps rather than moving down a row
     const why = this.el.stop.classList.contains('why') && this.el.stop.offsetWidth > 0;
@@ -4535,11 +4557,16 @@ export class App {
     const keyX = k.offsetWidth ? k.offsetLeft - 8 : Infinity;
     const x1 = Math.min(tr.offsetLeft - 8, why ? keyX : Infinity);
     const fits = x1 - x0 >= (why ? Math.min(w, 250) : w);
-    // a second row ends before the open map key, or comes under it where that leaves too little
+    // a second row has no room beside a tool's options on a narrow map: it stands under them
+    const options = this.toolPanel.el;
+    const low = !fits && options.offsetWidth > 0 && (this.optionsLow || this.pillsRight(tr) - x0 < 200);
+    if (low && !this.optionsLow) x0 = 8;
+    // it ends before the open map key, or comes under it where that leaves too little
     const under = !fits && keyX - x0 < 200 && k.offsetTop + k.offsetHeight + 50 < (this.hintArea.x1 ? this.hintArea.y : this.stage.clientHeight);
-    const above = under ? k : this.optionsLow && this.toolPanel.el.offsetWidth ? this.toolPanel.el : tr;
+    const above = under ? k : low ? options : tr;
     const y = Math.max(this.goalFoot, fits ? 10 : above.offsetTop + above.offsetHeight + 6);
     const right = Math.min(this.pillsRight(tr), fits || under ? Infinity : keyX);
+    if (low && y + pills.offsetHeight > this.stage.clientHeight) pills.style.visibility = 'hidden'; // (until the options fold)
     const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}|${y}`;
     if (key === this.pillsKey) return;
     this.pillsKey = key;
@@ -4580,13 +4607,15 @@ export class App {
     const railR = this.toolsFolded ? 8 : rail.offsetLeft + rail.offsetWidth + 8;
     let l = mini.visible && mini.x < vw / 2 ? mini.x + mini.w + 12 : 14;
     if (rail.offsetTop + rail.offsetHeight > vh - 90) l = Math.max(l, railR);
+    const options = this.toolPanel.el; // (they may reach down to the bottom of a low map)
+    if (!upright && options.offsetWidth && options.offsetTop + options.offsetHeight > vh - 90) l = Math.max(l, options.offsetLeft + options.offsetWidth + 8);
     let r = legend.visible ? vw - legend.x + 12 : ZOOM_COL + 8;
     const low = !upright && vw - l - r >= 300;
     if (low && vw - 2 * Math.max(l, r) >= 480) l = r = Math.max(l, r);
     if (!low) {
       const beside = upright ? railR : this.toolsRight() + 8;
       l = vw - beside >= 210 ? beside : railR;
-      r = 10;
+      r = !upright && vh < 360 ? ZOOM_COL + 8 : 10; // (on a low map the zoom buttons reach up to it)
     }
     const key = `${low}|${Math.round(l)}|${Math.round(r)}`;
     if (key === this.toastsKey) return;
