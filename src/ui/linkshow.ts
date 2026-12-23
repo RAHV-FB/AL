@@ -217,7 +217,8 @@ export class LinkShow {
   private settledAt = 0;
   private framedAt = -Infinity;
 
-  private readonly ticks: ReadonlySet<number>;
+  /** When the maker of the link did something. */
+  readonly ticks: ReadonlySet<number>;
 
   constructor(replay: readonly InterventionRecord[]) {
     this.scenes = scenesOf(replay);

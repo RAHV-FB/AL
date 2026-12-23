@@ -22,6 +22,8 @@ export interface KeptMeta {
   tribes: number;
   /** Camera position, to come back to the same view. */
   view?: { x: number; y: number; zoom: number };
+  /** It came as a link: when its maker did something in it (ticks), which the user did not do. */
+  sent?: number[];
   /**
    * A second world is kept beside the one on screen (the numbers above are of that one), because there was a way back
    * to it: the end of the same run, of which an earlier moment was on screen, or a run that was `left` for this one.
@@ -101,6 +103,7 @@ let letGo: (() => void) | null = null;
 
 /** This tab now runs the world in slot `id`, and no longer the one before: see openElsewhere(). */
 export function holdSlot(id: string): void {
+  void db(); // open from now on: a page that came with a link and is left soon could not wait for it
   letGo?.();
   current = id;
   const over = new Promise<void>((resolve) => (letGo = resolve));

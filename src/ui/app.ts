@@ -40,7 +40,7 @@ import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope, nearDe
 import { againText, createTimePanel, momentWords, type TimePanel } from './timeline';
 import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept, type KeptMeta, type WorldNumbers } from './keep';
 import { LivingPreview } from './preview';
-import { ownDeeds } from './sender';
+import { markSent, ownDeeds } from './sender';
 import { OLDER_RULES, countActions, firstMoment, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
 import { openedWords } from './loadnote';
 import { StepBudget } from './budget';
@@ -110,6 +110,9 @@ const KEEP_EVERY_MS = 20_000;
 const KEEP_SOON_MS = 5_000;
 /** But a copy holds the picture for a moment, longer in a crowded world: this many times as long goes by before the next. */
 const KEEP_REST = 200;
+/** While time stands still there is nothing to hold up. */
+const KEEP_PAUSED_MS = 1_000;
+const KEEP_PAUSED_REST = 20;
 /** Runs shorter than this (ticks) that nobody touched are not worth keeping. */
 const KEEP_MIN_TICKS = 150;
 /** Least time between two notices about simulation events (ms). */
@@ -764,6 +767,7 @@ export class App {
   private showChanges(recipe: RunRecipe, quick: boolean): void {
     this.show = new LinkShow(recipe.replay);
     this.show.goTo(this.sim);
+    this.sent = this.show.ticks;
     if (quick) return this.goToNextChange();
     this.setWatchSpeed();
     if (this.running) this.waitUntil = performance.now() + Math.max(0, 2000 - (this.show.scenes[0].tick * 1000) / BASE_TPS); // time to look where it happens
@@ -807,6 +811,8 @@ export class App {
 
   /** Shows the changes of the link this world came from (null: it came from no link, or without its changes). */
   private show: LinkShow | null = null;
+  /** When the maker of that link did something; also known when the world is opened again (null: it came from no link). */
+  private sent: ReadonlySet<number> | null = null;
   /** The tick up to which the world runs as fast as it can (0: at its own speed), and the time (ms) before which it stands still. */
   private rushTo = 0;
   private waitUntil = 0;
@@ -1381,7 +1387,7 @@ export class App {
       this.history.start(sim);
       this.speaker.clear();
       this.linked = 0;
-      this.show = null;
+      this.show = this.sent = null;
       this.useSlot(slot);
     }
     // the page stays open when time goes back in the same run and the tribe was there already
@@ -1391,6 +1397,7 @@ export class App {
     this.trip = this.halted = null;
     this.rushTo = this.waitUntil = 0;
     this.show?.goTo(sim);
+    if (this.sent) markSent(sim, this.sent);
     this.toWatch = null;
     this.stopped = null;
     this.today = Math.floor(sim.state.env.day) + 1;
@@ -1892,18 +1899,22 @@ export class App {
       name: this.scenario.name,
       seed: s.config.seed,
       ...numbersOf(s),
+      ...(this.sent && { sent: [...this.sent] }),
       // behind the start screen the camera shows the preview: the run's own view waits in resumeState
       view: this.startOpen ? (this.resumeState ?? undefined) : { x: cam.x, y: cam.y, zoom: cam.targetZoom },
     };
   }
 
-  /** Is it time for the next copy? Leaving the page makes one of its own: these are for a browser that ends without a word. */
+  /**
+   * Is it time for the next copy? Leaving the page makes one of its own: these are for a browser that ends without a
+   * word, or closes the page while it is busy (Chrome waits for half a second, then the page never hears of it).
+   */
   private keepDue(now: number): boolean {
     const since = now - this.lastKept;
     if (since >= KEEP_EVERY_MS) return true;
-    if (since < Math.max(KEEP_SOON_MS, this.keepCost * KEEP_REST)) return false;
-    const { sim } = this;
-    return this.keptTick === -1 || Math.abs(sim.tick - this.keptTick) >= sim.config.dayLength || userKey(sim.state) !== this.keptKey;
+    const { sim, running } = this;
+    if (since < (running ? Math.max(KEEP_SOON_MS, this.keepCost * KEEP_REST) : Math.max(KEEP_PAUSED_MS, this.keepCost * KEEP_PAUSED_REST))) return false;
+    return this.keptTick === -1 || Math.abs(sim.tick - this.keptTick) >= (running ? sim.config.dayLength : 1) || userKey(sim.state) !== this.keptKey;
   }
 
   /** A "Back to my world" button for the notice about a world that just replaced it (none: there was no run worth keeping). */
@@ -1961,7 +1972,10 @@ export class App {
       return;
     }
     const twice = await openElsewhere(id);
+    const sent = meta?.sent ? new Set(meta.sent) : null;
+    if (sent) for (const w of [sim, beside?.world]) if (w && !('kind' in w)) markSent(w, sent);
     this.showLoaded(sim, twice ? undefined : id);
+    this.sent = sent;
     if (beside) this.history.resume(beside.world, beside.own);
     if (this.history.end) {
       // it was left at an earlier moment of its run: there it is again, with the way forth
