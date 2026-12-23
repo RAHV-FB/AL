@@ -2578,6 +2578,28 @@ try {
       await page.keyboard.press('Escape');
     });
 
+    await check('a tap of an arrow key moves the map only a little, also when a frame takes long', async () => {
+      await fresh('eden', 12345, 40);
+      await mapFocus();
+      const r = await ev(async () => {
+        const c = window.app.camera;
+        const key = (type) => document.activeElement.dispatchEvent(new KeyboardEvent(type, { key: 'ArrowRight', code: 'ArrowRight', bubbles: true }));
+        const frame = () => new Promise((r) => requestAnimationFrame(r));
+        await frame();
+        const x = c.x;
+        for (const t = performance.now(); performance.now() - t < 200; ); // a slow frame
+        const down = performance.now();
+        key('keydown');
+        await frame();
+        key('keyup');
+        return { px: Math.abs(c.x - x) * c.zoom, ms: performance.now() - down };
+      });
+      // the first step, and then the speed of a held key for the time that it was down
+      const most = 8 + ((200 + 520 * Math.min(1, r.ms / 350)) * r.ms) / 1000 + 2;
+      assert(r.px >= 7 && r.px <= most, `a tap of ${r.ms.toFixed(0)} ms moved the map ${r.px.toFixed(0)} px, at most ${most.toFixed(0)} expected`);
+      return `${r.px.toFixed(0)} px in ${r.ms.toFixed(0)} ms`;
+    });
+
     await check('holding Enter with a brush paints on while the arrow keys move the map; one Undo takes it all back', async () => {
       await fresh('eden', 12345, 40);
       await mapFocus();

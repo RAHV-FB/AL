@@ -183,6 +183,8 @@ export class App {
   private keyStroke = false;
   /** How long the keys that move the map have been held (ms). */
   private panHeld = 0;
+  /** When the first of the held map keys went down. */
+  private panFrom = 0;
   /** Last place of the mouse on the page (a page that moves under a resting mouse also sends move events). */
   private mouseAt = { x: -1, y: -1 };
   /** What the user's latest action did (for the notice about it). */
@@ -2760,6 +2762,7 @@ export class App {
     const m = 48;
     // with a brush in hand, N aims it: the creature comes to the middle of the map, under the circle
     const aims = this.keyAim && this.tool.brush;
+    if (aims) this.toolPanel.fold(true); // as with the arrow keys: nothing may cover the circle
     if (aims || s.x < ins.left + m || s.y < ins.top + m || s.x > cam.viewW - ins.right - m || s.y > cam.viewH - ins.bottom - m) this.flyTo(a.x, a.y, false);
     const next = aims ? 'The circle is on it.' : this.tool.id === 'bless' ? 'Enter heals it, Shift and Enter kills it.' : 'Press Enter to open it, F to follow, N for the next creature.';
     this.speaker.say(`${a.name} selected. ${describeAction(sim, a)} ${next}`, 'selected');
@@ -2903,6 +2906,7 @@ export class App {
       if (this.awayTimer) this.putAwayLater(); // the next strike is being aimed
     }
     if (this.keys.has(code)) return;
+    if (!this.keys.size) this.panFrom = performance.now();
     this.keys.add(code);
     this.panByKeys(PAN_TAP, new Set([code]));
   }
@@ -2912,6 +2916,8 @@ export class App {
       this.panHeld = 0;
       return;
     }
+    // only the time the key is down: a tap within a slow frame stays a tap, so that it aims finely on any computer
+    dt = Math.min(dt, performance.now() - this.panFrom);
     this.panHeld += dt;
     this.panByKeys(((PAN_SLOW + (PAN_FULL - PAN_SLOW) * Math.min(1, this.panHeld / PAN_RAMP_MS)) * dt) / 1000, this.keys);
   }
