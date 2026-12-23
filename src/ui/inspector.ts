@@ -109,9 +109,6 @@ export function nowLines(sim: Simulation, a: Agent): { doing: string; why: strin
   return { doing, why: wordsOf(why).every((w) => known.has(w)) ? '' : why };
 }
 
-/** The same in two or three words, for the box over the map: "storing food". */
-export const doingShort = (a: Agent): string => (ACTION_LABELS[a.action] ?? a.action).replace(/ (at|from) camp$/, '').toLowerCase();
-
 // ------------------------------------------------------------------ tiny DOM helpers
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {

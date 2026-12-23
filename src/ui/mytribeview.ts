@@ -142,7 +142,7 @@ export class MyTribe {
     this.text.replaceChildren(h('span', { class: 'mt-label' }, 'My tribe: '), h('b', null, name), `, ${long.replace(/(\d(?:st|nd|rd|th)) of (\d)/, '$1\u00a0of\u00a0$2')}${gone ? '.' : ''}`);
     this.forget.hidden = !gone;
     this.forget.setAttribute('aria-label', `Stop showing ${theTribe(s.tribe)}`);
-    this.chipName.textContent = name;
+    this.chipName.textContent = name.replace(/^the\s/i, ''); // (the room is for the name itself)
     this.chipNum.textContent = standingShort(s);
     this.chip.setAttribute('aria-label', `My tribe: ${name}, ${long}`);
     this.chip.dataset.tip = `My tribe: ${name}, ${long}. Click to show it.`;

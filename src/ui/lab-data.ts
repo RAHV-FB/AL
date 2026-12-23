@@ -129,9 +129,9 @@ export interface LabVerdict {
 /**
  * What the repeated worlds say. `here`: the same number for the world on screen at the same moment (null: it is not
  * that old yet). `complete`: every planned world is done; before that there is no judgment, or somebody could
- * stop at the moment that suits. `day`: a text such as "day 13".
+ * stop at the moment that suits. `day`: a text such as "day 13". `what`: the changes, as whatYouDid names them.
  */
-export function labVerdict(runs: readonly LabRun[], outcome: LabOutcome, here: number | null, day: string, complete: boolean): LabVerdict {
+export function labVerdict(runs: readonly LabRun[], outcome: LabOutcome, here: number | null, day: string, complete: boolean, what = 'your changes'): LabVerdict {
   const at = `${outcome.when} ${day}`;
   const pairs = pairsOf(runs);
   if (pairs.length) {
@@ -149,12 +149,12 @@ export function labVerdict(runs: readonly LabRun[], outcome: LabOutcome, here: n
     const clear = complete && typical !== 0 && p <= CLEAR;
     const test = complete ? `Sign test over ${fmtInt(fewer + more)} pairs of worlds: p = ${p < 0.001 ? '0.001 or less' : p.toFixed(p < 0.1 ? 3 : 2)}.` : '';
     let text: string;
-    if (!fewer && !more) text = `Your changes made no difference to the number of ${outcome.many} ${at} in any of the ${fmtInt(n)} other worlds.`;
+    if (!fewer && !more) text = `${what[0].toUpperCase()}${what.slice(1)} made no difference to the number of ${outcome.many} ${at} in any of the ${fmtInt(n)} other worlds.`;
     else if (clear || (!complete && k >= n * 0.8)) {
       const word = fewer > more ? 'fewer' : 'more';
-      text = `With your changes there were ${word} ${outcome.many} ${at} in ${worlds(k, n)} other worlds, typically ${side(typical)}${spread}.${clear ? ' Luck alone would hardly do that.' : ''}`;
+      text = `With ${what} there were ${word} ${outcome.many} ${at} in ${worlds(k, n)} other worlds, typically ${side(typical)}${spread}.${clear ? ' Luck alone would hardly do that.' : ''}`;
     } else {
-      text = `With your changes there were fewer ${outcome.many} ${at} in ${fmtInt(fewer)} of ${fmtInt(n)} other worlds and more in ${fmtInt(more)}, typically ${side(typical)}${spread}.`;
+      text = `With ${what} there were fewer ${outcome.many} ${at} in ${fmtInt(fewer)} of ${fmtInt(n)} other worlds and more in ${fmtInt(more)}, typically ${side(typical)}${spread}.`;
       if (complete) text = `No clear difference. ${text} What you saw in this world may have been luck.`;
     }
     if (outcome.id === 'alive') {
@@ -289,9 +289,19 @@ export function steered(rows: readonly GeneRow[]): string {
   return `With your changes the average ${r.label.toLowerCase()} ended ${fmtInt(n)} ${r.diff.change < 0 ? 'lower' : 'higher'} (of 100) than without, in ${worlds(r.diff.same, r.diff.of)} worlds.`;
 }
 
-/** The user's changes in one line: "day 2.4: Meteor; day 3: Plant regrowth 0.3". One stroke of a brush is one change. */
+/** What happened to the average gene of the world on screen from its start to the moment of the test ('' before that). */
+export function geneHere(points: readonly LabPoint[], until: number, gene: GeneName): string {
+  const i = GENES.indexOf(gene);
+  const now = points.find((p) => p.tick === until);
+  return now?.genes.length && points[0].genes.length ? signed((now.genes[i] - points[0].genes[i]) * 100) : '';
+}
+
+/**
+ * The user's changes in one line: "day 2.4: meteor; day 3: Plant regrowth 0.3". One stroke of a brush is one change,
+ * and the same thing done several times at one moment is told once.
+ */
 export function changesText(replay: readonly InterventionRecord[], dayOf: (tick: number) => number): string {
-  const out: string[] = [];
+  const out: { tick: number; what: string; n: number }[] = [];
   let before = '';
   for (const r of replay) {
     const iv = r.intervention;
@@ -305,10 +315,14 @@ export function changesText(replay: readonly InterventionRecord[], dayOf: (tick:
             .join(', ')
         : iv.kind === 'disaster'
           ? `${iv.disaster}${iv.radius > 0 ? '' : ' (whole map)'}`
-          : ({ spawn: 'added creatures', remove: 'removed creatures', killAgent: 'killed a creature', boostAgent: 'fed and healed a creature', addFood: 'added food', removeFood: 'removed food', fertilize: 'changed the soil', paintTerrain: iv.kind === 'paintTerrain' ? landDone(iv.terrain) : '' })[iv.kind];
-    out.push(`day ${Math.round(dayOf(r.tick) * 10) / 10}: ${what}`);
+          : ({ spawn: 'added creatures (', remove: 'removed creatures', killAgent: 'killed a creature', boostAgent: 'fed and healed a creature', addFood: 'added food', removeFood: 'removed food', fertilize: 'changed the soil', paintTerrain: iv.kind === 'paintTerrain' ? landDone(iv.terrain) : '' })[iv.kind];
+    const last = out[out.length - 1];
+    const n = iv.kind === 'spawn' ? iv.count : 1;
+    if (last && last.tick === r.tick && last.what === what) last.n += n;
+    else out.push({ tick: r.tick, what, n });
   }
-  return out.join('; ');
+  // (rounded down: late on day 1 is not day 2)
+  return out.map(({ tick, what, n }) => `day ${Math.floor(dayOf(tick) * 10 + 1e-6) / 10}: ${what.endsWith('(') ? `${what.slice(0, -2)} (${fmtInt(n)})` : n > 1 ? `${what} (${fmtInt(n)} times)` : what}`).join('; ');
 }
 
 /**

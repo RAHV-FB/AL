@@ -3,15 +3,20 @@
  * A click on a kind shows only that kind, a second click shows all again; a search box finds a name; a click on
  * an event moves the map to its place. The list holds exactly the events the simulation still keeps, so the
  * number on a kind is the number of rows it shows. Rows are added incrementally, by event id. The names of tribes
- * and creatures in a sentence open their pages (namelinks.ts).
+ * and creatures in a sentence open their pages (namelinks.ts), and so do those with the searched text in their own
+ * name, living or dead, which the search offers above the events (find.ts).
  */
 import './analytics.css';
 import type { Simulation } from '../sim/simulation';
 import type { EventCategory, SimEvent } from '../sim/types';
 import { clockOfTick, dayOfTick, plainText } from './analytics';
 import { chips, fmtInt, h, icon, plural } from './dom';
-import { Announcer, liveRegion } from './a11y';
+import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
+import { Announcer, liveRegion, redrawn } from './a11y';
+import { named, type Named } from './find';
+import { isPlenty } from './marks';
 import { eventLine, writeLine, type NameOpener } from './namelinks';
+import { whoDid } from './sender';
 
 /** Screen readers hear at most one summary of new events per this many ms (the list itself is not live). */
 const ANNOUNCE_GAP_MS = 10_000;
@@ -78,8 +83,11 @@ export function noEventsText(kind: KindId, query: string, sinceDay: number | nul
   return k ? `${k.none} ${when}.` : 'No events yet. They appear here as they happen, newest first.';
 }
 
-/** onJump(x, y) moves the camera to an event's location; `names` opens the page of a tribe or creature it names. */
-export function createEventLog(container: HTMLElement, onJump: (x: number, y: number) => void, names: NameOpener): EventLogPanel {
+/**
+ * onJump(x, y) moves the camera to an event's location; `names` opens the page of a tribe or creature it names;
+ * `onFind` opens the list of all creatures with this in their name.
+ */
+export function createEventLog(container: HTMLElement, onJump: (x: number, y: number) => void, names: NameOpener, onFind: (text: string) => void): EventLogPanel {
   container.textContent = '';
   container.classList.add('ev-root');
 
@@ -145,7 +153,8 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
     if (focused) (kindsBtn.offsetParent ? kindsBtn : (choice.el.firstElementChild as HTMLElement)).focus({ preventScroll: true });
   } }, 'Show all');
   const note = h('p', { class: 'ev-note', hidden: true }, noteText, showAll);
-  container.append(h('div', { class: 'ev-find' }, search, kindsBtn), choice.el, note);
+  const offered = h('ul', { class: 'find-list ev-names', 'aria-label': 'Creatures and tribes with this in their name', hidden: true });
+  container.append(h('div', { class: 'ev-find' }, search, kindsBtn), choice.el, offered, note);
 
   // ---------------------------------------------------------------- list
   // not a live region: at high speed dozens of rows arrive each second, so a screen reader would never
@@ -160,6 +169,34 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
   let sayTimer = 0;
 
   const shows = (ev: SimEvent) => kindsOf(ev).includes(kind) && mentions(ev, query);
+
+  let drawn = '';
+  let offeredAt = 0;
+  let offeredText = ''; // for screen readers
+  /** The creatures and tribes with the searched text in their name. */
+  function offer(): void {
+    offeredAt = performance.now();
+    const { list: who, creatures, tribes } = sim ? named(sim, query) : { list: [], creatures: 0, tribes: 0 };
+    offeredText = who.length ? `Found ${[creatures && plural(creatures, 'creature'), tribes && plural(tribes, 'tribe')].filter(Boolean).join(' and ')}. ` : '';
+    const more = who.filter((n) => !n.tribe).length < creatures;
+    const key = JSON.stringify([who, more && creatures]);
+    if (key === drawn) return;
+    drawn = key;
+    offered.hidden = !who.length;
+    redrawn(offered, () => {
+      const all = h('button', { type: 'button', class: 'link', onclick: () => onFind(query.trim()) }, `Show all ${plural(creatures, 'creature')}`);
+      offered.replaceChildren(...who.map(nameRow), ...(more ? [h('li', null, all)] : []));
+    });
+  }
+
+  function nameRow(n: Named): HTMLElement {
+    const sw = h('i', { class: 'find-sw' });
+    if (n.loner) paintLonerSwatch(sw, n.hue);
+    else paintTribeSwatch(sw, n.hue);
+    const open = () => (n.tribe ? names.onTribe(n.id) : names.onAgent(n.id));
+    // (the comma is for screen readers: "Tho, 11 days old, Broumbumari")
+    return h('li', { class: n.alive ? '' : 'find-dead' }, h('button', { type: 'button', class: 'find-item', onclick: open }, sw, h('span', { class: 'find-name' }, n.name), h('span', { class: 'sr-only' }, ', '), h('span', { class: 'ev-who' }, n.text)));
+  }
 
   /** Everything around the rows: the numbers on the kinds, the line that says what is shown, and the end of the list. */
   function refresh(): void {
@@ -183,10 +220,11 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
       const ev = byId.get(li.dataset.id!);
       li.hidden = !ev || !shows(ev);
     }
+    offer();
     refresh();
     // what the search or the kind leaves over, said once the typing rests
     window.clearTimeout(sayTimer);
-    sayTimer = window.setTimeout(() => (live.textContent = empty.hidden ? noteText.textContent : empty.textContent), 700);
+    sayTimer = window.setTimeout(() => (live.textContent = offeredText + (empty.hidden ? noteText.textContent : empty.textContent)), 700);
   }
 
   /** Redraw recent rows whose event changed in place (a brush stroke's running total). */
@@ -198,7 +236,7 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
       const li = list.querySelector<HTMLElement>(`li[data-id="${ev.id}"]`);
       const msg = li?.querySelector<HTMLElement>('.ev-msg');
       if (!li || !msg) continue;
-      const text = plainText(ev.message);
+      const text = whoDid(s, ev, plainText(ev.message));
       if (msg.textContent !== text) writeLine(msg, eventLine(s, ev, text), names);
       const sev = `ev-s-${ev.severity}`;
       if (!li.classList.contains(sev)) {
@@ -220,11 +258,11 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
   function row(ev: SimEvent, s: Simulation): HTMLElement {
     const k = KIND_OF.get(ev.category);
     const msg = h('span', { class: 'ev-msg' });
-    writeLine(msg, eventLine(s, ev, plainText(ev.message)), names);
+    writeLine(msg, eventLine(s, ev, whoDid(s, ev, plainText(ev.message))), names);
     const line = h(
       'div',
       { class: 'ev-line' },
-      h('span', { class: 'ev-icon', tip: k?.label }, icon(k?.icon ?? 'info', 15, 'ev-ic')),
+      h('span', { class: 'ev-icon', tip: isPlenty(ev) ? 'Time of plenty' : k?.label }, icon(isPlenty(ev) ? 'sprout' : (k?.icon ?? 'info'), 15, 'ev-ic')),
       h('span', { class: 'ev-body' }, msg, h('span', { class: 'ev-time', tip: `Tick ${ev.tick}` }, clockOfTick(s, ev.tick))),
     );
     const li = h('li', { class: `ev-row ev-c-${ev.category} ev-s-${ev.severity}`, 'data-id': String(ev.id), hidden: !shows(ev) }, line);
@@ -261,6 +299,7 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
     if (s !== sim || newest < lastId || (events.length && events[0].id < firstId)) {
       sim = s;
       reset();
+      offeredAt = -Infinity;
       quiet = changed = true;
     }
     if (s.eventEdits !== seenEdits) {
@@ -290,6 +329,7 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
     while (list.childElementCount > events.length) list.lastElementChild!.remove();
     firstId = events.length ? events[0].id : 0;
     if (changed) refresh();
+    if (query.trim() && now - offeredAt >= 1000) offer(); // they grow older, and some die
   }
 
   refresh();

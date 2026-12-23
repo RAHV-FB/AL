@@ -37,7 +37,11 @@ The recorded results below refer to these checks by number.
 
 ## Recorded results
 
+The newest section is last. On 2026-12-23 the rules of the simulation changed (version 2, the `rules=2` in links). Populations, causes of death, genes and times per tick in a section that begins with "Measured before the rules of 2026-12-23" cannot be repeated with this version.
+
 ### 2026-11-05: mid-integration snapshot (QA engineer)
+
+Measured before the rules of 2026-12-23.
 
 The tree was the base commit `ec3719b` plus uncommitted work in progress. `genetics.ts`, `stats.ts` and `lifecycle.ts` (metabolism) had landed, along with parts of the UI and render code. These modules were still stubs: `brain.ts` (agents only wandered and never ate), `interventions.ts` (only `spawn`), `ecology.ts`, `social.ts`, `disease.ts`, `disasters.ts`, `world.ts` (flat grass), `persistence.ts` (threw "not implemented") and `presets.ts` (only `eden`). These numbers therefore validate the test harness only.
 
@@ -59,6 +63,8 @@ The tree was the base commit `ec3719b` plus uncommitted work in progress. `genet
 `node scripts/browser-smoke.mjs` passed against the stub-UI build: a 2880×1800 canvas with 194 distinct colors and a luminance standard deviation of 10.1, and no console errors. The Pause, Play and speed buttons did not exist yet.
 
 ### 2026-11-05: integration run (Linux container, Node 22, 4 vCPU)
+
+Measured before the rules of 2026-12-23.
 
 `npx vitest run --exclude tests/balance.report.test.ts --silent=false`: 17 test files, 229 tests passed, 0 failed.
 
@@ -85,6 +91,8 @@ Identical seeds and interventions gave identical hashes, replaying the intervent
 In the 12-day headless balance report (`npm run balance`), populations boomed, then thinned out in winter (days 9 to 11). Most presets survived at reduced numbers, and `collapse` collapsed, as designed.
 
 ### 2026-11-18: requirements and documentation audit
+
+Measured before the rules of 2026-12-23.
 
 The requirements and docs auditor ran this audit against baseline `7d0a909`. Four other auditors were editing `src/` in the same working tree at the same time, so measurements on the working tree are marked as such. At the time, [`docs/REQUIREMENTS.md`](REQUIREMENTS.md) traced 74 requirements: 69 Done, 5 Partial, 0 Missing.
 
@@ -125,6 +133,8 @@ The audit made these README corrections:
 
 ### 2026-11-19: independent re-check of the documentation audit
 
+Measured before the rules of 2026-12-23.
+
 A second verifier re-ran the audit's checks against the working tree: baseline `7d0a909` plus the other auditors' uncommitted changes, which were still landing. Times are UTC.
 
 | # | Check | What was run | Result |
@@ -142,6 +152,8 @@ A second verifier re-ran the audit's checks against the working tree: baseline `
 | 1 | Typecheck | `npx tsc --noEmit` (00:27, again 00:30) | Pass (exit code 0). The other auditors' temporary files no longer broke it. |
 
 ### 2026-11-19: final results after the audit (Linux container, Node 22, 4 shared vCPU)
+
+Measured before the rules of 2026-12-23.
 
 All numbers in this section come from runs on the final tree. Five parallel audits (core, behavior, ecology, UI, spec and docs), each followed by an independent adversarial verifier, fixed the defects in the gap list of `docs/REQUIREMENTS.md` and added regression tests.
 
@@ -179,6 +191,8 @@ After the final code was pushed to `main`, "Deploy to GitHub Pages" run #12 (444
 
 ### 2026-11-19: route planning across fords
 
+Measured before the rules of 2026-12-23.
+
 Agents plan walking routes (A* over the tile grid with walkable regions, exact line of sight, partial routes through mazes and a per-tick search budget), and hungry agents on spent land migrate to greener land on a committed trek. Four independent adversarial reviews (pathfinding correctness, determinism and save/load, performance, behavior) and one verification round of their fixes were run. Every confirmed finding was fixed and has a regression test in `tests/route-planning.test.ts` or `tests/agent-shape.test.ts`.
 
 All numbers here come from runs on the final tree:
@@ -192,6 +206,8 @@ All numbers here come from runs on the final tree:
 - Final populations after 12 days with seed 42: eden 1000, fittest 78, two-civs 519, evolab 770, collapse 1219, plague-island 1000 and predators 689. No preset went extinct, and all were within a few percent of the pre-feature runs.
 
 ### 2026-12-17: preset rebalance (populations below the cap, a real collapse, stronger meteors)
+
+Measured before the rules of 2026-12-23.
 
 The 20,000-tick audit found most presets pinned at their hard population cap, so the cap rather than food, disease or winters set the population, and Civilization Collapse never collapsed. The presets were rebalanced in `src/sim/presets.ts` (config only, no rule changes): `collapse` now has 112 founders, plants that regrow at half speed (`foodRegen` 0.5, `foodCapacity` 1.2) and `reproductionRate` 1.2; `evolab` has `foodRegen` 0.75 and `foodCapacity` 0.8; `plague-island` has `foodRegen` 0.75; `predators` has `foodRegen` 0.6 and `foodCapacity` 0.9. Garden of Eden still levels off at its cap on purpose, and its description now says so and explains the scripted day-4 abundance (the "Bloom" circle). Measured with a 30-day headless run per preset (seed 42), before → after:
 
@@ -212,6 +228,8 @@ The 20,000-tick audit found most presets pinned at their hard population cap, so
 - `tests/preset-dynamics.test.ts` checks that collapse peaks below 90% of its cap, falls below 35% of its peak with starvation as the cause, and recovers, and that eden reaches its cap with old age, not starvation, as the main cause of death.
 
 ### 2026-12-17: CI on commit `b885367`
+
+Measured before the rules of 2026-12-23.
 
 The checks that ran on GitHub for this push, from their logs:
 

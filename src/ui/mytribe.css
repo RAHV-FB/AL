@@ -5,7 +5,7 @@
 
 /* on top of the Overview's "Now" */
 .mt-line { display: flex; align-items: flex-start; gap: 4px; margin: 0 0 6px; }
-.mt-line[hidden], .mt-chip[hidden], .mt-flag[hidden], .mt-x[hidden] { display: none; }
+.mt-line[hidden], .mt-flag[hidden], .mt-x[hidden] { display: none; }
 .mt-go {
   appearance: none;
   flex: 1 1 auto;
@@ -32,14 +32,15 @@
 
 .mt-hint { margin: 6px 0 0; color: var(--muted); font-size: 0.75rem; }
 
-/* top bar, beside the population */
+/* top bar, beside the population. Its room is kept from the start, so that nothing moves when a tribe becomes the user's */
+.mt-chip[hidden] { visibility: hidden; }
 .mt-chip {
   appearance: none;
-  flex: 0 1 auto;
+  flex: 0 99999 21em; /* it alone gives way: the experiment's name would lose letters for a fraction of a pixel */
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-width: 0;
+  min-width: 8.8em;
   height: max(30px, 1.875rem);
   margin-left: 6px;
   padding: 0 8px;
@@ -53,7 +54,7 @@
   cursor: pointer;
 }
 .mt-chip:hover { background: var(--raised); }
-.mt-chip-name { min-width: 0; max-width: 12em; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.mt-chip-name { min-width: 0; max-width: calc((100% - 11em) * 999); overflow: hidden; text-overflow: ellipsis; font-weight: 600; } /* only where there is room to recognize it */
 .mt-chip-n { flex: none; min-width: 6.6em; } /* the play button beside it stays where it is while the numbers change */
 .mt-chip.gone .mt-chip-n, .mt-line.gone .mt-text { color: var(--muted); }
 
@@ -88,19 +89,17 @@
 /* the tribe's mark in a notice about it */
 .toast-title .mt-mark { position: relative; top: 1px; margin-right: 7px; }
 
-/* room for it in the top bar: first the words of the other buttons step aside, then the tribe's name, then the
-   number of all creatures; the shape and the numbers of the tribe stay */
+/* room for it in the top bar, with a tribe and without: first the name of the app steps aside, then the tribe's name,
+   then the words of the buttons at the right; "Experiments" and the shape and numbers of the tribe stay */
 @media (max-width: 95em) {
-  .with-mine .exp-kicker { display: none; }
-  .topbar.with-mine .clock, .with-mine .pop-text { margin-left: 4px; }
+  .topbar .brand-name { display: none; }
 }
-@media (max-width: 84em) {
-  .topbar.with-mine .btn.ghost > span { display: none; }
-  .topbar.with-mine .btn.ghost:not(.icon) { padding: 0 6px; }
+@media (max-width: 78em) {
+  .topbar .btn.ghost > span { display: none; }
+  .topbar .btn.ghost:not(.icon) { padding: 0 6px; }
 }
 @media (max-width: 68em) {
-  .mt-chip { flex-shrink: 0; }
-  .mt-chip-name { display: none; }
+  .mt-chip[hidden] { display: none; }
 }
 @media (pointer: coarse) {
   .mt-go { min-height: 44px; align-items: center; }
@@ -115,11 +114,10 @@
 @media (max-width: 62.5em), (pointer: coarse) and (max-width: 75em) {
   .with-mine .pop-text { display: none; }
   .topbar.with-mine .clock { margin: 0; }
-  .mt-chip { contain: inline-size; align-self: stretch; justify-content: flex-end; min-width: 7.5em; height: 1.3em; overflow: hidden; gap: 5px; margin: 0; padding: 0; border: 0; font-size: inherit; line-height: inherit; }
+  .mt-chip { flex: 0 1 auto; contain: inline-size; align-self: stretch; justify-content: flex-end; min-width: 7.5em; height: 1.3em; overflow: hidden; gap: 5px; margin: 0; padding: 0; border: 0; font-size: inherit; line-height: inherit; }
   .mt-chip:hover { background: none; }
   .mt-chip::before { content: ''; position: absolute; inset: 0; border-radius: var(--r); }
   .mt-chip:focus-visible { outline: none; }
   .mt-chip:focus-visible::before { outline: 2px solid var(--ochre); outline-offset: 1px; }
-  .mt-chip-name { display: block; max-width: calc((100% - 11em) * 999); }
   .mt-chip-n { min-width: 0; }
 }

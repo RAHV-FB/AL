@@ -265,6 +265,31 @@ export class History {
     return this.past().reverse().find((p) => p.watched !== 0) ?? null;
   }
 
+  /**
+   * The world just before everything the user did at the moment of the action `p` was taken before: the changes made
+   * at one tick, so also all of one pause, are one change to whoever asks what they did. Where the point of the first
+   * of them is no longer kept, an earlier one that does again what the user did until then.
+   */
+  momentOf(p: RestorePoint, sim: Simulation): RestorePoint {
+    if (p.watched !== 0) return p; // the run as it was
+    const done = (s: SimState): number => s.interventionLog.length + (s.interventionLogDropped ?? 0);
+    const { interventionLog: log } = sim.state;
+    const gone = sim.state.interventionLogDropped ?? 0;
+    const first = log.findIndex((r) => r.tick >= p.tick) + gone; // so many entries are older than this moment
+    if (first < gone) return p;
+    const before = this.past().filter((q) => q.watched === 0 && q.tick <= p.tick && done(q.state) <= first);
+    const same = before.find((q) => q.kind === 'action' && q.tick === p.tick);
+    if (same) return same;
+    const base = before.pop();
+    if (!base || done(base.state) < gone) return p;
+    return { ...p, state: { ...base.state, pendingReplay: [...log.slice(done(base.state) - gone, first - gone), ...(p.state.pendingReplay ?? [])] } };
+  }
+
+  /** The latest action of the run on screen for which `ok` holds: the point just before it (null: there is none). */
+  lastAction(ok: (p: RestorePoint) => boolean): RestorePoint | null {
+    return this.past().reverse().find((p) => p.kind === 'action' && ok(p)) ?? null;
+  }
+
   point(id: number): RestorePoint | null {
     return this.points.find((p) => p.id === id) ?? null;
   }

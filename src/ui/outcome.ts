@@ -152,3 +152,20 @@ export class Outcome {
     return `${name} started here for ${days(d.duration, sim.config.dayLength)}. ${ill || (this.inside ? `${creatures(this.inside)} ${are(this.inside)} inside the circle.` : 'Nobody is inside the circle.')}`;
   }
 }
+
+/** Who stands in a circle, for those who aim by ear: "31 creatures in the circle, most of them Dawnfolk." */
+export function insideText(sim: Simulation, x: number, y: number, radius: number): string {
+  const of = new Map<number, number>();
+  let n = 0;
+  for (const a of sim.state.agents) {
+    if (!a.alive || (a.x - x) ** 2 + (a.y - y) ** 2 > radius * radius) continue;
+    n++;
+    of.set(a.tribeId, (of.get(a.tribeId) ?? 0) + 1);
+  }
+  if (!n) return 'No creatures in the circle.';
+  const [id, most] = [...of].sort((p, q) => q[1] - p[1] || p[0] - q[0])[0];
+  const name = sim.state.tribes.find((t) => t.id === id)?.name;
+  if (n === 1) return `1 creature in the circle, ${name ? `of the ${name}` : 'without a tribe'}.`;
+  const share = most === n ? (n === 2 ? 'both' : 'all') : 2 * most > n ? 'most' : fmtInt(most);
+  return `${creatures(n)} in the circle, ${share} of them ${name ?? 'without a tribe'}.`;
+}
