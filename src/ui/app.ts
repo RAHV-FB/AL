@@ -647,7 +647,7 @@ export class App {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.keepNow();
     });
-    window.addEventListener('beforeunload', () => this.leaving());
+    window.addEventListener('beforeunload', (e) => this.leaving(e));
     window.addEventListener('pagehide', () => this.keepNow());
     window.addEventListener('beforeprint', () => !this.startOpen && printStory(() => this.openStory()));
     try {
@@ -1802,12 +1802,16 @@ export class App {
     this.updateTransport();
     const end = this.history.left[0]; // the world left behind stays in its slot, to its end
     void keepWorld(null, this.keptAs(end.state), end.id !== this.besideThere ? end.state : undefined);
-    this.useSlot(`${this.runId.replace(/\+$/, '')}+`);
+    const id = `${this.runId.replace(/\+$/, '')}+`;
+    const taken = openElsewhere(id); // (asked before this tab has it)
+    this.useSlot(id);
+    void taken.then((yes) => yes && this.runId === id && this.useSlot(newRunId()));
   }
 
   /** From now on the world on screen is kept in this slot. */
   private useSlot(id: string): void {
     if (id !== this.runId) this.besideThere = 0;
+    this.keepFailed = false;
     this.runId = this.history.slot = id;
     this.keptTick = -1;
     holdSlot(id);
@@ -1896,10 +1900,16 @@ export class App {
    * and stands still until then, or there would be a last bit that is not kept. (When the page stays after all, a
    * question of the browser was answered with no, time goes on.)
    */
-  private leaving(): void {
+  private leaving(e: Event): void {
     this.waitUntil = Math.max(this.waitUntil, performance.now() + 1500);
+    const lost = this.keepFailed && (touched(this.sim.state) || this.sim.tick >= this.sim.config.dayLength);
     void this.keepNow();
+    if (!lost) return;
+    e.preventDefault(); // the browser asks whether to leave. Whoever stays is told why:
+    setTimeout(() => this.confirm('There is no room for it, or the browser does not allow it. Save it as a file, and you can open it again later.', { title: 'This browser cannot keep your world.', action: { label: 'Save this world', run: () => void this.save() }, timeout: 15000 }));
   }
+  /** The last copy of this world could not be kept (the storage is full, or there is none). */
+  private keepFailed = false;
 
   /**
    * Keep the current run on this device, when it has something worth keeping that is not kept yet. Resolves
@@ -1925,6 +1935,10 @@ export class App {
     if (!there) this.besideThere = -1; // until this copy has arrived, if no other one has begun by then
     this.keeping = keepWorld(sim, meta, there ? undefined : beside?.state).then((kept) => {
       if (kept && slot === this.runId && second === this.keptBeside) this.besideThere = second;
+      if (slot === this.runId) {
+        this.keepFailed = !kept;
+        if (!kept) this.keptTick = -1; // there may be room later
+      }
       return kept;
     });
     this.keepCost = performance.now() - this.lastKept;
@@ -1953,6 +1967,7 @@ export class App {
   private keepDue(now: number): boolean {
     const since = now - this.lastKept;
     if (since >= KEEP_EVERY_MS) return true;
+    if (this.keepFailed) return false;
     const { sim, running } = this;
     if (since < Math.max(KEEP_PAUSED_MS, this.keepCost * KEEP_PAUSED_REST)) return false;
     if (!running || userKey(sim.state) !== this.keptKey) return sim.tick !== this.keptTick || userKey(sim.state) !== this.keptKey;
@@ -3226,6 +3241,7 @@ export class App {
     // fingers are seen before the control under them: a pinch may start on a button
     for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const) this.root.addEventListener(t, (e) => this.onFinger(e), true);
     document.addEventListener('pointerdown', (e) => this.notePress(e), true);
+    for (const t of ['pointerdown', 'pointermove', 'wheel', 'keydown'] as const) window.addEventListener(t, () => this.budget.touched(performance.now()), { capture: true, passive: true });
     for (const t of ['pointerup', 'pointercancel'] as const) document.addEventListener(t, (e) => this.clickBeside(e), true);
     document.addEventListener('click', (e) => this.guardClick(e), true);
     nearestPress();

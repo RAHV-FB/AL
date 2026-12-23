@@ -142,15 +142,21 @@ export function holdSlot(id: string): void {
   }
 }
 
+/** The slots whose worlds are open, in this tab and in others (none in a browser without locks between tabs). */
+async function openSlots(): Promise<LockInfo[]> {
+  try {
+    return (await navigator.locks.query()).held ?? [];
+  } catch {
+    return [];
+  }
+}
+
 /** Does another tab run the world in slot `id`? Then this one needs a slot of its own, or each would overwrite the other's. */
 export async function openElsewhere(id: string): Promise<boolean> {
-  try {
-    const held = (await navigator.locks.query()).held ?? [];
-    const me = held.find((l) => l.name === lockName(current))?.clientId;
-    return held.some((l) => l.name === lockName(id) && l.clientId !== me);
-  } catch {
-    return false;
-  }
+  const mine = lockName(current); // (as it is now: whoever asks may take the slot before the answer comes)
+  const open = await openSlots();
+  const me = open.find((l) => l.name === mine)?.clientId;
+  return open.some((l) => l.name === lockName(id) && l.clientId !== me);
 }
 
 /**
@@ -173,8 +179,9 @@ export async function keepWorld(sim: Simulation | null, meta: Omit<KeptMeta, 'at
     /* it is over */
   }
   cleanUp = null;
+  let tx: IDBTransaction | undefined;
   try {
-    const tx = d.transaction([META, WORLDS], 'readwrite');
+    tx = d.transaction([META, WORLDS], 'readwrite');
     const ok = done(tx);
     const worlds = tx.objectStore(WORLDS);
     if (beside) putWorld(worlds, meta.id, beside);
@@ -189,10 +196,15 @@ export async function keepWorld(sim: Simulation | null, meta: Omit<KeptMeta, 'at
     // transaction that waits for one is thrown away with the world in it, and so is what the browser has yet to fetch.
     tx.commit?.();
     const kept = await ok;
-    if (kept && !counted.has(meta.id)) dropOldest(d, meta.id);
+    if (kept && !counted.has(meta.id)) void dropOldest(d, meta.id);
     return kept;
   } catch (err) {
     console.info('This world could not be kept on this device:', err);
+    try {
+      tx?.abort(); // it has begun with taking the older copy away: that one stays
+    } catch {
+      /* it is over */
+    }
     return false;
   }
 }
@@ -202,14 +214,16 @@ const counted = new Set<string>();
 /** A clean-up that is under way. It has to read first, and a copy does not wait for it: that of a closing page would be lost with it. */
 let cleanUp: IDBTransaction | null = null;
 
-/** The world in slot `id` is a new one: remove those beyond the limit, the ones not opened for longest first. */
-function dropOldest(d: IDBDatabase, id: string): void {
+/** The world in slot `id` is a new one: remove those beyond the limit, the ones not opened for longest first. (Not one that is open in another tab: it may stand still there, and is not kept again.) */
+async function dropOldest(d: IDBDatabase, id: string): Promise<void> {
+  const open = new Set((await openSlots()).map((l) => l.name));
   try {
     const tx = (cleanUp = d.transaction([META, WORLDS], 'readwrite'));
     tx.oncomplete = () => counted.add(id);
     const metas = tx.objectStore(META).getAll() as IDBRequest<KeptMeta[]>;
     metas.onsuccess = () => {
       for (const { id } of metas.result.sort((a, b) => b.at - a.at).slice(KEPT_MAX)) {
+        if (open.has(lockName(id))) continue;
         tx.objectStore(META).delete(id);
         for (const k of [id, momentOf(id)]) removeWorld(tx.objectStore(WORLDS), k);
       }
@@ -257,8 +271,10 @@ export async function openKept(id: string, options: LoadOptions = {}): Promise<{
   const d = await db();
   const read = d?.transaction(WORLDS).objectStore(WORLDS);
   const [state, moment] = await Promise.all([id, momentOf(id)].map((k) => (read ? getWorld(read, k) : undefined)));
-  if (!state) throw new Error('This world is no longer on this device.');
-  if (!moment) return { sim: simFromClone(state, options) };
+  // (the one beside may have been removed in another tab, while this one went on)
+  const one = state && moment ? undefined : (moment ?? state);
+  if (one) return { sim: simFromClone(one, options) };
+  if (!state || !moment) throw new Error('This world is no longer on this device.');
   let beside: Simulation | undefined;
   try {
     beside = simFromClone(state);
@@ -283,12 +299,12 @@ export async function forgetKept(id: string): Promise<(() => Promise<void>) | nu
     for (const k of [id, momentOf(id)]) removeWorld(worlds, k);
     tx.commit?.();
     const [m, w, at] = await Promise.all([meta, world, moment]);
-    if (!(await gone) || !m || !w) return null;
+    if (!(await gone) || !m || !(w || at)) return null;
     return async () => {
       const back = (await db())?.transaction([META, WORLDS], 'readwrite');
       if (!back) return;
       back.objectStore(META).put(m);
-      putWorld(back.objectStore(WORLDS), id, w);
+      if (w) putWorld(back.objectStore(WORLDS), id, w);
       if (at) putWorld(back.objectStore(WORLDS), momentOf(id), at);
       await done(back);
     };

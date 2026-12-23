@@ -5973,6 +5973,7 @@ try {
       try {
         for (const how of ['full', 'blocked']) {
           await p.addInitScript((how) => {
+            window.__full = true;
             Storage.prototype.setItem = () => {
               throw new DOMException('full', 'QuotaExceededError');
             };
@@ -5981,7 +5982,7 @@ try {
               // the write is accepted and fails when the browser commits it
               IDBObjectStore.prototype.put = function (...a) {
                 const r = put.apply(this, a);
-                this.transaction.abort();
+                if (window.__full) this.transaction.abort();
                 return r;
               };
             } else {
@@ -6018,6 +6019,27 @@ try {
           assert(back.tick === left.tick && back.hash === left.hash, `${how}: came back to tick ${back.tick}, left at ${left.tick}`);
           await leaveAndPress('Read its story');
           await p.waitForFunction(() => document.querySelector('.story')?.innerText.length > 200, null, { timeout: 10_000 });
+
+          // leaving the page would lose it: the browser asks first (once there is something to lose), and whoever stays is told what to do
+          const asks = (n) =>
+            p.evaluate(async (n) => {
+              const a = window.app;
+              a.setPaused(true);
+              if (n) a.enqueue({ kind: 'addFood', x: 400, y: 300, radius: 40, amount: 5, stroke: n });
+              const kept = await a.keepNow();
+              const e = new Event('beforeunload', { cancelable: true });
+              window.dispatchEvent(e);
+              await new Promise((r) => setTimeout(r, 60));
+              return { kept, asked: e.defaultPrevented, notice: document.querySelector('.toasts').innerText.replace(/\s+/g, ' ') };
+            }, n);
+          await p.evaluate(() => (window.app.restart(), window.app.setPaused(true)));
+          const nothing = await asks(0);
+          const something = await asks(1);
+          assert(!nothing.asked && something.asked && /cannot keep your world.*Save this world/.test(something.notice), `${how}: leaving asks ${nothing.asked} for a new world, ${something.asked} for one with an action in it; notice "${something.notice}"`);
+          if (how === 'blocked') continue;
+          await p.evaluate(() => (window.__full = false));
+          const later = await asks(0);
+          assert(later.kept && !later.asked, `with room again the world is ${later.kept ? '' : 'not '}kept, and leaving asks ${later.asked}`);
         }
       } finally {
         await ctx.close();
@@ -6227,6 +6249,123 @@ try {
         const own = await go.innerText();
         assert(/, day 2\b/.test(own), `after a reload with a second tab open: ${own}`);
         return text.replace(/\s+/g, ' ');
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    await check('a world that is open in another tab is not lost: not by many new worlds, by "Remove" or by a branch of the same name there, nor by a copy that breaks off', async () => {
+      const { ctx, p } = await openPage(1280, 800, 'two tabs', '#run=two-civs&seed=5');
+      try {
+        /** What stands in the storage: the slots, and whether the world in each is whole. */
+        const inStore = () =>
+          p.evaluate(
+            () =>
+              new Promise((ok) => {
+                const open = indexedDB.open('artificial-life');
+                open.onsuccess = () => {
+                  const w = open.result.transaction('worlds').objectStore('worlds');
+                  const keys = w.getAllKeys();
+                  const all = w.getAll();
+                  all.onsuccess = () => {
+                    open.result.close();
+                    ok(Object.fromEntries(keys.result.flatMap((k, i) => (k.includes('#') ? [] : [[k, keys.result.filter((x) => x.startsWith(`${k}#`)).length === all.result[i].pieces]]))));
+                  };
+                };
+              }),
+          );
+        /** Run on by `n` ticks after one more action, and keep the world; then stand still. */
+        const goOn = (page, n, x = 300) =>
+          page.evaluate(
+            async ([n, x]) => {
+              const a = window.app;
+              a.setPaused(true);
+              a.enqueue({ kind: 'paintTerrain', x, y: 300, radius: 14, terrain: 7, stroke: x });
+              a.safeStep(n);
+              const kept = await a.keepNow();
+              return { id: a.runId, kept, tick: a.sim.tick, hash: a.sim.hash() };
+            },
+            [n, x],
+          );
+        const goBack = (page, tick) =>
+          page.evaluate(async (tick) => {
+            const a = window.app;
+            a.jumpTo(tick);
+            for (let i = 0; i < 400 && (a.trip || !a.history.end); i++) await new Promise((r) => setTimeout(r, 25));
+          }, tick);
+        const cont = async (page, id) => {
+          await page.evaluate((id) => window.app.continueKept(id), id);
+          return page.evaluate(() => (window.app.setPaused(true), { id: window.app.runId, tick: window.app.sim.tick, hash: window.app.sim.hash() }));
+        };
+
+        const mine = await goOn(p, 200);
+        const q = await ctx.newPage();
+        await q.goto(`${url}#run=eden&seed=1`);
+        await q.waitForFunction(() => window.app?.sim && !window.app.startOpen);
+        for (let i = 0; i < 9; i++) {
+          await q.evaluate(() => window.app.restart());
+          await goOn(q, 5);
+          await q.waitForTimeout(80); // (the clean-up comes after the copy)
+        }
+        const slots = await inStore();
+        assert(slots[mine.id] && Object.keys(slots).length <= 9, `after nine new worlds in another tab: ${JSON.stringify(slots)}, this tab has ${mine.id}`);
+
+        // a branch, left for the first world again and opened in the other tab: the next branch here gets another name
+        await goBack(p, 60);
+        const branch = await goOn(p, 50, 340);
+        assert(branch.kept && branch.id !== mine.id, `the branch is kept in ${branch.id}`);
+        await cont(p, mine.id);
+        const there = await cont(q, branch.id);
+        assert(there.id === branch.id && there.hash === branch.hash, `the other tab opened ${JSON.stringify(there)}, not ${JSON.stringify(branch)}`);
+        await goBack(p, 60);
+        await goOn(p, 0, 380);
+        await p.waitForTimeout(150);
+        const second = await goOn(p, 30, 420);
+        assert(second.kept && second.id !== branch.id && second.id !== mine.id, `both tabs keep their world in ${second.id}`);
+
+        // the first world was taken off this device in the other tab, while an earlier moment of it is on screen here
+        await cont(p, mine.id);
+        await goBack(p, 90);
+        await p.evaluate(() => window.app.keepNow());
+        await q.evaluate(
+          (id) =>
+            new Promise((ok) => {
+              const open = indexedDB.open('artificial-life');
+              open.onsuccess = () => {
+                const tx = open.result.transaction(['worlds', 'meta'], 'readwrite');
+                tx.objectStore('meta').delete(id);
+                tx.objectStore('worlds').delete(IDBKeyRange.bound(id, `${id}@\uffff`));
+                tx.oncomplete = () => (open.result.close(), ok());
+              };
+            }),
+          mine.id,
+        );
+        const moment = await p.evaluate(async () => {
+          const a = window.app;
+          a.markChanged();
+          return { kept: await a.keepNow(), id: a.runId, tick: a.sim.tick, hash: a.sim.hash() };
+        });
+        const opened = await q.evaluate(async (id) => (await window.app.continueKept(id), window.app.setPaused(true), { tick: window.app.sim.tick, hash: window.app.sim.hash() }), moment.id);
+        assert(moment.kept && opened.tick === moment.tick && opened.hash === moment.hash, `the moment on screen (tick ${moment.tick}) opened as tick ${opened.tick}`);
+
+        // a copy that breaks off in the middle leaves the one before as it was
+        const last = await goOn(p, 20, 460);
+        const broken = await p.evaluate(async () => {
+          const { put } = IDBObjectStore.prototype;
+          let n = 0;
+          IDBObjectStore.prototype.put = function (...a) {
+            if (++n > 3) throw new RangeError('out of memory');
+            return put.apply(this, a);
+          };
+          const a = window.app;
+          a.safeStep(20);
+          const kept = await a.keepNow();
+          IDBObjectStore.prototype.put = put;
+          return kept;
+        });
+        const after = await inStore();
+        assert(last.kept && !broken && Object.values(after).every(Boolean) && last.id in after, `after a copy that broke off (kept: ${broken}): ${JSON.stringify(after)}`);
+        return `${Object.keys(after).length} worlds, all whole`;
       } finally {
         await ctx.close();
       }
