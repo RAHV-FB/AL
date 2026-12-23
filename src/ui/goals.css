@@ -22,7 +22,6 @@
 .stage.tool-open .gl-map:not(.end) { pointer-events: none; }
 /* a phone with the panel open has the line in the Overview */
 .stage.shallow .gl-map:not(.end) { display: none; }
-.stage.shallow .gl-map.end ~ .pills { display: none; } /* it says why time stands still, and has the button to go on */
 /* notices at the top of a narrow map come under it */
 .stage .toasts.toasts.high { margin-top: max(0px, var(--goal-foot, 0px) - 48px); }
 

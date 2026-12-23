@@ -58,11 +58,9 @@ export function whoDid(sim: Simulation, ev: Told, text: string): string {
   if (!sent.has(sim)) return text;
   if (/^You (?!have\b)/.test(text)) return bySender(sim, ev) ? `The sender ${text.slice(4)}` : text;
   if (/ by you\b/.test(text)) return bySender(sim, ev) ? text.replace(/ by you\b/, ' by the sender') : text;
+  if (/ when you brought food$/.test(text)) return bySender(sim, ev, 'addFood') ? text.replace('you', 'the sender') : text;
   return text.replace(/(^|[.!?] )Your (plague|meteor|drought|blight|abundance|cold snap)\b/, (was, before: string, noun: string) => (sentDisaster(sim, ev, noun) ? `${before}The sender's ${noun}` : was));
 }
-
-/** Did whoever watches this world do what was done at this tick (and not the maker of its link)? */
-export const isOwn = (sim: Simulation, tick: number): boolean => !sent.get(sim)?.keys.has(tick);
 
 /** Did whoever watches this world do something in it (and not only the maker of its link)? */
 export function ownDeeds(sim: Simulation): boolean {

@@ -59,7 +59,7 @@ import { buildWelcome, type Welcome } from './welcome';
 import { createLabCard, type LabCard } from './lab';
 import { changesMade, linkRules, NO_WISHES, onGrid, OTHER_RULES, otherRules, readRecipe, readWishes, type LinkWishes, type RunRecipe } from './link';
 import { leadOf, LinkShow, nextText, type Scene, type Stage } from './linkshow';
-import { askAboutLink, copyRunLink } from './share';
+import { askAboutLink, copyRunLink, keptFromLink } from './share';
 import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
 import { WhereMap } from './where';
@@ -110,6 +110,9 @@ const KEEP_EVERY_MS = 20_000;
 const KEEP_SOON_MS = 5_000;
 /** But a copy holds the picture for a moment, longer in a crowded world: this many times as long goes by before the next. */
 const KEEP_REST = 200;
+/** While time stands still there is nothing to hold up. */
+const KEEP_PAUSED_MS = 1_000;
+const KEEP_PAUSED_REST = 20;
 /** Runs shorter than this (ticks) that nobody touched are not worth keeping. */
 const KEEP_MIN_TICKS = 150;
 /** Least time between two notices about simulation events (ms). */
@@ -579,6 +582,8 @@ export class App {
       onShowOnMap: (id: number) => {
         this.bareMap();
         this.showAgent(id, true);
+        const a = this.sim.getAgent(id);
+        if (a) this.renderer.marks.ping(a.x, a.y); // (it may have been in the middle all along)
       },
       onTribe: (id: number) => this.openTribe(id),
       onFavorite: (id: number, on: boolean) => this.markFavorite(id, on),
@@ -744,7 +749,16 @@ export class App {
     }
     const n = changesMade(recipe.replay).length;
     const sim = Simulation.create({ scenario: sc, seed, config: recipe.config });
-    const choice = n ? await askAboutLink(recipe, sc, sim, opening, other, wishes) : 'ok';
+    const mine = opening && n ? await keptFromLink(recipe, sim) : undefined;
+    const choice = n ? await askAboutLink(recipe, sc, sim, opening, other, wishes, mine) : 'ok';
+    if (choice === 'mine') {
+      const was = this.sim;
+      await this.continueKept(mine!.id);
+      if (this.sim !== was) {
+        if (!this.history.end) this.setPaused(false);
+        return;
+      }
+    }
     if (choice === 'cancel' || (!opening && !(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it')))) return;
     const all = choice !== 'without' && n > 0;
     if (!this.startScenario(sc, { seed, config: recipe.config, replay: all ? recipe.replay : [], sent: all ? recipe.replay : undefined, quiet: true, keepLink: opening })) return;
@@ -1715,7 +1729,7 @@ export class App {
       return;
     }
     if (this.tripUndo) {
-      this.goBackTo(this.history.beforeDeed(trip.sim, this.tripUndo).id);
+      this.goBackTo(this.history.beforeDeed(trip, this.tripUndo, this.sim).id);
       return;
     }
     const mark = this.tripMark;
@@ -1915,13 +1929,16 @@ export class App {
     };
   }
 
-  /** Is it time for the next copy? Leaving the page makes one of its own: these are for a browser that ends without a word. */
+  /**
+   * Is it time for the next copy? Leaving the page makes one of its own: these are for a browser that ends without a
+   * word, or closes the page while it is busy (Chrome waits for half a second, then the page never hears of it).
+   */
   private keepDue(now: number): boolean {
     const since = now - this.lastKept;
     if (since >= KEEP_EVERY_MS) return true;
-    if (since < Math.max(KEEP_SOON_MS, this.keepCost * KEEP_REST)) return false;
-    const { sim } = this;
-    return this.keptTick === -1 || Math.abs(sim.tick - this.keptTick) >= sim.config.dayLength || userKey(sim.state) !== this.keptKey;
+    const { sim, running } = this;
+    if (since < (running ? Math.max(KEEP_SOON_MS, this.keepCost * KEEP_REST) : Math.max(KEEP_PAUSED_MS, this.keepCost * KEEP_PAUSED_REST))) return false;
+    return this.keptTick === -1 || Math.abs(sim.tick - this.keptTick) >= (running ? sim.config.dayLength : 1) || userKey(sim.state) !== this.keptKey;
   }
 
   /** A "Back to my world" button for the notice about a world that just replaced it (none: there was no run worth keeping). */
@@ -2862,6 +2879,8 @@ export class App {
     this.closeMenus();
     if (mediaMatches(SHEET_QUERY) && !this.root.classList.contains('no-side')) this.showSide(false);
   }
+
+  private keyOpen = false;
 
   /** The tool options opened, folded or went away: lay the other controls of the map out around them. */
   toolPanelMoved(): void {
@@ -4126,6 +4145,10 @@ export class App {
     this.renderSafe(now);
     this.welcome.frame(now);
     this.updateTopbar(now);
+    if (this.keyOpen !== this.mapKey.isOpen) {
+      this.keyOpen = this.mapKey.isOpen;
+      this.toolPanelMoved(); // (at once: what the key would cover moves or waits)
+    }
     if (this.panelsStale && now - this.lastPanel >= 120) {
       // an edit applied while paused: redraw the panels at once (forced, as no tick passed), at most ~8 times a second
       this.panelsStale = false;
@@ -4561,6 +4584,7 @@ export class App {
     const strip = upright ? this.bottomStack() : 0;
     this.view.insets!.bottom = strip;
     this.view.insets!.right = this.rightInset();
+    const keyX = this.placeMapKey(vw);
     this.placeGoal(upright);
     this.placePills(upright);
     this.placeToasts(upright);
@@ -4605,7 +4629,6 @@ export class App {
     const lift = beside < Math.min(all, 380);
     const waits = lift && data.h > (vh < 360 ? vh - 174 : data.x < vw / 2 + 30 ? vh / 2 - 250 : Infinity);
     // an open Map key that reaches down to the hint: the hint ends before it, too, or folds into one line
-    const keyX = this.placeMapKey(vw);
     const aside = keyBox.offsetTop + keyBox.offsetHeight > vh - bottom - 190 ? Math.min(all, keyX - 12 - left) : all;
     const tight = aside < Math.min(all, vh < 360 ? 420 : 380);
     const hintW = Math.min(lift ? all : Math.min(all, beside), tight ? all : aside);
@@ -4683,31 +4706,40 @@ export class App {
     const el = this.goals.map;
     const { mapTr: tr } = this.el;
     const x0 = this.toolsRight() + 8;
-    const x1 = tr.offsetLeft - 8;
     const vw = this.camera.viewW;
-    const w = el.offsetWidth;
+    const { ended } = this.goals;
+    const keyX = this.keyLeft();
+    const x1 = Math.min(tr.offsetLeft - 8, ended ? keyX : Infinity); // (how it ended is taller than the buttons)
     const fits = !upright && x1 - x0 >= 270;
     // under the options of a tool where a narrow map has no room beside them. Open on a low map they leave none under
-    // them either: the line waits, for the Overview has it; how the goal ended is told at once, and folds them
+    // them either, nor does the open map key beside it on a phone: the line waits, for the Overview has it; how the
+    // goal ended is told at once, and folds or closes them
     const options = this.toolPanel;
     const low = !fits && options.el.offsetWidth > 0 && !upright && (this.optionsLow || this.pillsRight(tr) - x0 < 200);
     const above = low ? options.el : tr;
     const y = fits ? 10 : above.offsetTop + above.offsetHeight + 6;
     if (el.offsetHeight) this.goalH = el.offsetHeight;
-    const full = low && y + this.goalH > this.stage.clientHeight - 8;
-    const news = this.goals.ended && !this.endTold;
-    this.endTold = this.goals.ended;
-    if (full && news && !options.folded) return options.fold(true); // (once: they can be opened again)
-    el.classList.toggle('waits', full);
     // (one row lower the tools and their options are still on the left, and on a low map the zoom buttons on the right)
     const { zoom } = this.el;
-    const beside = upright && zoom.offsetHeight > 0 && y + el.offsetHeight > zoom.offsetTop - 4;
-    const right = fits ? x1 : upright ? (beside ? zoom.offsetLeft : vw) - 8 : this.pillsRight(tr);
-    const left = upright || right - x0 < 200 ? 8 : x0;
+    const beside = upright && zoom.offsetHeight > 0 && y + this.goalH > zoom.offsetTop - 4;
+    const edge = fits ? x1 : upright ? (beside ? zoom.offsetLeft : vw) - 8 : this.pillsRight(tr);
+    const left = upright || edge - x0 < 200 ? 8 : x0;
+    const right = fits ? edge : Math.min(edge, keyX);
+    const over = low && y + this.goalH > this.stage.clientHeight - 8;
+    const narrow = right - left < 200;
+    if (ended && !this.endTold) { // (once: they can be opened again)
+      this.endTold = true;
+      if (narrow) this.mapKey.set(false);
+      if (over) options.fold(true);
+      if (narrow || over) return;
+    }
+    if (!ended) this.endTold = false;
+    el.classList.toggle('waits', over || narrow);
     const st = this.stage.style;
-    st.setProperty('--goal-x', `${Math.round(Math.max(left + w / 2, Math.min(right - w / 2, vw / 2)))}px`);
     st.setProperty('--goal-y', `${y}px`);
     st.setProperty('--goal-w', `${right - left}px`);
+    const w = el.offsetWidth;
+    st.setProperty('--goal-x', `${Math.round(Math.max(left + w / 2, Math.min(right - w / 2, vw / 2)))}px`);
     this.goalFoot = w ? el.offsetTop + el.offsetHeight + 6 : 0;
     st.setProperty('--goal-foot', `${this.goalFoot}px`);
   }
@@ -4724,21 +4756,25 @@ export class App {
     const shown = ([...this.el.pills.children] as HTMLElement[]).filter((p) => p.offsetWidth);
     const tr = this.stage.querySelector<HTMLElement>('.map-tr');
     const { pills } = this.el;
-    pills.style.visibility = '';
+    const k = this.mapKey.panel;
+    const keyX = this.keyLeft();
+    const why = this.el.stop.classList.contains('why') && this.el.stop.offsetWidth > 0;
     // why time has just stopped is told at once: options of a tool that leave its label no room fold (once: they can be opened again)
     const options = this.toolPanel.el;
     const open = options.offsetWidth > 0;
     const news = this.stopNews && open && !this.toolPanel.folded;
     this.stopNews = false;
     if (upright && news) return this.toolPanel.fold(true);
-    if (upright || !shown.length || !tr) return;
+    // where the open options or the open map key leave no room for them they wait, and on a low map while it is told
+    // how a goal ended (that says why time stands still, and has the button to go on)
+    const told = this.goals.ended && this.camera.viewH < 360 && (upright || !why);
+    const hide = (on: boolean) => (pills.style.visibility = on ? 'hidden' : '');
+    if (!shown.length || !tr) return;
+    if (upright) return void hide(told || (k.offsetTop + k.offsetHeight > pills.offsetTop && shown.some((p) => pills.offsetLeft + p.offsetLeft + p.offsetWidth > keyX)));
     const w = shown.reduce((sum, p) => sum + p.offsetWidth + 8, -8);
     let x0 = this.toolsRight() + 8;
     // a label that says why time stopped is taller than the buttons: it stays clear of the map key too, and
     // wraps rather than moving down a row
-    const why = this.el.stop.classList.contains('why') && this.el.stop.offsetWidth > 0;
-    const k = this.mapKey.panel;
-    const keyX = k.offsetWidth ? k.offsetLeft - 8 : Infinity;
     const x1 = Math.min(tr.offsetLeft - 8, why ? keyX : Infinity);
     // (the options of a tool in a row of their own under the buttons would lie over such a label)
     const fits = !(why && open && this.optionsLow) && x1 - x0 >= (why ? Math.min(w, 250) : w);
@@ -4750,10 +4786,9 @@ export class App {
     const above = under ? k : low ? options : tr;
     const y = Math.max(this.goalFoot, fits ? 10 : above.offsetTop + above.offsetHeight + 6);
     const right = Math.min(this.pillsRight(tr), fits || under ? Infinity : keyX);
-    if (low && y + pills.offsetHeight > this.stage.clientHeight) {
-      if (news) return this.toolPanel.fold(true);
-      pills.style.visibility = 'hidden'; // (until the options fold)
-    }
+    const waits = low && y + pills.offsetHeight > this.stage.clientHeight; // (until the options fold)
+    if (waits && news) return this.toolPanel.fold(true);
+    hide(told || waits);
     const room = fits && why ? x1 - x0 : Math.max(100, right - x0);
     // too narrow for words and buttons side by side (Undo takes room as well): the buttons go under the words, as on a phone
     const stacked = why && room < (this.stopped?.undo ? 360 : 290);
@@ -4769,6 +4804,12 @@ export class App {
   }
   private pillsKey = '';
   private stopNews = false;
+
+  /** Left edge (px, with a gap) of the open Map key; closed: none. */
+  private keyLeft(): number {
+    const k = this.mapKey.panel;
+    return k.offsetWidth ? k.offsetLeft - 8 : Infinity;
+  }
 
   /** How far right labels below the buttons on the right may reach: on a low map the column of zoom buttons is beside them. */
   private pillsRight(tr: HTMLElement): number {
@@ -4807,7 +4848,7 @@ export class App {
     if (!low) {
       const beside = upright ? railR : this.toolsRight() + 8;
       l = vw - beside >= 210 ? beside : railR;
-      r = !upright && vh < 360 ? ZOOM_COL + 8 : 10; // (on a low map the zoom buttons reach up to it)
+      r = vh < 360 ? ZOOM_COL + 8 : 10; // (on a low map the zoom buttons reach up to it)
     }
     const key = `${low}|${Math.round(l)}|${Math.round(r)}`;
     if (key === this.toastsKey) return;
