@@ -90,8 +90,9 @@ function balance(sim: Simulation): string {
 
 /**
  * Day 13 is the first day of the second spring: the founders' first winter is over. The number lies between what was
- * measured in Survival of the Fittest with seeds 12345, 42 and 7: left alone, 73, 88 and 53 creatures by then, and
- * when fed (a dab of Add food where most of the hungry are, in four places, six times a day) 186, 211 and 185.
+ * measured in Survival of the Fittest with seeds 12345, 42, 7, 1 and 2: left alone, 57, 74, 46, 56 and 71 creatures
+ * by then, and when fed (a dab of Add food where most of the hungry are, in four places, six times a day) 210, 191,
+ * 164, 121 and 155. Measure again when the rules of hunger, hunting or food change.
  */
 export const WINTER = { need: 120, day: 13 };
 
@@ -113,14 +114,19 @@ const winter: Goal = {
   },
 };
 
-export const OWN = { size: 20, days: 20 };
+/**
+ * The number of members lies between what was measured in Two Civilizations with seeds 12345, 42 and 7, for 20
+ * creatures of the design the tool starts with, placed on free land with food: left alone, 22, 0 and 7 members after
+ * 20 days, and when fed as above 85, 60 and 55. To last alone is luck: two of the three did it without any help.
+ */
+export const OWN = { size: 20, days: 20, need: 40 };
 
 const own: Goal = {
   id: 'own-tribe',
   scenario: 'two-civs',
   title: `Let a small tribe of your own last ${OWN.days} days`,
-  ask: `You place at most ${OWN.size} creatures, and you may help them.`,
-  rules: `Use Add creatures to place them as a new tribe. ${OWN.days} days later it must still have members. Creatures you add to it later do not count.`,
+  ask: `You place at most ${OWN.size} creatures, and ${OWN.days} days later their tribe must have at least ${OWN.need} members. You may help them.`,
+  rules: 'Use Add creatures to place them as a new tribe. Creatures you add to it later do not count.',
   tribe(sim) {
     const evs = sim.state.events;
     // an action is logged on the tick it is applied, which is over when this is asked, or not when time stands still
@@ -133,7 +139,7 @@ const own: Goal = {
   },
   look(sim, g) {
     const t = g.tribe === undefined ? undefined : sim.getTribe(g.tribe);
-    if (!t) return { text: `use Add creatures to place at most ${OWN.size} as a new tribe. It must last ${OWN.days} days.` };
+    if (!t) return { text: `use Add creatures to place at most ${OWN.size} as a new tribe. ${OWN.days} days later it must have at least ${OWN.need} members.` };
     const until = dayOfTick(sim, t.foundedTick) + OWN.days;
     const name = theTribe(t);
     const left = natives(sim, g, t.id);
@@ -146,8 +152,11 @@ const own: Goal = {
     }
     if (waits) return { text: `${name} have no members left.` };
     if (!left) return { text: '', end: { won: false, why: `Of the creatures you placed first and their descendants, none is left among ${name}.` } };
-    if (today(sim) >= until) return { text: '', end: { won: true, why: `${cap(name)} have lasted ${OWN.days} days. They have ${plural(left, 'member')} now.` } };
-    return { text: `${name} must last until day ${until}. ${plural(left, 'member')}, ${toGo(sim, until)}.` };
+    if (today(sim) >= until) {
+      const won = left >= OWN.need;
+      return { text: '', end: { won, why: `${cap(name)} have lasted ${OWN.days} days${won ? ` and have ${fmtInt(left)} members. It took ${OWN.need}.` : `, but have only ${fmtInt(left)} of the ${OWN.need} members it takes.`}` } };
+    }
+    return { text: `${name} must have at least ${OWN.need} members on day ${until}. ${plural(left, 'member')} now, ${toGo(sim, until)}.` };
   },
 };
 
