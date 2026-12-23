@@ -4,6 +4,7 @@ import { TERRAIN_INFO } from '../sim/constants';
 import { DISASTER_INFO } from '../sim/disasters';
 import { DISASTER_KINDS, type DisasterKind } from '../sim/types';
 import type { OverlayKind, ViewOptions } from '../render/renderer';
+import { closeOnLeave, tabbables, usingPointer } from './a11y';
 import type { App } from './app';
 import { chips, forPointer, h, icon, slider, toggle, type ToggleCtl } from './dom';
 import { TERRAIN_ORDER, choiceHelp, effectiveRadius, readyText, terrainColor, type ToolId } from './tools';
@@ -74,7 +75,7 @@ export function brushText(radius: number, tileSize: number): string {
 export function buildToolPanel(app: App): ToolPanel {
   const title = h('div', { class: 'tp-title' });
   const how = h('p', { class: 'tp-how' });
-  const close = h('button', { type: 'button', class: 'btn icon ghost tp-x', 'aria-label': 'Close and go back to Inspect', tip: 'Back to Inspect (Esc)', onclick: () => app.setTool('inspect') }, icon('x', 16));
+  const close = h('button', { type: 'button', class: 'btn icon ghost tp-x', 'aria-label': 'Close and go back to Inspect', tip: 'Back to Inspect (Esc)', onclick: () => app.pickTool('inspect') }, icon('x', 16));
   const el = h('div', { class: 'tool-panel', role: 'dialog', 'aria-label': 'Tool settings' }, h('div', { class: 'tp-head' }, title, close), how);
   const body = h('div', { class: 'tp-body' });
   el.append(body);
@@ -261,7 +262,7 @@ export function buildLayersMenu(app: App): LayersMenu {
   let open = false;
   const button = h(
     'button',
-    { type: 'button', class: 'btn map-btn layers-btn', 'aria-haspopup': 'true', 'aria-expanded': 'false', onclick: () => set(!open) },
+    { type: 'button', class: 'btn map-btn layers-btn', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: () => set(!open) },
     icon('layers', 16),
     h('span', null, 'Layers'),
   );
@@ -270,7 +271,10 @@ export function buildLayersMenu(app: App): LayersMenu {
     menu.classList.toggle('show', v);
     button.classList.toggle('on', v);
     button.setAttribute('aria-expanded', String(v));
+    if (v && !usingPointer()) tabbables(menu)[0]?.focus({ preventScroll: true });
+    else if (!v && menu.contains(document.activeElement)) button.focus({ preventScroll: true });
   };
+  closeOnLeave(menu, () => set(false));
   return {
     button,
     menu,

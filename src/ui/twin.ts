@@ -108,7 +108,10 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     show(true);
     fill(
       el,
-      h('div', { class: 'twin-head' }, title, h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Stop comparing', tip: 'Stop comparing', onclick: () => stop() }, icon('x', 14))),
+      h('div', { class: 'twin-head' }, title, h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Stop comparing', tip: 'Stop comparing', onclick: () => {
+        stop();
+        if (!usingPointer()) el.querySelector<HTMLElement>('.twin-go')?.focus({ preventScroll: true });
+      } }, icon('x', 14))),
       line,
       state,
       chartBox,

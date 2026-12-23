@@ -7,6 +7,7 @@
  * knows and its family; genes, skills and its life story are folded.
  */
 import './analytics.css';
+import { keyboardIn, redrawn, usingPointer } from './a11y';
 import { forPointer } from './dom';
 import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type LineageRecord, type Relationship, type Traits } from '../sim/types';
@@ -36,6 +37,8 @@ export interface InspectorHandlers {
   onBoost(id: number): void; // enqueue boostAgent
   /** Move the camera to this agent without following it (optional). */
   onShowOnMap?(id: number): void;
+  /** A button did something to the creature: keyboard focus may go to the map, where that can be seen. */
+  onActed?(): void;
 }
 
 export interface Inspector {
@@ -340,7 +343,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
   };
 
   /** A labelled row of names, at most `max` shown. */
-  const nameRow = (host: HTMLElement, label: string, people: { ref: PersonRef; tip?: string }[], emptyText: string, extra = '', max = 6) => {
+  const nameRow = (host: HTMLElement, label: string, people: { ref: PersonRef; tip?: string }[], emptyText: string, extra = '', max = 6) => redrawn(host, () => {
     host.textContent = '';
     host.append(h('span', 'insp-row-label', label));
     const list = h('span', 'insp-names');
@@ -350,7 +353,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     const tail = [more, extra].filter(Boolean).join(', ');
     if (tail) list.append(h('span', 'insp-muted', tail));
     host.append(list);
-  };
+  });
 
   function buildView(s: Simulation, id: AgentId): View {
     const root = h('div', 'insp-body');
@@ -359,7 +362,8 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     // ---------------------------------------------------------------- header
     const head = h('div', 'insp-head');
     const nameLine = h('div', 'insp-name-line');
-    const name = h('div', 'insp-name');
+    const name = h('h2', 'insp-name');
+    name.tabIndex = -1; // takes the keyboard focus when the panel turns to another creature
     const badge = h('span', 'insp-badge', 'Dead');
     nameLine.append(name, badge);
     const meta1 = h('div', 'insp-meta');
@@ -389,6 +393,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     bShow.addEventListener('click', () => (handlers.onShowOnMap ? handlers.onShowOnMap(id) : handlers.onSelect(id)));
     bBoost.addEventListener('click', () => handlers.onBoost(id));
     bKill.addEventListener('click', () => handlers.onKill(id));
+    for (const b of [bShow, bBoost, bKill]) b.addEventListener('click', () => handlers.onActed?.());
     const actGroup = h('span', 'insp-btns-act');
     actGroup.append(bBoost, bKill);
     btns.append(bFollow, bShow, actGroup);
@@ -783,7 +788,9 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     }
     const live = s.getAgent(id) ?? null;
     let force = forceNow;
+    let entered = false; // the keyboard was at a control of the creature shown before
     if (!view || view.id !== id) {
+      entered = !usingPointer() && document.activeElement !== container && keyboardIn(container);
       if (view) view.root.remove();
       view = buildView(s, id);
       container.append(view.root);
@@ -807,6 +814,10 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     lastTick = s.state.tick;
     lastTime = now;
     view.refresh(s, agent, rec, force);
+    if (entered) {
+      container.scrollTop = 0;
+      view.root.querySelector<HTMLElement>('.insp-name')?.focus({ preventScroll: true });
+    }
   }
 
   return { update };

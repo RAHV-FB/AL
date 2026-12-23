@@ -25,7 +25,7 @@ import { OVERLAYS, VIEW_TOGGLES, applyConnections, buildLayersMenu, buildToolPan
 import { buildSettings, type SettingsDrawer } from './settings';
 import { buildStartScreen, defaultDisasterRateOf, defaultSeedOf, parseSeed, SEED_RULE, type StartScreen } from './start';
 import { askConfirm, confirmOpen } from './confirm';
-import { DialogFocus, Speaker, ownsActivationKeys, ownsArrowKeys, reducedMotion, rovingIndex, tabbables, trapTab, usingPointer } from './a11y';
+import { DialogFocus, FocusKeeper, Speaker, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, reducedMotion, rovingIndex, setRoving, trapTab, usingPointer } from './a11y';
 import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, type RestorePoint } from './history';
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
@@ -138,6 +138,7 @@ export class App {
   /** Focus bookkeeping for the Help dialog and the start screen (focus in on open, back on close). */
   private readonly helpFocus = new DialogFocus();
   private readonly startFocus = new DialogFocus();
+  private readonly mapKey = buildMapKey();
   /** Short messages for screen readers. */
   private readonly speaker: Speaker;
   /** Description of the map for screen readers: what the keys do there now. */
@@ -329,6 +330,7 @@ export class App {
       onKill: (id: number) => this.enqueue({ kind: 'killAgent', id }),
       onBoost: (id: number) => this.enqueue({ kind: 'boostAgent', id }),
       onShowOnMap: (id: number) => this.showAgent(id, true),
+      onActed: () => this.toMap(),
     };
     this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.flyTo(x, y, true), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m) });
     // "Did it matter?": this world next to one where the user's latest action never happened
@@ -352,6 +354,7 @@ export class App {
       this.endKeyStroke();
     });
     this.bindKeyAim();
+    new FocusKeeper(() => this.focusHome());
     // leaving the page (or a phone switching apps): keep the world as it is now
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.keepNow();
@@ -367,14 +370,14 @@ export class App {
     }
     new ResizeObserver(() => this.onResize()).observe(this.stage);
     document.addEventListener('mousedown', (e) => {
-      // keep keyboard shortcuts working after clicking buttons: buttons never take focus, and a
-      // text box that had it gives it up (typing a seed then clicking Restart must not leave
-      // every shortcut typing into the seed box)
+      // keep keyboard shortcuts working after clicking buttons: buttons never take focus, and a control
+      // that had it gives it up (typing a seed then clicking Restart must not leave every shortcut typing
+      // into the seed box, nor Enter pressing a button that no longer shows the focus ring)
       const t = e.target as Element | null;
       if (t && t.closest && t.closest('button, .chip, summary, [role=button], [role=tab], [role=option]')) {
         e.preventDefault();
         const a = document.activeElement;
-        if (a instanceof HTMLElement && a.matches('input:not([type=range]):not([type=checkbox]), select, textarea')) a.blur();
+        if (a instanceof HTMLElement && a !== this.canvas) a.blur();
       }
     });
     document.addEventListener('pointerdown', (e) => this.closeMenusOutside(e), true);
@@ -463,8 +466,9 @@ export class App {
     const el = this.el;
     el.expName = h('span', { class: 'exp-name' });
     el.play = h('button', { type: 'button', class: 'btn icon play-btn', tip: 'Play or pause (Space)', 'aria-label': 'Play or pause', onclick: () => this.togglePause() });
-    el.speedLabel = h('button', { type: 'button', class: 'btn speed-label', 'aria-haspopup': 'true', 'aria-label': 'Speed', tip: 'Speed. Click to pick one.', onclick: () => this.toggleSpeedMenu() });
-    el.speedMenu = h('div', { class: 'menu speed-menu', role: 'menu' });
+    el.speedLabel = h('button', { type: 'button', class: 'btn speed-label', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'Speed', tip: 'Speed. Click to pick one.', onclick: () => this.toggleSpeedMenu() });
+    el.speedMenu = h('div', { class: 'menu speed-menu', role: 'menu', 'aria-label': 'Speed' });
+    menuKeys(el.speedMenu, () => this.toggleSpeedMenu(false));
     SPEEDS.forEach((s, i) => {
       el.speedMenu.append(
         h(
@@ -487,8 +491,9 @@ export class App {
       el.speedMenu,
     );
     el.undo = h('button', { type: 'button', class: 'btn icon ghost undo-btn', 'aria-label': 'Undo', tip: 'Undo what you did last (Ctrl+Z)', disabled: true, onclick: () => this.undo() }, icon('undo', 17));
-    el.backBtn = h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Go back in time', 'aria-haspopup': 'true', 'aria-expanded': 'false', tip: 'Go back in time: to an earlier day, or to before something you did', onclick: () => this.toggleBackMenu() }, icon('history', 17));
+    el.backBtn = h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Go back in time', 'aria-expanded': 'false', tip: 'Go back in time: to an earlier day, or to before something you did', onclick: () => this.toggleBackMenu() }, icon('history', 17));
     el.backMenu = h('div', { class: 'menu back-menu', role: 'group', 'aria-label': 'Go back in time' });
+    menuKeys(el.backMenu, () => this.toggleBackMenu(false));
     el.sideBtn = h('button', { type: 'button', class: 'btn icon ghost', tip: 'Show or hide the side panel', 'aria-label': 'Side panel', onclick: () => this.showSide(this.root.classList.contains('no-side')) }, icon('panelRight', 18));
     el.settingsBtn = h('button', { type: 'button', class: 'btn ghost', 'aria-label': 'Settings', onclick: () => this.showSettings(!this.drawer.isOpen) }, icon('gear', 17), h('span', null, 'Settings'));
     return h(
@@ -542,27 +547,35 @@ export class App {
     }
     // on narrow screens the panel is a sheet under the map with its own close button
     const close = h('button', { type: 'button', class: 'btn icon ghost side-x', 'aria-label': 'Close the panel', onclick: () => this.showSide(false) }, icon('x', 16));
-    const side = h('aside', { class: 'side', 'data-tip-side': 'left', 'aria-label': 'What is happening' }, bar, close, panesEl);
+    this.el.side = h('aside', { class: 'side', 'data-tip-side': 'left', 'aria-label': 'What is happening' }, bar, close, panesEl);
     this.applyTab();
-    return side;
+    return this.el.side;
   }
 
   private buildMapControls(): void {
     const el = this.el;
     // tool rail on the left edge, the options of the active tool next to it
-    const rail = h('div', { class: 'rail', role: 'toolbar', 'aria-label': 'Tools', 'data-tip-side': 'right' });
+    const rail = h('div', { class: 'rail', role: 'toolbar', 'aria-label': 'Tools', 'aria-orientation': 'vertical', 'data-tip-side': 'right' });
+    // one stop for Tab; the arrow keys, Home and End move between the tools
+    rail.addEventListener('keydown', (e) => {
+      const btns = [...this.railBtns.values()];
+      const j = rovingIndex(e.key, btns.indexOf(e.target as HTMLButtonElement), btns.length);
+      if (j < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      setRoving(btns, j);
+      btns[j].focus();
+    });
     for (const t of TOOLS) {
       const b = h('button', { type: 'button', class: 'rail-btn', tip: `${t.name} (${t.key})`, 'aria-label': `${t.name}, key ${t.key}`, onclick: () => this.pickTool(this.tool.id === t.id && t.id !== 'inspect' ? 'inspect' : t.id) }, icon(t.icon, 20));
       this.railBtns.set(t.id, b);
       rail.append(b);
     }
     // status pills at the top centre
-    el.paused = h('button', { type: 'button', class: 'pill', onclick: () => this.togglePause(), tip: 'Click or press Space to continue' }, icon('pause', 13), 'Paused');
-    el.follow = h('button', { type: 'button', class: 'pill', onclick: () => this.stopFollow(), tip: 'Stop following (F, or move the map)' });
+    el.paused = h('button', { type: 'button', class: 'pill', onclick: () => { this.togglePause(); this.toMap(); }, tip: 'Click or press Space to continue' }, icon('pause', 13), 'Paused');
+    el.follow = h('button', { type: 'button', class: 'pill', onclick: () => { this.stopFollow(); this.toMap(); }, tip: 'Stop following (F, or move the map)' });
     el.pills = h('div', { class: 'pills' }, el.paused, el.follow);
     // layers (top right)
-    const mapKey = buildMapKey();
-    const layersWrap = h('div', { class: 'map-tr' }, mapKey.button, this.layers.button, this.layers.menu, mapKey.panel);
+    el.mapTr = h('div', { class: 'map-tr' }, this.mapKey.button, this.layers.button, this.layers.menu, this.mapKey.panel);
     // zoom (bottom right)
     el.zoom = h(
       'div',
@@ -576,11 +589,11 @@ export class App {
       'div',
       { class: 'hint-box', role: 'note' },
       h('span', null, forPointer('Scroll to zoom, drag to move. Click a creature to see what it is doing.')),
-      h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Dismiss hint', onclick: () => this.dismissHint() }, icon('x', 14)),
+      h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Dismiss hint', onclick: () => { this.dismissHint(); this.toMap(); } }, icon('x', 14)),
     );
     // hover card near the cursor
     el.hover = h('div', { class: 'hover-card', 'aria-hidden': 'true' });
-    this.stage.append(rail, this.toolPanel.el, el.pills, layersWrap, el.zoom, el.hint, el.hover);
+    this.stage.append(rail, this.toolPanel.el, el.pills, el.mapTr, el.zoom, el.hint, el.hover);
   }
 
   private buildHelp(): HTMLElement {
@@ -627,7 +640,11 @@ export class App {
           row(['F'], 'Follow the selected creature'),
           row(['O'], 'Next data layer (Shift+O for the previous one)'),
           row(['Ctrl', 'and', 'Z'], 'Undo what you did last'),
-          row(['Esc'], 'Close, deselect, back to Inspect'),
+          row(['V'], 'Go to the Overview'),
+          row(['C'], 'Go to the Creature tab'),
+          row(['E'], 'Go to the Events'),
+          row(['M'], 'Go to the map'),
+          row(['Esc'], 'One step back: close what is open, go back to the map, put the tool away, deselect'),
           row(['H', 'or', '?'], 'This help'),
           row(['Ctrl', 'and', 'S'], 'Save the world'),
           row(['Ctrl', 'and', 'O'], 'Load a saved world'),
@@ -699,10 +716,11 @@ export class App {
     return this.start.el.querySelector<HTMLElement>('.st-item.on') ?? this.start.el.querySelector<HTMLElement>('.st-item');
   }
 
-  /** Focus after the start screen closes: back where it was opened from, else the map. */
-  private afterStartClosed(): void {
+  /** Focus after the start screen closes: a new world puts it on the map, `back` to the current run where it was before. */
+  private afterStartClosed(back = false): void {
     this.canvas.tabIndex = 0;
-    this.startFocus.closed(this.start.el, this.canvas);
+    if (back || usingPointer()) this.startFocus.closed(this.start.el, this.canvas);
+    else this.canvas.focus({ preventScroll: true });
   }
 
   /** Close the start screen without changes ("Back to current run"); before the first run it starts the selection. */
@@ -712,10 +730,10 @@ export class App {
       this.begin();
       return;
     }
-    this.afterStartClosed();
     this.startOpen = false;
     this.preview = null;
     this.root.classList.remove('start-open');
+    this.afterStartClosed(true);
     this.relayout();
     const r = this.resumeState;
     this.resumeState = null;
@@ -1114,6 +1132,7 @@ export class App {
     if (this.text.undo === label) return;
     this.text.undo = label;
     const b = this.el.undo as HTMLButtonElement;
+    if (!p && document.activeElement === b) this.el.backBtn.focus(); // its neighbor, before it switches off
     b.disabled = !p;
     b.dataset.tip = label;
     b.setAttribute('aria-label', p ? `Undo: ${p.label.toLowerCase()}` : 'Undo');
@@ -1464,7 +1483,12 @@ export class App {
 
   private toggleSpeedMenu(v?: boolean): void {
     const m = this.el.speedMenu;
-    m.classList.toggle('show', v ?? !m.classList.contains('show'));
+    const show = v ?? !m.classList.contains('show');
+    if (show === m.classList.contains('show')) return;
+    m.classList.toggle('show', show);
+    this.el.speedLabel.setAttribute('aria-expanded', String(show));
+    if (show && !usingPointer()) m.querySelector<HTMLElement>('.menu-item.on')?.focus();
+    else if (!show && m.contains(document.activeElement)) this.el.speedLabel.focus();
   }
 
   private updateTransport(): void {
@@ -1637,6 +1661,7 @@ export class App {
     for (const [tid, b] of this.railBtns) {
       b.classList.toggle('on', tid === id);
       b.setAttribute('aria-pressed', String(tid === id));
+      b.tabIndex = tid === id ? 0 : -1;
     }
     this.painter.end();
     this.toolPanel.onToolChanged();
@@ -1661,6 +1686,16 @@ export class App {
     if (show) this.closeMenus();
     this.drawer.open(show);
     this.el.settingsBtn.classList.toggle('on', show);
+    this.shutBehindSettings();
+  }
+
+  /** What the open Settings panel covers cannot be reached with Tab or a screen reader until it closes. */
+  private shutBehindSettings(): void {
+    const d = this.drawer.isOpen ? this.drawer.el.getBoundingClientRect() : null;
+    for (const el of [this.el.side, this.el.mapTr, this.el.zoom, this.el.pills, this.el.hint, this.toolPanel.el]) {
+      const r = d ? el.getBoundingClientRect() : null;
+      el.inert = d !== null && r !== null && r.left < d.right && r.right > d.left && r.top < d.bottom && r.bottom > d.top;
+    }
   }
 
   showHelp(show: boolean): void {
@@ -1669,7 +1704,49 @@ export class App {
     if (!show) this.helpFocus.closed(modal, this.startOpen ? this.startFocusTarget() : null);
     this.helpOpen = show;
     this.el.help.classList.toggle('show', show);
-    if (show) this.helpFocus.opened(modal.querySelector<HTMLElement>('.modal-head button'));
+    if (!show) return;
+    modal.scrollTop = 0; // it opens at its title, where the focus goes, however far down it was read last time
+    this.helpFocus.opened(modal.querySelector<HTMLElement>('.modal-head button'));
+  }
+
+  // ============================================================== where keyboard focus goes
+  /** After an action on the world or on a creature: to the map, where its effect can be seen. */
+  private toMap(): void {
+    if (!usingPointer()) this.canvas.focus({ preventScroll: true });
+  }
+
+  /** When the place it was at is gone and nothing before it is left. */
+  private focusHome(): HTMLElement | null {
+    if (this.helpOpen) return this.el.help.querySelector<HTMLElement>('.modal-head button');
+    return this.startOpen ? this.startFocusTarget() : this.canvas;
+  }
+
+  /** V, C and E: open a tab of the side panel and go there. Escape comes back to the map. */
+  private goToTab(t: Tab): void {
+    this.closeMenus();
+    if (this.drawer.isOpen) this.showSettings(false);
+    if (this.root.classList.contains('no-side')) this.showSide(true);
+    this.setTab(t);
+    this.panes.get(t)!.focus({ preventScroll: true });
+  }
+
+  /**
+   * Escape goes back one step: it closes the open menu or panel, goes from a panel beside the map back to the
+   * map, puts the tool away, and at last lets go of the selected creature.
+   */
+  private stepBack(): void {
+    if (this.layers.isOpen || this.el.speedMenu.classList.contains('show') || this.el.backMenu.classList.contains('show')) this.closeMenus();
+    else if (keyboardIn(this.mapKey.panel)) this.mapKey.set(false);
+    else if (this.drawer.isOpen) this.showSettings(false);
+    else if (keyboardIn(this.toolPanel.el)) this.toMap();
+    else if (keyboardIn(this.el.side)) {
+      this.toMap();
+      if (mediaMatches(SHEET_QUERY)) this.showSide(false); // there it covers half the map
+    } else if (this.tool.id !== 'inspect') this.setTool('inspect');
+    else {
+      this.stopFollow();
+      this.select(-1);
+    }
   }
 
   setTab(t: Tab): void {
@@ -1999,7 +2076,9 @@ export class App {
       }
       return;
     }
-    if (typing) {
+    // Escape in a text box reached with the keyboard is a step back like anywhere else; in one that was clicked
+    // it only ends the typing, so that the keys are short cuts again
+    if (typing && (e.key !== 'Escape' || !keyboardIn(document.body))) {
       if (e.key === 'Escape') t?.blur();
       return;
     }
@@ -2055,14 +2134,23 @@ export class App {
         else this.useTool(e.shiftKey);
         break;
       case 'Escape':
-        // close the topmost thing; otherwise deselect and go back to Inspect
-        if (this.layers.isOpen || this.el.speedMenu.classList.contains('show') || this.el.backMenu.classList.contains('show')) this.closeMenus();
-        else if (this.drawer.isOpen) this.showSettings(false);
-        else {
-          this.stopFollow();
-          this.select(-1);
-          if (this.tool.id !== 'inspect') this.setTool('inspect');
-        }
+        this.stepBack();
+        break;
+      case 'v':
+      case 'V':
+        this.goToTab('stats');
+        break;
+      case 'c':
+      case 'C':
+        this.goToTab('inspector');
+        break;
+      case 'e':
+      case 'E':
+        this.goToTab('events');
+        break;
+      case 'm':
+      case 'M':
+        this.canvas.focus({ preventScroll: true });
         break;
       case 'h':
       case 'H':
@@ -2173,7 +2261,7 @@ export class App {
     this.setTab('inspector');
     this.updatePanel('inspector', true);
     const pane = this.panes.get('inspector')!;
-    (tabbables(pane)[0] ?? pane).focus({ preventScroll: true });
+    (pane.querySelector<HTMLElement>('.insp-name') ?? pane).focus({ preventScroll: true });
   }
 
   // ============================================================== tools with the keyboard
@@ -2213,7 +2301,7 @@ export class App {
    * A tool chosen with its number key or its button. After a key, the map takes the focus from any other
    * control, so that the arrow keys and Enter use the tool at once; what they do is read out.
    */
-  private pickTool(id: ToolId): void {
+  pickTool(id: ToolId): void {
     const a = document.activeElement;
     const inPanel = this.toolPanel.el.contains(a);
     this.setTool(id);

@@ -2401,6 +2401,181 @@ try {
       return `${healed} ${killed}`;
     });
 
+    /** What has the keyboard focus, in a few words, and whether its ring shows. */
+    const focusNow = () =>
+      ev(() => {
+        const a = document.activeElement;
+        const ring = a.matches(':focus-visible') && getComputedStyle(a.matches('.ctl-toggle input') ? a.nextElementSibling : a).outlineStyle !== 'none';
+        return { name: a === document.body ? 'nothing' : a.matches('canvas.world') ? 'map' : (a.getAttribute('aria-label') ?? a.textContent).trim().replace(/\s+/g, ' '), ring };
+      });
+    const press = async (...keys) => {
+      for (const k of keys) await page.keyboard.press(k);
+      await frames(2);
+    };
+    /** Put the keyboard on a control, as Tab would. */
+    const go = async (sel) => {
+      await page.keyboard.press('Shift');
+      await page.locator(sel).first().focus();
+    };
+
+    await check('Escape goes back one step: a menu or panel closes, then the map, then the tool goes, then the selection; the focus is never lost', async () => {
+      await fresh('eden', 12345, 40);
+      const steps = [];
+      const expect = async (what, focus, more = () => true) => {
+        await frames(2);
+        const f = await focusNow();
+        const s = await ev(() => ({ tool: window.app.tool.id, sel: window.app.view.selectedId !== -1, tab: window.app.tab }));
+        assert(f.name === focus && f.ring, `${what}: the focus is on "${f.name}" (ring ${f.ring}), expected "${focus}"`);
+        assert(more(s), `${what}: ${JSON.stringify(s)}`);
+        steps.push(what);
+      };
+      await go('.layers-btn');
+      await press('Enter');
+      await expect('Layers opened', 'None');
+      await press('ArrowDown', 'Escape');
+      await expect('Layers closed', 'Layers');
+      await go('.speed-label');
+      await press('Enter', 'ArrowDown');
+      const speed = await focusNow();
+      assert(/^2x/.test(speed.name), `the arrow keys in the speed menu went to "${speed.name}"`);
+      await press('Escape');
+      const back = await ev(() => document.activeElement === document.querySelector('.speed-label') && !document.querySelector('.speed-menu').classList.contains('show'));
+      assert(back, 'closing the speed menu did not give the focus back to its button');
+      await go('.mk-x');
+      await press('Escape');
+      await expect('map key hidden', 'Map key');
+      await press('Enter');
+      await go('button[aria-label="Settings"]');
+      await press('Enter', 'Tab', 'Escape');
+      await expect('Settings closed', 'Settings');
+      await press('m', 'n', '4', 'Tab');
+      await go('.tool-panel input[type=range]');
+      await press('Escape');
+      await expect('from the tool panel to the map', 'map', (s) => s.tool === 'addFood' && s.sel);
+      await press('Escape');
+      await expect('tool put away', 'map', (s) => s.tool === 'inspect' && s.sel);
+      await press('Enter', 'Tab', 'Tab', 'Escape');
+      await expect('from the creature panel to the map', 'map', (s) => s.sel && s.tab === 'inspector');
+      await press('Escape');
+      await expect('deselected', 'map', (s) => !s.sel);
+      return steps.length + ' steps';
+    });
+
+    await check('after Heal, Show on map, Kill, a stopped comparison, Undo and a notice the focus has a place', async () => {
+      await fresh('eden', 12345, 40);
+      await go('canvas.world');
+      const act = (n) => `.insp-btns .insp-btn >> nth=${n}`;
+      const out = [];
+      for (const [what, sel] of [['Show on map', act(1)], ['Heal', act(2)], ['Kill', act(3)]]) {
+        await press('n', 'Enter');
+        const name = (await focusNow()).name;
+        assert(name === (await page.locator('.insp-name').textContent()), `Enter on the map put the focus on "${name}", not on the creature's name`);
+        await go(sel);
+        await press('Enter');
+        const f = await focusNow();
+        assert(f.name === 'map' && f.ring, `after ${what} the focus is on "${f.name}"`);
+        out.push(what);
+      }
+      await go('.toast-act');
+      await press('Enter'); // Undo in the notice about the kill
+      assert((await focusNow()).name === 'map', `after Undo in the notice: "${(await focusNow()).name}"`);
+      await go('.undo-btn');
+      await press('Enter'); // the last thing to undo: the button switches off
+      const last = await focusNow();
+      assert(last.name === 'Go back in time' && last.ring, `after the last Undo: "${last.name}"`);
+      await go('canvas.world');
+      await press('3', 'Enter');
+      await go('.toast-x');
+      await press('Enter');
+      assert((await focusNow()).name === 'map', `after a notice was dismissed: "${(await focusNow()).name}"`);
+      // names under "Knows" and "Family" lead on to the next creature
+      await fresh('eden', 12345, 1800);
+      await go('canvas.world');
+      const id = await ev(() => window.app.sim.state.agents.filter((a) => a.alive && a.offspring > 0)[0]?.id);
+      await ev((id) => window.app.select(id), id);
+      await go('.insp-person');
+      const next = (await focusNow()).name;
+      await press('Enter');
+      const f = await focusNow();
+      assert(f.name === next && (await page.locator('.insp-name').textContent()) === next, `the name "${next}" led to "${f.name}"`);
+      return out.join(', ');
+    });
+
+    await check('V, C, E and M go to the tabs of the side panel and to the map; there the arrow keys scroll and Space still pauses', async () => {
+      await fresh('eden', 12345, 40);
+      await ev(() => window.app.showSide(false));
+      await go('canvas.world');
+      const r = [];
+      for (const [k, tab] of [['v', 'stats'], ['c', 'inspector'], ['e', 'events']]) {
+        await press(k);
+        const s = await ev(() => ({ tab: window.app.tab, at: document.activeElement.id, side: window.__ui.visible(document.querySelector('.side')) }));
+        assert(s.tab === tab && s.at === `pane-${tab}` && s.side, `${k}: ${JSON.stringify(s)}`);
+        r.push(k.toUpperCase());
+      }
+      await press('v');
+      const y = await ev(() => window.app.camera.y);
+      const paused = await ev(() => window.app.running);
+      await press('ArrowDown', 'ArrowDown', ' ');
+      await sleep(250);
+      const s = await ev(() => ({ y: window.app.camera.y, top: document.querySelector('.pane-stats').scrollTop, run: window.app.running }));
+      assert(s.top > 0 && s.y === y && s.run !== paused, `scrolled ${s.top}, map ${y} to ${s.y}, running ${paused} to ${s.run}`);
+      await press('m');
+      assert((await focusNow()).name === 'map', 'M did not go to the map');
+      return r.join(', ');
+    });
+
+    await check('with Settings open, Tab reaches nothing that lies behind it', async () => {
+      const bad = [];
+      for (const side of [true, false]) {
+        await fresh('eden', 12345, 0);
+        await ev((side) => window.app.showSide(side), side);
+        await go('button[aria-label="Settings"]');
+        await press('Enter');
+        const seen = [];
+        for (let i = 0; i < 60; i++) {
+          await page.keyboard.press('Tab');
+          const f = await ev(() => {
+            const a = document.activeElement;
+            if (a === document.body) return null;
+            const r = a.getBoundingClientRect();
+            const d = document.querySelector('.drawer').getBoundingClientRect();
+            const under = r.left < d.right && r.right > d.left && r.top < d.bottom && r.bottom > d.top && !a.closest('.drawer') && !a.matches('canvas');
+            return { name: a.getAttribute('aria-label') ?? a.textContent.trim().slice(0, 30), under };
+          });
+          if (!f) break;
+          seen.push(f.name);
+          if (f.under) bad.push(f.name);
+        }
+        assert(seen.length > 6, `only ${seen.length} stops`);
+        await press('Escape');
+        assert(!(await ev(() => document.querySelector('[inert]'))), 'something stayed switched off after Settings closed');
+      }
+      assert(!bad.length, `behind Settings: ${bad.join(', ')}`);
+    });
+
+    await check('the focus ring belongs to the keyboard: none at load, none for a mouse user who presses Space, and Enter then presses no hidden control', async () => {
+      await page.goto('about:blank');
+      await page.goto(url);
+      await page.waitForFunction(() => window.app);
+      await sleep(300);
+      const load = await focusNow();
+      await press('ArrowDown');
+      const key = await focusNow();
+      assert(!load.ring && key.ring, `ring at load ${load.ring}, after an arrow key ${key.ring}`);
+      await fresh('eden', 12345, 0);
+      const c = await ev(() => window.__ui.canvasRect());
+      await page.mouse.click(c.x + c.w * 0.5, c.y + c.h * 0.5);
+      await press(' ', 'w', ' ');
+      const mouse = await focusNow();
+      assert(mouse.name === 'map' && !mouse.ring, `after a click and Space: "${mouse.name}", ring ${mouse.ring}`);
+      await go('button[aria-label="Faster"]');
+      await page.locator('.layers-btn').click();
+      const idx = await ev(() => window.app.speedIdx);
+      await press('Enter');
+      assert((await ev(() => window.app.speedIdx)) === idx, 'Enter pressed a button that had lost its ring');
+      await press('Escape');
+    });
+
     await check('the mouse takes the circle back as soon as it moves over the map', async () => {
       await page.keyboard.press('4');
       const c = await ev(() => window.__ui.canvasRect());

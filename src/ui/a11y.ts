@@ -6,20 +6,55 @@ const ACTIVATABLE =
   'button, a[href], summary, select, textarea, input:not([type=range]), [role=button], [role=tab], [role=option], [role=radio], [role=checkbox], [role=switch], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=link], [contenteditable=""], [contenteditable=true], li[tabindex]';
 
 /** Composite widgets that use the arrow keys themselves (the map must not pan while one has focus). */
-const ARROW_WIDGETS = '[role=radiogroup], [role=listbox], [role=tablist], [role=menu], input[type=range]';
+const ARROW_WIDGETS = '[role=radiogroup], [role=listbox], [role=tablist], [role=toolbar], .menu, input[type=range]';
+
+/** Panels: while the keyboard is in one, the arrow keys scroll it, as anywhere else, instead of moving the map. */
+const PANELS = '.side, .drawer, .tool-panel, .map-key';
 
 /**
  * Last input modality: true after a pointer press, false after a key press. Moving focus into a dialog the
- * mouse opened would draw a focus ring (Chrome treats script focus as keyboard focus) and make Space press
- * the focused button instead of pausing, so dialogs only take focus when the keyboard opened them.
+ * mouse opened would make Space press the focused button instead of pausing, so dialogs only take focus when
+ * the keyboard opened them.
  */
 let pointerLast = false;
-/** The element that last took focus while the pointer was the last input (null when the keyboard moved it). */
+/** The element that had or took focus when the pointer was the last input (null when the keyboard moved it). */
 let pointerFocused: EventTarget | null = null;
+/**
+ * The focus ring (`html.keys` in the style sheet) shows from the moment a key moves the focus until the next
+ * press of the mouse. The browser's own rule, :focus-visible, is not enough: it also draws the ring when a page
+ * opens or a script moves the focus, and around the clicked map as soon as a mouse user presses Space.
+ */
+function showRing(on: boolean): void {
+  document.documentElement.classList.toggle('keys', on);
+}
 if (typeof document !== 'undefined') {
-  document.addEventListener('pointerdown', () => (pointerLast = true), true);
-  document.addEventListener('keydown', () => (pointerLast = false), true);
-  document.addEventListener('focusin', (e) => (pointerFocused = pointerLast ? e.target : null), true);
+  let keyPressed = false;
+  document.addEventListener(
+    'pointerdown',
+    () => {
+      pointerLast = true;
+      pointerFocused = document.activeElement;
+      showRing(false);
+    },
+    true,
+  );
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      pointerLast = false;
+      keyPressed = true;
+      if (e.key === 'Tab') showRing(true);
+    },
+    true,
+  );
+  document.addEventListener(
+    'focusin',
+    (e) => {
+      pointerFocused = pointerLast ? e.target : null;
+      showRing(!pointerLast && keyPressed);
+    },
+    true,
+  );
 }
 export function usingPointer(): boolean {
   return pointerLast;
@@ -42,9 +77,16 @@ export function ownsActivationKeys(t: EventTarget | null): boolean {
   return t !== pointerFocused;
 }
 
-/** True when `t` is inside a widget that handles the arrow keys itself. */
+/** True when `t` is inside a widget that handles the arrow keys itself, or the keyboard is in a panel that they scroll. */
 export function ownsArrowKeys(t: EventTarget | null): boolean {
-  return isEl(t) && t !== document.body && !!t.closest(ARROW_WIDGETS);
+  if (!isEl(t) || t === document.body) return false;
+  return !!t.closest(ARROW_WIDGETS) || (t !== pointerFocused && !!t.closest(PANELS));
+}
+
+/** True when the keyboard (not a click) put the focus somewhere inside `root`. */
+export function keyboardIn(root: HTMLElement): boolean {
+  const a = document.activeElement;
+  return a !== null && a !== pointerFocused && root.contains(a);
 }
 
 /** Tabbable elements inside `root`, in DOM order (visible ones only). */
@@ -127,6 +169,68 @@ export class DialogFocus {
   }
 }
 
+/** Can `el` take the focus now: in the page, visible, not switched off and not behind something open? */
+function canFocus(el: HTMLElement): boolean {
+  return el.isConnected && !(el as HTMLButtonElement).disabled && !el.closest('[inert]') && el.getClientRects().length > 0;
+}
+
+/**
+ * The one rule for keyboard focus: it never falls to nothing. When the element that has it goes away (its panel
+ * or menu closes, its button switches off, its list is drawn again), the focus goes back to the last place it
+ * was at that is still there: for a panel, the control that opened it. With the mouse nothing moves.
+ */
+export class FocusKeeper {
+  private trail: HTMLElement[] = [];
+  /** The latest key was Tab: it may have moved the focus out of the page, which is not a loss. */
+  private tabbed = false;
+
+  /** `home`: where the focus goes when nothing of the trail is left. */
+  constructor(private readonly home: () => HTMLElement | null) {
+    document.addEventListener('focusin', (e) => {
+      const el = e.target as HTMLElement;
+      if (pointerLast) return;
+      this.trail = [...this.trail.filter((x) => x !== el && x.isConnected), el].slice(-16);
+    });
+    document.addEventListener('pointerdown', () => (this.trail = []), true);
+    // at once after a key, and now and then for what the running world changes by itself
+    const soon = () => window.setTimeout(() => this.check(), 0);
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        this.tabbed = e.key === 'Tab';
+        soon();
+      },
+      true,
+    );
+    window.addEventListener('keyup', soon, true);
+    window.setInterval(() => this.check(), 250);
+  }
+
+  check(): void {
+    const a = document.activeElement as HTMLElement | null;
+    if (pointerLast || !this.trail.length || !document.hasFocus()) return;
+    if (a && a !== document.body && canFocus(a)) return;
+    let to: HTMLElement | null = null;
+    for (const el of this.trail) if (canFocus(el)) to = el;
+    if (this.tabbed && to && to === this.trail[this.trail.length - 1]) return;
+    (to ?? this.home())?.focus();
+  }
+}
+
+/**
+ * Draw `root` again without taking keyboard focus away from it: the control with the same words takes the focus,
+ * or, when that is gone, the one in its place.
+ */
+export function redrawn(root: HTMLElement, draw: () => void): void {
+  const a = document.activeElement as HTMLElement | null;
+  const words = (el: HTMLElement) => el.getAttribute('aria-label') ?? el.textContent;
+  const held = a && a !== root && root.contains(a) ? { words: words(a), at: tabbables(root).indexOf(a) } : null;
+  draw();
+  if (!held || root.contains(document.activeElement)) return;
+  const list = tabbables(root);
+  (list.find((el) => words(el) === held.words) ?? list[Math.max(0, Math.min(held.at, list.length - 1))])?.focus({ preventScroll: true });
+}
+
 /**
  * Roving focus for a row or column of items (tabs, radio chips, list options): the current item has
  * tabindex 0, the rest -1. Returns the index to move to for an arrow, Home or End key, or -1.
@@ -140,6 +244,26 @@ export function rovingIndex(key: string, i: number, n: number, orientation: 'hor
   if (key === 'Home') return 0;
   if (key === 'End') return n - 1;
   return -1;
+}
+
+/** An open menu: the arrow keys, Home and End move between its items, and it closes when the focus moves on. */
+export function menuKeys(menu: HTMLElement, close: () => void): void {
+  menu.addEventListener('keydown', (e) => {
+    const items = tabbables(menu);
+    const j = rovingIndex(e.key, items.indexOf(e.target as HTMLElement), items.length, 'vertical');
+    if (j < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    items[j].focus();
+  });
+  closeOnLeave(menu, close);
+}
+
+/** Something that opened over the page closes when the keyboard moves on to a control outside it. */
+export function closeOnLeave(box: HTMLElement, close: () => void): void {
+  box.addEventListener('focusout', (e) => {
+    const to = e.relatedTarget as Node | null;
+    if (to && !pointerLast && !box.contains(to)) close();
+  });
 }
 
 /** Give the item at `cur` tabindex 0 and the others -1. */
