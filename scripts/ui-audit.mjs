@@ -3495,8 +3495,12 @@ try {
     });
     await check('key numbers: a label, a value and a trend line each', async () => {
       const st = await ev(() => [...document.querySelectorAll('.pane-stats .an-key')].map((k) => ({ l: k.querySelector('.an-key-label').textContent, v: k.querySelector('.an-key-value').textContent, spark: window.__ui.canvasStats(k.querySelector('canvas.an-spark')).opaque })));
+      const rows = await ev(() => [...document.querySelectorAll('.pane-stats .an-key')].filter((k) => window.__ui.visible(k)).map((k) => k.querySelector('.an-key-label').textContent));
       const want = ['Population', 'Births, last day', 'Deaths, last day', 'Tribes', 'Highest generation', 'Infected', 'Food'];
       assert(st.map((k) => k.l).join('|') === want.join('|'), `labels ${st.map((k) => k.l).join(', ')}`);
+      // "Infected" is there while someone is ill or was in the days the trend line covers
+      const ill = await ev(() => window.app.sim.state.agents.some((a) => a.alive && a.infection) || window.app.sim.state.stats.samples.slice(-300).some((x) => x.infected > 0));
+      assert(rows.join('|') === want.filter((l) => ill || l !== 'Infected').join('|'), `shown ${rows.join(', ')}, illness ${ill}`);
       const n = await pop();
       const popRow = st[0];
       assert(Number(popRow.v.replace(/,/g, '')) === n, `population ${popRow.v} vs ${n}`);
@@ -3504,7 +3508,7 @@ try {
       assert(Number(st[3].v) === tribes, `tribes ${st[3].v} vs ${tribes}`);
       assert(/^(\d{1,2}%|100%|over 100%)$/.test(st[6].v), `food "${st[6].v}"`);
       const drawn = st.filter((k) => k.spark > 0.003).length;
-      assert(drawn >= 5, `${drawn} of 7 trend lines drawn`);
+      assert(drawn >= 5, `${drawn} of ${rows.length} trend lines drawn`);
       return st.map((k) => `${k.l} ${k.v}`).join(', ');
     });
     await check('one population chart', async () => {
@@ -3563,10 +3567,80 @@ try {
         const b = page.locator('.pane-stats .an-toolbar .an-seg', { hasText: exact(label) });
         await b.click();
         await frames(2);
-        const st = await ev(() => [...document.querySelectorAll('.pane-stats .an-seg')].map((x) => x.getAttribute('aria-pressed')));
-        assert((await b.getAttribute('aria-pressed')) === 'true' && st.filter((x) => x === 'true').length === 1, JSON.stringify(st));
+        // the choice stands above the population chart, too, and every copy shows the same one
+        const st = await ev(() => [...document.querySelectorAll('.pane-stats .an-segs')].map((g) => [...g.querySelectorAll('.an-seg[aria-pressed=true]')].map((x) => x.textContent).join('+')));
+        assert(st.length === 2 && st.every((x) => x === label), JSON.stringify(st));
       });
     }
+    await check('every chart over time names its first and last day and at least three moments', async () => {
+      const charts = await ev(async () => {
+        // the labels are drawn on a canvas: note what is written there while the charts draw anew
+        const P = CanvasRenderingContext2D.prototype;
+        const { fillText } = P;
+        const got = new Map();
+        P.fillText = function (t, ...at) {
+          got.set(this.canvas, [...(got.get(this.canvas) ?? []), String(t)]);
+          return fillText.call(this, t, ...at);
+        };
+        const pane = document.querySelector('.pane-stats');
+        try {
+          for (const w of ['99.5%', '']) {
+            got.clear();
+            pane.style.width = w;
+            await new Promise((r) => setTimeout(r, 150));
+          }
+        } finally {
+          P.fillText = fillText;
+        }
+        return [...got].filter(([c]) => c.isConnected && c.classList.contains('an-chart-base')).map(([c, t]) => ({ name: c.parentElement.getAttribute('aria-label').split('.')[0], t: t.filter((x) => /^(Day [\d,]+|\d\d:\d\d)$/.test(x)) }));
+      });
+      const last = (await page.locator('.clock-text').textContent()).match(/^Day \d+(,\d{3})*/)[0];
+      const timed = charts.filter((c) => c.t.length);
+      assert(timed.length >= 8, `labels found on ${timed.length} of ${charts.length} charts`);
+      for (const c of timed) assert(c.t.length >= 3 && c.t.includes('Day 1') && c.t.some((x) => x === last), `${c.name}: ${c.t.join(', ')} (now ${last})`);
+      return `${timed.length} charts: ${timed[0].t.join(', ')}`;
+    });
+    await check('Enlarge: one chart large over the map with its marks, readout and time range; Escape leads back', async () => {
+      const fig = page.locator('.pane-stats .an-fig').first();
+      const small = await fig.locator('.an-chart').boundingBox();
+      const btn = fig.getByRole('button', { name: 'Enlarge: Population' });
+      await btn.focus();
+      await page.keyboard.press('Enter');
+      await sleep(250);
+      const dialog = page.getByRole('dialog', { name: 'Population' });
+      const chart = dialog.locator('.an-chart');
+      let tip = '';
+      let large;
+      try {
+        large = await chart.boundingBox();
+        assert(large.width > small.width * 3 && large.height > small.height * 3, `${small.width}x${small.height} became ${large.width}x${large.height}`);
+        assert(await ev(() => document.activeElement.classList.contains('an-chart')), 'the chart does not have the focus');
+        await page.keyboard.press('ArrowLeft');
+        tip = await dialog.locator('.an-tip').innerText();
+        assert(/^Day \d+, \d\d:\d\d\s+Population\s+\d+/.test(tip), `readout "${tip}"`);
+        assert(await dialog.locator('.an-mkey').isVisible(), 'the key to the marks is missing');
+        const label = await chart.getAttribute('aria-label');
+        await dialog.getByRole('button', { name: '1 day' }).click();
+        await sleep(150);
+        assert((await chart.getAttribute('aria-label')) !== label, 'the time range changes nothing');
+        // the focus stays inside, and no shortcut of the map acts behind the view
+        for (let i = 0; i < 9; i++) {
+          await page.keyboard.press('Tab');
+          assert(await ev(() => !!document.activeElement.closest('.an-big')), `Tab ${i + 1} leaves the view`);
+        }
+        const tool = await ev(() => window.app.tool.id);
+        await page.keyboard.press('5');
+        assert((await ev(() => window.app.tool.id)) === tool, 'a number key picked a tool behind the view');
+        await dialog.getByRole('button', { name: 'All' }).click();
+      } finally {
+        await page.keyboard.press('Escape');
+      }
+      await sleep(150);
+      const back = await fig.locator('.an-chart').boundingBox();
+      assert((await dialog.count()) === 0 && Math.round(back.width) === Math.round(small.width) && Math.round(back.height) === Math.round(small.height), `back at ${back.width}x${back.height}`);
+      assert(await btn.evaluate((b) => document.activeElement === b), 'the focus does not go back to Enlarge');
+      return `${Math.round(small.width)}x${Math.round(small.height)} to ${Math.round(large.width)}x${Math.round(large.height)}, "${tip.replace(/\s+/g, ' ')}"`;
+    });
     await check('every gene chip and gene cell selects its gene', async () => {
       const names = await page.locator('.pane-stats .an-chips .an-chip').allTextContents();
       assert(names.length === 12, `${names.length} gene chips`);
