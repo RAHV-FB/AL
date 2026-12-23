@@ -176,8 +176,6 @@ export const SOCIAL_TUNING = {
 } as const;
 
 const K = SOCIAL_TUNING;
-/** Max distance from a tribe's camp for depositFood / withdrawFood (world units). */
-export const CAMP_RADIUS = K.campRadius;
 
 /** Food an agent can carry per unit of body size (gathering, loot, gifts that overflow the stomach). */
 export const CARRY_PER_SIZE = 25;

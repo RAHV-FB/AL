@@ -9,8 +9,10 @@ import { Simulation } from '../src/sim/simulation';
 import { getScenario } from '../src/sim/presets';
 import { deserializeState, serializeSim } from '../src/sim/persistence';
 import { SOCIAL_TUNING, areRivals } from '../src/sim/social';
-import { raidLeg } from '../src/sim/brain';
 import type { Agent, Tribe } from '../src/sim/types';
+
+/** Which leg of a raid a creature is on: out to an enemy camp, or home to its own; null when it is on no raid. */
+const raidLeg = (a: Agent): 'out' | 'home' | null => (a.trek?.kind !== 'raid' ? null : a.trek.tribe === a.tribeId ? 'home' : 'out');
 
 /** The founding tribe a tribe descends from (daughter tribes keep their parent's people). */
 function founding(sim: Simulation, t: Tribe | undefined): string {

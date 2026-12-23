@@ -225,8 +225,8 @@ export interface Agent {
    *   arrives, finds lush land or is fed.
    * - kind 'raid': the agent heads for the camp of tribe `tribe` (x,y follow the camp), crossing fords on its route
    *   and sleeping where it stops at night. Out to an enemy camp it plunders the stockpile; once loaded, hurt, the
-   *   war over or the store empty it turns for home, and `tribe` becomes its own tribe (brain.raidLeg tells the
-   *   two legs apart). The way home ends near camp.
+   *   war over or the store empty it turns for home, and `tribe` becomes its own tribe (this is how the two legs
+   *   are told apart). The way home ends near camp.
    * Saves made before `kind` existed hold migrations only (kind and tribe absent).
    */
   trek?: { x: number; y: number; until: number; kind?: 'migrate' | 'raid'; tribe?: TribeId };

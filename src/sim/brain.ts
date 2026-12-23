@@ -341,16 +341,6 @@ function onRaid(b: Agent): boolean {
   return tk !== undefined && tk.kind === 'raid';
 }
 
-/**
- * Which leg of a raid the agent is on (for the inspector): 'out' to the camp of the enemy tribe a.trek.tribe,
- * 'home' back to its own camp (with loot, or after giving up), or null when it is not on a raid.
- */
-export function raidLeg(a: Agent): 'out' | 'home' | null {
-  const tk = a.trek;
-  if (tk === undefined || tk.kind !== 'raid') return null;
-  return tk.tribe === a.tribeId ? 'home' : 'out';
-}
-
 /** "the Varn-kin", but scenario names such as "The Wolf Pack" are used as they are. */
 function theName(t: Tribe): string {
   const first = t.name.charCodeAt(0) | 32; // (many thoughts name a tribe: only names with a t can match)
