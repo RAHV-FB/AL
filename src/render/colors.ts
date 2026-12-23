@@ -1,5 +1,5 @@
 // OWNER: map agents engineer. Palette tokens, colour helpers, cached CSS strings, ramp tables and a flat panel.
-import { TRIBE_PALETTE, TRIBE_SLOT_COUNT, tribeSlot } from '../sim/tribePalette';
+import { TRIBE_PALETTE, TRIBE_SLOT_COUNT, tribeShape, tribeSlot } from '../sim/tribePalette';
 
 /** Palette tokens shared by the canvas layers (same values as the CSS tokens of the UI). */
 export const PAL = {
@@ -142,13 +142,13 @@ export function tribeRgb(hue: number, out: number[] = [0, 0, 0]): number[] {
 /**
  * Second cue besides colour (WCAG 1.4.1): every tribe colour slot also has a marker shape, drawn on the
  * map next to the camp name and in legends and panel swatches. Slots six apart share a shape but have
- * opposite colours.
+ * opposite colours; tribes that have to share a colour get different shapes.
  */
 export type TribeMark = 'circle' | 'square' | 'triangle' | 'diamond' | 'down' | 'cross';
 const MARKS: readonly TribeMark[] = ['circle', 'square', 'triangle', 'diamond', 'down', 'cross'];
 
 export function tribeMark(hue: number): TribeMark {
-  return MARKS[tribeSlot(hue) % MARKS.length];
+  return MARKS[tribeShape(hue)];
 }
 
 /** Add the path of a tribe marker centred on (x,y) with half-size r (call fill/stroke after). */

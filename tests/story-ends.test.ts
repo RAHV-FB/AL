@@ -173,7 +173,6 @@ describe('the end of a plague', () => {
 
   it('is counted the same after a save, and an older save keeps the old summary', () => {
     const { sim, x, y } = world(30);
-    sim.config.reproductionRate = 0.2; // the least there is: a save repairs the 0 of this file, and the runs would differ
     startDisaster(sim, 'plague', x, y, 200, 0.9, 60);
     sim.run(100);
     const loaded = Simulation.fromState(deserializeState(serializeSim(sim)));
@@ -181,6 +180,9 @@ describe('the end of a plague', () => {
     const e = old.epidemic!;
     old.epidemic = { fresh: e.fresh, active: e.active, pandemic: e.pandemic, deaths: e.deaths, peak: e.peak };
     const older = Simulation.fromState(deserializeState(serializeSim(Simulation.fromState(old))));
+    // loading keeps settings within what the sliders allow, and this world's "no births" is outside it
+    for (const s of [loaded, older]) s.config.reproductionRate = sim.config.reproductionRate;
+    expect(loaded.hash()).toBe(sim.hash());
     for (const s of [sim, loaded, older]) s.run(1500);
     const text = (s: Simulation) => s.state.events.filter((ev) => ev.category === 'disease').map((ev) => ev.message);
     expect(text(loaded)).toEqual(text(sim));

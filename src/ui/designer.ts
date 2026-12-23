@@ -80,6 +80,7 @@ export class PopulationDesigner {
       (id) => this.applyPreset(id),
       'chips presets',
     );
+    this.presetChips.el.setAttribute('aria-label', 'Genes to start from');
     const grid = h('div', { class: 'gene-grid' });
     for (const g of GENES) {
       const s = slider({
@@ -125,6 +126,13 @@ export class PopulationDesigner {
     const v = this.tribeSelect.value;
     this.tribe = v === 'new' || v === 'none' ? v : Number(v);
     this.nameInput.style.display = this.tribe === 'new' ? '' : 'none';
+  }
+
+  /** Another world: its tribes are other tribes, even where a number is the same, so nobody joins one by accident. */
+  newWorld(): void {
+    this.tribeSelect.value = 'new';
+    this.tribe = 'new';
+    this.refreshTribes();
   }
 
   /** Rebuild the tribe list (living tribes) keeping the current choice when possible. */
