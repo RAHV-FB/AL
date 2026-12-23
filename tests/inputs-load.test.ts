@@ -197,7 +197,7 @@ describe('smite has its own death cause', () => {
     expect(victim.deathCause).toBe('smitten');
     expect(sim.lineageById.get(victim.id)?.deathCause).toBe('smitten');
     expect(sim.state.stats.totals.deaths).toBeGreaterThan(0);
-    expect(sim.state.events.some((e) => e.message === `${victim.name} was smitten.`)).toBe(true);
+    expect(sim.state.events.some((e) => e.message.startsWith(victim.name) && e.message.endsWith(' was killed by you.'))).toBe(true);
     const removed = sim.state.agents[0];
     sim.enqueue({ kind: 'remove', x: removed.x, y: removed.y, radius: 1 });
     sim.step();

@@ -10,6 +10,7 @@ import type { Simulation } from './simulation';
 import { DEFAULT_CONFIG, PARAM_SPECS } from './config';
 import { LIMITS, TERRAIN_INFO } from './constants';
 import { DISASTER_INFO, startDisaster } from './disasters';
+import { cure } from './disease';
 import { expressTraits, randomGenes } from './genetics';
 import { addHistory, createAgent } from './lifecycle';
 import { foundTribe, joinTribe, theTribe } from './social';
@@ -20,6 +21,7 @@ import {
   NONE,
   TERRAIN_COUNT,
   type Agent,
+  type AgentId,
   type DisasterKind,
   type GenomeTemplate,
   type Intervention,
@@ -41,7 +43,7 @@ export const INTERVENTION_HELP: Record<Intervention['kind'], string> = {
   fertilize: 'Make the soil under the brush richer, so it holds more food and regrows faster. Negative amounts make it poorer.',
   disaster: 'Start a drought, blight, plague, meteor, cold snap or abundance around a point. Radius 0 covers the whole world, except for a meteor, which always strikes one spot.',
   setConfig: 'Change settings such as mutation rate, plant regrowth or aggression while the simulation runs.',
-  boostAgent: 'Fully heal, feed and rest one creature.',
+  boostAgent: 'Fully heal, feed and rest one creature. If it is ill, it gets over the disease at once.',
 };
 
 // ------------------------------------------------------------------ helpers
@@ -271,7 +273,7 @@ export function applyIntervention(sim: Simulation, raw: Intervention): void {
       const a = sim.getAgent(iv.id);
       if (!a) break;
       sim.killAgent(a, 'smitten');
-      sim.log('intervention', 'bad', `${a.name} was smitten.`, { x: a.x, y: a.y, agentId: a.id });
+      sim.log('intervention', 'bad', `${fullName(sim, a)} was killed by you.`, { x: a.x, y: a.y, agentId: a.id, tribeId: a.tribeId });
       break;
     }
     case 'boostAgent': {
@@ -281,8 +283,9 @@ export function applyIntervention(sim: Simulation, raw: Intervention): void {
       a.food = num(a.traits.maxFood, a.food);
       a.energy = 1;
       if (a.sinceMeal !== undefined) a.sinceMeal = 0;
+      const cured = cure(sim, a);
       addHistory(sim, a, 'Healed and fed by you');
-      sim.log('intervention', 'good', `${a.name} was healed and fed.`, { x: a.x, y: a.y, agentId: a.id });
+      sim.log('intervention', 'good', `${fullName(sim, a)} was healed and fed by you${cured ? ' and is no longer ill' : ''}.`, { x: a.x, y: a.y, agentId: a.id, tribeId: a.tribeId });
       break;
     }
     case 'addFood':
@@ -304,6 +307,12 @@ export function applyIntervention(sim: Simulation, raw: Intervention): void {
       setConfig(sim, iv.patch);
       break;
   }
+}
+
+/** "Kru of the Lieen", "Kru". */
+function fullName(sim: Simulation, a: Agent): string {
+  const t = sim.getTribe(a.tribeId);
+  return `${a.name}${t ? ` of ${theTribe(t)}` : ''}`;
 }
 
 // ------------------------------------------------------------------ spawn
@@ -349,7 +358,7 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
   }
 
   if (made.length === 0) {
-    sim.log('intervention', 'bad', capped ? 'Spawn blocked: population cap reached.' : 'Spawn failed: no open ground nearby.', { x: cx, y: cy });
+    sim.log('intervention', 'bad', capped ? 'No creatures were added: the population cap is reached.' : 'No creatures were added: there is no open ground nearby.', { x: cx, y: cy });
     return;
   }
 
@@ -405,20 +414,35 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
     }
   }
 
+  // a tribe did not "grow to" the size it got from the user
+  if (tribe) tribe.peakMembers = Math.max(tribe.peakMembers, tribe.members);
   for (const a of made) {
     const rec = sim.lineageById.get(a.id);
     if (rec) rec.tribeId = a.tribeId;
     addHistory(sim, a, tribe ? (founded ? `Founded ${theTribe(tribe)}` : `Arrived to join ${theTribe(tribe)}`) : 'Arrived in the world');
   }
 
-  let msg = `Spawned ${plural(made.length, 'creature')}`;
+  const note = sim.scriptNote;
+  const at = { x: cx, y: cy, tribeId: tribe ? tribe.id : NONE };
+  if (note !== null && made.length === count && !full) {
+    // the script's own arrivals: the founding groups (no note) are told in the entry of the start, a later group in
+    // the one entry of its note
+    if (note) {
+      const name = tribe ? theTribe(tribe) : '';
+      const who = !tribe || note.toLowerCase().includes(name.toLowerCase()) ? '' : founded ? ` They are ${name}.` : ` They join ${name}.`;
+      sim.scriptNote = null;
+      sim.log('environment', 'major', note + who, at);
+    }
+    return;
+  }
+  let msg = `Added ${plural(made.length, 'creature')}`;
   if (tribe) {
     const name = theTribe(tribe);
-    msg += founded ? `, founding ${name}` : revived ? `, reviving ${name.replace(/^the /i, 'the extinct ')}` : ` into ${name}`;
+    msg += founded ? `, founding ${name}` : revived ? `, reviving ${name.replace(/^the /i, 'the extinct ')}` : ` to ${name}`;
   }
   if (full) msg += ` (no new tribe: the limit of ${LIMITS.tribesKept} living tribes is reached${tribe ? ', so they joined the nearest one' : ''})`;
   if (made.length < count) msg += capped ? ' (population cap reached)' : ` (${count - made.length} found no room)`;
-  sim.log('intervention', 'info', `${msg}.`, { x: cx, y: cy, tribeId: tribe ? tribe.id : NONE });
+  sim.log('intervention', 'info', `${msg}.`, at);
 }
 
 // ------------------------------------------------------------------ agents
@@ -470,18 +494,23 @@ function fertilize(sim: Simulation, x: number, y: number, r: number, amount: num
   if (!isPoint(x, y) || amt === 0) return;
   const w = sim.state.world;
   const tiles: number[] = [];
+  let gain = 0;
   forTilesInRadius(sim, x, y, brushRadius(sim, r), (i) => {
     if (TERRAIN_INFO[w.terrain[i] as TerrainType].maxFood <= 0) return; // barren by nature
-    w.fertility[i] = clampFertility(num(w.fertility[i], 0) + amt);
+    const was = w.fertility[i];
+    w.fertility[i] = clampFertility(num(was, 0) + amt);
     w.baseFertility[i] = clampFertility(num(w.baseFertility[i], 0) + amt);
     if (amt < 0) {
       const cap = Math.max(0, capacity(sim, i));
       if (!(w.food[i] <= cap)) w.food[i] = cap;
     }
+    if (w.fertility[i] === was) return; // as rich or as poor as it can be
+    gain += w.fertility[i] - num(was, 0);
     tiles.push(i);
   });
-  logBrush(sim, 'fertilize', stroke, { x, y }, [tiles.length], tiles, (_, n) =>
-    n > 0 ? [amt > 0 ? 'good' : 'bad', `${amt > 0 ? 'Fertilized' : 'Depleted'} ${plural(n, 'tile')} (${amt > 0 ? '+' : ''}${fmt(amt)}).`] : null,
+  // what the soil really gained, in the unit of the map's hover card (percent)
+  logBrush(sim, 'fertilize', stroke, { x, y }, [gain], tiles, ([sum], n) =>
+    n > 0 ? [sum > 0 ? 'good' : 'bad', `${sum > 0 ? 'Fertilized' : 'Depleted'} ${plural(n, 'tile')} (fertility ${sum > 0 ? '+' : '-'}${Math.max(1, Math.round(Math.abs((100 * sum) / n)))}% on average).`] : null,
   );
 }
 
@@ -513,7 +542,7 @@ function paintTerrain(sim: Simulation, x: number, y: number, r: number, terrain:
   // agents (and camps) left on impassable ground move to the nearest open tile
   const ts = w.tileSize;
   const search = radius + ts * 24;
-  let moved = 0;
+  const moved: AgentId[] = [];
   const doomed: Agent[] = [];
   for (const a of sim.state.agents) {
     if (!a.alive || sim.passableAt(a.x, a.y)) continue;
@@ -524,10 +553,10 @@ function paintTerrain(sim: Simulation, x: number, y: number, r: number, terrain:
       a.vx = 0;
       a.vy = 0;
       a.decisionCooldown = 0;
-      moved++;
+      moved.push(a.id);
     } else doomed.push(a);
   }
-  for (const a of doomed) sim.killAgent(a, 'disaster');
+  for (const a of doomed) sim.killAgent(a, 'smitten'); // the user's doing, not a disaster's
   for (const t of sim.state.tribes) {
     if (t.extinctTick !== -1 || sim.passableAt(t.homeX, t.homeY)) continue;
     const p = findPassableNear(sim, t.homeX, t.homeY, search);
@@ -537,11 +566,12 @@ function paintTerrain(sim: Simulation, x: number, y: number, r: number, terrain:
     }
   }
 
-  logBrush(sim, 'paintTerrain', stroke, { x, y }, [changed, moved, doomed.length], null, ([tiles, mv, dead]) => {
-    let msg = `Painted ${plural(tiles, 'tile')} of ${info.name.toLowerCase()}`;
-    if (mv) msg += `, ${plural(mv, 'creature')} displaced`;
-    if (dead) msg += `, ${mv ? dead : plural(dead, 'creature')} trapped and killed`;
-    return [dead ? 'bad' : 'info', `${msg}.`];
+  // a creature pushed aside again by the next stamp of a drag is still one creature
+  logBrush(sim, 'paintTerrain', stroke, { x, y }, [changed, doomed.length], moved, ([tiles, dead], mv) => {
+    let msg = `Painted ${plural(tiles, 'tile')} of ${info.name.toLowerCase()}.`;
+    if (mv) msg += ` ${plural(mv, 'creature')} had to move.`;
+    if (dead) msg += ` ${plural(dead, 'creature')} had nowhere to go and died.`;
+    return [dead ? 'bad' : 'info', msg];
   });
 }
 
@@ -553,6 +583,7 @@ interface StrokeEntry {
   kind: Intervention['kind'];
   ev: SimEvent;
   sums: number[];
+  /** Ids counted once in the whole stroke: the tiles it changed (terrain: the creatures it moved). */
   tiles: Set<number>;
 }
 const openStrokes = new WeakMap<Simulation, StrokeEntry>();
