@@ -368,7 +368,7 @@ export class History {
 
   /** The world has run again to just before something the user did (`label`): a point to take it back from, as if it had been kept. */
   beforeDeed(there: Simulation, label: string): RestorePoint {
-    const p = this.make('action', label, there);
+    const p = { ...this.make('action', label, there), watched: 0 }; // it was done in this run, whatever is watched now
     this.add(p);
     return p;
   }
