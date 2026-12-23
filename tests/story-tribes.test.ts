@@ -221,6 +221,21 @@ describe('the end of a tribe', () => {
     ]);
   });
 
+  it('of many that end together only the largest are named, and the entry is the same after a save', () => {
+    const sim = makeSim();
+    const all = Array.from({ length: 30 }, (_, i) => tribe(sim, 3 + (i % 2), 60 + (i % 6) * 110, 60 + Math.floor(i / 6) * 110, `Long Name of People Number ${i}`));
+    die(sim, all.flatMap((o) => o.list), 'removed');
+    recount(sim);
+    const [e, ...rest] = found(sim, /died out/);
+    expect(rest).toEqual([]);
+    expect(e.message).toMatch(/^30 tribes have died out, all removed by you: the Long Name of People Number 1 \(4 members at their peak\), .* and 22 others\.$/);
+    expect(e.tribes).toHaveLength(7);
+    const warnings: string[] = [];
+    const next = loadSim(serializeSim(sim), { warnings });
+    expect(warnings).toEqual([]);
+    expect(next.state.events).toEqual(sim.state.events);
+  });
+
   it('names the people that killed most of them', () => {
     const sim = makeSim();
     const a = tribe(sim, 5, 100, 100, 'Reeds');
@@ -407,6 +422,16 @@ describe('peoples', () => {
     const [, end] = log(sim, /[Ff]amine/);
     expect(end).toMatch(/^The famine is over after [\d.]+ days?\. 24 creatures starved, and 1 tribe came to an end\.$/);
     expect(log(sim, /[Ff]amine/)).toHaveLength(2);
+  });
+
+  it('no famine begins when the last ones have starved: nobody is left to be hungry', () => {
+    const sim = makeSim();
+    const list = group(sim, 9, 100, 100);
+    for (const o of list) o.food = 0;
+    die(sim, list, 'starvation');
+    recount(sim);
+    expect(sim.state.agents.filter((a) => a.alive)).toEqual([]);
+    expect(log(sim, /[Ff]amine/)).toEqual([]);
   });
 });
 
