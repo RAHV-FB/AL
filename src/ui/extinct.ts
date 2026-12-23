@@ -1,0 +1,52 @@
+// OWNER: phone layout. When the last creature has died, the empty map says so and offers the three ways on, until
+// somebody lives again. It steps aside while a tool is in hand, and for good when it is closed.
+import type { Simulation } from '../sim/simulation';
+import { fmtInt, h, icon } from './dom';
+import './extinct.css';
+
+export interface ExtinctActions {
+  back(): void;
+  add(): void;
+  again(): void;
+}
+
+/** The day (from 1) the last creature died, or -1 when nobody has lived here yet. */
+export function lastDay(sim: Simulation): number {
+  let tick = -1;
+  for (const r of sim.lineageById.values()) if (r.deathTick !== undefined && r.deathTick > tick) tick = r.deathTick;
+  return tick < 0 ? -1 : Math.floor(tick / sim.config.dayLength) + 1;
+}
+
+export class ExtinctCard {
+  readonly el: HTMLElement;
+  private readonly when = h('p', { class: 'ex-when' });
+  private closed = false;
+  private over = false;
+
+  constructor(act: ExtinctActions) {
+    const btn = (name: string, label: string, onclick: () => void): HTMLElement => h('button', { type: 'button', class: 'btn', onclick }, icon(name, 16), h('span', null, label));
+    this.el = h(
+      'section',
+      { class: 'extinct', 'aria-label': 'Everyone has died' },
+      h('div', { class: 'ex-head' }, h('h2', null, 'Everyone has died.'), h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Close this message', onclick: () => ((this.closed = true), this.show(false)) }, icon('x', 16))),
+      this.when,
+      h('div', { class: 'ex-ways' }, btn('history', 'Go back in time', act.back), btn('spawn', 'Add creatures', act.add), btn('restart', 'Start again from day 1', act.again)),
+    );
+  }
+
+  private show(v: boolean): void {
+    this.el.classList.toggle('show', v);
+  }
+
+  /** `free`: no tool is in hand and nothing else needs the map. */
+  update(sim: Simulation, free: boolean): void {
+    const over = sim.tick > 0 && !sim.state.agents.some((a) => a.alive);
+    if (over !== this.over) {
+      this.over = over;
+      this.closed = false;
+      const day = over ? lastDay(sim) : -1;
+      if (day > 0) this.when.textContent = `The last creature died on day ${fmtInt(day)}. You can bring life back.`;
+    }
+    this.show(over && free && !this.closed);
+  }
+}

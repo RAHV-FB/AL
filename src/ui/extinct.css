@@ -1,0 +1,37 @@
+/* OWNER: phone layout. The card on a map where everyone has died (extinct.ts) */
+.extinct {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 4;
+  display: none;
+  width: min(330px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 10px 14px 14px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r);
+  background: var(--panel);
+  box-shadow: var(--pop-shadow);
+  transform: translate(-50%, -50%);
+}
+.extinct.show { display: block; }
+.ex-head { display: flex; align-items: center; justify-content: space-between; margin-right: -8px; }
+.ex-head h2 { font-size: 1rem; }
+.ex-when { margin: 2px 0 12px; color: var(--muted); line-height: 1.5; }
+.ex-ways { display: grid; gap: 6px; }
+.ex-ways .btn { justify-content: flex-start; }
+.al.start-open .extinct { display: none; }
+/* a phone held upright: notices come at the top there, so the card keeps to the bottom */
+@media (max-width: 43.75em) and (min-height: 31.3125em) {
+  .extinct { top: auto; bottom: 12px; transform: translate(-50%, 0); max-height: calc(100% - 136px); }
+}
+/* low and wide: the three ways side by side, and room for a notice under them */
+@media (min-width: 35.0625em) and (max-height: 31.25em) {
+  .extinct { top: 50px; width: max-content; max-width: calc(100% - 320px); max-height: calc(100% - 60px); transform: translate(-50%, 0); }
+  .ex-ways { display: flex; flex-wrap: wrap; }
+}
+@media (min-width: 35.0625em) and (max-width: 43.75em) and (max-height: 31.25em) {
+  .extinct { left: 116px; right: 60px; width: auto; max-width: none; transform: none; }
+  .stage.tools-folded .extinct { left: 10px; }
+}

@@ -53,6 +53,8 @@ import { ToolRail } from './toolrail';
 import { WhereMap } from './where';
 import { openWorldStory, storyButton } from './story-page';
 import { openMoment } from './moment';
+import { Sheet } from './sheet';
+import { ExtinctCard } from './extinct';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
@@ -229,6 +231,8 @@ export class App {
   private readonly painter: Painter;
   private readonly rail = new ToolRail((id, ready) => this.pressTool(id, ready), () => this.beforeTools());
   private readonly where = new WhereMap();
+  private sheet!: Sheet;
+  private readonly extinct = new ExtinctCard({ back: () => this.toggleBackMenu(true), add: () => this.pickTool('spawn'), again: () => this.restart() });
   private readonly tabBtns = new Map<Tab, HTMLButtonElement>();
   private readonly panes = new Map<Tab, HTMLElement>();
   private tab: Tab = 'stats';
@@ -755,6 +759,8 @@ export class App {
     // on narrow screens the panel is a sheet under the map with its own close button
     const close = h('button', { type: 'button', class: 'btn icon ghost side-x', 'aria-label': 'Close the panel', onclick: () => this.showSide(false) }, icon('x', 16));
     this.el.side = h('aside', { class: 'side', 'data-tip-side': 'left', 'aria-label': 'What is happening' }, bar, close, panesEl);
+    this.sheet = new Sheet(this.root, this.el.side, bar, () => this.showSide(false));
+    close.before(this.sheet.button);
     this.applyTab();
     return this.el.side;
   }
@@ -786,7 +792,7 @@ export class App {
     // hover card near the cursor
     el.hover = h('div', { class: 'hover-card', 'aria-hidden': 'true' });
     el.rail = this.rail.el;
-    this.stage.append(this.rail.fold, this.rail.el, this.toolPanel.el, el.pills, el.mapTr, this.mapKey.panel, el.zoom, el.hover);
+    this.stage.append(this.rail.fold, this.rail.el, this.toolPanel.el, el.pills, el.mapTr, this.mapKey.panel, el.zoom, this.extinct.el, el.hover);
   }
 
   private buildHelp(): HTMLElement {
@@ -2037,9 +2043,13 @@ export class App {
     this.inspector.showSelected();
     if (this.followId !== -1 && this.followId !== id) this.stopFollow();
     // not over the place a tool is being aimed at: on a phone the panel takes half of the map
+    const closed = this.root.classList.contains('no-side');
     if (id !== -1 && fromMap && (this.tool.id === 'inspect' || !mediaMatches(SHEET_QUERY)) && !this.welcome.meeting()) this.revealSide();
     if (id !== -1 && this.tab !== 'inspector') this.setTab('inspector');
     else this.updatePanel('inspector', true);
+    // a sheet that has just come up covers half of a phone's map: the creature moves to the middle of the other half
+    const a = closed && !this.root.classList.contains('no-side') && mediaMatches(SHEET_QUERY) ? this.sim.getAgent(id) : undefined;
+    if (a) this.flyTo(a.x, a.y);
   }
 
   /** Open the list of creatures in the Creature tab, with this asked for: `{ tribe: 3 }`, `{ who: 'ill' }` (find.ts). */
@@ -2291,6 +2301,7 @@ export class App {
 
   showSide(show: boolean): void {
     this.root.classList.toggle('no-side', !show);
+    if (!show) this.sheet.setFull(false);
     // a phone or small window always starts with the panel closed: keep the desktop choice
     if (!mediaMatches(COMPACT_QUERY)) store.set('hideSide', show ? '0' : '1');
     this.markSide();
@@ -3729,6 +3740,7 @@ export class App {
     const lost = !rect?.visible && !this.startOpen;
     this.el.zoom.classList.toggle('locate', lost);
     if (lost) this.where.update(this.camera, this.sim.worldW, this.sim.worldH);
+    this.extinct.update(this.sim, this.tool.id === 'inspect' && !this.startOpen);
     const strip = upright ? this.bottomStack() : 0;
     this.view.insets!.bottom = strip;
     this.view.insets!.right = this.rightInset();

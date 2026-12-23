@@ -6020,6 +6020,88 @@ try {
       assert(st.close >= 0 && st.close < 30 && st.size >= 44, `close button ${st.close} px from the top, ${st.size} px`);
       assert(/two fingers/.test(st.text) && !/Ctrl|, key \d|Hover|right-click/i.test(st.text), `keys or a mouse on a touch screen: ${st.text.match(/.{0,30}(Ctrl|, key \d|Hover|right-click).{0,20}/i)?.[0] ?? 'no gestures'}`);
     });
+    await check('phone: a tapped creature moves to the middle of the map above the sheet, and the sheet can be pulled up and down', async () => {
+      await page.setViewportSize({ width: 390, height: 664 });
+      await ev(() => window.app.startScenario(window.app.scenario, { seed: 12345 }));
+      await sleep(400);
+      const low = await ev(() => {
+        const { camera: c, sim } = window.app;
+        const at = (a) => ({ id: a.id, ...window.__ui.screenOf(a.x, a.y) });
+        return sim.state.agents.map(at).filter((a) => a.x > 60 && a.x < 320 && a.y > 400 && a.y < 600).sort((p, q) => q.y - p.y)[0];
+      });
+      await page.touchscreen.tap(low.x, low.y);
+      await sleep(900);
+      const st = () =>
+        ev(() => {
+          const side = document.querySelector('.side').getBoundingClientRect();
+          const stage = document.querySelector('.stage').getBoundingClientRect();
+          return { open: !document.querySelector('.al').classList.contains('no-side'), top: Math.round(side.top), gap: Math.round(innerHeight - side.bottom), free: [Math.round(stage.top), Math.round(stage.bottom)] };
+        });
+      const half = await st();
+      const mid = await ev(() => {
+        const a = window.app.sim.getAgent(window.app.view.selectedId);
+        return a && window.__ui.screenOf(a.x, a.y);
+      });
+      const cdp = await ctx.newCDPSession(p);
+      const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 130, y }] });
+      const pull = async (from, to) => {
+        await touch('touchStart', from);
+        for (let i = 1; i <= 6; i++) {
+          await sleep(30);
+          await touch('touchMove', from + ((to - from) * i) / 6);
+        }
+        await sleep(150); // held still: no swipe
+        await touch('touchEnd');
+        await sleep(450);
+        return st();
+      };
+      const up = await pull(half.top + 24, half.free[0] + 40);
+      const tab = await ev(() => window.app.tab);
+      const down = await pull(up.top + 24, half.top + 10);
+      const shut = await pull(down.top + 24, 650);
+      assert(mid && Math.abs(mid.x - 195) < 24 && Math.abs(mid.y - (half.free[0] + half.free[1]) / 2) < 24, `the creature stands at ${JSON.stringify(mid)}, the map is free from ${half.free}`);
+      assert(half.open && up.open && up.top === half.free[0] && up.gap === 0 && tab === 'inspector' && down.open && down.top === half.top && !shut.open, `half ${JSON.stringify(half)}, up ${JSON.stringify(up)} (${tab}), down ${JSON.stringify(down)}, shut ${JSON.stringify(shut)}`);
+    });
+    await check('phone: a world where everyone has died says so and offers three ways on', async () => {
+      await ev(() => {
+        const a = window.app;
+        a.setPaused(true);
+        a.sim.enqueue({ kind: 'remove', x: a.sim.worldW / 2, y: a.sim.worldH / 2, radius: 4000 });
+        a.sim.step();
+      });
+      const card = () =>
+        ev(() => {
+          const e = document.querySelector('.extinct');
+          const r = e.getBoundingClientRect();
+          const b = document.querySelector('.stage').getBoundingClientRect();
+          return { shown: window.__ui.visible(e), inside: r.top >= b.top && r.left >= b.left && r.right <= b.right && r.bottom <= b.bottom, ways: [...e.querySelectorAll('.ex-ways button')].filter((q) => q.offsetHeight >= 44).map((q) => q.textContent), cut: e.scrollHeight - e.clientHeight };
+        });
+      const seen = [];
+      for (const [w, h] of [[320, 568], [844, 390], [667, 331], [390, 664]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await sleep(400);
+        const c = await card();
+        assert(c.shown && c.inside && c.cut <= 0 && c.ways.join() === 'Go back in time,Add creatures,Start again from day 1', `${w}x${h}: ${JSON.stringify(c)}`);
+        seen.push(`${w}x${h}`);
+      }
+      await page.locator('.extinct button', { hasText: 'Go back in time' }).tap();
+      const back = await ev(() => window.__ui.visible(document.querySelector('.back-menu')));
+      await page.keyboard.press('Escape');
+      await page.locator('.extinct button', { hasText: 'Add creatures' }).tap();
+      await sleep(300);
+      const tool = await ev(() => window.app.tool.id);
+      const aside = await card();
+      await page.touchscreen.tap(195, 220);
+      await ev(() => {
+        window.app.sim.step();
+        window.app.setTool('inspect');
+      });
+      await sleep(400);
+      const lives = await ev(() => window.app.sim.state.agents.length);
+      const after = await card();
+      assert(back && tool === 'spawn' && !aside.shown && lives > 0 && !after.shown, `earlier days ${back}, tool ${tool}, card while placing ${aside.shown}, ${lives} alive, card after that ${after.shown}`);
+      return seen.join(', ');
+    });
     await ctx.close();
   });
 
