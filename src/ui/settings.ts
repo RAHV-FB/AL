@@ -34,10 +34,11 @@ export function buildSettings(app: App): SettingsDrawer {
     if (!keys.length) return;
     const patch = { ...pending } as Partial<SimConfig>;
     for (const k of keys) {
+      if (patch[k] === app.sim.config[k]) delete patch[k]; // letting go of a slider repeats its last value
       delete pending[k];
       pendingTick.set(k, app.sim.tick);
     }
-    app.enqueue({ kind: 'setConfig', patch });
+    if (Object.keys(patch).length) app.enqueue({ kind: 'setConfig', patch });
   };
   const queuePatch = (key: keyof SimConfig, value: number | boolean, immediate: boolean) => {
     (pending as Record<string, number | boolean>)[key] = value;
