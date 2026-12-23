@@ -14,8 +14,23 @@ export const TERRAIN_INFO: Record<TerrainType, TerrainInfo> = {
 
 export const SEASON_NAMES = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;
 
-/** Save format version (bump on incompatible SimState changes). */
-export const SAVE_VERSION = 1;
+/**
+ * Version of the save format and of the rules behind it. Raise it when a change to SimState keeps older versions
+ * from reading a save, or when the same seed and interventions no longer give the same run: a world made by an
+ * older version then says so when it is replayed (SimState.startVersion).
+ * 1: the release of 2026-12-01. 2: 32-bit territory and changed rules.
+ */
+export const SAVE_VERSION = 2;
+
+/**
+ * The last creature id, tribe id and tick a world can have. No run gets near them (a billion births or a trillion
+ * ticks), but a file can name them. The simulation stops at them instead of going past, so whatever loads can be
+ * saved and loaded again.
+ */
+export const MAX_ID = 2 ** 31 - 2;
+/** social.ts packs two tribe ids into one number, 20 bits each. */
+export const MAX_TRIBE_ID = 2 ** 20 - 1;
+export const MAX_TICK = 1e12;
 
 /** Caps that keep memory bounded on long runs. */
 export const LIMITS = {

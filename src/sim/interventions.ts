@@ -547,15 +547,14 @@ function paintTerrain(sim: Simulation, x: number, y: number, r: number, terrain:
 
 // ------------------------------------------------------------------ event log: one entry per brush stroke
 
-/** The latest brush stroke's log entry and its running totals (per simulation; not saved). */
-interface StrokeEntry {
-  stroke: number;
-  kind: Intervention['kind'];
-  ev: SimEvent;
-  sums: number[];
-  tiles: Set<number>;
+/** state.openStroke.tiles as a set, to count every tile once (a cache: rebuilt from the state after a load). */
+const strokeTiles = new WeakMap<object, Set<number>>();
+
+/** The log entry with this id, or undefined when it has left the log (ids rise, and the one wanted is near the end). */
+function eventById(evs: SimEvent[], id: number): SimEvent | undefined {
+  for (let i = evs.length - 1; i >= 0 && evs[i].id >= id; i--) if (evs[i].id === id) return evs[i];
+  return undefined;
 }
-const openStrokes = new WeakMap<Simulation, StrokeEntry>();
 
 /**
  * Log one brush stamp. `sums` are this stamp's numbers and `tiles` the tiles it changed; `render` turns
@@ -563,6 +562,7 @@ const openStrokes = new WeakMap<Simulation, StrokeEntry>();
  * stamps of one drag (same `stroke` id and kind, applied one after another) share one entry, updated in
  * place with the stroke's totals (tiles counted once), so a drag adds one entry and not one per stamp.
  * Deterministic: stroke ids are part of the recorded interventions, so a replay groups them the same way.
+ * The totals are part of the state (state.openStroke), so a stroke also goes on in the same entry after a load.
  */
 function logBrush(
   sim: Simulation,
@@ -573,25 +573,33 @@ function logBrush(
   tiles: number[] | null,
   render: (sums: number[], tiles: number) => [SimEvent['severity'], string] | null,
 ): void {
-  const open = openStrokes.get(sim);
   const evs = sim.state.events;
-  if (stroke !== undefined && open && open.stroke === stroke && open.kind === kind && evs.length > 0 && evs[0].id <= open.ev.id) {
+  const open = sim.state.openStroke;
+  const ev = open && stroke !== undefined && open.stroke === stroke && open.kind === kind ? eventById(evs, open.event) : undefined;
+  if (open && ev) {
     for (let k = 0; k < sums.length; k++) open.sums[k] = (open.sums[k] ?? 0) + sums[k];
-    if (tiles) for (const i of tiles) open.tiles.add(i);
-    const out = render(open.sums, open.tiles.size);
-    if (out && (out[0] !== open.ev.severity || out[1] !== open.ev.message)) {
-      open.ev.severity = out[0];
-      open.ev.message = out[1];
+    if (tiles?.length) {
+      let seen = strokeTiles.get(open);
+      if (!seen) strokeTiles.set(open, (seen = new Set(open.tiles)));
+      for (const i of tiles) {
+        if (seen.has(i)) continue;
+        seen.add(i);
+        open.tiles.push(i);
+      }
+    }
+    const out = render(open.sums, open.tiles.length);
+    if (out && (out[0] !== ev.severity || out[1] !== ev.message)) {
+      ev.severity = out[0];
+      ev.message = out[1];
       sim.eventEdits++;
     }
     return;
   }
-  const set = new Set(tiles ?? []);
-  const out = render(sums, set.size);
+  const out = render(sums, tiles?.length ?? 0);
   if (!out) return; // no effect, no entry (the stroke's first effective stamp opens it)
   sim.log('intervention', out[0], out[1], at);
-  if (stroke === undefined) openStrokes.delete(sim);
-  else openStrokes.set(sim, { stroke, kind, ev: evs[evs.length - 1], sums: [...sums], tiles: set });
+  if (stroke === undefined) delete sim.state.openStroke;
+  else sim.state.openStroke = { stroke, kind, event: evs[evs.length - 1].id, sums: [...sums], tiles: [...(tiles ?? [])] };
 }
 
 // ------------------------------------------------------------------ disasters

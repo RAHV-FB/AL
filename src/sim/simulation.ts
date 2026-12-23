@@ -17,7 +17,7 @@
 import { DISASTER_RNG_SALT, Rng } from './rng';
 import { SpatialHash } from './spatial';
 import { DEFAULT_CONFIG } from './config';
-import { LIMITS, SAVE_VERSION, TERRAIN_INFO } from './constants';
+import { LIMITS, MAX_ID, MAX_TICK, MAX_TRIBE_ID, SAVE_VERSION, TERRAIN_INFO } from './constants';
 import { agentName, tribeName } from './names';
 import { pickTribeHue } from './tribePalette';
 import {
@@ -221,6 +221,7 @@ export class Simulation {
   /** Advance one tick. */
   step(): void {
     const s = this.state;
+    if (s.tick >= MAX_TICK) return; // the end of time: later ticks could not be saved (see constants.ts)
     this.stepping = true;
     this.deadThisTick = 0;
     resetNavBudget(this); // every tick starts with the full route-search budget (also after a load)
@@ -404,7 +405,7 @@ export class Simulation {
 
   /** True if another agent may be added without exceeding config.maxAgents. */
   canSpawn(): boolean {
-    return this.population < this.config.maxAgents;
+    return this.population < this.config.maxAgents && this.state.nextAgentId <= MAX_ID;
   }
 
   /**
@@ -532,6 +533,7 @@ export class Simulation {
    * (living plus recent extinct, trimmed in createTribe) never grows past that cap.
    */
   canFoundTribe(): boolean {
+    if (this.state.nextTribeId > MAX_TRIBE_ID) return false;
     let living = 0;
     for (const t of this.state.tribes) if (t.extinctTick === -1) living++;
     return living < LIMITS.tribesKept;

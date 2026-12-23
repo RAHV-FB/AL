@@ -31,7 +31,7 @@
  * persisted event log itself).
  */
 import type { Simulation } from './simulation';
-import { LIMITS, TERRAIN_INFO } from './constants';
+import { LIMITS, MAX_TRIBE_ID, TERRAIN_INFO } from './constants';
 import { addHistory, growthFactor, isAdult } from './lifecycle';
 import {
   G,
@@ -1041,6 +1041,7 @@ function assignRole(a: Agent, c: SocialCache): void {
 }
 
 function countLivingTribes(sim: Simulation): number {
+  if (sim.state.nextTribeId > MAX_TRIBE_ID) return Infinity; // no id is left for another tribe
   let n = 0;
   for (const t of sim.state.tribes) if (t.extinctTick === -1) n++;
   return n;
