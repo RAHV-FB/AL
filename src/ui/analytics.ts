@@ -171,6 +171,12 @@ export function clockOfTick(sim: Simulation, tick: number): string {
   return clockOfDayPos(dayPosOfTick(sim, tick));
 }
 
+/** The season (0 spring to 3 winter) and the year (from 1) of a calendar day, counted as the simulation does. */
+export function seasonOfDay(sim: Simulation, day: number): { season: number; year: number } {
+  const quarter = Math.max(1, Math.round(sim.config.daysPerSeason || 3));
+  return { season: Math.floor((day - 1) / quarter) % 4, year: Math.floor((day - 1) / (4 * quarter)) + 1 };
+}
+
 /** "14:00": the clock time (to 10 minutes, truncated) of a calendar position (dayPosOfTick). */
 export function timeOfDayPos(pos: number): string {
   const day = Math.floor(pos + 1e-9);
