@@ -239,7 +239,10 @@ export function shortText(text: string, max = 90): string {
     .trim();
   const end = t.search(/[.!?](?:\s|$)/);
   if (end > 0) t = t.slice(0, end);
-  if (t.length > max) t = `${t.slice(0, max).replace(/\s+\S*$/, '')}…`;
+  if (t.length > max) {
+    const news = t.indexOf(': '); // "The A split from the B: 31 members follow C" is whole without its numbers, "War" is not
+    t = news > 20 && news <= max ? t.slice(0, news) : `${t.slice(0, max).replace(/\s+\S*$/, '')}…`;
+  }
   return t ? t[0].toUpperCase() + t.slice(1) : t;
 }
 
