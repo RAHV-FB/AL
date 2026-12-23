@@ -12,8 +12,9 @@
 .mk-x { width: 24px; height: 24px; }
 .mk-rows { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
 .mk-row { display: flex; align-items: center; gap: 8px; min-height: 1.3125rem; }
+.mk-row[hidden] { display: none; }
 .mk-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.mk-row > .mk-item:only-child { gap: 8px; }
+.mk-row > .mk-item:only-child { gap: 8px; white-space: normal; }
 /* two marks on one line stand in two columns */
 .mk-near .mk-item:first-child:nth-last-child(2) { width: 5.75rem; }
 .mk-sw { display: inline-flex; flex: none; justify-content: center; width: 28px; }
@@ -23,8 +24,6 @@
 .mk-far { margin: 6px 0 0; color: var(--muted); line-height: 1.4; }
 .mk-near, .map-key.near .mk-far { display: none; }
 .map-key.near .mk-near { display: block; }
-/* as on the map: up close the ring of a sick creature is dashed (AgentPainter.draw) */
-.map-key.near .mk-sick { stroke-dasharray: 4 2.49; }
 .mk-more { margin-top: 6px; }
 
 /* ---------------------------------------------------------------- Help */

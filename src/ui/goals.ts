@@ -14,6 +14,8 @@ import { cap, deathsBy } from './story-base';
 /** How a goal stands: what to say about it now, and how it ended once it is decided. */
 export interface GoalLook {
   text: string;
+  /** The same in the fewest words, for the map: "227 of 120 alive, 12 days left". */
+  short: string;
   end?: { won: boolean; why: string };
 }
 
@@ -23,7 +25,9 @@ export interface Goal {
   scenario: string;
   /** What is asked for, in a few words: "Bring them through the first winter". */
   title: string;
-  /** The goal in a sentence or two: it stands under the switch before anyone turns it on. */
+  /** The same as the list of experiments says it, after "Goal: ". */
+  brief: string;
+  /** The goal in a sentence or two. */
   ask: string;
   /** What else counts, in whole sentences. */
   rules: string;
@@ -37,10 +41,10 @@ export interface Goal {
 /** The day the clock shows: that of the tick just played. */
 const today = (sim: Simulation): number => dayOfTick(sim, sim.tick - 1);
 
-/** "3 days to go", "the last day": until `day` begins. */
-function toGo(sim: Simulation, day: number): string {
+/** "3 days to go" (or "left"), "the last day": until `day` begins. */
+function toGo(sim: Simulation, day: number, word = 'to go'): string {
   const n = day - today(sim);
-  return n > 1 ? `${n} days to go` : 'the last day';
+  return n > 1 ? `${n} days ${word}` : 'the last day';
 }
 
 /** Creatures the user added, and everybody who has one of them among their forebears, per world. */
@@ -68,22 +72,17 @@ export function natives(sim: Simulation, g: GoalState, tribe?: TribeId): number 
   return n;
 }
 
-/** What happened since the run began: "184 were born since day 1; 213 died of old age, 61 of hunger." (the main causes) */
-function balance(sim: Simulation): string {
-  const { births } = sim.state.stats.totals;
+/** What most of them died of since day 1, the user's own doing by its name: "you removed 226 creatures yourself, 4 died in fights, 1 of hunger". */
+function losses(sim: Simulation): string {
   const dead = DEATH_CAUSES.map((c) => ({ c, n: deathsBy(sim, c) })).filter((e) => e.n > 0);
   dead.sort((a, b) => b.n - a.n);
-  const rest = dead.length > 4 ? dead.splice(3).reduce((n, e) => n + e.n, 0) : 0;
-  let verb = '';
-  const say = (n: number, words: string, v = 'died '): string => {
-    const text = `${fmtInt(n)} ${v === verb ? '' : v}${words}`; // "42 died of old age, 18 of disease, 7 were killed by you"
-    verb = v;
+  let verb = 'died ';
+  return dead.slice(0, 3).map(({ c, n }) => {
+    const mine = c === 'removed' || c === 'smitten';
+    const text = mine ? `you ${c === 'removed' ? 'removed' : 'killed'} ${plural(n, 'creature')} yourself` : `${fmtInt(n)} ${verb}${CAUSE_WORDS[c].many}`;
+    verb = mine ? 'died ' : ''; // "42 died of old age, 18 of disease"
     return text;
-  };
-  const parts = dead.map(({ c, n }) => say(n, CAUSE_WORDS[c].many, c === 'removed' || c === 'smitten' ? 'were ' : undefined));
-  if (rest) parts.push(say(rest, 'of other causes'));
-  const text = parts.join(', ');
-  return `${births === 1 ? '1 was' : `${fmtInt(births)} were`} born since day 1${text ? `; ${text}` : ' and nobody died'}.`;
+  }).join(', ');
 }
 
 // ------------------------------------------------------------------ the goals
@@ -100,6 +99,7 @@ const winter: Goal = {
   id: 'winter',
   scenario: 'fittest',
   title: 'Bring them through the first winter',
+  brief: `${WINTER.need} alive when spring comes`,
   ask: `At least ${WINTER.need} creatures must be alive when spring comes on day ${WINTER.day}. You may help them.`,
   rules: 'Creatures you add do not count, nor do their descendants.',
   look(sim, g) {
@@ -107,10 +107,15 @@ const winter: Goal = {
     const spring = today(sim) >= WINTER.day;
     if (!n || spring) {
       const won = n >= WINTER.need;
+      if (won) return { text: '', short: '', end: { won, why: `Spring has come and ${fmtInt(n)} creatures are alive. It took ${WINTER.need}.` } };
+      const why = losses(sim);
       const alive = `${n ? `only ${fmtInt(n)}` : 'none'} of the ${WINTER.need} it takes ${n === 1 ? 'is' : 'are'} alive`;
-      return { text: '', end: { won, why: won ? `Spring has come and ${fmtInt(n)} creatures are alive. It took ${WINTER.need}.` : `${spring ? `Spring has come, but ${alive}` : 'Nobody is left'}. ${balance(sim)}` } };
+      return { text: '', short: '', end: { won, why: `${spring ? `Spring has come, but ${alive}` : 'Nobody is left'}${why && `: ${why}`}.` } };
     }
-    return { text: `${WINTER.need} creatures alive when spring comes on day ${WINTER.day}. Now there are ${fmtInt(n)}, ${toGo(sim, WINTER.day)}.` };
+    return {
+      text: `${WINTER.need} creatures alive when spring comes on day ${WINTER.day}. Now there are ${fmtInt(n)}, ${toGo(sim, WINTER.day)}.`,
+      short: `${fmtInt(n)} of ${WINTER.need} alive, ${toGo(sim, WINTER.day, 'left')}`,
+    };
   },
 };
 
@@ -125,6 +130,7 @@ const own: Goal = {
   id: 'own-tribe',
   scenario: 'two-civs',
   title: `Let a small tribe of your own last ${OWN.days} days`,
+  brief: `${OWN.size} creatures of your own are ${OWN.need} after ${OWN.days} days`,
   ask: `You place at most ${OWN.size} creatures, and ${OWN.days} days later their tribe must have at least ${OWN.need} members. You may help them.`,
   rules: 'Use Add creatures to place them as a new tribe. Creatures you add to it later do not count.',
   tribe(sim) {
@@ -139,7 +145,7 @@ const own: Goal = {
   },
   look(sim, g) {
     const t = g.tribe === undefined ? undefined : sim.getTribe(g.tribe);
-    if (!t) return { text: `use Add creatures to place at most ${OWN.size} as a new tribe. ${OWN.days} days later it must have at least ${OWN.need} members.` };
+    if (!t) return { text: `use Add creatures to place at most ${OWN.size} as a new tribe. ${OWN.days} days later it must have at least ${OWN.need} members.`, short: `place at most ${OWN.size} creatures as a new tribe` };
     const until = dayOfTick(sim, t.foundedTick) + OWN.days;
     const name = theTribe(t);
     const left = natives(sim, g, t.id);
@@ -148,15 +154,18 @@ const own: Goal = {
     if (t.extinctTick !== -1 || (waits && !sim.population)) {
       const why = endCause(t);
       const gone = waits ? sim.tick - 1 : t.extinctTick;
-      return { text: '', end: { won: false, why: `${cap(name)} are gone after ${((gone - t.foundedTick) / (sim.config.dayLength || 600)).toFixed(1)} days${why ? `: ${why}` : ''}.` } };
+      return { text: '', short: '', end: { won: false, why: `${cap(name)} are gone after ${((gone - t.foundedTick) / (sim.config.dayLength || 600)).toFixed(1)} days${why ? `: ${why}` : ''}.` } };
     }
-    if (waits) return { text: `${name} have no members left.` };
-    if (!left) return { text: '', end: { won: false, why: `Of the creatures you placed first and their descendants, none is left among ${name}.` } };
+    if (waits) return { text: `${name} have no members left.`, short: `${name} have no members left` };
+    if (!left) return { text: '', short: '', end: { won: false, why: `Of the creatures you placed first and their descendants, none is left among ${name}.` } };
     if (today(sim) >= until) {
       const won = left >= OWN.need;
-      return { text: '', end: { won, why: `${cap(name)} have lasted ${OWN.days} days${won ? ` and have ${fmtInt(left)} members. It took ${OWN.need}.` : `, but have only ${fmtInt(left)} of the ${OWN.need} members it takes.`}` } };
+      return { text: '', short: '', end: { won, why: `${cap(name)} have lasted ${OWN.days} days${won ? ` and have ${fmtInt(left)} members. It took ${OWN.need}.` : `, but have only ${fmtInt(left)} of the ${OWN.need} members it takes.`}` } };
     }
-    return { text: `${name} must have at least ${OWN.need} members on day ${until}. ${plural(left, 'member')} now, ${toGo(sim, until)}.` };
+    return {
+      text: `${name} must have at least ${OWN.need} members on day ${until}. ${plural(left, 'member')} now, ${toGo(sim, until)}.`,
+      short: `${fmtInt(left)} of ${OWN.need} members, ${toGo(sim, until, 'left')}`,
+    };
   },
 };
 

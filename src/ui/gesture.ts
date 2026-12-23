@@ -33,6 +33,25 @@ export function isSecondTap(first: TapAt | null, x: number, y: number, t: number
   return gap >= 0 && gap <= (finger ? 400 : 500) && Math.hypot(x - first.x, y - first.y) <= (finger ? 36 : 5);
 }
 
+/** A finger on the screen: where (map px) it is, when (ms) it came down, and where that was. */
+export interface FingerAt extends TapAt {
+  sx: number;
+  sy: number;
+}
+
+/** The longest tap (ms) beside a resting finger. */
+const BESIDE_MS = 600;
+
+/**
+ * Two fingers were on the map and `f` lifts at time `t`. A thumb that holds a tablet rests on the map, and a browser may
+ * never report the lift of a finger: every tap beside such a finger looked like a pinch, and nothing answered it. It is
+ * a tap when neither finger has moved and the other one (`rest`) was there long before.
+ */
+export function isTapBeside(f: FingerAt, rest: FingerAt, t: number): boolean {
+  const still = (q: FingerAt): boolean => Math.hypot(q.x - q.sx, q.y - q.sy) <= TOUCH_SLOP;
+  return f.t - rest.t > PINCH_GAP_MS && t - f.t <= BESIDE_MS && still(f) && still(rest);
+}
+
 /** How long (ms) after a tap on the map, and how near to it (px), a press on something else was still meant for the map. */
 const GUARD_MS = 350;
 const GUARD_PX = 40;

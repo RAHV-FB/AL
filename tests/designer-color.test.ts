@@ -73,7 +73,7 @@ describe('the story of a group that founds a tribe', () => {
     for (const a of sim.state.agents) {
       const [came, ...rest] = creatureStory(sim, a.id)!.entries.map((e) => `${e.day}: ${e.text}`);
       expect(came).toMatch(/^4: Came into this world, /);
-      expect(rest).toEqual([a === founder ? '4: Founded the Testers.' : `4: Helped ${founder.name} found the Testers.`]);
+      expect(rest).toEqual([a === founder ? '4: Founded the Testers.' : `4: Helped ${founder.name} start the Testers.`]);
     }
   });
 });

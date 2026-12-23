@@ -3,15 +3,17 @@
 // not. On demand only: it uses the spare processor cores until it is done or stopped, and never touches the world
 // on screen.
 import type { Simulation } from '../sim/simulation';
-import type { ScenarioDef } from '../sim/types';
+import type { InterventionRecord, ScenarioDef } from '../sim/types';
 import { usingPointer } from './a11y';
 import { clockOfDayPos, dayOfTick, dayPosOfTick, dayTickLabel, dayTicks as dayAxis } from './analytics';
 import { COLORS, LineChart } from './charts';
+import { whatYouDid, whenYouDid } from './compare';
 import { fill, fmtInt, fold, h, icon } from './dom';
 import { downloadCsv } from './export';
-import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneReading, geneRest, geneRows, geneText, labCsv, labSeeds, labVerdict, pairsOf, pointsOf, steered } from './lab-data';
+import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneHere, geneReading, geneRest, geneRows, geneText, labCsv, labSeeds, labVerdict, pairsOf, pointsOf, steered } from './lab-data';
 import { LAB_EVERY, type LabJob } from './lab-run';
 import { olderRules } from './replay';
+import { samplesNow } from './samples';
 import { NO_THREAD, threadError } from './twin';
 import TwinWorker from './twin.worker?worker&inline';
 import type { LabReport } from './twin.worker';
@@ -85,15 +87,22 @@ export function createLabCard(onError: (message: string) => void): LabCard {
   let until = 0;
   let chosen = ''; // the outcome chosen before the run
   let changes = '';
+  let what = ''; // the same, as the comparison with a world without it names it
+  let later = false; // something was changed after the moment the worlds are compared at
   let stopped = false;
   let startedAt = 0;
   let lastState = 0;
-  let paintedHere = false;
+  let paintedTo = -1; // how far the world on screen had come (its last point) when this was painted
 
   const outcome = () => OUTCOMES.find((o) => o.id === outcomeSel.value) ?? OUTCOMES[0];
   const running = () => workers.length > 0;
   const done = () => jobs.length > 0 && runs.length === jobs.length;
   const dayText = () => (latest ? `day ${fmtInt(dayOfTick(latest, until))}` : '');
+  /** The last point the world on screen has reached. */
+  const reached = (sim: Simulation) => Math.floor(Math.max(0, sim.tick - 1) / LAB_EVERY) * LAB_EVERY;
+  /** Everything the user has changed in this world so far, or will while a repeated run goes on. */
+  const allChanges = (sim: Simulation): InterventionRecord[] => [...sim.state.interventionLog, ...(sim.state.pendingReplay ?? [])];
+  const nameOf = (sim: Simulation, log: readonly InterventionRecord[]) => `${whatYouDid(log, samplesNow(sim).reduce((n, s) => n + (s.added ?? 0), 0))}${whenYouDid(log, (t) => dayOfTick(sim, t))}`;
 
   const stopWorkers = () => {
     for (const w of workers) w.terminate();
@@ -125,13 +134,16 @@ export function createLabCard(onError: (message: string) => void): LabCard {
     el.style.display = sim && scenario ? '' : 'none';
     if (!sim || !scenario) return;
     const today = dayOfTick(sim, sim.tick);
-    const mine = sim.state.interventionLog.length > 0;
+    const log = allChanges(sim);
     const old = sim.tick >= MIN_TICKS;
-    const k = `${today}:${mine}:${old}`;
+    const k = `${today}:${log.length + (sim.state.interventionLogDropped ?? 0)}:${old}`;
     // an open list would close under the user's finger
     if (k === formKey || document.activeElement === untilSel) return;
     formKey = k;
-    intro.textContent = `One world can be luck. This runs the same experiment in other worlds${mine ? ', each once with your changes and once without,' : ''} and shows what happens nearly every time.${olderRules(sim.state) ? ` ${OLDER_WORLD}` : ''}`;
+    const older = olderRules(sim.state) ? ` ${OLDER_WORLD}` : '';
+    intro.textContent = log.length
+      ? `One world can be luck. This runs the same experiment in other worlds, each once with ${nameOf(sim, log)} and once without, and shows what happens nearly every time.${older}`
+      : `One world can be luck. This runs the same experiment in other worlds and shows what happens nearly every time.${older}`;
     const before = untilChosen ? untilSel.value : '';
     const dayTicks = sim.config.dayLength;
     const later = DAYS.filter((d) => d > today).map((d) => ({ value: String((d - 1) * dayTicks), label: `Day ${d}` }));
@@ -147,12 +159,15 @@ export function createLabCard(onError: (message: string) => void): LabCard {
     const upTo = untilSel.value;
     reset();
     // "now" is the last point the world on screen has reached, so that all worlds are compared at the same moment
-    until = upTo === 'now' || !upTo ? Math.floor(Math.max(0, sim.tick - 1) / LAB_EVERY) * LAB_EVERY : Number(upTo);
+    until = upTo === 'now' || !upTo ? reached(sim) : Number(upTo);
     chosen = outcomeSel.value;
-    paintedHere = false;
+    paintedTo = -1;
     const config = { ...sim.state.startConfig };
-    const replay = [...sim.state.interventionLog, ...(sim.state.pendingReplay ?? [])].filter((r) => r.tick <= until);
+    const all = allChanges(sim);
+    const replay = all.filter((r) => r.tick <= until);
+    later = replay.length < all.length;
     changes = changesText(replay, (t) => dayPosOfTick(sim, t));
+    what = replay.length ? nameOf(sim, replay) : '';
     const groups: LabRun['group'][] = replay.length ? ['plain', 'mine'] : ['plain'];
     let id = 0;
     jobs = labSeeds(sim.config.seed, Number(count.value) || 10).flatMap((seed) => groups.map((g): LabJob => ({ kind: 'lab', id: id++, scenario: sc, seed, config, replay: g === 'mine' ? replay : [], until })));
@@ -236,9 +251,9 @@ export function createLabCard(onError: (message: string) => void): LabCard {
     const paired = jobs.some((j) => j.replay.length > 0);
     const here = pointsOf(sim.state.stats.samples).filter((p) => p.tick <= until);
     const now = here.find((p) => p.tick === until);
-    paintedHere = Boolean(now);
+    paintedTo = Math.min(until, reached(sim));
     const enough = (paired ? pairsOf(runs).length : plain.length) >= MIN_WORLDS;
-    const v = enough ? labVerdict(runs, o, now ? o.value(now) : null, dayText(), done()) : { text: '', test: '' };
+    const v = enough ? labVerdict(runs, o, now ? o.value(now) : null, dayText(), done(), what || undefined) : { text: '', test: '' };
     line.textContent = v.text;
     line.style.display = v.text ? '' : 'none';
 
@@ -259,7 +274,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
           { name: 'This world', color: COLORS.sage, values: own, width: 2 },
         ],
       },
-      `${o.id}:${runs.length}:${paintedHere}`,
+      `${o.id}:${runs.length}:${paintedTo}`,
     );
     const mark = (color: string, style: string, text: string) => h('span', { class: 'lab-key' }, h('i', { style: `border-top: 2px ${style} ${color}`, 'aria-hidden': 'true' }), text);
     fill(
@@ -272,6 +287,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
 
     const rows = enough ? geneRows(runs) : [];
     const alone = rows.length === 1; // only the neutral gene: nothing is clear
+    const wait = sim.tick <= until ? 'not yet' : now ? 'nobody left' : 'not kept';
     evo.textContent = done() && !alone ? steered(rows) : '';
     evo.style.display = evo.textContent ? '' : 'none';
     fill(
@@ -279,7 +295,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
       ...(rows.length > 1
         ? [
             h('caption', null, 'How the average creature changed since the start (scale 0 to 100)'),
-            h('thead', null, h('tr', null, h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Trait')), h('th', { scope: 'col' }, paired ? 'Untouched' : 'Other worlds'), paired ? h('th', { scope: 'col' }, 'With your changes') : null)),
+            h('thead', null, h('tr', null, h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Trait')), h('th', { scope: 'col' }, paired ? 'Untouched' : 'Other worlds'), paired ? h('th', { scope: 'col' }, 'With your changes') : null, h('th', { scope: 'col' }, 'This world'))),
             h(
               'tbody',
               null,
@@ -290,6 +306,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
                   h('th', { scope: 'row' }, `${r.label}${r.gene === 'hue' ? ' (neutral)' : r.edge ? ' *' : ''}`),
                   h('td', { class: r.plain?.clear ? '' : 'lab-weak' }, geneText(r, 'plain')),
                   paired ? h('td', { class: r.mine?.clear ? '' : 'lab-weak' }, geneText(r, 'mine')) : null,
+                  h('td', { class: now?.genes.length ? '' : 'lab-weak' }, geneHere(here, until, r.gene) || wait),
                 ),
               ),
             ),
@@ -311,6 +328,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
         genes,
         v.test && outcomeSel.value !== chosen ? `${v.test} You picked this number after the run, so take it as a hint: one of many looks clear by luck.` : v.test,
         changes ? `Your changes: ${changes}.` : '',
+        later ? `What you changed after ${clockOfDayPos(dayPosOfTick(sim, until))} is not part of this.` : '',
         `Seeds ${Math.min(...seeds)} to ${Math.max(...seeds)}, until ${dayText()}.`,
         changes && (sim.state.interventionLogDropped ?? 0) > 0 ? 'Your oldest changes are no longer on record and were left out.' : '',
         olderRules(sim.state) ? OLDER_WORLD : '',
@@ -337,8 +355,8 @@ export function createLabCard(onError: (message: string) => void): LabCard {
       latest = sim;
       scenario = sc;
       if (!jobs.length) paintForm();
-      // the world on screen has reached the day of the comparison
-      else if (!paintedHere && sim.tick > until) paint();
+      // its line goes on until the day of the comparison, also long after the other worlds are done
+      else if (paintedTo !== Math.min(until, reached(sim))) paint();
     },
     reset,
   };

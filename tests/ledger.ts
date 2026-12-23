@@ -16,10 +16,13 @@ export class Ledger {
   readonly born: { tick: number }[] = [];
   readonly added: { tick: number }[] = [];
   readonly died: Gone[] = [];
+  /** How many there were when the count began. */
+  readonly start: number;
   private here = new Map<number, Agent>();
 
   constructor(readonly sim: Simulation) {
     for (const a of sim.state.agents) if (a.alive) this.here.set(a.id, a);
+    this.start = this.here.size;
   }
 
   /** Go on to `tick`, looking after every single one. */

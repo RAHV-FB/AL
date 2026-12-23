@@ -115,12 +115,12 @@ describe('worlds that did not happen', () => {
     return { mine, history };
   }
 
-  it('"without it" is the same world up to the latest action and goes on without exactly that one, and the table counts since then', async () => {
+  it('"without it" is the same world up to the moment something was done last and goes on without exactly what was done then, and the table counts since then', async () => {
     const { mine, history } = run();
-    const without = played(SEED, MINE.slice(0, 2));
+    const without = played(SEED, MINE.slice(0, 1)); // (one pause is one moment)
     const c = createTwinCard(fail);
     c.update(mine.sim);
-    c.offer(history.undoPoint, history.branchPoint);
+    c.offer(history.momentOf(history.undoPoint!, mine.sim), history.branchPoint, mine.sim);
     card(c).press('Compare with a world without it');
     await until(() => (thread.got.at(-1) as { tick: number } | undefined)?.tick === END);
     expect(samplesOf()).toEqual(rows(without.sim.state.stats.samples));
@@ -152,7 +152,7 @@ describe('worlds that did not happen', () => {
     here.to(END);
     const c = createTwinCard(fail);
     c.update(here.sim);
-    c.offer(history.undoPoint, history.branchPoint);
+    c.offer(history.momentOf(history.undoPoint!, here.sim), history.branchPoint, here.sim);
     card(c).press('Compare with my run as it was');
     await until(() => (thread.got.at(-1) as { tick: number } | undefined)?.tick === END);
     expect(samplesOf()).toEqual(rows(mine.sim.state.stats.samples));
@@ -181,10 +181,12 @@ describe('worlds that did not happen', () => {
         const got = points().find((r) => r.id === job.id)!.points!;
         expect(got.map((p) => p.tick)).toEqual([0, 150, 300]);
         const w = played(SEED + i, acts, 301);
-        expect(got[2].population).toBe(population(w.sim));
         for (const p of got) {
-          const by = <T extends { tick: number }>(list: readonly T[]): T[] => list.filter((e) => e.tick <= p.tick);
-          expect([p.births, p.added, p.deaths, p.byCause], `seed ${SEED + i}, ${acts.length} changes, tick ${p.tick}`).toEqual([by(w.born).length, by(w.added).length, by(w.died).length, byCause(by(w.died))]);
+          // the first row is the world before its first step; every other one holds what its own tick did
+          const by = <T extends { tick: number }>(list: readonly T[]): T[] => list.filter((e) => p.tick > 0 && e.tick <= p.tick);
+          const [born, added, died] = [by(w.born).length, by(w.added).length, by(w.died).length];
+          const row = [p.population, p.births, p.added, p.deaths, p.byCause];
+          expect(row, `seed ${SEED + i}, ${acts.length} changes, tick ${p.tick}`).toEqual([w.start + born + added - died, born, added, died, byCause(by(w.died))]);
         }
         return got;
       });

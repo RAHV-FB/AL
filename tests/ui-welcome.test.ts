@@ -85,7 +85,7 @@ describe('what a creature is doing, told as a sentence about it', () => {
     ['Hungry and aggressive, hunting Ada of the Edenites', 'It is hungry and aggressive, hunting Ada of the Edenites.'],
     ['Frail with age (41% health), resting', 'It is frail with age and resting.'],
     ['At war, raiding the camp of the Edenites with 3 others', 'It is at war and raiding the camp of the Edenites with 3 others.'],
-    ['Carrying 4 food to the stockpile of the Edenites', 'It is carrying 4 food to the store of the Edenites.'],
+    ['Carrying 4 food to the store of the Edenites', 'It is carrying 4 food to the store of the Edenites.'],
     ['Became a parent with Ada', 'It became a parent with Ada.'],
   ])('%s', (thought, sentence) => {
     expect(told(thought)).toBe(sentence);
@@ -297,7 +297,7 @@ describe('build a wall', () => {
     const tiles = paint(p.line);
     expect(tiles.size).toBeGreaterThan(20);
     const { text, watch, named } = wallText(sim, tiles, was);
-    if (watch === NONE) expect(text).toMatch(/^Your wall is \d+ tiles long\. No creature can walk through it\./);
+    if (watch === NONE) expect(text).toMatch(/^Your wall is \d+ tiles long\. Creatures have to walk around it\./);
     else {
       const a = sim.getAgent(watch)!;
       if (named) expect(text).toMatch(new RegExp(`^Your wall (went up between|shut) ${a.name} (and|out of) its camp`));
@@ -339,7 +339,7 @@ describe('build a wall', () => {
     expect(Math.floor((i + 6) / width)).toBe(Math.floor(i / width));
     const tiles = newWall(sim, before);
     expect(tiles.size).toBe(7);
-    expect(wallText(sim, tiles, rollCall(sim))).toEqual({ text: 'Your wall is 7 tiles long. No creature can walk through it.', watch: NONE, named: false });
+    expect(wallText(sim, tiles, rollCall(sim))).toEqual({ text: 'Your wall is 7 tiles long. Creatures have to walk around it.', watch: NONE, named: false });
     expect(pastWallText(sim, tiles, NONE)).toBe('');
   });
 });
