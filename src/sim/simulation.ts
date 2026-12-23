@@ -516,12 +516,13 @@ export class Simulation {
     const s = this.state;
     const tribeLabel = name ?? tribeName(this.rng);
     // the RNG roll stays (same stream as before); the colour slot is then chosen apart from the living
-    // tribes (a split-off tribe always gets the most distinct one, never its parent's)
+    // tribes (a split-off tribe always gets the most distinct one, never its parent's), or shared with a small
+    // tribe far away when all are taken
     const wanted = hue ?? Math.floor(this.rng.next() * 360);
     const t: Tribe = {
       id: s.nextTribeId++,
       name: tribeLabel,
-      hue: pickTribeHue(s.tribes, wanted, parentTribeId !== NONE),
+      hue: pickTribeHue(s.tribes, wanted, parentTribeId !== NONE, x, y),
       foundedTick: s.tick,
       founderId: founder ? founder.id : NONE,
       homeX: x,
