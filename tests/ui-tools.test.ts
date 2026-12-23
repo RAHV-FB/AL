@@ -223,7 +223,7 @@ describe('what an action did, in one sentence', () => {
     const d = sim.state.disasters[sim.state.disasters.length - 1];
     expect(d.killed).toBe(before - sim.population);
     expect(d.killed).toBeGreaterThan(0);
-    expect(o.text(sim)).toBe(`Meteor: ${d.killed} killed, ${d.injured} injured.`);
+    expect(o.text(sim)).toMatch(new RegExp(`^Meteor: ${d.killed} killed \\((?:all )?from the .+\\), ${d.injured} injured\\.$`)); // whom it hit
     expect(act(sim, { kind: 'disaster', disaster: 'meteor', x: 4, y: 4, radius: 8, intensity: 1, duration: 1 }).text(sim)).toBe('Meteor: nobody was hit.');
   });
 
@@ -264,7 +264,7 @@ describe('what an action did, in one sentence', () => {
     const o = act(sim, spawn(20));
     expect(o.short).toBe(true);
     expect(o.text(sim)).toBe(`Added 5 of 20 creatures: the population cap of ${sim.config.maxAgents} is reached. Raise it under Settings, More settings.`);
-    expect(act(sim, { kind: 'paintTerrain', x: t.homeX, y: t.homeY, radius: 20, terrain: TERRAIN.Wall }).text(sim)).toMatch(/^Painted \d+ tiles of wall\.$/);
+    expect(act(sim, { kind: 'paintTerrain', x: t.homeX, y: t.homeY, radius: 20, terrain: TERRAIN.Wall }).text(sim)).toMatch(/^You built a wall of \d+ tiles\.$/);
   });
 
   it('knows what the map shows by itself, so that a notice need not cover the place', () => {

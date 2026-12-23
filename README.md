@@ -64,7 +64,7 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 
 Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Each tool remembers a size of its own: the brushes start small, a disaster starts with a circle that covers a whole camp and its surroundings, and the meteor keeps a separate, smaller size. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock.
 
-Every use of a tool says what it did ("Meteor: 26 killed, 64 injured."), in a notice with an Undo button and to screen readers.
+Every use of a tool says what it did ("Meteor: 50 killed (41 Sherkin and 9 Broumbumari), 117 injured.", "You built a wall of 12 tiles."), in a notice with an Undo button and to screen readers.
 
 ### Undo, going back and continuing
 

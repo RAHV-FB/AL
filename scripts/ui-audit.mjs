@@ -3002,8 +3002,8 @@ try {
       assert(r.killed > 0 && r.pop === pop - r.killed && r.sel === -1, `${pop} creatures, then ${JSON.stringify(r)}`);
       // the map itself says it at the crater, so no notice repeats it: it is said to screen readers, and Undo lights up
       // (a tribe that dies out under the meteor is news of its own: that has a notice, and is said in the same breath)
-      const said = `Meteor: ${r.killed} killed, ${r.injured} injured.`;
-      await waitFor((t) => [...document.querySelectorAll('.stage > .sr-only[aria-live]')].some((e) => e.textContent.includes(t)), said, 3000);
+      const said = `Meteor: ${r.killed} killed, ${r.injured} injured.`; // between them stands whom it hit: "(41 Sherkin and 9 Broumbumari)"
+      await waitFor((t) => [...document.querySelectorAll('.stage > .sr-only[aria-live]')].some((e) => e.textContent.replace(/ \([^)]*\)/g, '').includes(t)), said, 3000);
       const notices = (await page.locator('.toast .toast-msg').allTextContents()).join(' ');
       assert(!notices.includes('Meteor') && r.folded && (await page.locator('.undo-btn.fresh').count()) === 1, `notice "${notices}" over the map, options folded ${r.folded}`);
       return said;
@@ -5979,7 +5979,7 @@ try {
       const tick = await ev(() => window.app.sim.tick);
       await ctx.close();
       assert(!was.running && was.events >= 2 && was.marks === was.events, JSON.stringify({ ...was, text: undefined }));
-      assert(was.text.includes('What happened') && was.text.includes(`you healed ${was.healed}`) && was.text.includes('#run=two-civs&seed=77'), was.text.slice(0, 1500));
+      assert(was.text.includes('What happened') && new RegExp(`you (?:healed|cured|fed|gave) ${was.healed}`).test(was.text) && was.text.includes('#run=two-civs&seed=77'), was.text.slice(0, 1500));
       assert(!now.open && now.running && now.focus.includes('story-open-btn') && tick - was.tick < 60, JSON.stringify({ now, tick, before: was.tick }));
     });
     await check('it prints on one or two pages, saves as a large picture and copies as text', async () => {

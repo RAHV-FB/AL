@@ -128,7 +128,7 @@ export function runCsv(sim: Simulation, link: Pick<RunLink, 'url' | 'short'> | n
   for (const { tick, intervention: iv } of sim.state.interventionLog) {
     const v = iv.kind === 'setConfig' ? Object.values(iv.patch).map((x) => (typeof x === 'boolean' ? valueText(x) : x)) : 'amount' in iv ? [iv.amount] : 'count' in iv ? [iv.count] : 'intensity' in iv ? [iv.intensity] : [''];
     const at = iv as { x?: number; y?: number; radius?: number };
-    rows.push([iv.kind === 'setConfig' ? 'setting you changed' : 'your action', ...when(tick), actionLabel(iv, sim), v.length === 1 ? v[0] : v.join(' '), at.x, at.y, at.radius, JSON.stringify(iv)]);
+    rows.push([iv.kind === 'setConfig' ? 'setting you changed' : 'your action', ...when(tick), actionLabel(iv, sim, tick), v.length === 1 ? v[0] : v.join(' '), at.x, at.y, at.radius, JSON.stringify(iv)]);
   }
   return toCsv(RUN_FILE_HEADER, rows);
 }

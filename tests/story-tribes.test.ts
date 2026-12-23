@@ -492,7 +492,7 @@ describe('the story page retells these entries', () => {
     sim.log('conflict', 'bad', 'Kru of the Reeds has killed 5 others, more than any other creature so far.', { ...at, agentId: list[1].id });
     sim.log('population', 'bad', 'Famine: 61 creatures have starved in the past day, and 221 of the 1050 still alive have a stomach less than a quarter full.');
     sim.log('population', 'good', 'The famine is over after 3.2 days. 812 creatures starved, and 9 tribes came to an end.');
-    sim.log('intervention', 'bad', 'Painted 12 tiles of wall. 3 creatures had to move. 5 creatures had nowhere to go and died.', { x: 100, y: 100 });
+    sim.log('intervention', 'bad', 'You built a wall of 12 tiles. 3 creatures had to move. 5 creatures had nowhere to go and died.', { x: 100, y: 100 });
     const texts = worldBeats(sim).map((b) => b.text);
     for (const line of [
       `A group of 10 left the Reeds and became a tribe of its own, the Fens, led by ${list[30].name}.`,

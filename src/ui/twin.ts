@@ -1,6 +1,7 @@
 // OWNER: UI shell ("without you"). The card at the top of the Overview that shows what the user's action changed:
 // the world on screen next to its twin, which goes on in a background thread (twin.worker.ts) from the moment
 // before the action as if the user had done nothing since. On demand only: it costs a second processor core.
+import { DISASTER_INFO } from '../sim/disasters';
 import type { Simulation } from '../sim/simulation';
 import type { SimState, StatsSample } from '../sim/types';
 import { usingPointer } from './a11y';
@@ -31,7 +32,7 @@ export interface TwinCard {
 function whatText(p: RestorePoint, more: boolean): string {
   if (more) return 'what you did';
   const l = p.label;
-  const named = /^(Added|Removed|Killed|Healed|Changed|Painted|Drained|Enriched)/.test(l);
+  const named = !Object.values(DISASTER_INFO).some((d) => d.label === l);
   return named ? 'that' : `your ${l.toLowerCase()}`;
 }
 
