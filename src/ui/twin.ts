@@ -158,7 +158,7 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
       genes,
       about,
     );
-    chart = new LineChart(chartBox, { height: 110, xFormat: dayTickLabel, xTicks: dayTicks, xHoverFormat: clockOfDayPos, ariaLabel: p.watched ? 'Creatures in this branch and in your world as it was' : 'Creatures in this world and in the world without your action' });
+    chart = new LineChart(chartBox, { whole: true, height: 110, xFormat: dayTickLabel, xTicks: dayTicks, xHoverFormat: clockOfDayPos, ariaLabel: p.watched ? 'Creatures in this branch and in your world as it was' : 'Creatures in this world and in the world without your action' });
     if (latest) update(latest);
     // the button just pressed is gone: keep keyboard focus in the card
     if (!usingPointer()) el.querySelector<HTMLElement>('.twin-head .btn')?.focus({ preventScroll: true });

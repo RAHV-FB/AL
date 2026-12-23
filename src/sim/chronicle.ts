@@ -287,7 +287,7 @@ export function logEvolution(sim: Simulation, cur: StatsSample): void {
   }
   for (const [why, list] of entries) {
     const what = changeParts(list, true).map((p) => p.text).join('');
-    const where = list[0].source === 'tribes' ? ', mostly inside the tribes' : '';
+    const where = why || !list[0].source ? '' : `, ${list.some((g) => g.source === 'both') ? 'partly' : 'mostly'} inside the tribes`;
     sim.log('evolution', 'info', `Evolution since ${sinceText(sim, samples, from)}${where}: creatures ${what}${why && `, mostly because ${why}`}.`);
   }
 }

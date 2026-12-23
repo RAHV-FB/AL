@@ -76,6 +76,10 @@ describe('evolution headline', () => {
     expect(e.text).toMatch(/^No clear change/);
     expect(e.parts.some((p) => p.gene)).toBe(false);
     sentence(e.text);
+    // the numbers are there all the same, and say that nothing is larger than chance
+    expect(e.rows).toHaveLength(GENE_COUNT);
+    expect(e.rows.some((r) => r.clear)).toBe(false);
+    expect(e.notes[0]).toMatch(/One rule holds for every gene: .+ So far none is\.$/);
     expect(e.generation).toBe('The newest creatures are generation 2: the grandchildren of the first ones.');
   });
 
@@ -123,10 +127,8 @@ describe('evolution headline', () => {
     expect(e.text).toBe('Since day 1, creatures are more peaceful, mostly because the Crimson Raiders shrank from 50% to 14% of all creatures.');
     // everything in which the tribes differ moved with it, also what makes no difference
     expect(e.yardstick).toBe('For comparison: color, which makes no difference to survival, changed about as much, for the same reason.');
-    expect(e.rows.map((r) => [r.gene, r.source])).toEqual([
-      ['aggression', 'mix'],
-      ['hue', 'mix'],
-    ]);
+    expect(e.rows.filter((r) => r.clear).map((r) => r.gene)).toEqual(['aggression', 'hue']);
+    expect(e.notes.some((n) => n.startsWith('A tribe that grows or shrinks takes all its genes with it, useful or not.'))).toBe(true);
     sentence(e.yardstick);
   });
 
@@ -142,6 +144,9 @@ describe('evolution headline', () => {
       'Since day 1, creatures are 13% faster and more peaceful. They are more peaceful mostly because the Crimson Raiders shrank from 50% to 14% of all creatures. The change in speed happened mostly inside the tribes.',
     );
     sentence(both.text);
+    // a good part from each: neither is called the reason
+    const part = describeEvolution(fakeSim([tribeSample(0, [[150, { speed: 0.6 }], [150, { speed: 0.4 }]]), tribeSample(9000, [[220, { speed: 0.66 }], [100, { speed: 0.46 }]])], 320, 4, names));
+    expect(part.text).toBe('Since day 1, creatures are 12% faster. Part of this happened inside the tribes, and part because some grew and others shrank.');
   });
 
   it('holds color next to what changed, without claiming more than the numbers show', () => {
@@ -153,19 +158,25 @@ describe('evolution headline', () => {
     expect(describeEvolution(fakeSim([sample(30, 400), sample(3000, 400, { hue: 0.7 })], 400, 3)).yardstick).toBe('');
   });
 
-  it('gives the numbers behind the sentence: averages, the change, and what chance could do', () => {
-    const e = describeEvolution(fakeSim([sample(30, 400), sample(3000, 400, { speed: 0.6 })], 400, 3));
-    expect(e.rows.map((r) => r.gene)).toEqual(['speed', 'hue']);
-    expect(e.rows[0]).toMatchObject({ from: 50, to: 60, source: null });
-    expect(e.rows[0].sd).toBeCloseTo(1);
-    expect(e.rows[0].chance).toBeCloseTo(3 * 0.1 * Math.sqrt(2 / 400) * 100);
+  it('gives the numbers behind the sentence for every gene: averages, the change, and what chance could do', () => {
+    const e = describeEvolution(fakeSim([sample(30, 400), sample(3000, 400, { size: 0.4, speed: 0.51, immunity: 0.65 })], 400, 3));
+    expect(e.rows.map((r) => r.gene)).toEqual(['immunity', 'size', 'speed', 'perception', 'metabolism', 'aggression', 'sociability', 'altruism', 'fertility', 'longevity', 'efficiency', 'hue']);
+    expect(e.rows[1]).toMatchObject({ from: 50, to: 40, points: -10, upTo: 2, clear: true }); // 3 * 0.1 * sqrt(2 / 400) = 0.021
+    expect(e.rows[1].sd).toBeCloseTo(-1);
+    expect(e.rows[2]).toMatchObject({ from: 50, to: 51, points: 1, upTo: 2, clear: false });
+    expect(e.notes[0]).toContain('The clear ones come first, and the sentence above names them.');
+    // without a complete family tree luck is not measured, and nobody is told that it was
+    expect(e.notes.join(' ')).toContain('The family tree of this world has gaps by now, so that was worked out from its births and deaths.');
+    expect(e.notes.join(' ')).not.toMatch(/tribe that grows|comparison starts/);
   });
 
   it('starts after the last large addition of creatures and says so', () => {
-    const added = { ...sample(1200, 300, { speed: 0.8 }), added: 200 };
-    const e = describeEvolution(fakeSim([sample(0, 100), added, sample(3600, 300, { speed: 0.7 })], 300, 3));
+    const added = { ...sample(1200, 300, { speed: 0.8, size: 0.45 }), added: 200 };
+    const e = describeEvolution(fakeSim([sample(0, 100), sample(1170, 100), added, sample(3600, 300, { speed: 0.7, size: 0.45 })], 300, 3));
     expect(e.text).toBe('Since day 3, when 200 creatures were added, creatures are 9% slower.');
     expect(e.sinceDay).toBe(3);
+    // what adding them did to the averages is told as such: a reader finds that jump in the charts and in the file
+    expect(e.notes[1]).toBe('The comparison starts after 200 creatures were added on day 3. That alone changed the averages (speed from 50 to 80), and it is not evolution.');
     expect(describeEvolution(fakeSim([sample(0, 100), added], 300, 3)).text).toBe('No clear change yet since day 3, when 200 creatures were added. Give it a few days of births and deaths.');
   });
 

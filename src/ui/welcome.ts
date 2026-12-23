@@ -99,6 +99,8 @@ export interface Welcome {
   asked(sx: number, sy: number): Agent | null;
   /** A click on the map hit no creature. True when the box answers it. */
   missed(): boolean;
+  /** A finger pressed the map for longer than a tap, with this tool, and nothing happened. True when the box says so. */
+  pressedLong(tool: ToolId): boolean;
   /** True while a creature chosen on the map is told about in the box, so that no panel has to open over a small map. */
   meeting(): boolean;
   /** Another world is on screen, or (`sameRun`) another moment of this one. */
@@ -145,6 +147,8 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   let since = 0;
   /** Clicks beside the creature, in this step. */
   let misses = 0;
+  /** The last press in this step was too long for a tap. */
+  let long = false;
   /** When (ms, and tick of the world) the sentence on screen told of something that happened: it does not stay for days. */
   let news: { at: number; tick: number } | null = null;
   /** The day of the world on which the box goes for good. */
@@ -310,6 +314,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     mark = where;
     deed = null;
     misses = 0;
+    long = false;
     since = performance.now();
     // the box says how, so the tool's options stay off the map
     panel()?.classList.remove('show');
@@ -431,7 +436,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       app.select(NONE);
       aim = p;
       closeUp(p.id);
-      begin(id, () => (app.keyAim ? 'Press Enter to meet the creature in the middle of the map.' : forPointer(misses ? `${missedText()} Click inside the ring to meet the creature.` : 'Click the creature in the ring to meet it.')), { id: p.id }, keys);
+      begin(id, () => (app.keyAim ? 'Press Enter to meet the creature in the middle of the map.' : forPointer(slip() ? `${slip()} Click inside the ring to meet the creature.` : 'Click the creature in the ring to meet it.')), { id: p.id }, keys);
     } else if (id === 'help') {
       const p = pickNeedy(sim, helped);
       if (!p) return nobody('Nobody here can be helped now: everyone still alive is dying of old age.');
@@ -439,13 +444,13 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       app.select(p.id);
       aim = p;
       closeUp(p.id);
-      begin(id, () => `${misses && !app.keyAim ? missedText() : needText(app.sim, p)} ${app.keyAim ? 'Press Enter' : forPointer(misses ? 'Click inside the ring' : 'Click it')} to ${helpVerb(app.sim, p)} it.`, { id: p.id }, keys);
+      begin(id, () => `${slip() || needText(app.sim, p)} ${app.keyAim ? 'Press Enter' : forPointer(slip() ? 'Click inside the ring' : 'Click it')} to ${helpVerb(app.sim, p)} it.`, { id: p.id }, keys);
     } else if (id === 'meteor') {
       const c = pickCrowd(sim, METEOR.radius, myTribe(sim)?.id) ?? { x: sim.worldW / 2, y: sim.worldH / 2, n: 0 };
       const r = meteorRadius(sim, c.x, c.y, METEOR.intensity, METEOR.radius);
       take({ ...METEOR, radius: r });
       lookAt(c.x, c.y, 2 * r, 2 * r, keys);
-      begin(id, () => `${app.keyAim ? 'Press Enter to drop a meteor in the circle.' : forPointer(inView() && crowdIn(app.sim, c.x, c.y, r) ? 'Click the crowd to drop a meteor on it.' : 'Click anywhere to drop a meteor there.')} You can undo it.`, { x: c.x, y: c.y, r }, keys);
+      begin(id, () => `${slip(' ')}${app.keyAim ? 'Press Enter to drop a meteor in the circle.' : forPointer(inView() && crowdIn(app.sim, c.x, c.y, r) ? 'Click the crowd to drop a meteor on it.' : 'Click anywhere to drop a meteor there.')}${slip() ? '' : ' You can undo it.'}`, { x: c.x, y: c.y, r }, keys);
     } else {
       const p = pickWallLine(sim, keys);
       take({ terrain: TERRAIN.Wall, radius: 10 });
@@ -456,17 +461,28 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         else lookAt((l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2, 190, 190, false);
       }
       const arrow = p && Math.abs(p.line.x1 - p.line.x0) < 1 ? 'down' : 'right';
-      begin(id, () => (app.keyAim ? `Press Enter, draw a wall with the ${arrow} arrow key, and press Enter again.` : p && inView() ? 'Drag along the dashed line to build a wall.' : 'Drag across the map to build a wall.'), p ? p.line : null, keys);
+      begin(id, () => (app.keyAim ? `Press Enter, draw a wall with the ${arrow} arrow key, and press Enter again.` : `${slip(' ')}${p && inView() ? 'Drag along the dashed line to build a wall.' : 'Drag across the map to build a wall.'}`), p ? p.line : null, keys);
     }
   };
 
-  const missedText = (): string => (misses > 1 ? 'You missed again.' : 'You missed.');
+  /** What went wrong with the last press in this step, if anything did (`end` follows it). */
+  const slip = (end = ''): string => (app.keyAim || !(long || misses) ? '' : (long ? 'That was a long press.' : misses > 1 ? 'You missed again.' : 'You missed.') + end);
 
   const nobody = (why = ''): void => {
     idle();
     const words = why || idleText();
     say(() => (app.sim.state.agents.some((a) => a.alive) ? words : 'Nobody is alive in this world any more.'));
     if (why) news = { at: performance.now(), tick: app.sim.tick };
+  };
+
+  /** Every press is answered, also the third one with the same words: the ring pulses again. */
+  const answer = (): void => {
+    for (const s of svg.querySelectorAll<SVGElement>('.wl-dash')) {
+      s.style.animation = 'none';
+      s.getBoundingClientRect();
+      s.style.animation = '';
+    }
+    paint();
   };
 
   const doing = (id: AgentId): string => {
@@ -669,13 +685,15 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     missed() {
       if (!isOpen || (step !== 'meet' && step !== 'help')) return false;
       misses++;
-      // every click is answered, also the third one with the same words: the ring pulses again
-      for (const s of svg.querySelectorAll<SVGElement>('.wl-dash')) {
-        s.style.animation = 'none';
-        s.getBoundingClientRect();
-        s.style.animation = '';
-      }
-      paint();
+      long = false;
+      answer();
+      return true;
+    },
+
+    pressedLong(tool) {
+      if (!isOpen || !step || stepOf(step).tool !== tool) return false;
+      long = true;
+      answer();
       return true;
     },
 
