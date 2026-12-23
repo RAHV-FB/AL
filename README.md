@@ -99,7 +99,7 @@ The Creature tab tells a life. Under what the creature is doing now comes its st
 
 ### Goals
 
-Two experiments can be played for a goal. The switch "With a goal" stands in their description on the start screen and is off unless you turn it on. Without it, nothing about goals appears anywhere.
+Two experiments can be played for a goal. The switch "With a goal" stands in their description on the start screen, with the goal below it, and is off unless you turn it on. While it is off, nothing else about goals appears anywhere.
 
 | Experiment | Goal | What counts |
 | --- | --- | --- |

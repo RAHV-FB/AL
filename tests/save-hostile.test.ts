@@ -78,6 +78,31 @@ describe('hostile values load, run and save again', () => {
   });
 });
 
+describe('a file that cannot be loaded is refused in a short sentence, whatever it holds', () => {
+  const long = 'x'.repeat(50_000);
+  const damage: Record<string, (s: Json) => void> = {
+    'a map width that is a long text': (s) => (s.world.width = long),
+    'a map width that is a record with a toString of its own': (s) => (s.world.width = { toString: 1 }),
+    'a tile size that is a long list': (s) => (s.world.tileSize = new Array(20_000).fill(7)),
+    'a map layer of a kind nobody knows': (s) => (s.world.food = { $typed: long, b64: 'AAAA' }),
+    'a layer nobody knows, with a long name': (s) => (s[long] = { $typed: 'Nope', b64: '' }),
+  };
+  for (const [name, change] of Object.entries(damage)) {
+    it(name, () => {
+      const file = JSON.parse(text) as { state: Json };
+      change(file.state);
+      let said = '';
+      try {
+        loadSim(JSON.stringify(file));
+      } catch (err) {
+        said = (err as Error).message;
+      }
+      expect(said).toMatch(/^Cannot load: /);
+      expect(said.length).toBeLessThan(200);
+    });
+  }
+});
+
 describe('numbers at their limits', () => {
   it('creatures: the last number is given once, then nobody can be born or added', () => {
     const { sim, warnings } = survive((s) => (s.nextAgentId = MAX_ID - 1));

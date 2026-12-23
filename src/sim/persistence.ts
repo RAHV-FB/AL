@@ -101,6 +101,8 @@ const MAX_SCHEDULED = 5_000;
 const MAX_PENDING = 100_000;
 /** Creatures or tribes one event may name (SimEvent.agents, SimEvent.tribes). */
 const MAX_EVENT_NAMES = 12;
+/** Longest text of an event (characters): more than any the simulation writes, so that none is ever cut. */
+const MAX_EVENT_TEXT = 2_000;
 const MAX_REPAIR_MESSAGES = 60;
 /**
  * Per-agent list caps. Twice the shared LIMITS: still bounds memory for hostile files, but never
@@ -133,6 +135,8 @@ const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInt
 const has = (o: Obj, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/** A value from the file inside a message: short, whatever the file holds there. */
+const shown = (v: unknown): string => (typeof v === 'number' ? String(v) : typeof v === 'string' ? `"${v.slice(0, 40)}"` : Array.isArray(v) ? 'a list' : v === null || v === undefined ? 'nothing' : typeof v === 'object' ? 'a record' : String(v));
 
 /** Why a file could not be loaded (the app words its notice from this). */
 export type LoadFailure = 'not-a-save' | 'newer-version' | 'too-large' | 'damaged';
@@ -303,7 +307,7 @@ const KNOWN = {
   record: new Set(['tick', 'intervention', 'note', 'repeat']),
   diplomacy: new Set(['wars', 'alliances', 'feuds', 'rivals']),
   epidemic: new Set(['fresh', 'active', 'pandemic', 'deaths', 'peak', 'cases', 'recovered', 'told', 'spread', 'outbreak']),
-  told: new Set(['kids', 'kills', 'blood', 'age', 'line', 'met', 'high', 'starved', 'famine']),
+  told: new Set(['kids', 'kills', 'blood', 'hunger', 'ill', 'age', 'line', 'met', 'high', 'starved', 'famine']),
   stroke: new Set(['stroke', 'kind', 'event', 'sums', 'tiles']),
 };
 
@@ -437,15 +441,15 @@ function encodeTyped(v: ArrayBufferView): { $typed: string; b64: string } {
 
 function decodeTyped(kind: string, b64: string, key: string): TypedArray {
   const Ctor = has(TYPED_CTORS, kind) ? TYPED_CTORS[kind] : undefined;
-  if (!Ctor) throw new Error(`field "${key}" uses an unsupported binary data type "${kind}"`);
+  if (!Ctor) throw new Error(`field ${shown(key)} uses an unsupported binary data type ${shown(kind)}`);
   let bytes: Uint8Array;
   try {
     bytes = base64ToBytes(b64);
   } catch (e) {
-    throw new Error(`binary field "${key}" is corrupted (${errMsg(e)})`);
+    throw new Error(`binary field ${shown(key)} is corrupted (${errMsg(e)})`);
   }
   const bpe = Ctor.BYTES_PER_ELEMENT;
-  if (bytes.length % bpe !== 0) throw new Error(`binary field "${key}" is corrupted (${bytes.length} bytes is not a whole number of ${kind} elements)`);
+  if (bytes.length % bpe !== 0) throw new Error(`binary field ${shown(key)} is corrupted (${bytes.length} bytes is not a whole number of ${kind} elements)`);
   if (!LITTLE_ENDIAN && bpe > 1) swapBytes(bytes, bpe);
   return new Ctor(bytes.buffer as ArrayBuffer, 0, bytes.length / bpe);
 }
@@ -814,9 +818,9 @@ function sanitizeWorld(raw: unknown, r: Repairs): WorldState {
   if (!isObj(raw)) throw new Error('Cannot load: the save contains no world map.');
   const { width, height, tileSize } = raw;
   if (!isInt(width) || !isInt(height) || width < MIN_DIM || height < MIN_DIM || width > MAX_DIM || height > MAX_DIM || width * height > MAX_TILES) {
-    throw new Error(`Cannot load: invalid world size ${String(width)}×${String(height)} tiles.`);
+    throw new Error(`Cannot load: invalid world size ${shown(width)}×${shown(height)} tiles.`);
   }
-  if (!isFiniteNum(tileSize) || tileSize < 1 || tileSize > MAX_TILE_SIZE) throw new Error(`Cannot load: invalid world tile size ${String(tileSize)}.`);
+  if (!isFiniteNum(tileSize) || tileSize < 1 || tileSize > MAX_TILE_SIZE) throw new Error(`Cannot load: invalid world tile size ${shown(tileSize)}.`);
   const n = width * height;
   const terrain = worldLayer(raw, 'terrain', 'Uint8Array', n, width, height) as Uint8Array;
   const food = worldLayer(raw, 'food', 'Float32Array', n, width, height) as Float32Array;
@@ -1587,7 +1591,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     e.tick = num(r, 'events', e.tick, 0, 0, MAX_TICK);
     if (typeof e.category !== 'string' || !CATEGORY_SET.has(e.category)) (r.fix('events'), (e.category = 'environment'));
     if (typeof e.severity !== 'string' || !SEVERITY_SET.has(e.severity)) (r.fix('events'), (e.severity = 'info'));
-    if (e.message.length > 500) e.message = e.message.slice(0, 500);
+    if (e.message.length > MAX_EVENT_TEXT) (r.fix('events'), (e.message = e.message.slice(0, MAX_EVENT_TEXT)));
     for (const k of ['x', 'y']) if (e[k] !== undefined && !isFiniteNum(e[k])) (r.fix('events'), delete e[k]);
     for (const k of ['agentId', 'tribeId']) if (e[k] !== undefined && !isInt(e[k])) (r.fix('events'), delete e[k]);
     for (const k of ['agents', 'tribes']) {

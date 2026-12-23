@@ -33,6 +33,7 @@ export class Minimap {
   private lastFrame = -1e9;
   private lastTick = -1;
   private lastRev = -1;
+  private lastSim: Simulation | null = null;
   private pw = 0;
   private ph = 0;
   private byTribe = new Map<number, number[]>();
@@ -49,8 +50,11 @@ export class Minimap {
     const pw = Math.max(1, Math.round(w * dpr));
     const ph = Math.max(1, Math.round(h * dpr));
     const resized = pw !== this.pw || ph !== this.ph;
-    if (!resized && frame - this.lastFrame < 10) return;
-    if (!resized && sim.state.tick === this.lastTick && terrain.revision === this.lastRev && frame - this.lastFrame < 60) return;
+    const other = sim !== this.lastSim; // another world: nothing of the old one stays, not even for a frame
+    if (!resized && !other && frame - this.lastFrame < 10) return;
+    if (!resized && !other && sim.state.tick === this.lastTick && terrain.revision === this.lastRev && frame - this.lastFrame < 60) return;
+    if (other) this.byTribe.clear();
+    this.lastSim = sim;
     this.lastFrame = frame;
     this.lastTick = sim.state.tick;
     this.lastRev = terrain.revision;

@@ -4226,9 +4226,11 @@ try {
       const n = Object.values(seen).filter(Boolean).length;
       assert(n >= 2 && n < scenarios.length && (await page.locator('.st-item').count()) === scenarios.length, JSON.stringify(seen));
       await page.locator('.st-item', { hasText: 'Survival of the Fittest' }).first().click();
+      const before = await sw.innerText();
+      assert(/Bring them through the first winter\. At least \d+ creatures/.test(before), `before it is switched on: ${before}`);
       await sw.locator('label').click();
       const text = await sw.innerText();
-      assert(/Bring them through the first winter\. At least \d+ creatures/.test(text), text);
+      assert(text.startsWith(before.trim()) && /do not count/.test(text), text);
       return text.replace(/\s+/g, ' ');
     });
     await check('started with it, one line above Now says what to reach and how it stands', async () => {
@@ -5220,7 +5222,7 @@ try {
       await waitFor((t) => window.app.sim.tick === t, saved.tick);
       await sleep(300);
       const label = await replayBtn().textContent();
-      assert(/\(2\)$/.test(label), `button "${label}"`);
+      assert(label === 'Replay my 2 actions', `button "${label}"`);
       await replayBtn().click();
       await stepN(5); // nothing has happened again yet
       await sleep(300);

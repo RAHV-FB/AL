@@ -438,7 +438,7 @@ export function describeTrend(values: ArrayLike<number>, fmt: (v: number) => str
     if (v > values[hi]) hi = i;
     if (v < values[lo]) lo = i;
   }
-  if (a < 0) return 'no data yet';
+  if (a < 0) return values.length ? 'none' : 'no data yet'; // none: nobody was alive in all that time
   const first = values[a];
   const last = values[b];
   const size = Math.max(Math.abs(first), Math.abs(last), 1e-9);

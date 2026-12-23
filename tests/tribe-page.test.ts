@@ -88,6 +88,18 @@ describe('a warlike world', () => {
     expect(sim.hash()).toBe(before);
   });
 
+  it('says where members went when a new tribe took them along', () => {
+    const child = sim.state.tribes.find((t) => t.parentTribeId !== NONE)!;
+    const parent = sim.getTribe(child.parentTribeId)!;
+    const line = tribeFacts(sim, parent.id)!.size[0];
+    const off = parent.books!.splits.filter((s) => s.tick > sim.tick - 600); // within the last day
+    expect(lineText(line)).toMatch(/^\d+ members?, (\d+ fewer than a day ago:|(\d+ more than|as many as) a day ago, although) \d+ left with (a|\d+) new tribes?, the /);
+    expect(lineText(line)).toContain(` ${sum(off.map((s) => s.n))} left with ${off.length === 1 ? 'a new tribe' : `${off.length} new tribes`}, `);
+    for (const s of off.slice(0, 3)) expect(line).toContainEqual({ text: s.name, tribe: s.id });
+    const other = sim.state.tribes.find((t) => t.extinctTick === -1 && !t.books!.splits.length)!;
+    expect(lineText(tribeFacts(sim, other.id)!.size[0])).not.toContain('left with');
+  });
+
   it('adds up with the books', () => {
     for (const t of sim.state.tribes) {
       const f = tribeFacts(sim, t.id)!;

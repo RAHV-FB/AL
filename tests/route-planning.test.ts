@@ -255,20 +255,38 @@ describe('routes and persistence', () => {
 });
 
 describe('routes in the real presets', () => {
-  it('plague-island: agents route between islands over the shallows, and nobody ends up on impassable ground', () => {
-    const sim = Simulation.create({ scenario: getScenario('plague-island'), seed: 42 });
-    const routed = new Set<number>();
+  // (it used to count who crossed by itself. Since the five islands are real ones, hardly anybody does: 3 of 1,028
+  // creatures in ten days with seed 42. So the test sends somebody over every crossing.)
+  it('plague-island: whoever is sent to another island finds the way over the shallows, and nobody ends up on impassable ground', () => {
+    const sc = getScenario('plague-island');
+    const sim = Simulation.create({ scenario: sc, seed: 42 });
     for (let t = 0; t < 3000; t++) {
       sim.step();
       if (t % 10 === 0) {
-        for (const a of sim.state.agents) {
-          if (a.route && !a.route.fail && a.route.pts.length > 0) routed.add(a.id);
-          expect(sim.passableAt(a.x, a.y)).toBe(true);
-        }
+        for (const a of sim.state.agents) expect(sim.passableAt(a.x, a.y)).toBe(true);
       }
     }
-    console.log(`[route] plague-island: ${routed.size} agents followed planned routes in 3000 ticks`);
-    expect(routed.size).toBeGreaterThan(5);
+    const homes = sc.populations.filter((p) => p.tribe === 'new').map((p) => sim.state.tribes.find((t) => t.name === p.tribeName)!);
+    expect(homes).toHaveLength(5);
+    let planned = 0;
+    for (const to of homes.slice(1)) {
+      const a = addAgent(sim, homes[0].homeX, homes[0].homeY);
+      let arrived = false;
+      let waded = false;
+      let route = false;
+      for (let t = 0; t < 4000 && !arrived; t++) {
+        arrived = moveToward(sim, a, to.homeX, to.homeY, 1, 12);
+        waded ||= sim.state.world.terrain[sim.tileIndex(a.x, a.y)] === TERRAIN.Water;
+        route ||= !!a.route && !a.route.fail && a.route.pts.length > 0;
+        expect(sim.passableAt(a.x, a.y)).toBe(true);
+        a.energy = 1; // keep the stride constant (no vitals here)
+        sim.state.tick++;
+      }
+      expect(arrived, `from the ${homes[0].name} to the ${to.name}`).toBe(true);
+      expect(waded, `dry feet all the way to the ${to.name}`).toBe(true);
+      if (route) planned++;
+    }
+    expect(planned).toBeGreaterThan(0); // at least one straight line leads through deep water
   }, 180_000);
 
   it('two-civs: the river is a real barrier (most straight crossings blocked) yet both banks stay one connected region', () => {
