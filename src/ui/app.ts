@@ -14,7 +14,7 @@ import { ageDays } from '../sim/logtext';
 import { GENE_WORDS } from '../sim/words';
 import { GENES, NONE, type GeneName, type TribeId } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
-import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
+import { clockOfTick, createAnalyticsPanel, dayOfTick, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
 import { createInspector, describeAction, doingShort, nowLines, type Inspector, type InspectorHandlers } from './inspector';
 import type { NameOpener } from './namelinks';
@@ -54,7 +54,8 @@ import { MyTribe, tribeMarkEl } from './mytribeview';
 import { createTwinCard, type TwinCard } from './twin';
 import { buildWelcome, type Welcome } from './welcome';
 import { createLabCard, type LabCard } from './lab';
-import { changesMade, linkRules, onGrid, OTHER_RULES, otherRules, readRecipe, type RunRecipe } from './link';
+import { changesMade, linkRules, NO_WISHES, onGrid, OTHER_RULES, otherRules, readRecipe, readWishes, type LinkWishes, type RunRecipe } from './link';
+import { LEAD_TICKS, LinkShow, type Stage } from './linkshow';
 import { askAboutLink, copyRunLink } from './share';
 import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
@@ -155,15 +156,15 @@ interface Finger extends FingerAt {
 }
 
 /** URL hash options: #run starts the default experiment at once; #run=<id>&seed=<n> picks one, &log= adds what was done in it (link.ts). */
-function readHash(): { run: string | null; seed: number | undefined; seedText: string | null; log: string | null; other: boolean } {
+function readHash(): { run: string | null; seed: number | undefined; seedText: string | null; log: string | null; other: boolean; wishes: LinkWishes } {
   try {
     const p = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const seedText = p.get('seed');
     const seed = parseSeed(seedText ?? '');
     // `other`: the link promises a certain world (it has a seed), but was made under other rules
-    return { run: p.has('run') ? (p.get('run') ?? '') : null, seed, seedText, log: p.get('log'), other: seed !== undefined && otherRules(linkRules(p.get('rules'))) };
+    return { run: p.has('run') ? (p.get('run') ?? '') : null, seed, seedText, log: p.get('log'), other: seed !== undefined && otherRules(linkRules(p.get('rules'))), wishes: readWishes(p) };
   } catch {
-    return { run: null, seed: undefined, seedText: null, log: null, other: false };
+    return { run: null, seed: undefined, seedText: null, log: null, other: false, wishes: NO_WISHES };
   }
 }
 
@@ -615,10 +616,10 @@ export class App {
     this.updateTransport();
     if (hash.run !== null && hash.log !== null && first.id === hash.run && !badHashSeed(hash)) {
       this.hasRun = true;
-      void this.followLink(hash.log, first, this.sim.config.seed, true, hash.other);
+      void this.followLink(hash.log, first, this.sim.config.seed, true, hash.other, hash.wishes);
     } else if (hash.run !== null) {
       this.hasRun = true;
-      this.setPaused(false);
+      this.beginLinked(hash.wishes);
       this.welcome.open();
       void this.offerSameRun(hash.other);
     } else {
@@ -664,9 +665,11 @@ export class App {
       return;
     }
     const seed = hash.seed ?? defaultSeedOf(sc);
-    if (hash.log !== null) return this.followLink(hash.log, sc, seed, false, hash.other);
+    if (hash.log !== null) return this.followLink(hash.log, sc, seed, false, hash.other, hash.wishes);
     if (!(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it'))) return;
-    if (this.startScenario(sc, { seed, config: {}, quiet: hash.other }) && hash.other) this.confirm(OTHER_RULES, { title: `Started ${sc.name} with seed ${seed}.`, action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 12000 });
+    if (!this.startScenario(sc, { seed, config: {}, quiet: hash.other })) return;
+    this.beginLinked(hash.wishes);
+    if (hash.other) this.confirm(OTHER_RULES, { title: `Started ${sc.name} with seed ${seed}.`, action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 12000 });
   }
 
   /**
@@ -674,25 +677,71 @@ export class App {
    * said before it starts. `opening`: the page was opened on the link, so the world it begins with is on screen.
    * `other`: it was made under other rules.
    */
-  private async followLink(packed: string, sc: ScenarioDef, seed: number, opening: boolean, other: boolean): Promise<void> {
+  private async followLink(packed: string, sc: ScenarioDef, seed: number, opening: boolean, other: boolean, wishes: LinkWishes): Promise<void> {
     let recipe: RunRecipe;
     try {
       recipe = await readRecipe(packed, sc);
     } catch (err) {
       this.toaster.show(`${errMsg(err)} ${opening ? `${sc.name} starts without them.` : 'Your current run goes on.'}`, { kind: 'bad', title: 'The link was not understood.', timeout: 12000 });
-      if (opening) this.setPaused(false);
+      if (opening) this.beginLinked(wishes);
       return;
     }
     const n = changesMade(recipe.replay).length;
     const sim = Simulation.create({ scenario: sc, seed, config: recipe.config });
-    const choice = n ? await askAboutLink(recipe, sc, sim, opening, other) : 'ok';
-    if (!opening && (choice === 'cancel' || !(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it')))) return;
-    const all = choice === 'ok' && n > 0;
+    const choice = n ? await askAboutLink(recipe, sc, sim, opening, other, wishes) : 'ok';
+    if (choice === 'cancel' || (!opening && !(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it')))) return;
+    const all = choice !== 'without' && n > 0;
     if (!this.startScenario(sc, { seed, config: recipe.config, replay: all ? recipe.replay : [], quiet: true, keepLink: opening })) return;
     this.linked = all ? recipe.replay.length : 0;
-    this.setPaused(false);
-    this.confirm(`Started ${sc.name} with seed ${seed}.${all ? ` The link's ${plural(n, 'change')} will happen at the same moments as before.` : ''}${other && !n ? ` ${OTHER_RULES}` : ''}`, { action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 7000 });
+    this.beginLinked(wishes);
+    if (all) this.showChanges(recipe, choice === 'alt');
+    if (opening && n) return; // the box has said it all
+    this.confirm(`Started ${sc.name} with seed ${seed}.${other && !n ? ` ${OTHER_RULES}` : ''}`, { action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 7000 });
   }
+
+  /** A world that came as a link begins: time runs or waits, and stops on a day, as the link asks. */
+  private beginLinked(wishes: LinkWishes): void {
+    if (wishes.stopDay > this.today) this.stopDay = wishes.stopDay;
+    this.setPaused(wishes.paused);
+    if (wishes.paused) {
+      this.stopped = { text: `Paused. It is ${this.clockWords(this.sim.tick)}, and nothing has happened yet.`, untouched: true };
+      this.updateTransport();
+    }
+  }
+
+  /** What the maker of a link did is shown as it happens. `quick`: the days before the first of it go by quickly. */
+  private showChanges(recipe: RunRecipe, quick: boolean): void {
+    this.show = new LinkShow(recipe.replay);
+    const { tick } = this.show.scenes[0];
+    const sp = SPEEDS[this.speedIdx];
+    if (sp > 2 || sp === 0) this.setSpeed(2);
+    if (quick) {
+      this.rushTo = tick - LEAD_TICKS;
+      const day = fmtInt(dayOfTick(this.sim, tick));
+      this.toaster.show(`On the way to day ${day}. Time slows down shortly before the first change.`, { timeout: 120_000 });
+    } else if (this.running) this.waitUntil = performance.now() + Math.max(0, 2000 - (tick * 1000) / BASE_TPS); // time to look where it happens
+  }
+  /** Shows the changes of the link this world came from (null: it came from no link, or without its changes). */
+  private show: LinkShow | null = null;
+  /** The tick up to which the world runs as fast as it can (0: at its own speed), and the time (ms) before which it stands still. */
+  private rushTo = 0;
+  private waitUntil = 0;
+
+  private readonly linkStage: Stage = ((app: App): Stage => ({
+    get sim() { return app.sim; },
+    get cam() { return app.camera; },
+    get pace() { return BASE_TPS * (SPEEDS[app.speedIdx] || 16); },
+    get moving() { return app.flight !== null || app.arrival !== null; },
+    get inUse() { return app.followId !== -1 || app.drag?.moved === true || app.keys.size > 0; },
+    lookAt(p, zoom) {
+      app.flyTo(p.x, p.y, false);
+      app.camera.setZoom(zoom);
+      app.renderer.marks.ping(p.x, p.y);
+    },
+    tell(text, place) {
+      app.toaster.show(text, { kind: 'major', timeout: 9000, action: place ? { label: 'Take me there', run: () => app.goTo(place.x, place.y) } : undefined });
+    },
+  }))(this);
 
   /** How many entries of the intervention log came with the link this run was started from (0: all are the user's own). */
   linked = 0;
@@ -710,9 +759,9 @@ export class App {
     openMoment(this, this.canvas);
   }
 
-  /** Put a link to this run on the clipboard. */
-  copyLink(): void {
-    void copyRunLink(this);
+  /** Put a link to this world on the clipboard. */
+  copyLink(wishes: LinkWishes = NO_WISHES): void {
+    void copyRunLink(this, wishes);
   }
 
   /**
@@ -1235,6 +1284,7 @@ export class App {
       this.history.start(sim);
       this.speaker.clear();
       this.linked = 0;
+      this.show = null;
       this.runId = slot;
       holdSlot(slot);
       this.keptTick = -1;
@@ -1244,6 +1294,8 @@ export class App {
     const same = open && sameRun ? sim.getTribe(open.id) : undefined;
     if (!open || same?.foundedTick !== open.foundedTick) this.tribeId = NONE;
     this.trip = this.halted = null;
+    this.rushTo = this.waitUntil = 0;
+    this.show?.goTo(sim.tick);
     this.toWatch = null;
     this.stopped = null;
     this.today = Math.floor(sim.state.env.day) + 1;
@@ -2121,6 +2173,7 @@ export class App {
   // ============================================================== transport
   togglePause(): void {
     if (this.startOpen && !this.running) return; // nothing runs behind the start screen
+    this.endRush();
     this.running = !this.running;
     this.stopped = null;
     if (this.running) this.simError = false;
@@ -2129,6 +2182,15 @@ export class App {
     this.perfDirty = true;
     this.limitedUntil = 0;
     this.updateTransport();
+  }
+
+  /** The quick way to the first change of a link ends: there, or because time or the speed was touched. */
+  private endRush(): void {
+    this.waitUntil = 0;
+    if (!this.rushTo) return;
+    this.rushTo = 0;
+    this.tickAcc = 0;
+    this.toaster.clear();
   }
 
   setPaused(paused: boolean): void {
@@ -2145,6 +2207,7 @@ export class App {
 
   /** The user changes the speed. A held key says only where it ends. */
   private pickSpeed(i: number): void {
+    this.endRush();
     this.setSpeed(i);
     this.speaker.say(`Speed ${SPEED_LABELS[this.speedIdx]}.`, 'speed', 350);
   }
@@ -3744,6 +3807,7 @@ export class App {
     else this.living.end();
     this.renderer.motion.pose(this.drawnSim, this.living.sim ? this.living.part : this.tickAcc);
     this.updateCamera(now, dt);
+    if (!this.startOpen) this.show?.frame(now, this.linkStage);
     this.updateHover();
     this.updateBrush();
     this.renderSafe(now);
@@ -3794,6 +3858,7 @@ export class App {
     }
     let ticks = 0;
     const t0 = performance.now();
+    if (this.running && t0 < this.waitUntil) return;
     // Another tick is run only if it is expected to finish inside the budget. Checking only
     // "budget not yet exceeded" overshoots by up to one tick (several ms at ~1000 agents), which
     // pushes busy frames past the display refresh.
@@ -3801,7 +3866,13 @@ export class App {
     try {
       if (this.running) {
         const sp = SPEEDS[this.speedIdx];
-        if (sp === 0) {
+        if (this.rushTo) {
+          while (this.running && this.sim.tick < this.rushTo && performance.now() - t0 < TRIP_BUDGET_MS) {
+            this.stepTimed();
+            ticks++;
+          }
+          if (!this.running || this.sim.tick >= this.rushTo) this.endRush();
+        } else if (sp === 0) {
           do {
             this.stepTimed();
             ticks++;
