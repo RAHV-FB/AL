@@ -78,8 +78,11 @@ function balance(sim: Simulation): string {
 
 // ------------------------------------------------------------------ the goals
 
-/** Day 13 is the first day of the second spring: the founders' first winter is over. */
-export const WINTER = { need: 100, day: 13 };
+/**
+ * Day 13 is the first day of the second spring: the founders' first winter is over. Measured in Survival of the
+ * Fittest: left alone, 20 to 80 were alive then (12 runs, three seeds); with ten dabs of food a day it was 87.
+ */
+export const WINTER = { need: 85, day: 13 };
 
 const winter: Goal = {
   id: 'winter',
