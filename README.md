@@ -58,7 +58,7 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 
 - `1` Inspect: select a creature to see what it is doing and why, or double-click it to follow it. The creature a click would select has a light ring under the pointer.
 - `2` Add creatures: place a group of adult creatures inside the circle. The options set the group size, the tribe (found a new one, join a living one or none; with 64 living tribes no new one is founded and the group joins the nearest tribe) and the genes, from a few ready-made types or gene by gene with an amount of variation. The dot beside Tribe has the color the group will have on the map, and the line under the genes says how fast, sharp-eyed, healthy and long-lived (in days) an average creature of the group is.
-  Unless you choose a tribe, the group joins your own, else the one with the most members inside the circle, else it founds a new one. On a touch screen the options start as one line, which also says how to move the map.
+  Unless you choose a tribe, the group joins your own, else the one with the most members inside the circle, else it starts a new one. On a touch screen the options start as one line, which also says how to move the map.
 - `3` Remove creatures: remove every creature inside the circle. They count as removed in the death statistics.
 - `4` Add food: add food to every tile under the circle.
 - `5` Remove food: strip all standing food from the tiles under the circle. Plants grow back over time.

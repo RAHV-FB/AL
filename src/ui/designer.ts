@@ -181,7 +181,7 @@ export class PopulationDesigner {
     }
     const cur = this.tribeSelect.value || String(this.tribe);
     const mine = sim && myTribe(sim);
-    const fit = mine && mine.extinctTick === -1 ? `Join my tribe, ${theTribe(mine)}` : 'Tribe in the circle, or a new one';
+    const fit = mine && mine.extinctTick === -1 ? `Join my tribe, ${theTribe(mine)}` : 'In the circle, or a new one';
     const opts: HTMLOptionElement[] = [h('option', { value: 'fit' }, fit), h('option', { value: 'new' }, 'Start a new tribe'), h('option', { value: 'none' }, 'No tribe')];
     if (sim) {
       const members = new Map<number, number>();
@@ -198,7 +198,7 @@ export class PopulationDesigner {
       // the tribe chosen to join is gone, or time went back to before there was one
       const t = sim.getTribe(Number(cur));
       const why = t ? `${theTribe(t).replace(/^t/, 'T')} have died out.` : 'The tribe you chose to join does not exist at this moment.';
-      this.gone.textContent = `${why} The next group ${mine && mine.extinctTick === -1 ? 'joins your own tribe' : 'joins the tribe in the circle, or founds a new one'}, unless you choose another one.`;
+      this.gone.textContent = `${why} The next group ${mine && mine.extinctTick === -1 ? 'joins your own tribe' : 'joins the tribe in the circle, or starts a new one'}, unless you choose another one.`;
       this.gone.hidden = false;
       this.say(this.gone.textContent);
     }
