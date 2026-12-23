@@ -4,8 +4,12 @@
  * control is covered in the browser by scripts/ui-audit.mjs.
  */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, METEOR_MAX_RADIUS, Painter, TOOLS, brushIntervention, effectiveRadius, reachesWorld, type ToolSettings } from '../src/ui/tools';
-import { DISASTER_KINDS } from '../src/sim/types';
+import { DEFAULT_SETTINGS, METEOR_MAX_RADIUS, Painter, TOOLS, brushIntervention, effectiveRadius, reachesWorld, readyText, toolById, type ToolSettings } from '../src/ui/tools';
+import { Outcome } from '../src/ui/outcome';
+import { actionLabel } from '../src/ui/history';
+import { SCENARIOS } from '../src/sim/presets';
+import { Simulation } from '../src/sim/simulation';
+import { DISASTER_KINDS, TERRAIN, type Intervention } from '../src/sim/types';
 
 // Vitest stubs CSS imports (even ?raw), so read the stylesheet from disk (no @types/node needed).
 const FS_MODULE = 'node:fs';
@@ -130,6 +134,92 @@ function contrast(a: string, b: string): number {
   const [l1, l2] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (l1 + 0.05) / (l2 + 0.05);
 }
+
+describe('tools with the keyboard', () => {
+  it('every tool says what Enter does with it, in the words of the current choice', () => {
+    for (const t of TOOLS) expect(readyText(t, DEFAULT_SETTINGS), t.id).toMatch(/^[A-Z][a-z ]+ ready\. .*Enter .*\.$/);
+    expect(readyText(toolById('disaster'), { ...DEFAULT_SETTINGS, disaster: 'meteor' })).toBe('Meteor ready. Arrow keys aim, Enter drops it.');
+    expect(readyText(toolById('disaster'), DEFAULT_SETTINGS)).toBe('Drought ready. Arrow keys aim, Enter starts it.');
+  });
+});
+
+describe('what an action did, in one sentence', () => {
+  const eden = SCENARIOS.find((s) => s.id === 'eden')!;
+  const world = () => Simulation.create({ scenario: eden, seed: 12345 });
+  /** Do `ivs` as one action (several: the stamps of one stroke), as App.enqueue does. */
+  const act = (sim: Simulation, ...ivs: Intervention[]) => {
+    const o = new Outcome(ivs[0], actionLabel(ivs[0], sim));
+    for (const iv of ivs)
+      o.measure(sim, iv, () => {
+        sim.enqueue(iv);
+        sim.applyPending();
+      });
+    return o;
+  };
+
+  it('counts the dead and injured of a meteor', () => {
+    const sim = world();
+    const t = sim.state.tribes[0];
+    const before = sim.population;
+    const o = act(sim, { kind: 'disaster', disaster: 'meteor', x: t.homeX, y: t.homeY, radius: 60, intensity: 1, duration: 1 });
+    const d = sim.state.disasters[sim.state.disasters.length - 1];
+    expect(d.killed).toBe(before - sim.population);
+    expect(d.killed).toBeGreaterThan(0);
+    expect(o.text(sim)).toBe(`Meteor: ${d.killed} killed, ${d.injured} injured.`);
+    expect(act(sim, { kind: 'disaster', disaster: 'meteor', x: 4, y: 4, radius: 8, intensity: 1, duration: 1 }).text(sim)).toBe('Meteor: nobody was hit.');
+  });
+
+  it('says where and how long a slow disaster lasts, and whom it reaches', () => {
+    const sim = world();
+    const t = sim.state.tribes[0];
+    const dl = sim.config.dayLength;
+    const here = act(sim, { kind: 'disaster', disaster: 'drought', x: t.homeX, y: t.homeY, radius: 60, intensity: 0.7, duration: 2 * dl }).text(sim);
+    const n = sim.state.agents.filter((a) => Math.hypot(a.x - t.homeX, a.y - t.homeY) <= 60).length;
+    expect(here).toBe(`Drought started here for 2 days. ${n} creatures are inside the circle.`);
+    expect(act(sim, { kind: 'disaster', disaster: 'coldsnap', x: 0, y: 0, radius: 0, intensity: 0.7, duration: 1.25 * dl }).text(sim)).toBe('Cold snap started on the whole map for 1.25 days.');
+    const plague = act(sim, { kind: 'disaster', disaster: 'plague', x: 0, y: 0, radius: 0, intensity: 1, duration: dl }).text(sim);
+    expect(plague).toBe(`Plague started on the whole map for 1 day. ${sim.state.disasters[sim.state.disasters.length - 1].infected} creatures are infected.`);
+  });
+
+  it('adds up a brush stroke, each tile once', () => {
+    const sim = world();
+    const t = sim.state.tribes[0];
+    const food = sim.state.world.food;
+    const was = food.slice();
+    const stamp = (dx: number): Intervention => ({ kind: 'removeFood', x: t.homeX + dx, y: t.homeY, radius: 40, stroke: 7 });
+    const o = act(sim, stamp(0), stamp(10), stamp(20));
+    const tiles = food.filter((f, i) => f !== was[i]).length;
+    expect(o.text(sim)).toBe(`Removed the food from ${tiles} tiles.`);
+    // the same circle once more: it is bare now, and that is not an action to undo
+    const again = act(sim, stamp(0));
+    expect([again.changed, again.text(sim)]).toEqual([false, 'There was no food inside the circle.']);
+  });
+
+  it('counts the creatures removed and added, and says when the cap left some out', () => {
+    const sim = world();
+    const t = sim.state.tribes[0];
+    const n = sim.state.agents.filter((a) => Math.hypot(a.x - t.homeX, a.y - t.homeY) <= 30).length;
+    expect(act(sim, { kind: 'remove', x: t.homeX, y: t.homeY, radius: 30, stroke: 1 }).text(sim)).toBe(`Removed ${n} creatures.`);
+    const spawn = (count: number): Intervention => ({ kind: 'spawn', x: t.homeX, y: t.homeY, radius: 40, count, tribe: 'none' });
+    expect(act(sim, spawn(20)).text(sim)).toBe('Added 20 creatures.');
+    act(sim, { kind: 'setConfig', patch: { maxAgents: sim.population + 5 } });
+    const o = act(sim, spawn(20));
+    expect(o.short).toBe(true);
+    expect(o.text(sim)).toBe(`Added 5 of 20 creatures: the population cap of ${sim.config.maxAgents} is reached. Raise it under Settings, More settings.`);
+    expect(act(sim, { kind: 'paintTerrain', x: t.homeX, y: t.homeY, radius: 20, terrain: TERRAIN.Wall }).text(sim)).toMatch(/^Painted \d+ tiles of wall\.$/);
+  });
+
+  it('an action taken between ticks gives the same world as one applied by the next tick', () => {
+    const [a, b] = [world(), world()];
+    const t = a.state.tribes[1];
+    const iv: Intervention = { kind: 'disaster', disaster: 'meteor', x: t.homeX, y: t.homeY, radius: 60, intensity: 1, duration: 1 };
+    for (const s of [a, b]) for (let i = 0; i < 40; i++) s.step();
+    act(a, iv);
+    b.enqueue(iv);
+    for (const s of [a, b]) for (let i = 0; i < 40; i++) s.step();
+    expect(a.hash()).toBe(b.hash());
+  });
+});
 
 describe('theme contrast', () => {
   const token = (name: string): string => {

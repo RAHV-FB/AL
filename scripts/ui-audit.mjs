@@ -1575,6 +1575,68 @@ try {
       const r1 = await ev(() => ({ r: window.app.settings.radius, z: window.app.camera.targetZoom }));
       assert(r1.r > r0.r && r1.z === r0.z, `${JSON.stringify(r0)} to ${JSON.stringify(r1)}`);
     });
+    await check('an edit while paused shows at once, on the ground, the minimap and the Food layer', async () => {
+      const was = await ev(() => {
+        const app = window.app;
+        const was = { paused: !app.running, overlay: app.view.overlay };
+        app.setPaused(true);
+        app.setOverlay('none');
+        app.settings.radius = 40;
+        return was;
+      });
+      const g = await ev(() => window.__ui.findTerrain(window.__ui.TERRAIN.Grass, 5, undefined, undefined, 50));
+      assert(g, 'no empty grass');
+      const t0 = await tick();
+      const look = () =>
+        ev(({ x, y }) => {
+          const app = window.app;
+          const mean = (c, cx, cy, r) => {
+            const d = c.getContext('2d').getImageData(Math.round(cx - r), Math.round(cy - r), 2 * r, 2 * r).data;
+            const m = [0, 0, 0];
+            for (let i = 0; i < d.length; i++) if (i % 4 < 3) m[i % 4] += (d[i] * 4) / d.length;
+            return m;
+          };
+          const at = app.camera.worldToScreen(x, y);
+          const k = app.renderer.dpr;
+          const mm = app.renderer.minimap;
+          return { map: mean(app.renderer.canvas, at.x * k, at.y * k, 6), mini: mean(mm.c, (x / app.sim.worldW) * mm.pw, (y / app.sim.worldH) * mm.ph, 1) };
+        }, g);
+      const far = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+      /** Use tool `key` on the spot, then wait (at most 3 s) until the map there looks different. */
+      const edit = async (key, from) => {
+        await page.keyboard.press(key);
+        await clickWorld(g.x, g.y, { zoom: 2 });
+        await page.mouse.move(700, 20); // the brush circle is not what is measured
+        let now = await look();
+        for (let i = 0; i < 30 && (far(now.map, from.map) < 15 || (from.mini && far(now.mini, from.mini) < 6)); i++) {
+          await sleep(100);
+          now = await look();
+        }
+        return now;
+      };
+      await ev(({ x, y }) => window.__ui.centre(x, y, 2), g);
+      await page.mouse.move(700, 20);
+      await sleep(300);
+      const grass = await look();
+      const bare = await edit('5', grass);
+      await ev(() => window.app.setOverlay('food'));
+      await sleep(300);
+      const layerBare = await look();
+      const layerFed = await edit('4', { map: layerBare.map });
+      const t1 = await tick();
+      await ev((was) => {
+        const app = window.app;
+        app.setOverlay(was.overlay);
+        app.setTool('inspect');
+        app.setPaused(was.paused);
+      }, was);
+      const d = { ground: far(grass.map, bare.map), minimap: far(grass.mini, bare.mini), layer: far(layerBare.map, layerFed.map) };
+      assert(t1 === t0, `the clock moved from ${t0} to ${t1}`);
+      assert(d.ground >= 15 && d.minimap >= 6 && d.layer >= 15, `color change after the edit: ${JSON.stringify(d)}`);
+      return Object.entries(d)
+        .map(([k, v]) => `${k} ${v.toFixed(0)}`)
+        .join(', ');
+    });
   });
 
   // =================================================================== disasters on the whole map
@@ -1825,6 +1887,24 @@ try {
       assert(far.z >= 2.5 || far.lines === 0, `${far.lines} lines drawn with nobody selected at zoom ${far.z.toFixed(2)}`);
       return `${on.lines} lines at ${t}`;
     });
+    await check('tribe names and marker shapes show on the whole map', async () => {
+      const r = await ev(() => {
+        const a = window.app;
+        a.view.showCamps = true;
+        a.fitWorld();
+        a.renderer.render(a.sim, a.view, 987654);
+        const R = a.renderer;
+        const living = a.sim.state.tribes.filter((t) => t.extinctTick === -1);
+        const named = new Set();
+        const seen = new Set();
+        for (const s of R.campLabels.spots) (seen.has(s.id) ? named : seen).add(s.id);
+        const at = living.map((t) => { const p = R.camera.worldToScreen(t.homeX, t.homeY); return R.tribeAt(p.x, p.y) >= 0; });
+        return { z: R.camera.zoom, living: living.length, camps: seen.size, named: named.size, found: at.filter(Boolean).length };
+      });
+      assert(r.camps === r.living && r.found === r.living, `${r.camps} camps drawn, ${r.found} found under the pointer, of ${r.living} tribes`);
+      assert(r.named >= Math.min(r.living, 6), `only ${r.named} of ${r.living} tribes have their name on the map at zoom ${r.z.toFixed(2)}`);
+      return `${r.named} of ${r.living} named at zoom ${r.z.toFixed(2)}`;
+    });
     await check('minimap click moves the camera there', async () => {
       const mm = await ev(() => ({ ...window.app.renderer.minimapRect, c: window.__ui.canvasRect(), W: window.app.sim.worldW, H: window.app.sim.worldH }));
       assert(mm.visible, 'minimap hidden');
@@ -1901,6 +1981,39 @@ try {
       });
       assert(n > 0, 'no creature on screen after zooming in');
       return `${n} creatures in view`;
+    });
+    await check('creatures glide between two ticks, and stand where they are once paused', async () => {
+      const r = await ev(async () => {
+        const app = window.app;
+        const at = app.renderer.motion;
+        const was = { paused: !app.running, speed: app.speedIdx };
+        app.setSpeed(0);
+        app.setPaused(false);
+        const t0 = performance.now();
+        let last = null;
+        let glided = 0;
+        let ticks = 0;
+        while ((glided < 60 || ticks < 2) && performance.now() - t0 < 6000) {
+          await new Promise((done) => requestAnimationFrame(done));
+          const tick = app.sim.tick;
+          const now = new Map(app.sim.state.agents.map((a) => [a.id, [at.x(a), at.y(a)]]));
+          // moved on the map although no tick passed since the last frame
+          if (last && last.tick === tick) for (const [id, p] of now) glided += last.now.has(id) && Math.hypot(p[0] - last.now.get(id)[0], p[1] - last.now.get(id)[1]) > 0.001 ? 1 : 0;
+          else ticks++;
+          last = { tick, now };
+        }
+        app.setPaused(true);
+        const t1 = performance.now();
+        const off = () => app.sim.state.agents.filter((a) => at.x(a) !== a.x || at.y(a) !== a.y).length;
+        while (off() && performance.now() - t1 < 1500) await new Promise((done) => requestAnimationFrame(done));
+        const left = off();
+        app.setSpeed(was.speed);
+        app.setPaused(was.paused);
+        return { glided, left };
+      });
+      assert(r.glided >= 60, `only ${r.glided} moves seen between ticks`);
+      assert(r.left === 0, `${r.left} creatures are drawn away from their place while paused`);
+      return `${r.glided} moves between ticks`;
     });
     await check('the Fit button shows the whole map', async () => {
       await ev(() => window.__ui.centre(50, 50, 5));
@@ -2284,6 +2397,118 @@ try {
     });
   });
 
+  // =================================================================== everything without a mouse
+  await section('keyboard only', async () => {
+    /** The map with keyboard focus, as after Tab or the start screen (no mouse in the way). */
+    const mapFocus = async () => {
+      await ev(() => document.activeElement?.blur());
+      await page.keyboard.press('Shift'); // the keyboard is in use, nothing else happens
+      await page.locator('canvas.world').focus();
+      await frames(2);
+    };
+    const onMap = () => ev(() => document.activeElement === document.querySelector('canvas.world'));
+    const campInMiddle = () =>
+      ev(() => {
+        const t = window.app.sim.state.tribes[0];
+        window.__ui.centre(t.homeX, t.homeY, 1.5);
+      });
+
+    await check('a tool from the keyboard: 8, choose Meteor, aim with the arrow keys, Enter drops it in the circle in the middle of the map', async () => {
+      await fresh('eden', 12345, 300);
+      await mapFocus();
+      await page.keyboard.press('8');
+      assert(await onMap(), 'choosing a tool took the focus off the map');
+      await chip('.tool-panel .rows.two', 'Drought').focus();
+      for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+      await mapFocus();
+      const how = await page.locator('.tool-panel .tp-how').textContent();
+      const read = await ev(() => document.getElementById(document.querySelector('canvas.world').getAttribute('aria-describedby')).textContent);
+      assert(how === 'Meteor ready. Arrow keys aim, Enter drops it.' && read === how, `the panel says "${how}", the map says "${read}"`);
+      await campInMiddle();
+      const x0 = await ev(() => window.app.camera.x);
+      await page.keyboard.press('ArrowRight');
+      await frames(3);
+      const aim = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y, b: window.app.view.brush, z: window.app.camera.zoom }));
+      assert(aim.x > x0 && (aim.x - x0) * aim.z < 60, `a tap on an arrow key moved the map ${((aim.x - x0) * aim.z).toFixed(1)} px`);
+      assert(aim.b && Math.hypot(aim.b.x - aim.x, aim.b.y - aim.y) < 1, `the circle is not in the middle: ${JSON.stringify(aim)}`);
+      const pop = await ev(() => window.app.sim.population);
+      await page.keyboard.press('Enter');
+      await frames(3);
+      const r = await ev(() => {
+        const a = window.app;
+        const d = a.sim.state.disasters.at(-1);
+        return { iv: a.sim.state.interventionLog.at(-1)?.intervention, killed: d?.killed, injured: d?.injured, pop: a.sim.population, sel: a.view.selectedId, notice: document.querySelector('.toast .toast-msg')?.textContent ?? '' };
+      });
+      assert(r.iv?.disaster === 'meteor' && Math.hypot(r.iv.x - aim.x, r.iv.y - aim.y) < 1, `last intervention ${JSON.stringify(r.iv)}, aimed at ${aim.x}, ${aim.y}`);
+      assert(r.killed > 0 && r.pop === pop - r.killed && r.sel === -1, `${pop} creatures, then ${JSON.stringify(r)}`);
+      assert(r.notice === `Meteor: ${r.killed} killed, ${r.injured} injured.`, `notice "${r.notice}"`);
+      return r.notice;
+    });
+
+    await check('holding Enter with a brush paints on while the arrow keys move the map; one Undo takes it all back', async () => {
+      await fresh('eden', 12345, 40);
+      await mapFocus();
+      await page.keyboard.press('5');
+      await campInMiddle();
+      await frames(2);
+      const before = await ev(() => window.app.sim.hash());
+      await page.keyboard.down('Enter');
+      await sleep(350);
+      await page.keyboard.down('Enter'); // the keyboard repeats a held key
+      await page.keyboard.down('ArrowRight');
+      await sleep(450);
+      await page.keyboard.up('ArrowRight');
+      await page.keyboard.up('Enter');
+      await frames(3);
+      const r = await ev(() => {
+        const a = window.app;
+        const l = a.sim.state.interventionLog.map((x) => x.intervention);
+        return { n: l.length, kinds: [...new Set(l.map((i) => i.kind))], strokes: new Set(l.map((i) => i.stroke)).size, w: Math.max(...l.map((i) => i.x)) - Math.min(...l.map((i) => i.x)), points: a.history.points.filter((p) => p.kind === 'action').length, notice: document.querySelector('.toast .toast-msg')?.textContent ?? '' };
+      });
+      assert(r.n >= 3 && r.kinds.join() === 'removeFood' && r.strokes === 1 && r.w > 20 && r.points === 1, JSON.stringify(r));
+      assert(/^Removed the food from \d[\d,]* tiles\.$/.test(r.notice), `notice "${r.notice}"`);
+      await page.keyboard.press('Control+z');
+      await frames(3);
+      assert((await ev(() => window.app.sim.hash())) === before, 'one Undo did not take back the whole stroke');
+      await page.keyboard.press('Enter'); // it can go on, and a circle without food says so
+      await page.keyboard.press('Enter');
+      await frames(2);
+      const again = await page.locator('.toast .toast-msg').textContent();
+      assert(again === 'There was no food inside the circle.' && (await ev(() => window.app.history.points.filter((p) => p.kind === 'action').length)) === 1, `notice "${again}"`);
+      return `${r.n} stamps, ${r.notice}`;
+    });
+
+    await check('Heal or kill from the keyboard: N chooses, Enter heals, Shift and Enter kills', async () => {
+      await fresh('eden', 12345, 40);
+      await mapFocus();
+      await page.keyboard.press('9');
+      await page.keyboard.press('n');
+      const id = await ev(() => window.app.view.selectedId);
+      const name = await ev((id) => window.app.sim.getAgent(id).name, id);
+      await page.keyboard.press('Enter');
+      const healed = await page.locator('.toast .toast-msg').textContent();
+      await page.keyboard.press('Shift+Enter');
+      await frames(2);
+      const killed = await page.locator('.toast .toast-msg').textContent();
+      const alive = await ev((id) => Boolean(window.app.sim.getAgent(id)), id);
+      assert(healed === `Healed ${name}.` && killed === `Killed ${name}.` && !alive, `"${healed}", then "${killed}", alive ${alive}`);
+      await page.keyboard.press('Escape');
+      return `${healed} ${killed}`;
+    });
+
+    await check('the mouse takes the circle back as soon as it moves over the map', async () => {
+      await page.keyboard.press('4');
+      const c = await ev(() => window.__ui.canvasRect());
+      await page.mouse.move(c.x + c.w * 0.7, c.y + c.h * 0.6);
+      await page.mouse.move(c.x + c.w * 0.7 + 5, c.y + c.h * 0.6);
+      await frames(3);
+      const r = await ev(() => ({ b: window.app.view.brush && window.app.camera.worldToScreen(window.app.view.brush.x, window.app.view.brush.y), how: document.querySelector('.tool-panel .tp-how').textContent }));
+      assert(r.b && Math.abs(r.b.x - (c.w * 0.7 + 5)) < 2 && Math.abs(r.b.y - c.h * 0.6) < 2, `circle at ${JSON.stringify(r.b)}`);
+      assert(/^Click or drag/.test(r.how), `the panel still says "${r.how}"`);
+      await page.keyboard.press('Escape');
+    });
+  });
+
   // =================================================================== Agent tab
   await section('agent tab', async () => {
     await fresh('eden', 12345, 1500);
@@ -2567,22 +2792,23 @@ try {
 
   // =================================================================== Events tab
   await section('events tab', async () => {
+    await fresh('two-civs', 12345, 60);
     await check('lists events newest first', async () => {
       await setTab('Events');
       await sleep(320); // the panels refresh 4 times a second
       const st = await ev(() => ({ rows: document.querySelectorAll('.ev-row').length, events: window.app.sim.state.events.length, ids: [...document.querySelectorAll('.ev-row')].slice(0, 20).map((r) => Number(r.dataset.id)) }));
-      assert(st.rows > 0 && st.rows <= Math.max(st.events, 300), JSON.stringify({ rows: st.rows, events: st.events }));
+      assert(st.rows > 0 && st.rows === st.events, JSON.stringify({ rows: st.rows, events: st.events }));
       assert(st.ids.every((v, i) => i === 0 || st.ids[i - 1] > v), `not newest first: ${st.ids.join(',')}`);
       return `${st.rows} rows`;
     });
-    await check('the filter row: All plus one icon chip per kind, labelled', async () => {
-      const st = await ev(() => [...document.querySelectorAll('.ev-chip')].map((c) => ({ text: c.textContent, aria: c.getAttribute('aria-label'), svg: !!c.querySelector('svg path, svg circle, svg rect'), tip: c.dataset.tip })));
-      assert(st[0].text === 'All' && st.length === 11, `${st.length} chips, first "${st[0].text}"`);
-      for (const c of st.slice(1)) assert(c.aria && c.svg && c.text === '' && c.tip && c.tip.startsWith(c.aria), JSON.stringify(c));
-      return st
-        .slice(1)
-        .map((c) => c.aria)
-        .join(', ');
+    const eventsShown = () => ev(() => [...document.querySelectorAll('.ev-row')].filter((r) => window.__ui.visible(r)).map((r) => Number(r.dataset.id)));
+    const kind = (name) => page.locator('.ev-kinds .chip', { hasText: name });
+    await check('the filter: All plus eight kinds, each with an icon, a word and its number of rows', async () => {
+      const st = await ev(() => [...document.querySelectorAll('.ev-kinds .chip')].map((c) => ({ word: c.querySelector('.chip-label').textContent, n: Number(c.querySelector('.ev-n').textContent.replace(/,/g, '')), svg: !!c.querySelector('svg path, svg circle, svg rect'), tip: c.dataset.tip, name: c.textContent })));
+      assert(st.map((c) => c.word).join('|') === 'All|Fights|Tribes|Births and deaths|Disasters|Disease|Evolution|World|You', st.map((c) => c.word).join('|'));
+      for (const c of st) assert((c.svg || c.word === 'All') && c.tip && c.name === `${c.word} ${c.n}`, JSON.stringify(c));
+      assert(st[0].n === (await ev(() => window.app.sim.state.events.length)), `All says ${st[0].n}`);
+      return st.map((c) => c.name).join(', ');
     });
     await check('event rows are dated like the top-bar clock', async () => {
       await page.keyboard.press('8');
@@ -2598,63 +2824,78 @@ try {
       assert(clockDay && clockDay === rowDay, `clock "${st.clock}" but the event just logged is dated "${st.row}" (${st.msg.slice(0, 40)})`);
       return `${st.row}: ${st.msg.slice(0, 50)}`;
     });
-    await check('a filter chip hides and shows its kind', async () => {
-      // the whole-map Abundance above is filed under Disasters (your interventions that are not disasters go under You)
-      const c = page.locator('.ev-chip.ev-c-disaster');
-      await c.click();
-      const hidden = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-disaster')].every((r) => getComputedStyle(r).display === 'none'));
-      const n = await page.locator('.ev-row.ev-c-disaster').count();
-      const note = await page.locator('.ev-filter-note').textContent();
-      assert(n > 0 && hidden && (await c.getAttribute('aria-pressed')) === 'false', `rows ${n}, hidden ${hidden}`);
-      assert(/^Showing .+\.$/.test(note) && !note.includes('disasters'), `note "${note}"`);
-      await c.click();
-      const shown = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-disaster')].some((r) => getComputedStyle(r).display !== 'none'));
-      assert(shown && !(await page.locator('.ev-filter-note').isVisible()), 'rows not shown again');
-    });
-    await check('every kind chip toggles its rows', async () => {
-      const n = await page.locator('.ev-chip:not(.ev-chip-all)').count();
-      for (let i = 0; i < n; i++) {
-        const c = page.locator('.ev-chip:not(.ev-chip-all)').nth(i);
-        await c.click();
-        const st = await ev((i) => {
-          const btn = document.querySelectorAll('.ev-chip:not(.ev-chip-all)')[i];
-          const cat = [...btn.classList].find((c) => c.startsWith('ev-c-')).slice(5);
-          const list = document.querySelector('.ev-list');
-          const rows = [...document.querySelectorAll(`.ev-row.ev-c-${cat}`)];
-          return { cat, pressed: btn.getAttribute('aria-pressed'), hiddenClass: list.classList.contains(`ev-hide-${cat}`), visibleRows: rows.filter((r) => getComputedStyle(r).display !== 'none').length };
-        }, i);
-        await c.click();
-        assert(st.pressed === 'false' && st.hiddenClass && st.visibleRows === 0, JSON.stringify(st));
+    await check('a click on a kind shows only that kind, a second click shows all again', async () => {
+      const words = await ev(() => [...document.querySelectorAll('.ev-kinds .chip-label')].slice(1).map((e) => e.textContent));
+      const all = await eventsShown();
+      for (const w of words) {
+        await kind(w).click();
+        const n = Number((await kind(w).locator('.ev-n').textContent()).replace(/,/g, ''));
+        const shown = await eventsShown();
+        const note = await page.locator('.ev-note').textContent();
+        assert(shown.length === n && (await kind(w).getAttribute('aria-checked')) === 'true' && note.startsWith(`Showing ${n} of ${all.length} event`), `${w}: ${shown.length} rows, number ${n}, "${note}"`);
+        assert(n > 0 || (await page.locator('.ev-empty').isVisible()), `${w}: nothing shown and nothing said`);
+        await kind(w).click();
+        assert((await eventsShown()).length === all.length && !(await page.locator('.ev-note').isVisible()), `${w}: a second click does not show all`);
       }
-      const pressed = await ev(() => [...document.querySelectorAll('.ev-chip')].every((b) => b.getAttribute('aria-pressed') === 'true'));
-      assert(pressed, 'chips not restored');
-      return `${n} chips`;
+      return `${words.length} kinds, ${all.length} events`;
     });
-    await check('"All" hides every kind, then shows them again', async () => {
-      const all = page.locator('.ev-chip-all');
-      await all.click();
-      const vis1 = await ev(() => [...document.querySelectorAll('.ev-row')].filter((r) => getComputedStyle(r).display !== 'none').length);
-      const note = await page.locator('.ev-filter-note').textContent();
-      await all.click();
-      const vis2 = await ev(() => [...document.querySelectorAll('.ev-row')].filter((r) => getComputedStyle(r).display !== 'none').length);
-      assert(vis1 === 0 && vis2 > 0 && note === 'All kinds of events are hidden.', `${vis1} / ${vis2}, note "${note}"`);
+    await check('what you did is under You as well as under its own kind', async () => {
+      // the whole-map Abundance above is a disaster and yours
+      const id = await ev(() => window.app.sim.state.events.filter((e) => e.message.startsWith('You started')).pop()?.id);
+      for (const w of ['You', 'Disasters']) {
+        await kind(w).click();
+        assert(id !== undefined && (await eventsShown()).includes(id), `not under ${w}`);
+        await kind(w).click();
+      }
     });
-    await check('a double-click on a chip shows only that kind', async () => {
-      await page.locator('.ev-chip.ev-c-disaster').dblclick();
-      const other = await ev(() => [...document.querySelectorAll('.ev-row:not(.ev-c-disaster)')].filter((r) => getComputedStyle(r).display !== 'none').length);
-      const mine = await ev(() => [...document.querySelectorAll('.ev-row.ev-c-disaster')].filter((r) => getComputedStyle(r).display !== 'none').length);
-      await page.locator('.ev-chip-all').click();
-      if (await ev(() => document.querySelector('.ev-chip-all').getAttribute('aria-pressed') !== 'true')) await page.locator('.ev-chip-all').click();
-      assert(other === 0 && mine > 0, `${other} other rows visible, ${mine} disaster rows`);
+    await check('an empty kind says so in a sentence', async () => {
+      const w = await ev(() => [...document.querySelectorAll('.ev-kinds .chip')].find((c) => c.querySelector('.ev-n').textContent === '0')?.querySelector('.chip-label').textContent);
+      if (!w) return 'every kind has events here';
+      await kind(w).click();
+      const text = await page.locator('.ev-empty').textContent();
+      await kind(w).click();
+      assert(/^[A-Z][^.]+ (so far|since day \d+)\.$/.test(text), `"${text}"`);
+      return text;
+    });
+    await check('the search finds a word, and Escape empties it', async () => {
+      const word = await ev(() => window.app.sim.state.tribes[0].name.split(' ').pop());
+      const all = (await eventsShown()).length;
+      await page.locator('.ev-search').fill(word.toLowerCase());
+      const st = await ev(() => [...document.querySelectorAll('.ev-row')].filter((r) => window.__ui.visible(r)).map((r) => r.querySelector('.ev-msg').textContent));
+      assert(st.length > 0 && st.length < all && st.every((t) => t.toLowerCase().includes(word.toLowerCase())), `${st.length} of ${all} rows for "${word}"`);
+      await page.locator('.ev-search').press('Escape');
+      assert((await eventsShown()).length === all && (await page.locator('.ev-search').inputValue()) === '', 'not emptied');
+      return `"${word}": ${st.length} of ${all}`;
+    });
+    await check('the filter works by keyboard, as one stop', async () => {
+      await page.locator('.ev-search').focus();
+      await page.keyboard.press('Tab');
+      assert(await ev(() => document.activeElement.matches('.ev-kinds .chip.on')), 'Tab from the search box does not reach the chosen kind');
+      await page.keyboard.press('ArrowRight');
+      assert(await ev(() => document.activeElement.textContent.startsWith('Fights') && document.activeElement.getAttribute('aria-checked') === 'true'), 'the right arrow does not choose Fights');
+      await page.keyboard.press('Enter');
+      assert(await ev(() => document.querySelector('.ev-kinds .chip').getAttribute('aria-checked') === 'true'), 'Enter on the chosen kind does not show all');
+      await ev(() => document.activeElement.blur());
+    });
+    await check('the list ends by saying that earlier events are gone, only when they are', async () => {
+      const before = await page.locator('.ev-end').isVisible();
+      await ev(() => { for (let i = 0; i < 401; i++) window.app.sim.log('tribe', 'info', `Entry ${i} of a test.`); });
+      await sleep(400);
+      const rows = (await eventsShown()).length;
+      assert(!before && (await page.locator('.ev-end').isVisible()) && rows === 400, `before ${before}, ${rows} rows`);
+      await fresh('two-civs', 12345, 30);
+      await setTab('Events');
+      await sleep(320);
+      assert(!(await page.locator('.ev-end').isVisible()), 'still said in a new world');
     });
     await check('clicking an event moves the camera to its place', async () => {
       const e = await ev(() => {
-        const ids = new Set([...document.querySelectorAll('.ev-row.ev-jump')].map((r) => Number(r.dataset.id)));
+        const ids = new Set([...document.querySelectorAll('.ev-row > button')].map((r) => Number(r.parentElement.dataset.id)));
         return [...window.app.sim.state.events].reverse().find((x) => ids.has(x.id) && Number.isFinite(x.x) && Number.isFinite(x.y) && x.x > 30 && x.y > 30);
       });
       assert(e, 'no event with a place');
       await ev(() => window.__ui.centre(5, 5, 2));
-      await page.locator(`.ev-row[data-id="${e.id}"]`).click();
+      await page.locator(`.ev-row[data-id="${e.id}"] button`).click();
       await sleep(600);
       const cam = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y }));
       approx(cam.x, e.x, 3, 'camera x');
@@ -3010,6 +3251,34 @@ try {
       return r.says;
     });
 
+    await check('"Would it happen again?" repeats the experiment in other worlds, with and without the meteor, and leaves this world alone', async () => {
+      await fresh('two-civs', 12345, 60);
+      await setTab('Overview');
+      await meteor();
+      await ev(() => {
+        const a = window.app;
+        for (let i = 0; i < 260; i++) a.sim.step();
+        a.updatePanels(true);
+      });
+      const before = await look();
+      const lab = page.locator('details.lab');
+      if (!(await lab.evaluate((e) => e.open))) await lab.locator('summary').click();
+      await lab.getByLabel('Other worlds').selectOption('6');
+      await lab.getByRole('button', { name: 'Repeat it in other worlds' }).click();
+      await waitFor(() => /Sign test/.test(document.querySelector('.lab').textContent), null, 60_000);
+      const says = await lab.locator('.twin-verdict').first().textContent();
+      assert(/^(With your changes there were fewer|No clear difference|Your changes made no difference)/.test(says) && /6 other worlds/.test(says), says);
+      const [file] = await Promise.all([page.waitForEvent('download'), lab.getByRole('button', { name: 'Numbers (CSV)' }).click()]);
+      const rows = readFileSync(await file.path(), 'utf8').trim().split('\r\n');
+      // 6 worlds, each with and without the changes: the start and the last moment
+      assert(rows.length === 1 + 6 * 2 * 2 && rows[1].split(',').length === rows[0].split(',').length, `${rows.length} rows, first: ${rows[0]}`);
+      const after = await look();
+      assert(after.hash === before.hash && after.tick === before.tick, 'the world on screen changed');
+      await lab.getByRole('button', { name: 'New test' }).click();
+      await lab.getByRole('button', { name: 'Repeat it in other worlds' }).waitFor({ timeout: 3000 });
+      return says;
+    });
+
     await check('Restart keeps the run: "Back to my run" in the notice brings it back', async () => {
       await fresh('two-civs', 12345, 200);
       const mine = await look();
@@ -3110,14 +3379,15 @@ try {
       await stepN(25);
       await openDrawer();
       await loadThroughChooser(() => toolBtn('.drawer', 'Load a saved world').click(), savedPath);
-      assert(asked, 'no "Load it?" question before the load replaced the run');
+      // the run that was on screen is kept on the device, so there is nothing to ask
+      assert(!asked, 'a question before the load, although the replaced run is kept');
       await waitFor((t) => window.app.sim.tick === t, saved.tick);
       const st = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash() }));
       assert(st.tick === saved.tick && st.hash === saved.hash, `loaded tick ${st.tick} hash ${st.hash}, saved ${saved.tick} ${saved.hash}`);
       const after = await stepN(40);
       assert(after === contHash, 'continuing after the load diverges from the original run');
       const t = await page.locator('.toasts .toast').textContent();
-      assert(t.startsWith(`Loaded ${saved.name}: day `), `confirmation "${t}"`);
+      assert(t.startsWith(`Loaded ${saved.name}: day `) && t.includes('Back to my run'), `confirmation "${t}"`);
       return `tick ${st.tick}, hash ${st.hash}`;
     });
     await check('Replay after loading reproduces the saved state', async () => {

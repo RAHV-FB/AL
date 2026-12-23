@@ -1,0 +1,106 @@
+// OWNER: UI shell. What the user's latest action did, in one short sentence for the notice and for screen
+// readers ("Meteor: 26 killed, 64 injured."). It is counted on the world itself, just before and just after
+// the action, so it stays right whatever the event log says. No DOM in here, so it is tested in Node.
+import { TERRAIN_INFO } from '../sim/constants';
+import { DISASTER_INFO } from '../sim/disasters';
+import type { Simulation } from '../sim/simulation';
+import type { Disaster, Intervention } from '../sim/types';
+import { fmtInt, plural } from './dom';
+
+const creatures = (n: number): string => plural(n, 'creature');
+const are = (n: number): string => (n === 1 ? 'is' : 'are');
+/** "2 days", "1.25 days" */
+function days(ticks: number, dayLength: number): string {
+  const n = Math.round((ticks / Math.max(1, dayLength)) * 100) / 100;
+  return `${n} ${n === 1 ? 'day' : 'days'}`;
+}
+
+/** One action: a click, or all the stamps of one brush stroke. */
+export class Outcome {
+  /** Creatures the world gained (below 0: lost) through the action. */
+  private gained = 0;
+  /** Tiles whose food, soil or terrain changed, each counted once per stroke. */
+  private readonly tiles = new Set<number>();
+  private disaster: Disaster | null = null;
+  /** Creatures inside the area of the disaster when it started. */
+  private inside = 0;
+  /** Fewer creatures than asked for were added because the world is full. */
+  private full = false;
+
+  /** `label`: the action in the words of the Undo button ("Killed Tae"). */
+  constructor(
+    private readonly iv: Intervention,
+    private readonly label: string,
+  ) {}
+
+  /** Apply `iv` (with `apply`) and add up what it changed. Call for every stamp of a stroke. */
+  measure(sim: Simulation, iv: Intervention, apply: () => void): void {
+    const w = sim.state.world;
+    const grid = iv.kind === 'paintTerrain' ? w.terrain : iv.kind === 'fertilize' ? w.fertility : iv.kind === 'addFood' || iv.kind === 'removeFood' ? w.food : null;
+    const was = grid ? grid.slice() : null;
+    const before = sim.population;
+    const next = sim.state.nextDisasterId;
+    apply();
+    this.gained += sim.population - before;
+    this.full = !sim.canSpawn();
+    if (grid && was) for (let i = 0; i < was.length; i++) if (grid[i] !== was[i]) this.tiles.add(i);
+    const d = sim.state.disasters.find((x) => x.id >= next);
+    if (d) {
+      this.disaster = d;
+      this.inside = 0;
+      for (const a of sim.state.agents) if (a.alive && (d.radius <= 0 || (a.x - d.x) ** 2 + (a.y - d.y) ** 2 <= d.radius ** 2)) this.inside++;
+    }
+  }
+
+  /** False when the action changed nothing (an empty circle, land that is full already). */
+  get changed(): boolean {
+    const k = this.iv.kind;
+    return k === 'disaster' ? this.disaster !== null : k === 'spawn' || k === 'remove' ? this.gained !== 0 : k === 'killAgent' || k === 'boostAgent' || k === 'setConfig' || this.tiles.size > 0;
+  }
+
+  /** True when fewer creatures than asked for could be added. */
+  get short(): boolean {
+    return this.iv.kind === 'spawn' && this.gained < this.iv.count;
+  }
+
+  text(sim: Simulation): string {
+    const iv = this.iv;
+    const tiles = plural(this.tiles.size, 'tile');
+    switch (iv.kind) {
+      case 'spawn': {
+        const n = this.gained;
+        if (!this.short) return n === 1 ? 'Added a creature.' : `Added ${creatures(n)}.`;
+        if (this.full) return `Added ${fmtInt(n)} of ${creatures(iv.count)}: the population cap of ${fmtInt(sim.config.maxAgents)} is reached. Raise it under Settings, More settings.`;
+        return n > 0 ? `Added ${fmtInt(n)} of ${creatures(iv.count)}: there was no room for the rest.` : 'No creature was added: there is no open ground here.';
+      }
+      case 'remove':
+        return this.gained < 0 ? `Removed ${creatures(-this.gained)}.` : 'There was no creature inside the circle.';
+      case 'addFood':
+        return this.tiles.size ? `Added food to ${tiles}.` : 'No food was added: this land is full already, or nothing grows here.';
+      case 'removeFood':
+        return this.tiles.size ? `Removed the food from ${tiles}.` : 'There was no food inside the circle.';
+      case 'fertilize':
+        return this.tiles.size ? `Enriched the soil of ${tiles}.` : 'Nothing changed: the soil is as rich as it can be, or nothing grows here.';
+      case 'paintTerrain': {
+        const name = TERRAIN_INFO[iv.terrain].name.toLowerCase();
+        if (!this.tiles.size) return `Nothing to paint: it is all ${name} already.`;
+        // creatures walled in or flooded with nowhere to go
+        return `Painted ${tiles} of ${name}.${this.gained < 0 ? ` ${creatures(-this.gained)} had nowhere to go and died.` : ''}`;
+      }
+      case 'disaster':
+        return this.disasterText(sim);
+      default:
+        return `${this.label}.`;
+    }
+  }
+
+  private disasterText(sim: Simulation): string {
+    const d = this.disaster;
+    if (!d) return `${this.label}.`;
+    const name = DISASTER_INFO[d.kind].label;
+    if (d.kind === 'meteor') return d.killed || d.injured ? `${name}: ${fmtInt(d.killed ?? 0)} killed, ${fmtInt(d.injured ?? 0)} injured.` : `${name}: nobody was hit.`;
+    const ill = d.kind === 'plague' ? (d.infected ? `${creatures(d.infected)} ${are(d.infected)} infected.` : 'Nobody caught it.') : '';
+    if (d.radius <= 0) return `${name} started on the whole map for ${days(d.duration, sim.config.dayLength)}. ${ill}`.trim();
+    return `${name} started here for ${days(d.duration, sim.config.dayLength)}. ${ill || (this.inside ? `${creatures(this.inside)} ${are(this.inside)} inside the circle.` : 'Nobody is inside the circle.')}`;
+  }
+}
