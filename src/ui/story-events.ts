@@ -458,7 +458,7 @@ export function disasterBeats(r: Reading): DisasterBeat[] {
       else if (until && kind !== 'bloom') text += dead === 0 ? ` ${cap(until)}, and nobody${there} starved.` : ` ${cap(until)}.`;
       else if (active) text += ' It is not over yet.';
     }
-    const weight = dead || toll.beside ? (e.severity === 'major' ? 20 : 14) + tollWeight(dead, pop) + 0.6 * tollWeight(toll.beside, pop) : kind === 'bloom' ? 9 : you ? 12 : whole ? 14 : 8;
+    const weight = dead || toll.beside ? (e.severity === 'major' ? 20 : 14) + tollWeight(dead, pop) + 0.6 * tollWeight(toll.beside, pop) : kind === 'bloom' ? 9 : you ? 12 : whole ? (active ? WORTH : 14) : active ? 12 : 8;
     const away = /(?:^|, and |\. )((?:all \d[\d,]*|\d[\d,]* of the \d[\d,]*) creatures there moved away)/i.exec(end?.message ?? '')?.[1];
     out.push({ tick: e.tick, group: 'disaster', weight, text, kind, dead, you, times: 1, entry: e.id, end: end?.tick ?? null, ...(away ? { away: `${cap(away)}.` } : {}) });
   }
