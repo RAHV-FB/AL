@@ -4884,7 +4884,7 @@ try {
       const c = await tipOf(page.locator('.pane-stats .an-key').first());
       await page.mouse.move(700, 20);
       assert(a.show && a.text === 'Play or pause (Space)', `play: ${JSON.stringify(a)}`);
-      assert(b.show && b.text === 'Inspect (1)', `rail: ${JSON.stringify(b)}`);
+      assert(b.show && b.text === 'Inspect, key 1', `rail: ${JSON.stringify(b)}`);
       assert(c.show && c.text.startsWith('Creatures alive now'), `key number: ${JSON.stringify(c)}`);
     });
   });
