@@ -18,7 +18,7 @@ const LISTED = 6;
 
 /** One change, to follow its time: "dropped a meteor in the west", "set plant regrowth to 0.6". `here`: the place in other words. */
 function sayChange(iv: Intervention, sim: Simulation, here?: string): string {
-  if (iv.kind === 'spawn') return `added ${plural(iv.count, 'creature')}${iv.tribe === 'new' ? ` as a new tribe${iv.tribeName ? `, ${iv.tribeName}` : ''}` : ''}`;
+  if (iv.kind === 'spawn') return `added ${plural(iv.count, 'creature')}${iv.tribe === 'new' ? ` as a new tribe${iv.tribeName ? ` called ${iv.tribeName}` : ''}` : ''}`;
   if (iv.kind === 'disaster') {
     const where = iv.radius > 0 ? ` ${here ?? `in the ${placeName(sim, iv.x, iv.y)}`}` : ' on the whole map';
     return iv.disaster === 'meteor' ? `dropped a meteor${where}` : `started ${iv.disaster === 'bloom' ? 'an abundance' : `a ${iv.disaster === 'coldsnap' ? 'cold snap' : iv.disaster}`}${where}`;

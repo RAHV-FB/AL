@@ -5919,7 +5919,7 @@ try {
         app.showSettings(true);
         return { tick: s.tick, hash: s.hash() };
       });
-      await p.locator('.drawer button', { hasText: 'Copy a link to this run' }).click();
+      await p.locator('.drawer button', { hasText: 'Copy a link to this world' }).click();
       await waitFor(() => /Link copied/.test(document.querySelector('.toast')?.textContent ?? ''));
       const link = await ev(() => navigator.clipboard.readText());
       await ctx.close();
@@ -5936,8 +5936,50 @@ try {
         return { tick: app.sim.tick, hash: app.sim.hash() };
       }, made.tick);
       await again.ctx.close();
-      assert(/This link replays 3 changes/.test(said.text) && /added 9 creatures/.test(said.text) && said.tick === 0 && !said.running, JSON.stringify(said));
+      assert(/Somebody sent you this island/.test(said.text) && /They did 3 things to it\. First they added 9 creatures as a new tribe called Newcomers on day 1\./.test(said.text) && said.tick === 0 && !said.running, JSON.stringify(said));
       assert(got.tick === made.tick && got.hash === made.hash, `${JSON.stringify(got)} instead of ${JSON.stringify(made)}`);
+    });
+    await check('a link with a meteor in it: the map is there when it falls, and a notice says what the sender did', async () => {
+      const { ctx, p } = await openPage(390, 664, 'url', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
+      page = p;
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+      const at = await ev(() => {
+        const { app } = window;
+        const s = app.sim;
+        app.setPaused(true);
+        while (s.tick < 200) s.step();
+        const a = s.state.agents.filter((x) => x.alive).sort((x, y) => y.y - x.y)[0]; // the southernmost: not where the world opens
+        app.enqueue({ kind: 'disaster', disaster: 'meteor', x: a.x, y: a.y, radius: 90, intensity: 1, duration: 60 });
+        s.step();
+        app.copyLink();
+        return [a.x, a.y];
+      });
+      await waitFor(() => /Link copied/.test(document.querySelector('.toast')?.textContent ?? ''));
+      const link = await ev(() => navigator.clipboard.readText());
+      await ctx.close();
+      const friend = await openPage(390, 664, 'url', link.slice(link.indexOf('#')), { hasTouch: true, isMobile: true });
+      page = friend.p;
+      await waitFor(() => document.querySelector('.modal.confirm'));
+      const box = await ev(() => document.querySelector('.modal.confirm').innerText);
+      await page.locator('.modal.confirm .btn.primary').click();
+      await ev(() => { while (window.app.sim.tick < 105) window.app.sim.step(); }); // the start again, without waiting for it
+      await waitFor(() => /The sender/.test(document.querySelector('.toast')?.textContent ?? ''), null, 30_000);
+      const got = await ev(([x, y]) => {
+        const { app } = window;
+        const q = app.camera.worldToScreen(x, y);
+        return { text: document.querySelector('.toast').innerText, x: q.x / app.camera.viewW, y: q.y / app.camera.viewH, tick: app.sim.tick };
+      }, at);
+      await friend.ctx.close();
+      assert(/They dropped a meteor on it on day 1\. Watch what happens\./.test(box) && !/12345/.test(box), box);
+      assert(/The sender dropped a meteor here(: \d+ killed|\. Nobody was killed)\./.test(got.text) && got.x > 0.2 && got.x < 0.8 && got.y > 0.2 && got.y < 0.8, JSON.stringify(got));
+    });
+    await check('"Start paused" and "Stop on day" come with a link', async () => {
+      const { ctx, p } = await openPage(1280, 720, 'url', '#run=eden&seed=9&rules=2&paused=1&stop=3');
+      page = p;
+      await sleep(400);
+      const st = await ev(() => ({ running: window.app.running, t: window.app.sim.tick, stop: window.app.stopDay, label: window.app.el.pausedWhy.textContent }));
+      await ctx.close();
+      assert(!st.running && st.t === 0 && st.stop === 3 && /nothing has happened yet/.test(st.label), JSON.stringify(st));
     });
     await check('a damaged link is refused with a sentence, and the experiment starts without it', async () => {
       const { ctx, p } = await openPage(1280, 720, 'url', '#run=eden&seed=9&log=zThisIsNotALog');
