@@ -1120,17 +1120,17 @@ try {
   // =================================================================== tools (rail and options)
   await section('tools', async () => {
     await fresh('eden', 12345, 240);
-    await check('Inspect is the default; the rail shows icons with tooltips and no number badges', async () => {
+    await check('Inspect is the default; the rail shows every tool with its name, and the key in the tooltip', async () => {
       const st = await ev(() => ({
         tool: window.app.tool.id,
-        btns: [...document.querySelectorAll('.rail .rail-btn')].map((b) => ({ text: b.textContent.trim(), svg: !!b.querySelector('svg path, svg circle, svg rect'), tip: b.dataset.tip })),
+        btns: [...document.querySelectorAll('.rail .rail-btn')].map((b) => ({ text: getComputedStyle(b, '::after').content, short: b.dataset.short, cut: b.scrollWidth > b.clientWidth || b.scrollHeight > b.clientHeight, svg: !!b.querySelector('svg path, svg circle, svg rect'), tip: b.dataset.tip })),
         panel: window.__ui.visible(document.querySelector('.tool-panel')),
       }));
       assert(st.tool === 'inspect' && !st.panel, JSON.stringify({ tool: st.tool, panel: st.panel }));
       assert(st.btns.length === 9, `${st.btns.length} rail buttons`);
       st.btns.forEach((b, k) => {
-        assert(b.text === '' && b.svg, `rail button ${k + 1} shows "${b.text}" or has no icon`);
-        assert(b.tip === `${TOOL_NAMES[k]} (${k + 1})`, `rail button ${k + 1} tooltip "${b.tip}"`);
+        assert(b.short && b.text === `"${b.short}"` && b.svg && !b.cut, `rail button ${k + 1} shows "${b.text}" (cut off: ${b.cut}) or has no icon`);
+        assert(b.tip === `${TOOL_NAMES[k]}, key ${k + 1}`, `rail button ${k + 1} tooltip "${b.tip}"`);
       });
       return st.btns.map((b) => b.tip).join(', ');
     });
@@ -5370,7 +5370,7 @@ try {
       const c = await tipOf(page.locator('.pane-stats .an-key').first());
       await page.mouse.move(700, 20);
       assert(a.show && a.text === 'Play or pause (Space)', `play: ${JSON.stringify(a)}`);
-      assert(b.show && b.text === 'Inspect (1)', `rail: ${JSON.stringify(b)}`);
+      assert(b.show && b.text === 'Inspect, key 1', `rail: ${JSON.stringify(b)}`);
       assert(c.show && c.text.startsWith('Creatures alive now'), `key number: ${JSON.stringify(c)}`);
     });
   });

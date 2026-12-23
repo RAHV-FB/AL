@@ -5,7 +5,7 @@ import { h, icon } from './dom';
 import './toolrail.css';
 import { TOOLS, toolById, type ToolId } from './tools';
 
-/** Names under the icons on a tablet: a finger cannot rest on an icon to read its tip. */
+/** Names under the icons where there is room for them: nobody has to rest on an icon to learn what it is. */
 const SHORT: Record<ToolId, string> = {
   inspect: 'Inspect',
   spawn: 'Add',
@@ -36,7 +36,7 @@ export class ToolRail {
         this.open(false);
         pick(t.id);
       };
-      const b = h('button', { type: 'button', class: 'rail-btn', tip: `${t.name} (${t.key})`, 'aria-label': `${t.name}, key ${t.key}`, 'data-name': t.name, 'data-short': SHORT[t.id], onclick }, icon(t.icon, 20));
+      const b = h('button', { type: 'button', class: 'rail-btn', tip: `${t.name}, key ${t.key}`, 'aria-label': `${t.name}, key ${t.key}`, 'data-name': t.name, 'data-short': SHORT[t.id], onclick }, icon(t.icon, 20));
       this.buttons.set(t.id, b);
       this.el.append(b);
     }

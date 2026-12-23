@@ -179,6 +179,8 @@ export interface MapKey {
 export function buildMapKey(onHelp: () => void): MapKey {
   let open = false;
   let waiting = false;
+  /** Opened or closed by hand since the page was loaded (on a phone that is not kept for the next visit). */
+  let touched = false;
   let hides: ((panel: DOMRect) => boolean) | null = null;
   const show = (v: boolean): void => {
     open = v;
@@ -188,8 +190,9 @@ export function buildMapKey(onHelp: () => void): MapKey {
     if (!v && !usingPointer() && panel.contains(document.activeElement)) button.focus({ preventScroll: true });
   };
   const set = (v: boolean): void => {
+    touched = true;
     show(v);
-    store.set('mapkey', v ? '1' : '0');
+    if (!mediaMatches(COMPACT_QUERY)) store.set('mapkey', v ? '1' : '0');
   };
   const panel = h(
     'div',
@@ -209,8 +212,9 @@ export function buildMapKey(onHelp: () => void): MapKey {
   /** Until the user has opened or closed it: open on large screens, where it hides nothing that matters and nothing else is to be read first. */
   const settle = (): void => {
     const chosen = store.get('mapkey');
-    if (!hides) return;
-    show(chosen !== null ? chosen !== '0' : !waiting && !mediaMatches(COMPACT_QUERY));
+    if (!hides || touched) return;
+    // on a phone it would cover a third of the map: there it opens only when asked for
+    show(chosen !== '0' && !(chosen === null && waiting) && !mediaMatches(COMPACT_QUERY));
     if (chosen === null && open && hides(panel.getBoundingClientRect())) show(false);
   };
   return {

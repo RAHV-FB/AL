@@ -92,6 +92,10 @@
 .st-look li::marker { color: var(--faint); }
 .st-options { margin-top: 10px; }
 .st-disasters .st-note { margin: 0 0 0 26px; }
+.st-detail .fold { margin-top: 6px; border-top: 0; }
+.st-detail .fold-head { justify-content: flex-start; gap: 4px; padding: 4px 0; color: var(--muted); }
+.st-detail .fold-body { padding: 0; }
+.st-detail .fold-body .st-note { margin: 0; }
 @media (min-width: 66em) {
   .st-detail { grid-template-columns: repeat(2, minmax(0, 38rem)); column-gap: 32px; }
   .st-watch { grid-column: 2; grid-row: 1 / span 9; }
@@ -140,5 +144,6 @@
   .st-item { min-height: 44px; }
   .st-item-name { font-size: 1rem; }
   .st-item-tag, .st-note { font-size: 0.8125rem; }
+  .st-detail .fold-head { min-height: 44px; padding: 0; }
   .st-lead, .st-desc, .st-look { font-size: 0.9375rem; }
 }

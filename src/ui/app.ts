@@ -460,7 +460,7 @@ export class App {
       onHelp: (part) => this.showHelp(true, part),
       onContinue: (id) => void this.continueKept(id),
       onForget: (id) => void forgetKept(id).then(() => this.refreshKept()),
-      onResize: () => this.fitStart(this.shownSim),
+      onResize: () => this.startOpen && this.fitStart(this.shownSim),
     });
     const top = this.buildTopbar();
     const side = this.buildSide();
