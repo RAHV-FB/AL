@@ -40,7 +40,7 @@ const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 /** Does time stop for this piece of news about the user's own tribe? What the user did to it themselves they know. */
 export function stopsFor(sim: Simulation, n: TribeNews, scope: StopScope): boolean {
   if (scope === 'never') return false;
-  if (n.kind === 'war' || n.kind === 'split') return true;
+  if (n.kind === 'war') return !n.carried; // an enemy that falls apart is no new war
   // the last creature of all: time has stopped for that already (the tribes are counted a moment later)
   if (n.kind === 'gone' && !sim.population) return false;
   return (n.kind === 'few' || n.kind === 'gone') && !byHand(sim.getTribe(n.tribeId));

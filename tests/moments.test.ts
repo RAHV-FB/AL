@@ -138,12 +138,13 @@ describe('everybody', () => {
 });
 
 describe('the tribe of the user', () => {
-  it('its wars, splits, near end and end stop time, its good news and smaller losses do not', () => {
+  it('its new wars, near end and end stop time; its splits, its good news, smaller losses and a war that a split carries on do not', () => {
     const sim = make('two-civs', 12345, 30);
     const news = (kind: TribeNewsKind) => ({ kind, text: '', tick: 0, tribeId: sim.state.tribes[0].id, x: 0, y: 0, good: false });
     const stops = (scope: StopScope) => (['war', 'peace', 'split', 'loss', 'largest', 'few', 'gone', 'last'] as const).filter((k) => stopsFor(sim, news(k), scope));
-    expect(stops('mine')).toEqual(['war', 'split', 'few', 'gone']);
-    expect(stops('all')).toEqual(['war', 'split', 'few', 'gone']);
+    expect(stops('mine')).toEqual(['war', 'few', 'gone']);
+    expect(stops('all')).toEqual(['war', 'few', 'gone']);
+    expect(stopsFor(sim, { ...news('war'), carried: true }, 'all')).toBe(false);
     expect(stops('never')).toEqual([]);
   });
 
