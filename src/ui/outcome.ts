@@ -6,6 +6,7 @@ import { DISASTER_INFO } from '../sim/disasters';
 import type { Simulation } from '../sim/simulation';
 import type { Disaster, Intervention } from '../sim/types';
 import { fmtInt, plural } from './dom';
+import { fedText, healedText, noteFed, vitals, type Fed } from './kindness';
 
 const creatures = (n: number): string => plural(n, 'creature');
 const are = (n: number): string => (n === 1 ? 'is' : 'are');
@@ -26,6 +27,10 @@ export class Outcome {
   private inside = 0;
   /** Fewer creatures than asked for were added because the world is full. */
   private full = false;
+  /** Whom the food of this stroke reached. */
+  private readonly fed: Fed = new Map();
+  /** What healing changed; null when there was nothing to heal. */
+  private healed: string | null = null;
 
   /** `label`: the action in the words of the Undo button ("Killed Tae"). */
   constructor(
@@ -40,10 +45,16 @@ export class Outcome {
     const was = grid ? grid.slice() : null;
     const before = sim.population;
     const next = sim.state.nextDisasterId;
+    const patient = iv.kind === 'boostAgent' ? vitals(sim, iv.id) : null;
     apply();
     this.gained += sim.population - before;
     this.full = !sim.canSpawn();
-    if (grid && was) for (let i = 0; i < was.length; i++) if (grid[i] !== was[i]) this.tiles.add(i);
+    const fell = new Set<number>(); // by this stamp alone
+    if (grid && was) for (let i = 0; i < was.length; i++) if (grid[i] !== was[i]) fell.add(i);
+    for (const i of fell) this.tiles.add(i);
+    if (iv.kind === 'addFood') noteFed(sim, fell, this.fed);
+    const now = iv.kind === 'boostAgent' ? vitals(sim, iv.id) : null;
+    if (patient && now) this.healed = healedText(patient, now);
     const d = sim.state.disasters.find((x) => x.id >= next);
     if (d) {
       this.disaster = d;
@@ -55,7 +66,7 @@ export class Outcome {
   /** False when the action changed nothing (an empty circle, land that is full already). */
   get changed(): boolean {
     const k = this.iv.kind;
-    return k === 'disaster' ? this.disaster !== null : k === 'spawn' || k === 'remove' ? this.gained !== 0 : k === 'killAgent' || k === 'boostAgent' || k === 'setConfig' || this.tiles.size > 0;
+    return k === 'disaster' ? this.disaster !== null : k === 'spawn' || k === 'remove' ? this.gained !== 0 : k === 'boostAgent' ? this.healed !== null : k === 'killAgent' || k === 'setConfig' || this.tiles.size > 0;
   }
 
   /** True when fewer creatures than asked for could be added. */
@@ -92,7 +103,7 @@ export class Outcome {
       case 'remove':
         return this.gained < 0 ? `Removed ${creatures(-this.gained)}.` : 'There was no creature inside the circle.';
       case 'addFood':
-        return this.tiles.size ? `Added food to ${tiles}.` : 'No food was added: this land is full already, or nothing grows here.';
+        return this.tiles.size ? fedText(sim, this.fed, this.tiles.size) : 'No food was added: this land is full already, or nothing grows here.';
       case 'removeFood':
         return this.tiles.size ? `Removed the food from ${tiles}.` : 'There was no food inside the circle.';
       case 'fertilize':
@@ -105,6 +116,8 @@ export class Outcome {
       }
       case 'disaster':
         return this.disasterText(sim);
+      case 'boostAgent':
+        return this.healed ?? `${sim.getAgent(iv.id)?.name ?? 'It'} was well, full and rested already.`;
       default:
         return `${this.label}.`;
     }
