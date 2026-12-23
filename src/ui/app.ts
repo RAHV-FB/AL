@@ -2598,6 +2598,7 @@ export class App {
     const oldFit = Math.min(ow / sim.worldW, oh / sim.worldH);
     const whole = ow > 1 && oh > 1 && cam.targetZoom <= oldFit * 1.05;
     this.renderer.resize();
+    cam.setWorld(sim.worldW, sim.worldH); // how far out one can zoom belongs to the size of the window
     cam.x = cx;
     cam.y = cy;
     const nw = cam.viewW;
@@ -2624,6 +2625,7 @@ export class App {
     const apply = (): void => {
       const show = mq.matches ? false : store.get('hideSide') !== '1';
       this.root.classList.toggle('no-side', !show);
+      if (!show) this.sheet.setFull(false); // (as closing it does: it comes up over half of the map next time)
       this.markSide();
       this.relayout();
     };
