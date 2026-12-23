@@ -206,7 +206,7 @@ describe('war and raids', () => {
       expect(r.carried).toBeGreaterThan(0);
       expect(b.stockpile).toBeCloseTo(store0 - r.carried, 6); // moved, not created
       expect(a.relations[b.id]).toBeLessThan(rel0);
-      expect(sim.state.events.some((ev) => ev.category === 'conflict' && /plundered the store/.test(ev.message))).toBe(true);
+      expect(sim.state.events.some((ev) => ev.category === 'conflict' && /plundered the store of/.test(ev.message))).toBe(true);
     }
   });
 

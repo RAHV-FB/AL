@@ -147,7 +147,7 @@ export function buildSettings(app: App): SettingsDrawer {
   const stopNote = h('p', { class: 'note', id: 'stops-note' });
   const stopNotes: Record<StopScope, string> = {
     never: 'Time runs on, whatever happens.',
-    mine: 'Time pauses when your tribe goes to war, splits, is about to die out or has died out, and when a favorite is close to death or has died. The label on the map says why. Nothing about the world changes.',
+    mine: 'Time pauses when your tribe goes to war, is about to die out or has died out, and when a favorite is close to death or has died. The label on the map says why. Nothing about the world changes.',
     all: 'Time pauses for your tribe and favorites, and also when any other large tribe is about to die out or has died out, when an epidemic spreads and when nobody is left. The label on the map says why. Nothing about the world changes.',
   };
   const setStops = (v: StopScope) => {

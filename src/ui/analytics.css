@@ -849,33 +849,39 @@ details[open] > .insp-sec-title::before {
   background: none;
   color: var(--_text);
 }
-/* Kill stands apart from Heal: a slip of the hand must not take a life */
-.insp-btns-act {
-  display: inline-flex;
-  gap: 16px;
-  margin-left: auto;
+/* "Feed and heal" is as large as Follow beside it, in the color of growing things */
+.insp-btn-care {
+  border-color: var(--_accent);
+  color: var(--_accent);
+  font-weight: 600;
 }
-.insp-btn-small {
-  font-size: 0.71875rem;
-  min-height: 26px;
-  padding: 2px 8px;
-  color: var(--_muted);
+.insp-btn-care:hover:not(:disabled) {
+  border-color: var(--_accent);
+  background: color-mix(in srgb, var(--_accent) 14%, transparent);
 }
-/* the narrow side panel (styles.css): the four buttons still fit in one row */
+/* the narrow side panel (styles.css): the three buttons still fit in one row */
 @media (max-width: 1360px) {
   .insp-btn {
     padding: 4px 6px;
   }
-  .insp-btn-small {
-    padding: 2px 6px;
-  }
-  .insp-btns-act {
-    gap: 12px;
-  }
 }
-.insp-btn-bad:hover:not(:disabled) {
+/* Kill is alone at the very end of the page: a slip of the hand must not take a life */
+.insp-end {
+  margin-top: 20px;
+  padding: 16px 0 12px;
+  border-top: 1px solid var(--_border);
+}
+.insp-end[hidden] {
+  display: none;
+}
+.insp-btn-bad {
   border-color: var(--_bad);
   color: var(--_bad-text);
+}
+.insp-btn-bad:hover:not(:disabled) {
+  border-color: var(--_bad-text);
+  color: var(--_bad-text);
+  background: color-mix(in srgb, var(--_bad) 18%, transparent);
 }
 .insp-btn:disabled {
   opacity: 0.45;

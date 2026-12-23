@@ -13,6 +13,7 @@ import { startDisaster } from './disasters';
 import { cure } from './disease';
 import { expressTraits, randomGenes } from './genetics';
 import { addHistory, createAgent } from './lifecycle';
+import { cutText } from './logtext';
 import { foundTribe, joinTribe, theTribe } from './social';
 import { defaultFertility, findPassableNear } from './world';
 import { sq } from './math';
@@ -162,7 +163,7 @@ export function normalizeIntervention(iv: unknown, bounds: InterventionBounds): 
       if (template) out.template = template;
       if (iv.tribe === 'new' || iv.tribe === 'none' || isInt(iv.tribe)) out.tribe = iv.tribe;
       if (typeof iv.tribeName === 'string') {
-        const name = iv.tribeName.trim().slice(0, MAX_TRIBE_NAME).trim();
+        const name = cutText(iv.tribeName.trim(), MAX_TRIBE_NAME).trim();
         if (name) out.tribeName = name;
       }
       return out;
@@ -287,6 +288,7 @@ export function applyIntervention(sim: Simulation, raw: Intervention): void {
       if (a.sinceMeal !== undefined) a.sinceMeal = 0;
       const cured = cure(sim, a);
       if (!did.length && !cured) break; // it wanted for nothing: nothing to tell
+      a.thought = ''; // "Wounded (33% health), resting" is over; it thinks again when time goes on
       addHistory(sim, a, `${listed([...did, ...(cured ? ['cured'] : [])]).replace(/^./, (c) => c.toUpperCase())} by you`);
       const text = did.length ? `was ${listed(did)} by you${cured ? ' and is no longer ill' : ''}` : 'was cured by you';
       sim.log('intervention', 'good', `${fullName(sim, a)} ${text}.`, { x: a.x, y: a.y, agentId: a.id, tribeId: a.tribeId });
@@ -362,7 +364,7 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
   }
 
   if (made.length === 0) {
-    sim.log('intervention', 'bad', capped ? 'No creatures were added: the world is full.' : 'No creatures were added: there is no open ground nearby.', { x: cx, y: cy });
+    sim.log('intervention', 'bad', capped ? 'No creatures were added: the population limit is reached.' : 'No creatures were added: there is no open ground nearby.', { x: cx, y: cy });
     return;
   }
 
@@ -447,7 +449,7 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
     msg += founded ? `, founding ${name}` : revived ? `, reviving ${name.replace(/^the /i, 'the extinct ')}` : ` to ${name}`;
   }
   if (full) msg += ` (no new tribe: the limit of ${LIMITS.tribesKept} living tribes is reached${tribe ? ', so they joined the nearest one' : ''})`;
-  if (made.length < count) msg += capped ? ' (then the world is full)' : ` (${count - made.length} found no room)`;
+  if (made.length < count) msg += capped ? ' (population limit reached)' : ` (${count - made.length} found no room)`;
   sim.log('intervention', 'info', `${msg}.`, at);
 }
 

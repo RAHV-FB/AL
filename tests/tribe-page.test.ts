@@ -206,11 +206,11 @@ describe('a tribe made by hand', () => {
     go(60);
     const dead = tribeFacts(sim, river.id)!;
     expect(dead.gone).toBe(true);
-    expect(lineText(dead.lead[0])).toBe(`Founded by ${b.name} on day 1, they died out on day 1.`);
+    expect(lineText(dead.lead[0])).toBe(`Founded by ${b.name} on day 1, they died out the same day.`);
     expect(lineText(dead.lead[1])).toMatch(/died in fights.* against the Wolf Pack\.$/);
     expect(dead.lead[1].some((p) => p.tribe === wolves.id)).toBe(true);
     const gone = tribeFacts(sim, hill.id)!;
-    expect(lineText(gone.lead[0])).toMatch(/they broke up on day 1\.$/);
+    expect(lineText(gone.lead[0])).toMatch(/they broke up the same day\.$/);
     expect(lineText(gone.lead[1])).toMatch(/joined the Wolf Pack\.$/);
     expect(endText(sim, hill)).toBe(lineText(gone.lead[1]));
   });

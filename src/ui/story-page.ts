@@ -14,11 +14,12 @@ import { confirmOpen } from './confirm';
 import { fmtInt, h, icon, plural, Toaster } from './dom';
 import { downloadBlob, exportFileName } from './export';
 import { runLink } from './link';
+import { lineText, linkNames, writeLine, type Line, type NameOpener } from './namelinks';
 import { copyRunLink, copyText } from './share';
-import { buildStory, linkNote, storyText, type WorldStory } from './story-data';
+import { buildStory, linkNote, storyLine, storyText, type WorldStory } from './story-data';
 import { chartShape, mapPicture, NUMBER_R, PAPER, paintChart, paintMark, paintNumber, tallPicture, type ChartShape, type Run, type Sheet } from './story-draw';
 
-export type Host = Pick<App, 'sim' | 'running' | 'setPaused' | 'save' | 'linked'>;
+export type Host = Pick<App, 'sim' | 'running' | 'setPaused' | 'save' | 'linked' | 'openAgent' | 'openTribe'>;
 /** Something to do next, offered at the end of the page. */
 export interface NextStep {
   label: string;
@@ -46,6 +47,22 @@ let current: { close(): void } | null = null;
 /** True while a story is on screen. */
 export const storyOpen = (): boolean => current !== null;
 export const closeStory = (): void => current?.close();
+
+/** A name on the sheet closes it and opens that creature or tribe. In the story of a world that was left nobody can be opened. */
+export function openerOn(app: Host, sim: Simulation): NameOpener | null {
+  if (sim !== app.sim) return null;
+  const go = (run: () => void): void => {
+    closeStory();
+    run();
+  };
+  return { onTribe: (id) => go(() => app.openTribe(id)), onAgent: (id) => go(() => app.openAgent(id)) };
+}
+/** Write a sentence into `el`, its names as links when they can be opened. */
+export function sentence<T extends HTMLElement>(el: T, line: Line, open: NameOpener | null): T {
+  if (open) writeLine(el, line, open);
+  else el.append(lineText(line));
+  return el;
+}
 
 const svgEl = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, ...children: (Node | string)[]): SVGElementTagNameMap[K] => {
   const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -195,7 +212,7 @@ export const bareAddress = (url: string): string => url.replace(/^https?:\/\//, 
 /** Said when the changes of a run came with a link: the reader did not make them. */
 const linkedNote = (sim: Simulation, linked: number): string | null => (linked > 0 && sim.state.interventionLog.length ? `This world was started from a link, and the link brought ${linked >= sim.state.interventionLog.length ? 'these changes' : 'the first of these changes'} with it.` : null);
 
-function worldDoc(sim: Simulation, linked: number, steps: NextStep[]): Doc {
+function worldDoc(app: Host, sim: Simulation, linked: number, steps: NextStep[]): Doc {
   const s = buildStory(sim, location.href);
   const link = runLink(sim, location.href);
   const fromLink = linkedNote(sim, linked);
@@ -203,7 +220,9 @@ function worldDoc(sim: Simulation, linked: number, steps: NextStep[]): Doc {
   const map = mapPicture(sim, wide * (wide < 500 ? 3 : 2), wide);
   const mapEl = h('img', { class: 'paper-map on-screen', alt: mapWords(sim, s), width: map.width, height: map.height, src: map.toDataURL('image/jpeg', 0.93) });
 
-  const events = s.events.map((e) => h('li', null, h('span', { class: 'paper-num', 'aria-hidden': 'true' }, String(e.n)), h('b', null, `Day ${fmtInt(e.day)}`), h('span', null, e.text)));
+  const open = openerOn(app, sim);
+  const say = (el: HTMLElement, text: string, about: number[] = [], tick = -1): HTMLElement => sentence(el, storyLine(sim, text, about, tick), open);
+  const events = s.events.map((e) => h('li', null, h('span', { class: 'paper-num', 'aria-hidden': 'true' }, String(e.n)), h('b', null, `Day ${fmtInt(e.day)}`), say(h('span', null), e.text, [], e.tick)));
   const chart = s.series.length > 1 ? chartFigure(sim, s, () => events) : null;
   const section = (title: string, ...body: (Node | null)[]) => h('section', null, h('h3', null, title), ...body);
   const note = (t: string | null) => (t ? h('p', { class: 'paper-note' }, t) : null);
@@ -214,14 +233,14 @@ function worldDoc(sim: Simulation, linked: number, steps: NextStep[]): Doc {
   const body = h(
     'article',
     { class: 'paper' },
-    h('header', null, h('p', { class: 'paper-top' }, h('span', null, s.experiment), h('span', null, s.clock)), h('h2', { id: 'story-title' }, s.title), h('p', { class: 'paper-lead' }, s.headline)),
+    h('header', null, h('p', { class: 'paper-top' }, h('span', null, s.experiment), h('span', null, s.clock)), h('h2', { id: 'story-title' }, s.title), say(h('p', { class: 'paper-lead' }), s.headline, s.extinct ? sim.state.lineage.slice(-1).map((l) => l.id) : [])),
     figure,
     h('ul', { class: 'paper-facts' }, ...s.facts.map((f) => h('li', null, h('b', null, f.value), ` ${f.label}`))),
     section(TITLES.events, chart?.el ?? null, h('ol', { class: 'paper-events' }, ...events), note(s.eventsNote)),
-    s.tribes.length || s.tribesNote ? section(TITLES.tribes, s.tribes.length ? h('ul', { class: 'paper-tribes' }, ...s.tribes.map((t) => h('li', null, tribeMarkSvg(t.hue), h('p', null, h('b', null, t.name), ` ${t.text}`)))) : null, note(s.tribesNote)) : null,
-    s.people.length ? section(TITLES.people, h('dl', { class: 'paper-people' }, ...s.people.map((p) => h('div', null, h('dt', null, p.title), h('dd', null, h('b', null, p.name), ` ${p.text}`))))) : null,
+    s.tribes.length || s.tribesNote ? section(TITLES.tribes, s.tribes.length ? h('ul', { class: 'paper-tribes' }, ...s.tribes.map((t) => h('li', null, tribeMarkSvg(t.hue), h('p', null, sentence(h('b', null), linkNames(sim, t.name, [], [t.id]), open), ' ', say(h('span', null), t.text, [sim.getTribe(t.id)?.founderId ?? -1]))))) : null, note(s.tribesNote)) : null,
+    s.people.length ? section(TITLES.people, h('dl', { class: 'paper-people' }, ...s.people.map((p) => h('div', null, h('dt', null, p.title), h('dd', null, say(h('b', null), p.name, [p.id]), ' ', say(h('span', null), p.text, [p.id])))))) : null,
     s.changed ? section(TITLES.changed, h('p', null, s.changed)) : null,
-    section(TITLES.you, h('ul', { class: 'paper-you' }, ...s.you.map((t) => h('li', null, t))), note(fromLink)),
+    section(TITLES.you, h('ul', { class: 'paper-you' }, ...s.you.map((t) => say(h('li', null), t))), note(fromLink)),
     h('footer', null, h('p', null, toldLine(s)), h('p', { class: 'paper-link' }, address), about),
   );
   void link.then((l) => {
@@ -459,8 +478,11 @@ export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
     e.stopPropagation(); // none of the app's shortcuts act behind the page
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (toaster.visible) toaster.clear();
-      else close();
+      // a notice goes by itself, as in the rest of the app: only the keyboard inside it puts it away first
+      if (toaster.visible && document.activeElement?.closest('.toasts')) {
+        toaster.clear();
+        scroll.focus({ preventScroll: true });
+      } else close();
     } else if ((e.ctrlKey || e.metaKey) && /^[so]$/i.test(e.key)) e.preventDefault();
     else trapTab(e, layer);
   };
@@ -491,7 +513,7 @@ export function openPaper(app: Host, sim: Simulation, doc: Doc): void {
 
 /** Open the story of a world: of the one on screen, or of one that was just left. `steps`: what to offer at its end. */
 export function openWorldStory(app: Host, sim: Simulation, steps: NextStep[] = []): void {
-  openPaper(app, sim, worldDoc(sim, sim === app.sim ? app.linked : 0, steps));
+  openPaper(app, sim, worldDoc(app, sim, sim === app.sim ? app.linked : 0, steps));
 }
 
 /** The button that opens it. */

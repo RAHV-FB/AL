@@ -12,7 +12,7 @@ import type { SimConfig } from '../sim/types';
 import { clockOfTick, dayOfTick, dayPosOfTick } from './analytics';
 import { toCsv } from './export';
 import { actionLabel } from './history';
-import { changesMade, type RunLink } from './link';
+import { changesMade, changesOf, type RunLink } from './link';
 
 type Setting = Exclude<keyof SimConfig, 'seed'>;
 
@@ -120,15 +120,18 @@ export function runCsv(sim: Simulation, link: Pick<RunLink, 'url' | 'short'> | n
   const notes: string[] = [];
   if (link?.short) notes.push(`This link starts the run without your actions.${link.short === 'too-long' ? ' They do not fit into a link.' : ''}${gone ? '' : ' The rows below hold all of them.'}`);
   if (gone) notes.push(`The ${gone === 1 ? 'oldest entry' : `${gone} oldest entries`} of what you did ${gone === 1 ? 'is' : 'are'} no longer on record, so this run cannot be made again from this file.`);
+  const all = changesOf(sim);
+  const done = sim.state.interventionLog.length;
+  if (all.length > done) notes.push('This run repeats an earlier one. What happened there after the moment this file was saved is still to come: the rows say so, and a link holds it as well.');
   for (const note of notes) rows.push(['run', ...none, 'note', note, '', '', '', '']);
   for (const k of keys) {
     const v = start[k];
     rows.push(['setting at the start', ...when(0), nameOf(k), typeof v === 'boolean' ? valueText(v) : v, '', '', '', JSON.stringify({ [k]: v })]);
   }
-  for (const { tick, intervention: iv } of sim.state.interventionLog) {
+  for (const [i, { tick, intervention: iv }] of all.entries()) {
     const v = iv.kind === 'setConfig' ? Object.values(iv.patch).map((x) => (typeof x === 'boolean' ? valueText(x) : x)) : 'amount' in iv ? [iv.amount] : 'count' in iv ? [iv.count] : 'intensity' in iv ? [iv.intensity] : [''];
     const at = iv as { x?: number; y?: number; radius?: number };
-    rows.push([iv.kind === 'setConfig' ? 'setting you changed' : 'your action', ...when(tick), actionLabel(iv, sim), v.length === 1 ? v[0] : v.join(' '), at.x, at.y, at.radius, JSON.stringify(iv)]);
+    rows.push([`${iv.kind === 'setConfig' ? 'setting you changed' : 'your action'}${i < done ? '' : ', still to come'}`, ...when(tick), actionLabel(iv, sim), v.length === 1 ? v[0] : v.join(' '), at.x, at.y, at.radius, JSON.stringify(iv)]);
   }
   return toCsv(RUN_FILE_HEADER, rows);
 }

@@ -263,7 +263,7 @@ describe('what an action did, in one sentence', () => {
     act(sim, { kind: 'setConfig', patch: { maxAgents: sim.population + 5 } });
     const o = act(sim, spawn(20));
     expect(o.short).toBe(true);
-    expect(o.text(sim)).toBe(`Added 5 of 20 creatures: now the world is full. Allow more than ${sim.config.maxAgents} under Settings, More settings.`);
+    expect(o.text(sim)).toBe(`Added 5 of 20 creatures: the population limit of ${sim.config.maxAgents} is reached. Raise it under Settings, More settings.`);
     expect(act(sim, { kind: 'paintTerrain', x: t.homeX, y: t.homeY, radius: 20, terrain: TERRAIN.Wall }).text(sim)).toMatch(/^Painted \d+ tiles of wall\.$/);
   });
 

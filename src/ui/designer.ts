@@ -1,10 +1,12 @@
-// OWNER: UI shell. Settings of the Add agents tool: group size, tribe, a preset genome
+// OWNER: UI shell. Settings of the Add creatures tool: group size, tribe, a preset genome
 // (always visible) and the gene sliders (folded under "Customize genes").
 import type { Simulation } from '../sim/simulation';
 import { expressTraits } from '../sim/genetics';
 import { GENES, type GeneName, type GenomeTemplate, type SpawnSpec } from '../sim/types';
 import { TRIBE_SLOT_COUNT, pickTribeHue, tribeSlot } from '../sim/tribePalette';
+import { theTribe } from '../sim/social';
 import { GENE_WORDS } from '../sim/words';
+import { speedText, tilesText } from './analytics';
 import { chips, fold, h, slider, type SliderCtl } from './dom';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
 
@@ -58,14 +60,20 @@ export class PopulationDesigner {
   private spreadSlider: SliderCtl;
   private tribeSelect: HTMLSelectElement;
   private nameInput: HTMLInputElement;
+  /** Why the choice of tribe changed by itself; it stays until the user chooses. */
+  private readonly gone = h('p', { class: 'tp-note', hidden: true });
   private preview: HTMLElement;
   private swatch: HTMLElement;
   private color: HTMLElement;
   private presetChips: { el: HTMLElement; set(v: string): void };
 
-  constructor(private getSim: () => Simulation) {
+  /** `say`: tell the user what changed here without them. */
+  constructor(
+    private getSim: () => Simulation,
+    private readonly say: (text: string) => void = () => {},
+  ) {
     for (const g of GENES) this.genes[g] = 0.5;
-    const countSlider = slider({ label: 'Group size', min: 1, max: 100, step: 1, value: this.count, help: 'Creatures placed per click, spread over the circle. Nothing is added once the world is full.', onInput: (v) => (this.count = v) });
+    const countSlider = slider({ label: 'Group size', min: 1, max: 100, step: 1, value: this.count, help: 'Creatures placed per click, spread over the circle. Nothing is added once the population limit is reached.', onInput: (v) => (this.count = v) });
     this.presetChips = chips(
       PRESETS.map((p) => ({ value: p.id, label: p.name, tip: p.tip })),
       'balanced',
@@ -94,18 +102,18 @@ export class PopulationDesigner {
       grid.append(s.el);
     }
     this.spreadSlider = slider({ label: 'Variation', min: 0, max: 0.3, step: 0.01, value: this.spread, help: 'How much the creatures differ from each other around these values. 0 makes identical clones; more variation gives natural selection more to work with.', onInput: (v) => (this.spread = v) });
-    this.tribeSelect = h('select', { class: 'select', 'aria-label': 'Tribe', onchange: () => this.readTribe() });
+    this.tribeSelect = h('select', { class: 'select', 'aria-label': 'Tribe', onchange: () => ((this.gone.hidden = true), this.readTribe()) });
     this.nameInput = h('input', { type: 'text', class: 'text', placeholder: 'Tribe name (optional)', maxlength: 24, 'aria-label': 'New tribe name', oninput: () => (this.tribeName = this.nameInput.value.trim()) });
     this.swatch = h('span', { class: 'designer-swatch', 'aria-hidden': 'true' });
     this.color = h('span', { class: 'ctl-val' }, 'color on the map ', this.swatch);
-    this.preview = h('div', { class: 'designer-preview', tip: 'Traits of an average creature from this group: speed in world units per tick, how far it sees in world units, maximum health, and the greatest age it can reach.' });
+    this.preview = h('div', { class: 'designer-preview', tip: 'What an average creature of this group is like: how fast it is and how far it sees, in tiles of the map, its health when unhurt, and the greatest age it can reach.' });
     const genes = fold('Customize genes', 'genes');
     genes.body.append(grid, this.spreadSlider.el);
     this.el = h(
       'div',
       { class: 'designer' },
       countSlider.el,
-      h('div', { class: 'ctl', tip: 'New creatures can start a tribe with a camp where you click, join a living tribe, or stay on their own and maybe join one later.' }, h('div', { class: 'ctl-row' }, h('span', { class: 'ctl-label' }, 'Tribe'), this.color), h('div', { class: 'stack' }, this.tribeSelect, this.nameInput)),
+      h('div', { class: 'ctl', tip: 'New creatures can start a tribe with a camp where you click, join a living tribe, or stay on their own and maybe join one later.' }, h('div', { class: 'ctl-row' }, h('span', { class: 'ctl-label' }, 'Tribe'), this.color), h('div', { class: 'stack' }, this.tribeSelect, this.nameInput), this.gone),
       h('div', { class: 'sub-title' }, h('span', null, 'Genes')),
       this.presetChips.el,
       this.preview,
@@ -132,6 +140,7 @@ export class PopulationDesigner {
 
   /** Another world: its tribes are other tribes, even where a number is the same, so nobody joins one by accident. */
   newWorld(): void {
+    this.gone.hidden = true;
     this.tribeSelect.value = 'new';
     this.tribe = 'new';
     this.refreshTribes();
@@ -153,11 +162,20 @@ export class PopulationDesigner {
       for (const a of sim.state.agents) if (a.alive) members.set(a.tribeId, (members.get(a.tribeId) ?? 0) + 1);
       const n = (t: { id: number }) => members.get(t.id) ?? 0;
       const alive = sim.state.tribes.filter((t) => t.extinctTick === -1).sort((a, b) => n(b) - n(a));
-      for (const t of alive.slice(0, 40)) opts.push(h('option', { value: String(t.id) }, `Join ${t.name} (${n(t)})`));
+      for (const t of alive.filter((x, i) => i < 40 || x.id === this.tribe)) opts.push(h('option', { value: String(t.id) }, `Join ${t.name} (${n(t)})`));
     }
     this.tribeSelect.replaceChildren(...opts);
-    this.tribeSelect.value = opts.some((o) => o.value === cur) ? cur : 'new';
+    const there = opts.some((o) => o.value === cur);
+    this.tribeSelect.value = there ? cur : 'new';
     this.readTribe();
+    if (!there && sim) {
+      // the tribe chosen to join is gone, or time went back to before there was one
+      const t = sim.getTribe(Number(cur));
+      const why = t ? `${theTribe(t).replace(/^t/, 'T')} have died out.` : 'The tribe you chose to join does not exist at this moment.';
+      this.gone.textContent = `${why} The next group founds a new tribe, unless you choose another one.`;
+      this.gone.hidden = false;
+      this.say(this.gone.textContent);
+    }
   }
 
   applyPreset(id: string): void {
@@ -191,11 +209,12 @@ export class PopulationDesigner {
   private refreshPreview(): void {
     try {
       this.refreshColor();
-      const day = Math.max(1, this.getSim().config.dayLength);
+      const { config } = this.getSim();
+      const day = Math.max(1, config.dayLength);
       const t = expressTraits(GENES.map((g) => this.genes[g]));
       const items: [string, string][] = [
-        [GENE_WORDS.speed.name, t.speed.toFixed(2)],
-        [GENE_WORDS.perception.name, t.perception.toFixed(0)],
+        [GENE_WORDS.speed.name, speedText(t.speed, config)],
+        [GENE_WORDS.perception.name, tilesText(t.perception, config)],
         ['Health', t.maxHealth.toFixed(0)],
         [GENE_WORDS.longevity.name, `${(t.longevity / day).toFixed(1)} days`],
       ];

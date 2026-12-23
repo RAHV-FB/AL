@@ -3,6 +3,7 @@ import { Simulation } from '../src/sim/simulation';
 import { SCENARIOS } from '../src/sim/presets';
 import { LIMITS } from '../src/sim/constants';
 import { GENE_COUNT, HIST_BINS, type StatsSample } from '../src/sim/types';
+import type { Intervention } from '../src/sim/types';
 import { compactSamples, createStatsState, currentSummary, mergeSamples, updateStats } from '../src/sim/stats';
 
 function fakeSample(tick: number, pop: number, births = 1, deaths = 0): StatsSample {
@@ -43,6 +44,33 @@ describe('stats', () => {
     expect(st.sampleInterval).toBe(30);
     expect(st.samples).toEqual([]);
     expect(JSON.parse(JSON.stringify(st))).toEqual(st);
+  });
+
+  it('the first row is the world before its first step: the founders, and nobody born yet', () => {
+    const make = (replay?: ReturnType<typeof newSim>['state']['interventionLog']) => Simulation.create({ scenario: SCENARIOS.find((s) => s.id === 'two-civs')!, seed: 7, replay });
+    const sim = make();
+    const founders = sim.state.agents.length;
+    sim.step();
+    expect(sim.state.stats.totals.births).toBeGreaterThan(0); // somebody is born in the first step here
+    expect(sim.state.stats.samples).toHaveLength(1);
+    expect(sim.state.stats.samples[0]).toMatchObject({ tick: 0, population: founders, births: 0, deaths: 0, maxGeneration: 0 });
+    // nothing is lost: what the first step did counts in the next row
+    sim.run(30);
+    const st = sim.state.stats;
+    expect(st.samples.map((s) => s.tick)).toEqual([0, 30]);
+    expect(st.samples[1].births).toBe(st.totals.births);
+    expect(st.samples[1].population).toBe(founders + st.totals.births - st.totals.deaths);
+    // what was done before the clock started is in it, and a replay of it has the same first row
+    const mine = make();
+    const t = mine.state.tribes[0];
+    mine.enqueue({ kind: 'spawn', x: t.homeX, y: t.homeY, count: 12, radius: 30 } satisfies Intervention);
+    mine.applyPending();
+    mine.run(31);
+    expect(mine.state.stats.samples[0].population).toBe(founders + 12);
+    const again = make(structuredClone(mine.state.interventionLog));
+    again.run(31);
+    expect(again.state.stats.samples).toEqual(mine.state.stats.samples);
+    expect(again.hash()).toBe(mine.hash());
   });
 
   it('samples every sampleInterval ticks with consistent aggregates', () => {
