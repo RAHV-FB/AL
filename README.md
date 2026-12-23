@@ -129,9 +129,10 @@ The Creature tab tells a life. Under what the creature is doing now comes its st
 - The star makes a creature a favorite. It has a small gold star on the map, a notice tells what happens to it (a child, a fight, hunger, an illness, its death), and when it dies you can go on with one of its living children. Favorites belong to their world and are saved with it. They change nothing in the simulation.
 - Feeding and healing are answered: "You brought food to 23 of the Simlyiarari. 10 of them were starving.", "Kru is healed and fed. Before: health 48%, hunger 75%." The food shows on the map where it falls and a healed creature glows for a moment. Both stay in the life story, with what came of them.
 - "Who needs help", the last line of Now in the Overview, counts the starving, the ill and the badly hurt. A click goes to the one worst off.
+
 ### Goals
 
-Two experiments can be played for a goal. The switch "With a goal" stands in their description on the start screen and is off unless you turn it on. Without it, nothing about goals appears anywhere.
+Two experiments can be played for a goal. The switch "With a goal" stands in their description on the start screen, with the goal below it, and is off unless you turn it on. While it is off, nothing else about goals appears anywhere.
 
 | Experiment | Goal | What counts |
 |---|---|---|
