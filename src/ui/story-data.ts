@@ -4,7 +4,8 @@
 // Every sentence comes from something the state records. What is not recorded is left out, and what is known only
 // in part (the log, the family records and the tribe list are capped) says so.
 import { DEFAULT_CONFIG, PARAM_SPECS } from '../sim/config';
-import { LIMITS, TERRAIN_INFO } from '../sim/constants';
+import { LIMITS } from '../sim/constants';
+import { careAt, careDone, landDone } from '../sim/deeds';
 import { findScenario } from '../sim/presets';
 import type { Simulation } from '../sim/simulation';
 import { ageDays } from '../sim/logtext';
@@ -180,22 +181,22 @@ function yourActs(r: Reading): string[] {
     const rec = family.byId.get(id);
     if (!rec) return [];
     const kids = (family.children.get(id) ?? []).filter((k) => k.birthTick > tick);
-    return [{ tick, rec, kids: kids.length, span: (rec.deathTick === -1 ? sim.state.tick : rec.deathTick) - tick }];
+    return [{ tick, rec, did: careDone(careAt(sim.state, id, tick), rec.name), kids: kids.length, span: (rec.deathTick === -1 ? sim.state.tick : rec.deathTick) - tick }];
   });
   healed.sort((a, b) => b.kids - a.kids || b.span - a.span || a.tick - b.tick);
-  for (const { tick, rec, kids } of healed.slice(0, 3)) {
+  for (const { tick, rec, did, kids } of healed.slice(0, 3)) {
     const since = kids ? (kids === 1 ? 'one child' : `${count(kids)} children`) : '';
     const span = rec.deathTick - tick;
     const text =
       rec.deathTick === -1
-        ? `On ${day(tick)} you fed and healed ${rec.name}, who is still alive${since ? ` and has had ${since} since` : ''}.`
-        : `On ${day(tick)} you fed and healed ${rec.name}, who lived for another ${spanText(sim, span).replace(/^an? /, '')}${since ? `, had ${since} in that time` : ''} and ${rec.deathCause ? DIED[rec.deathCause] : 'died'} on ${day(rec.deathTick)}.`;
+        ? `On ${day(tick)} you ${did}, who is still alive${since ? ` and has had ${since} since` : ''}.`
+        : `On ${day(tick)} you ${did}, who lived for another ${spanText(sim, span).replace(/^an? /, '')}${since ? `, had ${since} in that time` : ''} and ${rec.deathCause ? DIED[rec.deathCause] : 'died'} on ${day(rec.deathTick)}.`;
     acts.push({ tick, weight: 24 + Math.min(14, 4 * kids), text });
   }
   if (healed.length > 3) {
     const rest = healed.slice(3);
     const alive = rest.filter((x) => x.rec.deathTick === -1).length;
-    acts.push({ tick: rest[0].tick, weight: 12, text: `You fed and healed ${count(rest.length)} other ${rest.length === 1 ? 'creature' : 'creatures'}, ${alive ? `${count(alive)} of them still alive` : 'none of them alive now'}.` });
+    acts.push({ tick: rest[0].tick, weight: 12, text: `You helped ${count(rest.length)} other ${rest.length === 1 ? 'creature' : 'creatures'}, ${alive ? `${count(alive)} of them still alive` : 'none of them alive now'}.` });
   }
 
   // creatures added
@@ -227,8 +228,7 @@ function yourActs(r: Reading): string[] {
   }
   const land = of('paintTerrain');
   if (land.length) {
-    const kinds = [...new Set(land.map((x) => TERRAIN_INFO[x.intervention.terrain]?.name.toLowerCase()).filter((x) => x))];
-    acts.push({ tick: land[0].tick, weight: 18 + tollWeight(trapped, n.peak), text: `You painted ${listOf(kinds)} onto the map ${when(land)}${trapped ? `, and ${plural(trapped, 'creature')} died because of it` : ''}.` });
+    acts.push({ tick: land[0].tick, weight: 18 + tollWeight(trapped, n.peak), text: `You ${landDone(land.map((x) => x.intervention.terrain))} ${when(land)}${trapped ? `, and ${plural(trapped, 'creature')} died because of it` : ''}.` });
   }
 
   // settings: from the value at the start to the last one chosen

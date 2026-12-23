@@ -93,13 +93,13 @@ describe('brush tools: preview radius equals the applied radius', () => {
 
 describe('the folded line of the tool options', () => {
   const line = (id: ToolId, settings: Partial<ToolSettings> = {}) =>
-    toolSummary({ tool: toolById(id), settings: { ...DEFAULT_SETTINGS, ...settings }, designer: { count: 20 }, sim: { state: { world: { tileSize: 8 } } } } as unknown as Parameters<typeof toolSummary>[0]);
+    toolSummary({ tool: toolById(id), settings: { ...DEFAULT_SETTINGS, ...settings }, designer: { count: 20, whose: () => 'for the Meadowkin' }, sim: { state: { world: { tileSize: 8 } } } } as unknown as Parameters<typeof toolSummary>[0]);
 
   it('says in a few words what the next click on the map will do', () => {
     expect(line('disaster', { disaster: 'drought', radius: 120 })).toBe('Drought, 30 tiles');
     expect(line('disaster', { disaster: 'meteor', radius: 300 })).toBe('Meteor, 30 tiles'); // the size it really has
     expect(line('terrain', { terrain: 7, radius: 4 })).toBe('Wall, 1 tile');
-    expect(line('spawn')).toBe('20 creatures');
+    expect(line('spawn')).toBe('20 for the Meadowkin');
     expect(line('addFood', { radius: 40 })).toBe('10 tiles wide');
     expect(line('bless')).toBe('Click a creature');
   });
@@ -223,7 +223,7 @@ describe('what an action did, in one sentence', () => {
     const d = sim.state.disasters[sim.state.disasters.length - 1];
     expect(d.killed).toBe(before - sim.population);
     expect(d.killed).toBeGreaterThan(0);
-    expect(o.text(sim)).toBe(`Meteor: ${d.killed} killed, ${d.injured} injured.`);
+    expect(o.text(sim)).toMatch(new RegExp(`^Meteor: ${d.killed} killed \\((?:all )?from the .+\\), ${d.injured} injured\\.$`)); // whom it hit
     expect(act(sim, { kind: 'disaster', disaster: 'meteor', x: 4, y: 4, radius: 8, intensity: 1, duration: 1 }).text(sim)).toBe('Meteor: nobody was hit.');
   });
 
@@ -264,7 +264,7 @@ describe('what an action did, in one sentence', () => {
     const o = act(sim, spawn(20));
     expect(o.short).toBe(true);
     expect(o.text(sim)).toBe(`Added 5 of 20 creatures: the population limit of ${sim.config.maxAgents} is reached. Raise it under Settings, More settings.`);
-    expect(act(sim, { kind: 'paintTerrain', x: t.homeX, y: t.homeY, radius: 20, terrain: TERRAIN.Wall }).text(sim)).toMatch(/^Painted \d+ tiles of wall\.$/);
+    expect(act(sim, { kind: 'paintTerrain', x: t.homeX, y: t.homeY, radius: 20, terrain: TERRAIN.Wall }).text(sim)).toMatch(/^You built a wall of \d+ tiles\.$/);
   });
 
   it('knows what the map shows by itself, so that a notice need not cover the place', () => {

@@ -1,6 +1,7 @@
 // OWNER: welcome. The four first things to try (welcome.ts shows them): whom to meet, who needs help, where a
 // meteor or a wall would matter, and what to say about it afterwards. Everything is read from the world as it is,
 // and nothing here changes the world or draws from its random numbers. No DOM in here, so it is tested in Node.
+import { whomText } from '../sim/deeds';
 import { DISASTER_TUNING } from '../sim/disasters';
 import { isAdult } from '../sim/lifecycle';
 import { ageDays } from '../sim/logtext';
@@ -308,7 +309,10 @@ export function struckText(sim: Simulation, d: { x: number; y: number }, was: Ro
   const only = tribes.size === 1 ? sim.getTribe([...tribes][0]) : undefined;
   const who = dead.length === 1 ? (was.get(dead[0])?.name ?? 'one creature') : only ? `${fmtInt(dead.length)} of ${theTribe(only)}` : `${fmtInt(dead.length)} creatures`;
   const friend = dead.length > 1 && dead.includes(met) ? `, ${was.get(met)!.name} among them,` : '';
-  return `The meteor killed ${who}${friend}${hurt ? ` and hurt ${fmtInt(hurt)} more` : ''}.`.replace(/,\.$/, '.');
+  const by = new Map<number, number>();
+  for (const id of dead) by.set(was.get(id)?.tribeId ?? NONE, (by.get(was.get(id)?.tribeId ?? NONE) ?? 0) + 1);
+  const whom = tribes.size > 1 ? whomText((id) => sim.getTribe(id), by) : '';
+  return `The meteor killed ${who}${whom && ` (${whom})`}${friend}${hurt ? ` and hurt ${fmtInt(hurt)} more` : ''}.`.replace(/,\.$/, '.');
 }
 
 /** Whom to watch after a meteor: those running from it, then how many of the wounded live. Without any, how many creatures are left at all. */

@@ -85,7 +85,7 @@ export function brushText(radius: number, tileSize: number): string {
 /** What the active tool would do now, in a few words: "Meteor, 30 tiles". */
 export function toolSummary(app: Pick<App, 'tool' | 'settings' | 'designer' | 'sim'>): string {
   const { tool, settings } = app;
-  const what = tool.id === 'disaster' ? DISASTER_INFO[settings.disaster].label : tool.id === 'terrain' ? TERRAIN_INFO[settings.terrain].name : tool.id === 'spawn' ? plural(app.designer.count, 'creature') : '';
+  const what = tool.id === 'disaster' ? DISASTER_INFO[settings.disaster].label : tool.id === 'terrain' ? TERRAIN_INFO[settings.terrain].name : tool.id === 'spawn' ? (app.designer.whose() ? `${app.designer.count} ${app.designer.whose()}` : plural(app.designer.count, 'creature')) : '';
   if (tool.id === 'spawn' || !tool.brush) return what || forPointer('Click a creature');
   const size = brushText(effectiveRadius(tool.id, settings), app.sim.state.world.tileSize);
   return what ? `${what}, ${size.replace(' wide', '')}` : size;
@@ -98,6 +98,7 @@ export function toolSummary(app: Pick<App, 'tool' | 'settings' | 'designer' | 's
 export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
   const title = h('div', { class: 'tp-title' });
   const sum = h('span', { class: 'tp-sum' });
+  const move = h('span', { class: 'tp-move' }, 'Two fingers move the map'); // on touch screens, where one finger may paint
   const how = h('p', { class: 'tp-how' });
   const foldBtn = h('button', { type: 'button', class: 'btn tp-fold', 'aria-controls': 'tool-options', onclick: () => fold(!folded) });
   const close = h('button', { type: 'button', class: 'btn icon ghost tp-x', 'aria-label': 'Put the tool away and go back to Inspect', tip: 'Back to Inspect (Esc)', onclick: () => app.pickTool('inspect') }, icon('x', 16));
@@ -254,9 +255,10 @@ export function buildToolPanel(app: App, map: HTMLElement): ToolPanel {
     const show = t.id !== 'inspect';
     el.classList.toggle('show', show);
     if (!show) return app.toolPanelMoved();
-    // picked by key with the mouse already on the map: the aim comes first
-    folded = mouseOnMap && !isCoarsePointer();
-    title.replaceChildren(icon(t.icon, 18), h('span', null, t.name), h('kbd', { tip: 'Shortcut' }, t.key), sum);
+    // picked by key with the mouse already on the map: the aim comes first. So it does with a finger that adds
+    // creatures, which needs none of the options: they would lie over the place meant
+    folded = isCoarsePointer() ? t.id === 'spawn' && usingPointer() : mouseOnMap;
+    title.replaceChildren(icon(t.icon, 18), h('span', null, t.name), h('kbd', { tip: 'Shortcut' }, t.key), sum, move);
     refreshChoice();
     const block = blocks[t.id];
     body.replaceChildren();
