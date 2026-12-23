@@ -6023,7 +6023,14 @@ try {
     const leaveAndContinue = async (p, how, leave = (page) => page.reload().then(() => page)) => {
       await p.evaluate(() => {
         const a = window.app;
-        window.addEventListener('pagehide', () => localStorage.setItem('left', JSON.stringify({ tick: a.sim.tick, day: Math.floor(a.sim.state.env.day) + 1, hash: a.sim.hash() })));
+        // before the app makes its copy, and nothing after it: any work there would give the browser the time that a real page has not
+        let noted = -1;
+        const note = () => {
+          if (noted === a.sim.tick) return;
+          noted = a.sim.tick;
+          localStorage.setItem('left', JSON.stringify({ tick: noted, day: Math.floor(a.sim.state.env.day + 1e-9) + 1, hash: a.sim.hash() })); // (at midnight the day is 1.9999999)
+        };
+        for (const e of ['beforeunload', 'pagehide']) window.addEventListener(e, note, true);
       });
       p = await leave(p);
       const go = p.locator('.st-kept .st-kept-go').first();
