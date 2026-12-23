@@ -1820,7 +1820,7 @@ export class App {
   }
 
   /** Open the page of a creature named in a sentence, living or dead. */
-  private openAgent(id: number): void {
+  openAgent(id: number): void {
     this.showAgent(id, false);
     if (!usingPointer()) this.focusCreature();
   }
