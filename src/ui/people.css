@@ -111,6 +111,7 @@
 }
 .find-link {
   padding: 0;
+  color: var(--accent);
 }
 .find-count {
   display: flex;
@@ -204,7 +205,18 @@
 }
 
 @media (pointer: coarse) {
-  .needs-go,
+  /* links within a sentence: more room between its lines, and the space above and below counts as the link */
+  .needs {
+    line-height: 2;
+  }
+  .needs-go {
+    position: relative;
+  }
+  .needs-go::after {
+    content: '';
+    position: absolute;
+    inset: -11px -4px;
+  }
   .find-item,
   .find-back,
   .insp-find {

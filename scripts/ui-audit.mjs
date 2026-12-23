@@ -3389,7 +3389,7 @@ try {
       });
       const list = () => ev(() => ({ hint: document.querySelector('.find .find-note')?.textContent, count: document.querySelector('.find .find-count span').textContent, first: document.querySelector('.find ul[aria-label="Creatures"] .find-name')?.textContent, rows: document.querySelectorAll('.find ul[aria-label="Creatures"] li').length, records: [...document.querySelectorAll('.find-records .find-label')].filter((e) => window.__ui.visible(e)).map((e) => e.textContent) }));
       const all = await list();
-      assert(all.hint === 'Click a creature on the map, press N, or look for one here.' && all.count === `${want.n} creatures.` && all.first === want.oldest && all.rows === Math.min(50, want.n) && all.records[0] === 'Longest life', JSON.stringify(all));
+      assert(all.hint === 'Click one on the map, press N, or look for one here.' && all.count === `${want.n} creatures.` && all.first === want.oldest && all.rows === Math.min(50, want.n) && all.records[0] === 'Longest life', JSON.stringify(all));
       await page.locator('.find select[aria-label="Which creatures"]').selectOption('hungry');
       const hungry = await list();
       assert(new RegExp(`^(${want.hungry}|No) hungry creatures?\\.$`).test(hungry.count) && !hungry.records.length, JSON.stringify(hungry));

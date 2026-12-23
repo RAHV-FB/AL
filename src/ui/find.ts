@@ -161,6 +161,12 @@ function livingFamily(sim: Simulation, id: AgentId): Set<AgentId> {
   return new Set(descendantsOf(sim, id).ids);
 }
 
+/** How many creatures are still on record, or null as long as nobody was forgotten: the registry holds the last 6,000. */
+export function stillKnown(sim: Simulation): number | null {
+  const n = sim.state.lineage.length + (sim.state.remembered?.length ?? 0);
+  return n < sim.state.nextAgentId - 1 ? n : null;
+}
+
 export type RecordKind = 'life' | 'children' | 'descendants' | 'kills' | 'shared';
 export interface WorldRecord extends Found {
   kind: RecordKind;
@@ -264,7 +270,7 @@ export function countText(sim: Simulation, q: Query, found: readonly Found[]): s
   const of = q.of === null ? '' : ` descended from ${recordOf(sim, q.of)?.name ?? `creature ${q.of}`}`;
   const adjective = q.who === 'alive' || q.who === 'all' || q.who === 'favorites' ? '' : `${q.who} `;
   const kind = (k: number): string => (q.who === 'favorites' ? (k === 1 ? 'favorite' : 'favorites') : `${of ? 'living ' : ''}${adjective}${k === 1 ? 'creature' : 'creatures'}`);
-  const rest = `${where}${of}${named}`;
+  const rest = `${where}${of}${named}${!named && (q.who === 'dead' || q.who === 'all') ? ' on record' : ''}`;
   if (!n) return `No ${kind(2)}${rest}.`;
   const dead = found.filter((f) => !f.alive).length;
   const both = dead && dead < n ? ` (${fmtInt(dead)} dead)` : dead && q.who !== 'dead' ? (n === 1 ? ' (dead)' : ' (all dead)') : '';

@@ -2044,7 +2044,7 @@ export class App {
 
   /** Open the list of creatures in the Creature tab, with this asked for: `{ tribe: 3 }`, `{ who: 'ill' }` (find.ts). */
   findCreatures(q: Partial<Query> = {}): void {
-    if (this.root.classList.contains('no-side')) this.showSide(true);
+    this.revealSide();
     this.inspector.openList(q);
     this.setTab('inspector');
   }
@@ -3146,6 +3146,7 @@ export class App {
       return;
     }
     this.revealSide();
+    this.inspector.showSelected(); // the list of creatures may be open
     this.setTab('inspector');
     this.updatePanel('inspector', true);
     const pane = this.panes.get('inspector')!;
