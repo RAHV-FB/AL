@@ -6,6 +6,7 @@ import { NONE, type AgentId, type DeathCause, type KeptStory, type LifeEvent, ty
 import { expressTraits } from '../sim/genetics';
 import { recordOf } from '../sim/lifelog';
 import { SOCIAL_TUNING } from '../sim/social';
+import { CAUSE_WORDS } from '../sim/words';
 import { dayOfTick, plainText } from './analytics';
 
 /** Somebody in a story. `known` means the records still have it, so it can be opened. */
@@ -85,10 +86,13 @@ export interface CreatureStory {
   grandparents: StoryPerson[];
   siblings: StoryPerson[];
   children: StoryPerson[];
+  grandchildren: StoryPerson[];
   /** How many children it ever had (more than are listed once very old records were let go). */
   childCount: number;
   /** Children, grandchildren and so on. `later` are those alive who come after its children, the nearest first. */
   descendants: { living: number; total: number; later: AgentId[] };
+  /** Who its story goes on with: its youngest living child, or else a living one of the next generation that has any. */
+  heir: StoryPerson | null;
   friends: StoryPerson[];
   enemies: StoryPerson[];
   genes: number[] | null;
@@ -121,24 +125,7 @@ function stretch(ticks: number, dayLen: number): string {
 
 /** How a creature died, to follow its name: "Krynfy died of old age". */
 export function deathPhrase(cause: DeathCause | null): string {
-  switch (cause) {
-    case 'old_age':
-      return 'died of old age';
-    case 'starvation':
-      return 'starved to death';
-    case 'combat':
-      return 'was killed in a fight';
-    case 'disease':
-      return 'died of illness';
-    case 'disaster':
-      return 'was killed by a disaster';
-    case 'removed':
-      return 'was removed by you';
-    case 'smitten':
-      return 'was killed by you';
-    default:
-      return 'died';
-  }
+  return cause ? CAUSE_WORDS[cause].one : 'died';
 }
 
 /** Whose meteor fell at this moment: "your meteor" when the user dropped it. */
@@ -264,7 +251,7 @@ const KINDS: [RegExp, StoryKind][] = [
   [/^Saved from starvation/, 'rescue'],
   [/^Fell ill/, 'illness'],
   [/^Recovered/, 'recovery'],
-  [/ by (you|the experimenter)$/, 'kindness'],
+  [/ by (you|the experimenter)$|^Was starving when you/, 'kindness'],
   [/^Survived/, 'disaster'],
 ];
 
@@ -443,6 +430,9 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     }
   }
 
+  const descendants = descendantsOf(sim, id);
+  const living = kids.filter((c) => c.deathTick === -1);
+  const heir = living.length ? living.reduce((p, c) => (c.birthTick >= p.birthTick ? c : p)).id : descendants.later[0];
   const tribe = sim.getTribe(a ? a.tribeId : rec.tribeId);
   const genes = a ? a.genes : (kept?.genes ?? null);
   const ties = (sign: 1 | -1): AgentId[] =>
@@ -474,8 +464,10 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     grandparents: grandIds.map(person),
     siblings: siblingIds.map(person),
     children: kids.map((c) => person(c.id)),
+    grandchildren: uniq(kids.flatMap((c) => childrenOf(sim, c.id).map((g) => g.id))).map(person),
     childCount: Math.max(rec.offspring, kids.length),
-    descendants: descendantsOf(sim, id),
+    descendants,
+    heir: heir === undefined ? null : person(heir),
     friends: ties(1).map(person),
     enemies: ties(-1).map(person),
     genes,

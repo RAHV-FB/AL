@@ -16,11 +16,12 @@ import { isAdult } from '../sim/lifecycle';
 import { Camera } from './camera';
 import { TerrainLayer, type GroundView } from './terrainLayer';
 import { LEGEND_WIDTH, OverlayLayer } from './overlays';
-import { DisasterFx } from './effects';
+import { Care } from './care';
+import { DisasterFx, reducedMotion } from './effects';
 import { AgentPainter, DETAIL_ZOOM, MIN_DOT_PX, agentRadius, smallMap, type AgentColorMode } from './agents';
 import { CampLabels, spotAt } from './campLabels';
 import { LifeMarks } from './marks';
-import { Minimap } from './minimap';
+import { Minimap, minimapFits } from './minimap';
 import { Motion } from './motion';
 import { GENE_LEGEND_HEIGHT, GENE_LEGEND_WIDTH, drawGeneLegend, drawGeneWash, geneLayerIndex, geneScale, isColorMarker } from './geneLayer';
 import { GENE_WORDS } from '../ui/evolution';
@@ -121,6 +122,8 @@ export class Renderer {
   dpr = 1;
   /** Where creatures are drawn between two ticks: the app captures and poses it, everything here reads it. */
   readonly motion = new Motion();
+  /** The signs of care: favorites' stars, the glow of a healed creature, falling food. */
+  readonly care = new Care();
 
   private terrain = new TerrainLayer();
   private overlays = new OverlayLayer();
@@ -395,12 +398,13 @@ export class Renderer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     const ins = view.insets ?? NO_INSETS;
+    this.care.draw(ctx, sim, this.motion, this.toSX, this.toSY, z, vw, vh, sel ? sel.id : -1, time, reducedMotion());
     this.painter.beginLabels();
     // what will lie over the map takes its place before anything is written: controls, minimap, legends, notes
     const covers = view.covers ?? [];
     for (let i = 0; i + 3 < covers.length; i += 4) this.painter.block(covers[i], covers[i + 1], covers[i + 2], covers[i + 3]);
     const mm = this.minimap.rect;
-    mm.visible = view.showMinimap !== false && vw > 480 && vh > 320;
+    mm.visible = view.showMinimap !== false && minimapFits(vw, vh);
     if (mm.visible) {
       mm.w = Math.round(Math.max(130, Math.min(220, vw * 0.15)));
       mm.h = Math.round((mm.w * WH) / WW);
