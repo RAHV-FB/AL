@@ -169,6 +169,7 @@ export function buildSettings(app: App): SettingsDrawer {
         h('button', { type: 'button', class: 'btn wide', onclick: () => app.save(), tip: 'Download this world as a file: the land, every creature, the tribes, the history, the charts and your interventions (Ctrl+S).' }, icon('save', 15), 'Save this world'),
         h('button', { type: 'button', class: 'btn wide mt6', onclick: () => app.openLoadDialog(), tip: 'Open a saved world and carry on where it left off (Ctrl+O).' }, icon('load', 15), 'Load a saved world'),
         h('p', { class: 'note' }, 'You can also drop a save file onto the window.'),
+        h('button', { type: 'button', class: 'btn wide mt10', onclick: () => app.openStory(), tip: 'One page about this world: what happened, who mattered and what you did. Read it, print it, save it as a picture or send it to someone.' }, icon('book', 15), 'The story of this world'),
         h(
           'div',
           { class: 'row gap6 mt10' },

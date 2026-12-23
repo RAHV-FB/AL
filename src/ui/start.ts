@@ -15,6 +15,8 @@ export interface StartHandlers {
   onBack(): void;
   onLoad(): void;
   onHelp(): void;
+  /** Read the story of the run it can go back to. */
+  onStory(): void;
   /** Continue a world kept on this device. */
   onContinue(id: string): void;
   /** Remove a kept world from this device. */
@@ -114,6 +116,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       : `Off${own ? ' (this experiment normally has them)' : ''}: only what you cause happens.${scripted}`;
   };
   const backBtn = h('button', { type: 'button', class: 'btn st-back', onclick: () => handlers.onBack() }, 'Back to current run');
+  const storyBtn = h('button', { type: 'button', class: 'link', onclick: () => handlers.onStory() }, icon('book', 15), "Read this run's story");
 
   let seedTimer = 0;
   let lastSeed: number | undefined;
@@ -307,6 +310,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       h(
         'div',
         { class: 'st-links' },
+        storyBtn,
         h('button', { type: 'button', class: 'link', onclick: () => handlers.onLoad() }, icon('load', 15), 'Load a saved world'),
         // a phone has no keyboard: the same window is its help
         isCoarsePointer()
@@ -329,6 +333,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
         paintDisasterNote();
       }
       backBtn.style.display = canGoBack ? '' : 'none';
+      storyBtn.style.display = canGoBack ? '' : 'none';
     },
     get selected() {
       return selected;
