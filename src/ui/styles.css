@@ -90,7 +90,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: 0; }
 .al.start-open { grid-template-rows: 0 minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) 0; }
 .al.start-open .topbar, .al.start-open .side, .al.start-open .drawer { display: none; }
 .al.start-open .rail, .al.start-open .tool-panel, .al.start-open .pills, .al.start-open .map-tr,
-.al.start-open .zoom, .al.start-open .hint-box, .al.start-open .hover-card { display: none; }
+.al.start-open .zoom, .al.start-open .hint-box, .al.start-open .wl-mark, .al.start-open .hover-card { display: none; }
 
 /* ================================================================ buttons and inputs */
 .btn {
@@ -547,24 +547,69 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .zoom .btn:hover { background: var(--raised); color: var(--text); }
 .zoom .btn + .btn { border-top: 1px solid var(--border); }
 
+/* the first things to try (welcome.ts): one sentence, and under it the four things to choose from, which keep their
+   place at the bottom while the sentence grows upwards */
 .hint-box {
   position: absolute;
   left: 14px;
   bottom: 14px;
   z-index: 3;
   display: none;
-  align-items: center;
-  gap: 8px;
-  max-width: min(380px, calc(100% - 100px));
-  padding: 6px 6px 6px 12px;
+  grid-template: 'say act x' auto 'steps steps steps' auto / minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 6px 8px;
+  width: 580px;
+  max-width: calc(100% - 100px);
+  padding: 8px;
   border: 1px solid var(--border-2);
   background: var(--panel);
   color: var(--text);
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
+  line-height: 1.4;
 }
-.hint-box.show { display: flex; }
-/* notices sit above the hint while it is shown */
-.stage.hint-on .toasts { bottom: 64px; }
+.hint-box.show { display: grid; }
+.hint-box.show.away { display: none; }
+.wl-say { grid-area: say; margin: 0; padding: 4px 0 0 4px; min-height: 1.4em; text-wrap: pretty; }
+.wl-act { grid-area: act; padding: 0 12px; border-color: var(--accent); color: var(--accent); background: transparent; }
+.wl-x { grid-area: x; }
+.wl-steps { grid-area: steps; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.wl-step {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: max(34px, 2.125rem);
+  padding: 0 4px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.84375rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wl-step:hover { background: var(--raised); border-color: #4b473f; }
+.wl-step:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
+.wl-step[aria-pressed='true'] { border-color: var(--accent); background: var(--raised); }
+.wl-icon { display: inline-flex; color: var(--muted); }
+.wl-step.done { color: var(--muted); }
+.wl-step.done .wl-icon, .wl-step[aria-pressed='true'] .wl-icon { color: var(--accent); }
+.wl-short, .hint-box.narrow .wl-long, .hint-box.tight .wl-steps { display: none; }
+.hint-box.narrow .wl-short { display: inline; }
+/* notices sit above it */
+.stage.hint-on .toasts { bottom: var(--hint-top, 64px); }
+/* while one of them is being done the box says how: no tool options over the map, and the pills stay in the middle */
+.stage.guided .tool-panel { display: none; }
+.stage.guided.tool-open .pills { left: 50%; top: 10px; bottom: auto; }
+/* where to click or drag: a ring round a creature, a dashed circle or line for a place */
+.wl-mark { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; pointer-events: none; }
+.wl-mark * { fill: none; stroke-linecap: round; }
+.wl-halo { stroke: rgba(19, 18, 16, 0.7); stroke-width: 6; }
+.wl-dash { stroke: var(--text); stroke-width: 2.5; animation: wl-mark 1s ease-in-out infinite alternate; }
+.wl-mark.place .wl-dash { stroke-dasharray: 9 8; }
+@keyframes wl-mark { from { stroke-opacity: 1; } to { stroke-opacity: 0.55; } }
 
 .hover-card {
   position: absolute;
@@ -885,7 +930,12 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
   /* key hints mean nothing without a keyboard */
   .tp-title kbd, .menu-title kbd { display: none; }
   .tp-x { margin-right: -10px; }
-  .hint-box { padding-top: 0; padding-bottom: 0; }
+  .wl-step { height: 44px; }
+  /* a phone held upright: short words under their pictures, and Undo in the same row */
+  .hint-box.narrow { grid-template: 'say say x' auto 'act steps steps' auto / auto minmax(0, 1fr) auto; gap: 4px 6px; padding: 4px 4px 6px 6px; font-size: 0.875rem; }
+  .hint-box.narrow .wl-say { padding-top: 6px; }
+  .hint-box.narrow .wl-steps { gap: 4px; }
+  .hint-box.narrow .wl-step { flex-direction: column; gap: 1px; padding: 0; font-size: 0.8125rem; line-height: 1.25; }
 }
 @media (pointer: coarse) and (max-width: 43.75em) {
   :root { --top-h: max(106px, 6.625rem); }

@@ -16,7 +16,7 @@ import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type Analytic
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
 import { createInspector, describeAction, type Inspector, type InspectorHandlers } from './inspector';
 import { createEventLog, type EventLogPanel } from './eventlog';
-import { COMPACT_QUERY, SHEET_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
+import { COMPACT_QUERY, SHEET_QUERY, fill, fmtInt, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, readyText, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
 import { Outcome } from './outcome';
@@ -31,6 +31,7 @@ import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, type Restor
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
 import { carryFavorites } from './favorites';
 import { createTwinCard, type TwinCard } from './twin';
+import { buildWelcome, type Welcome } from './welcome';
 import { createLabCard, type LabCard } from './lab';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
@@ -171,6 +172,8 @@ export class App {
   private twin: TwinCard | null = null;
   private lab: LabCard | null = null;
   private readonly inspector: Inspector;
+  /** The four first things to try, at the bottom of the map. */
+  private welcome!: Welcome;
   private readonly eventlog: EventLogPanel;
   private readonly painter: Painter;
   private readonly railBtns = new Map<ToolId, HTMLButtonElement>();
@@ -392,7 +395,7 @@ export class App {
     if (hash.run !== null) {
       this.hasRun = true;
       this.setPaused(false);
-      this.maybeShowHint();
+      this.welcome.open();
       void this.offerSameRun();
     } else {
       this.openStart();
@@ -575,16 +578,12 @@ export class App {
       h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Zoom out (-)', 'aria-label': 'Zoom out', onclick: () => this.zoomBy(1 / ZOOM_STEP) }, icon('minus', 18)),
       h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Show the whole map (0)', 'aria-label': 'Show the whole map', onclick: () => this.fitWorld() }, icon('fit', 17)),
     );
-    // one-time hint (bottom left)
-    el.hint = h(
-      'div',
-      { class: 'hint-box', role: 'note' },
-      h('span', null, forPointer('Scroll to zoom, drag to move. Click a creature to see what it is doing.')),
-      h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Dismiss hint', onclick: () => this.dismissHint() }, icon('x', 14)),
-    );
+    // four first things to try (bottom left); it puts itself right after the map, where Tab reaches it first
+    this.welcome = buildWelcome(this, { stage: this.stage, canvas: this.canvas, undoId: () => this.history.undoPoint?.id ?? -1, closeMapKey: () => mapKey.set(false), relayout: () => (this.hudKey = '') });
+    el.hint = this.welcome.el;
     // hover card near the cursor
     el.hover = h('div', { class: 'hover-card', 'aria-hidden': 'true' });
-    this.stage.append(rail, this.toolPanel.el, el.pills, layersWrap, el.zoom, el.hint, el.hover);
+    this.stage.append(rail, this.toolPanel.el, el.pills, layersWrap, el.zoom, el.hover);
   }
 
   private buildHelp(): HTMLElement {
@@ -774,7 +773,7 @@ export class App {
     store.set('lastScenario', sc.id);
     this.setSpeed(2);
     this.setPaused(false);
-    this.maybeShowHint();
+    this.welcome.open();
   }
 
   private previewPick(sc: ScenarioDef, seed: number | undefined): void {
@@ -923,6 +922,7 @@ export class App {
     this.updateFollowChip();
     this.updatePanels(true);
     this.updateUndo();
+    this.welcome.worldChanged(sameRun);
   }
 
   /** The current experiment's starting configuration (for "reset to experiment defaults"). */
@@ -1060,7 +1060,7 @@ export class App {
       return;
     }
     this.travel(p);
-    this.confirm(`Undone: ${p.label.toLowerCase()}. It is ${this.clockWords(p.tick)} again.`, { timeout: 4500 });
+    if (!this.welcome.saidUndone()) this.confirm(`Undone: ${p.label.toLowerCase()}. It is ${this.clockWords(p.tick)} again.`, { timeout: 4500 });
   }
 
   /** Go back to a restore point (or forward again, to the world that was left). */
@@ -1110,7 +1110,7 @@ export class App {
       // nothing happened, so there is nothing to undo either
       this.history.dropAction();
       this.updateUndo();
-    }
+    } else if (this.welcome.acted()) return; // one of the first things to try: its box says what came of it
     this.toaster.show(text, { kind: o.short ? 'bad' : 'info', timeout: Math.max(3600, text.length * 60), action: o.changed ? { label: 'Undo', run: () => this.undo() } : undefined });
   }
 
@@ -1296,19 +1296,6 @@ export class App {
     }
   }
 
-  private maybeShowHint(): void {
-    if (store.get('hint') === 'done') return;
-    this.el.hint.classList.add('show');
-    this.stage.classList.add('hint-on');
-    this.hudKey = '';
-  }
-
-  private dismissHint(): void {
-    this.el.hint.classList.remove('show');
-    this.stage.classList.remove('hint-on');
-    store.set('hint', 'done');
-  }
-
   // ============================================================== interventions
   /** The single path for world changes: queue on the simulation (deterministic, recorded, replayable). */
   enqueue(iv: Intervention): void {
@@ -1316,12 +1303,17 @@ export class App {
     const label = actionLabel(iv, this.sim);
     const fresh = this.history.before(this.sim, iv, performance.now());
     if (fresh || !this.outcome) this.outcome = new Outcome(iv, label);
+    if (fresh) this.welcome.acting(iv);
     this.keptTick = -1; // the world changes even if the clock stands still
     // it takes effect now, just as it would at the start of the next tick, so what it did can be said at once
     try {
       this.outcome.measure(this.sim, iv, () => {
+        const newest = () => this.sim.state.events[this.sim.state.events.length - 1]?.id ?? 0;
+        const seen = this.lastEventId === newest();
         this.sim.enqueue(iv);
         this.sim.applyPending();
+        // what this adds to the event log is said once, by the notice about the action itself
+        if (seen) this.lastEventId = newest();
       });
     } catch (err) {
       this.onSimError(err);
@@ -1341,6 +1333,7 @@ export class App {
     switch (this.tool.id) {
       case 'inspect': {
         const a = this.agentAtClick(sx, sy, true);
+        if (!a && this.welcome.missed()) break;
         if (!a && !this.missHinted) {
           this.missHinted = true;
           this.confirm(this.camera.zoom < 2 ? 'No creature here. Try zooming in (scroll or +) to make them bigger.' : 'No creature here. Click right on a dot.', { timeout: 3200 });
@@ -1372,7 +1365,7 @@ export class App {
       case 'bless': {
         const a = this.agentAtClick(sx, sy, false);
         if (!a) {
-          this.confirm('Click a creature to heal it, or Shift-click it to kill it.', { timeout: 2500 });
+          if (!this.welcome.missed()) this.confirm('Click a creature to heal it, or Shift-click it to kill it.', { timeout: 2500 });
           return;
         }
         if (shift) {
@@ -1504,7 +1497,7 @@ export class App {
   select(id: number, fromMap = false): void {
     this.view.selectedId = id;
     if (this.followId !== -1 && this.followId !== id) this.stopFollow();
-    if (id !== -1 && fromMap && this.root.classList.contains('no-side')) this.showSide(true);
+    if (id !== -1 && fromMap && this.root.classList.contains('no-side') && !this.welcome.meeting()) this.showSide(true);
     if (id !== -1 && this.tab !== 'inspector') this.setTab('inspector');
     else this.updatePanel('inspector', true);
   }
@@ -2349,6 +2342,7 @@ export class App {
     this.updateHover();
     this.updateBrush();
     this.renderSafe(now);
+    this.welcome.frame(now);
     this.updateTopbar(now);
     if (this.panelsStale && now - this.lastPanel >= 120) {
       // an edit applied while paused: redraw the panels at once (forced, as no tick passed), at most ~8 times a second
@@ -2645,9 +2639,14 @@ export class App {
     this.el.hint.style.left = `${left}px`;
     this.el.hint.style.bottom = above ? `${bottom}px` : '';
     const hintW = Math.round(vw - left - zoomW - 4);
-    this.el.hint.style.maxWidth = `${Math.max(160, Math.min(380, hintW))}px`;
+    this.el.hint.style.maxWidth = `${Math.max(160, Math.min(580, hintW))}px`;
     // a map too small for a readable hint (a phone with the panel sheet open) skips it for now
     this.el.hint.classList.toggle('squeezed', hintW < 220);
+    // short words on its buttons where the full ones do not fit, and no buttons on a map that is narrow and low
+    this.el.hint.classList.toggle('narrow', hintW < 500);
+    this.el.hint.classList.toggle('tight', hintW < 300 && vh < 330);
+    // notices sit above it
+    this.stage.style.setProperty('--hint-top', `${hintH > 0 ? bottom + hintH + 10 : 18}px`);
     // the options panel stops above the minimap and the connections legend drawn just above it
     // (read from the style sheet: the panel is often hidden here, with no layout of its own)
     const panel = this.toolPanel.el;
