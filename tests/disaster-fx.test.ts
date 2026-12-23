@@ -50,7 +50,7 @@ describe('disaster marks', () => {
     d.deaths = 12;
     expect(disasterText(d, false)).toBe('Drought: 12 starved');
     expect(disasterText(d, true)).toBe('Drought over: 12 starved');
-    expect(disasterText({ ...d, kind: 'meteor', killed: 45, deaths: 45 }, true)).toBe('Meteor strike: 45 killed');
+    expect(disasterText({ ...d, kind: 'meteor', killed: 45, deaths: 45 }, true)).toBe('Meteor: 45 killed');
     expect(disasterText({ ...d, radius: 0, kind: 'coldsnap', deaths: 0 }, true, true)).toBe('Cold snap is over');
   });
 });
@@ -85,16 +85,16 @@ describe('words of a disaster on the map', () => {
     const fx = new DisasterFx();
     const sim = world([meteor]);
     fx.sync(sim, 0);
-    expect(labels(fx, 1000).said()).toEqual(['76 killed', '105 injured', 'Meteor strike']);
+    expect(labels(fx, 1000).said()).toEqual(['76 killed', '105 injured', 'Meteor']);
     // (names above and below leave one row over the crater: too low for the count, high enough for the label)
-    expect(labels(fx, 1000, [[0, 0, 1000, 205], [0, 240, 1000, 700]]).said()).toEqual(['Meteor strike: 76 killed']);
+    expect(labels(fx, 1000, [[0, 0, 1000, 205], [0, 240, 1000, 700]]).said()).toEqual(['Meteor: 76 killed']);
     sim.state.disasters = [over];
     fx.sync(sim, 3000);
-    expect(labels(fx, 6000).said()).toEqual(['Meteor strike: 76 killed']);
+    expect(labels(fx, 6000).said()).toEqual(['Meteor: 76 killed']);
     // at top speed it is over before its label has faded in
     const fast = new DisasterFx();
     fast.sync(world([over]), 0);
-    expect(labels(fast, 1000).said()).toEqual(['76 killed', '105 injured', 'Meteor strike']);
+    expect(labels(fast, 1000).said()).toEqual(['76 killed', '105 injured', 'Meteor']);
   });
 
   it('counts the dead of a meteor at every zoom, inside the picture', () => {

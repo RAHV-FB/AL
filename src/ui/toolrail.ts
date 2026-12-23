@@ -1,6 +1,6 @@
 // OWNER: phone layout. The tools of the map: a rail of icons at its left edge, or, where the map is narrow, one button
 // that opens the list of them with their names, so that the map keeps its whole width.
-import { rovingIndex, setRoving, usingPointer } from './a11y';
+import { DialogFocus, rovingIndex, setRoving } from './a11y';
 import { h, icon } from './dom';
 import './toolrail.css';
 import { TOOLS, toolById, type ToolId } from './tools';
@@ -26,6 +26,7 @@ export class ToolRail {
   private readonly again: HTMLButtonElement;
   private readonly face = h('span', { class: 'rail-face', 'aria-hidden': 'true' });
   private readonly buttons = new Map<ToolId, HTMLButtonElement>();
+  private readonly focus = new DialogFocus();
   private active: ToolId = 'inspect';
   private last: ToolId = 'inspect';
 
@@ -75,12 +76,11 @@ export class ToolRail {
   open(v: boolean): void {
     if (v === this.isOpen) return;
     if (v) this.beforeOpen();
-    const inside = this.el.contains(document.activeElement);
+    if (!v) this.focus.menuClosed(this.el);
     this.el.classList.toggle('open', v);
     this.opener.classList.toggle('on', v);
     this.opener.setAttribute('aria-expanded', String(v));
-    if (v && !usingPointer()) this.buttons.get(this.active)?.focus();
-    if (!v && inside) this.opener.focus({ preventScroll: true });
+    if (v) this.focus.opened(this.buttons.get(this.active), this.opener);
   }
 
   /** One stop for Tab; the arrow keys, Home and End move between the tools. */

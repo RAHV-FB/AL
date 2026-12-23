@@ -83,16 +83,16 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'eden',
     name: 'Garden of Eden',
-    tagline: 'Plenty of food for everyone until a dry season comes',
+    tagline: 'Plenty of food for everyone until a drought comes',
     description:
       'Three small, gentle tribes start far apart on a green island with more food than they can eat. Nothing bad happens by chance. ' +
-      'On day 5 the middle of the island blooms (the large green circle). At most 1,000 creatures can live here at once, so soon every birth has to wait for a death. ' +
-      'On day 9 a dry season of five days begins, and another follows every twelve days. See how a crowd grows when life is easy, and what a few lean days do to it.',
+      'On day 5 abundance comes to the middle of the island (the large green circle). At most 1,000 creatures can live here at once, so soon every birth has to wait for a death. ' +
+      'On day 9 a drought of five days begins, and another follows every twelve days. See how a crowd grows when life is easy, and what a few lean days do to it.',
     lookFor: [
-      'The number of creatures climbs steeply, then stands still at 1,000 from day 5 or 6 until the dry season',
+      'The number of creatures climbs steeply, then stands still at 1,000 from day 5 or 6 until the drought',
       'The tribes spread out until their lands meet, almost always in peace',
       'Nobody dies in the first few days. Later most creatures die of old age',
-      'In a dry season hardly any babies are born and the crowd shrinks. When the rain returns, a baby boom follows',
+      'In a drought hardly any babies are born and the crowd shrinks. When the rain returns, a baby boom follows',
     ],
     config: {
       foodRegen: 2,
@@ -115,13 +115,13 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 4 * DAY,
         intervention: { kind: 'disaster', disaster: 'bloom', x: 800, y: 500, radius: 450, intensity: 0.8, duration: 900 },
-        note: 'Day 5: plants bloom across the center of the island.',
+        note: 'Day 5: abundance across the center of the island.',
       },
       {
         tick: 8 * DAY,
         repeat: 12 * DAY,
         intervention: { kind: 'disaster', disaster: 'drought', x: 800, y: 500, radius: 0, intensity: 0.7, duration: 5 * DAY },
-        note: 'A dry season comes over the garden.',
+        note: 'A drought comes over the garden.',
       },
     ],
   },
@@ -134,7 +134,7 @@ export const SCENARIOS: ScenarioDef[] = [
     description:
       'Food is scarce, much of the land is desert, staying alive takes more food than usual, and creatures are quick to fight. ' +
       'Four groups of loners start here, all very different from each other, and children differ more from their parents than usual. ' +
-      'A dry season comes on day 4, a frost on day 8 and a plague on day 11. See who gets through such a life, and whether the loners still band together.',
+      'A drought comes on day 4, a cold snap on day 8 and a plague on day 11. See who gets through such a life, and whether the loners still band together.',
     lookFor: [
       'A short boom, then a crash: the first creatures grow old together, and hungry ones have too few children to replace them',
       'Evolution at work: within two weeks the survivors are clearly faster and more fertile than the first creatures were',
@@ -165,12 +165,12 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 3 * DAY,
         intervention: { kind: 'disaster', disaster: 'drought', x: 800, y: 500, radius: 0, intensity: 0.5, duration: 2 * DAY },
-        note: 'Day 4: a dry season slows plant growth everywhere. Efficient foragers cope best.',
+        note: 'Day 4: a drought slows plant growth everywhere. Efficient foragers cope best.',
       },
       {
         tick: 7 * DAY,
         intervention: { kind: 'disaster', disaster: 'coldsnap', x: 800, y: 500, radius: 0, intensity: 0.5, duration: 1.5 * DAY },
-        note: 'Day 8: a hard frost. Large, well-fed bodies resist the cold best.',
+        note: 'Day 8: a cold snap across the whole island. Large, well-fed bodies resist the cold best.',
       },
       {
         tick: 10 * DAY,
@@ -188,7 +188,7 @@ export const SCENARIOS: ScenarioDef[] = [
     description:
       'A river with three crossings splits the island. The Verdant Foragers in the west are gentle and good at gathering food. The Crimson Raiders in the east are big and aggressive. ' +
       'They are at war from the start: raiding parties cross the river, sleep out on the way, plunder the foragers\' stores and carry the loot home. ' +
-      'On day 6 a harvest ripens in the west, and on day 10 a drought hits the east.',
+      'On day 6 abundance comes to the west, and on day 10 a drought hits the east.',
     lookFor: [
       'Raiding parties crossing the river to the foragers\' camps and carrying the loot home',
       'Fights where the raiders reach the foragers. The war may get worse with the raids or cool down between them',
@@ -216,7 +216,7 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 5 * DAY,
         intervention: { kind: 'disaster', disaster: 'bloom', x: 430, y: 500, radius: 260, intensity: 0.8, duration: 2 * DAY },
-        note: 'Day 6: a bumper harvest ripens in the western valleys.',
+        note: 'Day 6: abundance in the western valleys.',
       },
       {
         tick: 9 * DAY,
@@ -234,7 +234,7 @@ export const SCENARIOS: ScenarioDef[] = [
     description:
       'Four tribes start in the four corners, each built in its own way: the small, lean Pebblefolk in the north-west, the big, slow Boulderkin in the north-east, the Mayflies with many children and short lives in the south-west, and the fast Swiftfeet in the south-east. ' +
       'Children differ much more from their parents than usual, and only creatures that are alike can have children together, so the four can grow further apart. Mountains with a few passes divide east from west. ' +
-      'Every two days the weather turns in another corner: drought in the north-west, cold in the north-east, abundance in the south-west, drought in the south-east, and so on.',
+      'Every two days the weather turns in another corner: drought in the north-west, a cold snap in the north-east, abundance in the south-west, drought in the south-east, and so on.',
     lookFor: [
       'Four peoples that hardly ever mix: few cross the mountains, and creatures that are too different have no children together',
       'Body sizes: more than one peak in the chart "Who has which value", and whether one kind crowds out the others',
@@ -276,7 +276,7 @@ export const SCENARIOS: ScenarioDef[] = [
         tick: 6 * DAY,
         repeat: 8 * DAY,
         intervention: { kind: 'disaster', disaster: 'bloom', x: 400, y: 740, radius: 420, intensity: 0.8, duration: 1100 },
-        note: 'Climate shift: plants bloom in the south-west.',
+        note: 'Climate shift: abundance in the south-west.',
       },
       {
         tick: 8 * DAY,
@@ -294,7 +294,7 @@ export const SCENARIOS: ScenarioDef[] = [
     tagline: 'One big, thriving tribe, then a long drought',
     description:
       'One large tribe with many children starts on lush land. The land is full of food, but plants grow back only half as fast as normal and ground that is eaten bare gets poorer, so the growing tribe eats more than comes back. ' +
-      'On day 9 a long drought starts on the whole island and a blight kills plants in the heartland. A cold snap follows on day 11. On day 15 the rain returns, at first only in the far north-east. ' +
+      'On day 9 a long drought starts on the whole island and a blight kills plants in the heartland. A cold snap follows on day 11. On day 15 the rain returns and brings abundance, at first only to the far north-east. ' +
       'See how a people outgrows its land, what hunger does to it, and whether the survivors recover.',
     lookFor: [
       'The tribe growing to about a thousand creatures and splitting again and again, while the food on the island shrinks day after day',
@@ -320,7 +320,7 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 8 * DAY,
         intervention: { kind: 'disaster', disaster: 'drought', x: 800, y: 500, radius: 0, intensity: 0.55, duration: 8 * DAY },
-        note: 'Day 9: the rain fails across the whole island.',
+        note: 'Day 9: a long drought begins across the whole island.',
       },
       {
         tick: 8 * DAY + 60,
@@ -335,7 +335,7 @@ export const SCENARIOS: ScenarioDef[] = [
       {
         tick: 14 * DAY,
         intervention: { kind: 'disaster', disaster: 'bloom', x: 1250, y: 280, radius: 300, intensity: 0.8, duration: 3 * DAY },
-        note: 'Day 15: the rain returns, but only in the far north-east.',
+        note: 'Day 15: the rain returns and brings abundance, but only to the far north-east.',
       },
     ],
   },
@@ -350,10 +350,10 @@ export const SCENARIOS: ScenarioDef[] = [
       'On day 4 a plague breaks out in the central harbor. Every three days it comes to another island: north-west, south-east, north-east, south-west, and then to all of them again. ' +
       'Some die, most recover and cannot catch it again for about five days. See how a crowd spreads a disease, how water stops it, and how a people becomes resistant.',
     lookFor: [
-      'Each outbreak racing through one crowded island while the islands next door stay healthy, because hardly anyone ever wades across',
+      'Each plague racing through one crowded island while the islands next door stay healthy, because hardly anyone ever wades across',
       'Who dies: about one in four of the sick, mostly creatures with a weak immune system',
-      'Immunity rising in the gene charts from outbreak to outbreak, because the survivors are the parents of the next generation',
-      'The number of creatures recovering within days, until winter (days 10 to 12) or the next outbreak cuts it down again',
+      'Immunity rising in the gene charts from plague to plague, because the survivors are the parents of the next generation',
+      'The number of creatures recovering within days, until winter (days 10 to 12) or the next plague cuts it down again',
     ],
     config: {
       diseaseVirulence: 0.5,
@@ -389,7 +389,7 @@ export const SCENARIOS: ScenarioDef[] = [
       tick: (3 + 3 * i) * DAY,
       repeat: 15 * DAY,
       intervention: { kind: 'disaster', disaster: 'plague', x, y, radius: 140, intensity: 0.8, duration: 2 * DAY },
-      note: `Plague breaks out ${where}.`,
+      note: `A plague breaks out ${where}.`,
     })),
   },
 

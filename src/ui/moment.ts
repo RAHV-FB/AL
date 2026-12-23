@@ -21,7 +21,7 @@ const WIDTH = 1400;
  * goes beyond it. Drawn by the map's own renderer, since only that one knows the marks that are fading at this moment. The
  * picture is a view of its own and not a cutting of the one on screen: every name and note finds its place inside it.
  */
-function takeMap(sim: Simulation, canvas: HTMLCanvasElement, renderer: Renderer, view: ViewOptions, width: number): HTMLCanvasElement {
+export function takeMap(sim: Simulation, canvas: HTMLCanvasElement, renderer: Renderer, view: ViewOptions, width: number): HTMLCanvasElement {
   const cam: Camera = renderer.camera;
   const { x, y, zoom, targetZoom, viewW, viewH } = cam;
   const left = Math.max(0, x - viewW / 2 / zoom);
@@ -30,6 +30,8 @@ function takeMap(sim: Simulation, canvas: HTMLCanvasElement, renderer: Renderer,
   const bottom = Math.min(sim.worldH, y + viewH / 2 / zoom);
   const was = { w: canvas.width, h: canvas.height };
   const now = performance.now();
+  const { env } = sim.state;
+  const { daylight } = env;
   const out = document.createElement('canvas');
   out.width = width;
   out.height = Math.round((width * (bottom - top)) / Math.max(1, right - left));
@@ -40,6 +42,7 @@ function takeMap(sim: Simulation, canvas: HTMLCanvasElement, renderer: Renderer,
     renderer.render(sim, { ...view, picture: true, hoverId: -1, brush: null, showMinimap: false, showLegend: false, tiesLegend: false, insets: undefined, covers: undefined }, now);
     out.getContext('2d')!.drawImage(canvas, 0, 0);
   } finally {
+    env.daylight = daylight;
     canvas.width = was.w;
     canvas.height = was.h;
     Object.assign(cam, { x, y, targetZoom, viewW, viewH });

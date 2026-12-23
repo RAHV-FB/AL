@@ -115,10 +115,10 @@ interface LegendSpec {
 }
 
 const LEGENDS: Record<Exclude<OverlayKind, 'none' | 'territory' | 'gene'>, LegendSpec> = {
-  food: { title: 'Food', ramp: RAMP.food, lo: 'bare', hi: 'abundant' },
+  food: { title: 'Food', ramp: RAMP.food, lo: 'bare', hi: 'plenty' },
   fertility: { title: 'Soil fertility', short: 'Soil', ramp: RAMP.fertility, lo: 'degraded', hi: 'fertile' },
   density: { title: 'Population density', short: 'Density', ramp: RAMP.density, lo: 'empty', hi: 'crowded' },
-  disease: { title: 'Disease', ramp: RAMP.disease, lo: 'healthy', hi: 'outbreak', note: 'A cross marks the sick' },
+  disease: { title: 'Disease', ramp: RAMP.disease, lo: 'healthy', hi: 'many sick', note: 'A cross marks the sick' },
   climate: { title: 'Climate effect on regrowth', short: 'Plants grow', ramp: null, lo: 'slower', hi: 'faster' },
 };
 
