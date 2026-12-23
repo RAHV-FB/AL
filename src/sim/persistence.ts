@@ -284,17 +284,17 @@ const KNOWN = {
   none: new Set<string>(),
   world: new Set(['width', 'height', 'tileSize', 'terrain', 'food', 'fertility', 'baseFertility', 'elevation', 'climateMod', 'territory', 'terrainVersion', 'navVersion']),
   tribe: new Set(['id', 'name', 'hue', 'foundedTick', 'founderId', 'homeX', 'homeY', 'stockpile', 'members', 'peakMembers', 'totalJoined', 'extinctTick', 'relations', 'territory', 'roles', 'meanGenes', 'parentTribeId']),
-  lineage: new Set(['id', 'name', 'parents', 'generation', 'birthTick', 'deathTick', 'deathCause', 'hue', 'tribeId', 'offspring']),
+  lineage: new Set(['id', 'name', 'parents', 'generation', 'birthTick', 'deathTick', 'deathCause', 'hue', 'tribeId', 'offspring', 'story']),
   event: new Set(['id', 'tick', 'category', 'severity', 'message', 'x', 'y', 'agentId', 'tribeId']),
   disaster: new Set(['id', 'kind', 'x', 'y', 'radius', 'startTick', 'duration', 'intensity', 'active']),
-  sample: new Set(['tick', 'population', 'births', 'deaths', 'avgHealth', 'avgEnergy', 'avgHunger', 'avgAge', 'totalFood', 'avgFertility', 'infected', 'tribeCount', 'meanGeneration', 'maxGeneration', 'fights', 'shares', 'deathsByCause', 'geneMeans', 'geneStd', 'geneHist', 'tribePops', 'roles', 'actions']),
+  sample: new Set(['tick', 'population', 'births', 'deaths', 'avgHealth', 'avgEnergy', 'avgHunger', 'avgAge', 'totalFood', 'avgFertility', 'infected', 'tribeCount', 'meanGeneration', 'maxGeneration', 'fights', 'shares', 'deathsByCause', 'geneMeans', 'geneStd', 'geneHist', 'tribePops', 'roles', 'actions', 'added', 'infections', 'recoveries', 'immune', 'byTribe']),
   stats: new Set(['sampleInterval', 'samples', 'counters', 'totals', 'chronicle']),
-  counters: new Set(['births', 'deaths', 'fights', 'shares', 'deathsByCause']),
+  counters: new Set(['births', 'deaths', 'added', 'infections', 'recoveries', 'fights', 'shares', 'deathsByCause']),
   totals: new Set(['births', 'deaths', 'peakPopulation', 'peakTick']),
   chronicle: new Set(['startPop', 'doubled', 'firsts', 'day', 'dayStartPop', 'dayBirths', 'dayDeaths', 'dayCauses', 'halfRef', 'lastHalfTick']),
   record: new Set(['tick', 'intervention', 'note', 'repeat']),
   diplomacy: new Set(['wars', 'alliances', 'feuds', 'rivals']),
-  epidemic: new Set(['fresh', 'active', 'pandemic', 'deaths', 'peak']),
+  epidemic: new Set(['fresh', 'active', 'pandemic', 'deaths', 'peak', 'cases', 'recovered']),
   stroke: new Set(['stroke', 'kind', 'event', 'sums', 'tiles']),
 };
 
@@ -499,6 +499,8 @@ export interface LoadOptions {
   warnings?: string[];
   /** Override the size limit (characters). Default MAX_SAVE_CHARS (100 MB). */
   maxChars?: number;
+  /** Set by the loader: the format version of the file. */
+  version?: number;
 }
 
 /** Parse + validate a save file. Throws Error with a human-readable message on invalid input. */
@@ -530,11 +532,12 @@ export function deserializeState(json: string, options: LoadOptions = {}): SimSt
   if (version > SAVE_VERSION) {
     throw new SaveLoadError(
       'newer-version',
-      `Cannot load: this save was made by a newer version of Artificial Life (save format v${version}; this version reads up to v${SAVE_VERSION}). Open it with the version that made it.`,
+      'Cannot load: this save was made by a newer version of Artificial Life than this one. Open it with the version that made it, or get the newest version first.',
     );
   }
   if (!isObj(root.state)) throw new Error('Cannot load: the save file contains no simulation state.');
 
+  options.version = version;
   const r = new Repairs(version < SAVE_VERSION);
   const state = sanitizeState(root.state, r);
   keepUnchecked(root.state, state, r);
@@ -1319,23 +1322,24 @@ const SAMPLE_AVERAGES = new Set<string>(['avgHealth', 'avgEnergy', 'avgHunger', 
 /** Counts that older saves do not have (absent stays absent). */
 const SAMPLE_NEW_COUNTS = ['added', 'infections', 'recoveries', 'immune'] as const;
 
+/** One sample of the charts. None of its values is ever below 0. */
 function sanitizeSample(e: unknown, r: Repairs): Obj | null {
   if (!isObj(e)) return null;
   const missing = (v: unknown) => e.population === 0 && (v === 0 || v === undefined || Number.isNaN(v));
-  for (const k of SAMPLE_NUM_KEYS) e[k] = SAMPLE_AVERAGES.has(k) && missing(e[k]) ? NaN : num(r, 'stats.samples', e[k] ?? 0, 0, -1e15, 1e15);
+  for (const k of SAMPLE_NUM_KEYS) e[k] = SAMPLE_AVERAGES.has(k) && missing(e[k]) ? NaN : num(r, 'stats.samples', e[k] ?? 0, 0, 0, 1e15);
   for (const k of SAMPLE_NEW_COUNTS) if (e[k] !== undefined) e[k] = num(r, 'stats.samples', e[k], 0, 0, BIG);
   e.deathsByCause = causeRecord(r, 'stats.samples', e.deathsByCause);
   const perGene = (v: unknown) =>
-    Array.isArray(v) && v.length === GENE_COUNT && v.every(missing) ? new Array<number>(GENE_COUNT).fill(NaN) : fixedNumArray(r, 'stats.samples', v, GENE_COUNT, 0, -1e15, 1e15);
+    Array.isArray(v) && v.length === GENE_COUNT && v.every(missing) ? new Array<number>(GENE_COUNT).fill(NaN) : fixedNumArray(r, 'stats.samples', v, GENE_COUNT, 0, 0, 1e15);
   e.geneMeans = perGene(e.geneMeans);
   e.geneStd = perGene(e.geneStd);
-  e.geneHist = fixedNumArray(r, 'stats.samples', e.geneHist, GENE_COUNT * HIST_BINS, 0, -1e15, 1e15);
+  e.geneHist = fixedNumArray(r, 'stats.samples', e.geneHist, GENE_COUNT * HIST_BINS, 0, 0, 1e15);
   e.tribePops = list(r, 'stats.samples', e.tribePops ?? [], 10_000, false, (p) =>
-    Array.isArray(p) && p.length === 2 && isInt(p[0]) && isFiniteNum(p[1]) ? p : null,
+    Array.isArray(p) && p.length === 2 && isInt(p[0]) && isFiniteNum(p[1]) && p[1] >= 0 ? p : null,
   );
   if (e.byTribe !== undefined)
     e.byTribe = list(r, 'stats.samples', e.byTribe, 10_000, false, (g) =>
-      Array.isArray(g) && g.length === 3 && isInt(g[0]) && isFiniteNum(g[1]) && Array.isArray(g[2]) && g[2].length === GENE_COUNT && g[2].every(isFiniteNum) ? g : null,
+      Array.isArray(g) && g.length === 3 && isInt(g[0]) && isFiniteNum(g[1]) && g[1] >= 0 && Array.isArray(g[2]) && g[2].length === GENE_COUNT && g[2].every(isFiniteNum) ? g : null,
     );
   e.roles = roleRecord(r, 'stats.samples', e.roles ?? {});
   e.actions = actionRecord(r, 'stats.samples', e.actions ?? {});

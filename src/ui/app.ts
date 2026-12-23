@@ -4,7 +4,7 @@ import { Simulation } from '../sim/simulation';
 import { SCENARIOS } from '../sim/presets';
 import { DEFAULT_CONFIG } from '../sim/config';
 import { SEASON_NAMES, TERRAIN_INFO } from '../sim/constants';
-import { deserializeState, loadFailure, MAX_SAVE_CHARS, serializeSim, tooLarge } from '../sim/persistence';
+import { deserializeState, loadFailure, MAX_SAVE_CHARS, saveFileName, serializeSim, tooLarge, type LoadOptions } from '../sim/persistence';
 import type { Agent, DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
@@ -28,6 +28,8 @@ import { DialogFocus, liveRegion, ownsActivationKeys, ownsArrowKeys, reducedMoti
 import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, type RestorePoint } from './history';
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
+import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touched } from './replay';
+import { openedWords } from './loadnote';
 import { carryFavorites } from './favorites';
 import { createTwinCard, type TwinCard } from './twin';
 
@@ -197,9 +199,10 @@ export class App {
   private lastEventId = 0;
   /** Restore points: before each of the user's actions (Undo) and at each new day (go back in time). */
   private readonly history = new History(isCoarsePointer() ? HISTORY_LIMITS_TOUCH : HISTORY_LIMITS);
-  /** This run's slot among the worlds kept on this device, the tick it was last kept at, and when. */
+  /** This run's slot among the worlds kept on this device, the tick and the favorites it was last kept with, and when. */
   private runId = newRunId();
   private keptTick = -1;
+  private keptMarks = '';
   private lastKept = 0;
   private keeping: Promise<boolean> = Promise.resolve(true);
   /** The slot of the run that the current one replaced (null: nothing was left behind). */
@@ -415,7 +418,7 @@ export class App {
    * with "Save mine first" the current world is downloaded before.
    */
   private async confirmReplace(question: string, okLabel: string): Promise<boolean> {
-    if (!this.hasRun || this.sim.tick === 0 || (await this.keepNow())) return true;
+    if (!this.hasRun || (this.sim.tick === 0 && !touched(this.sim.state)) || (await this.keepNow())) return true;
     const choice = await askConfirm({
       title: question,
       message: `This replaces your current run (${this.scenario.name}, day ${fmtInt(Math.floor(this.sim.state.env.day) + 1)}). Anything you have not saved is lost.`,
@@ -424,7 +427,19 @@ export class App {
       cancel: 'Keep my run',
     });
     if (choice === 'cancel') return false;
-    return choice !== 'alt' || this.save(); // never drop a run whose save failed
+    if (choice !== 'alt') return true;
+    this.savedFirst = this.save(); // never drop a run whose save failed
+    return this.savedFirst;
+  }
+
+  /** The run that was just replaced went to a file ("Save mine first"): the notice about the new world says where. */
+  private savedFirst = false;
+
+  /** `words`, and where to find the run that was saved first. */
+  private withSaved(words: string): string {
+    const also = this.savedFirst ? 'The run you had before is in your Downloads folder.' : '';
+    this.savedFirst = false;
+    return [words, also].filter(Boolean).join(' ');
   }
 
   /** The world on screen: the start screen preview while it is open, else the current run. */
@@ -806,7 +821,7 @@ export class App {
     this.forgetLink();
     store.set('lastScenario', sc.id);
     if (fromStart) this.setPaused(false);
-    if (!opts.quiet) this.confirm(`Started ${sc.name} with seed ${sim.config.seed}.`, { action: this.backToLeftRun(), timeout: 5000 });
+    if (!opts.quiet) this.confirm(this.withSaved(`Started ${sc.name} with seed ${sim.config.seed}.`), { action: this.backToLeftRun(), timeout: 5000 });
     return true;
   }
 
@@ -833,25 +848,32 @@ export class App {
 
   restart(seed: number = this.sim.config.seed): void {
     if (this.refuseUnknownScenario('restart')) return;
-    if (this.startScenario(this.scenario, { seed, quiet: true })) this.confirm(`Restarted ${this.scenario.name} with seed ${seed}.`, { action: this.backToLeftRun(), timeout: 5000 });
+    const other = seed === this.sim.config.seed && olderRules(this.sim.state);
+    if (!this.startScenario(this.scenario, { seed, quiet: true })) return;
+    const done = `Restarted ${this.scenario.name} with seed ${seed}.`;
+    this.confirm(other ? `${done} ${OLDER_RULES}` : done, { action: this.backToLeftRun(), timeout: other ? 9000 : 5000 });
   }
 
   replay(seed: number = this.sim.config.seed): void {
     if (this.refuseUnknownScenario('replay')) return;
-    const log = this.sim.state.interventionLog.map((r) => ({ tick: r.tick, intervention: r.intervention }));
+    const s = this.sim.state;
+    const log = replayLog(s);
     if (!log.length) {
       this.confirm('There is nothing to replay yet. Use a tool or change a setting first.');
       return;
     }
     // the log keeps only the newest entries: once any were dropped the replay cannot match the run
-    const dropped = (this.sim.state as { interventionLogDropped?: number }).interventionLogDropped ?? 0;
-    if (this.startScenario(this.scenario, { seed, replay: log, quiet: true })) {
-      if (dropped > 0) {
-        this.toaster.show(`Only your latest ${fmtInt(log.length)} interventions were kept and the first ${fmtInt(dropped)} were dropped, so this replay will differ from your run.`, { kind: 'bad', title: 'Replay is incomplete.', timeout: 9000 });
-      } else {
-        this.confirm(`Restarted with seed ${seed}. Your ${plural(log.length, 'intervention')} will happen again at the same ticks.`, { action: this.backToLeftRun(), timeout: 6000 });
-      }
+    const incomplete = (s.interventionLogDropped ?? 0) > 0;
+    const other = seed === s.config.seed && olderRules(s);
+    if (!this.startScenario(this.scenario, { seed, replay: log, quiet: true })) return;
+    const action = this.backToLeftRun();
+    if (incomplete) {
+      this.toaster.show('You did more than the app can remember, so your first interventions are missing and this replay will differ from your run.', { kind: 'bad', title: 'Replay is incomplete.', timeout: 9000, action });
+      return;
     }
+    const n = countActions(log);
+    const done = `Restarted with seed ${seed}. Your ${n === 1 ? 'intervention will happen again at the same moment' : `${fmtInt(n)} interventions will happen again at the same moments`}.`;
+    this.confirm(other ? `${done} ${OLDER_RULES}` : done, { action, timeout: other ? 10000 : 6000 });
   }
 
   /** Put a world on screen. `sameRun`: another moment of the current run (undo, go back), not a new one. */
@@ -879,6 +901,7 @@ export class App {
     this.tickAcc = 0;
     this.drag = null;
     this.painter.end();
+    this.painter.startAfter(highestStroke(sim.state));
     const evs = sim.state.events;
     this.lastEventId = evs.length ? evs[evs.length - 1].id : 0;
     this.pendingEvent = null;
@@ -897,7 +920,10 @@ export class App {
     return { ...DEFAULT_CONFIG, ...this.scenario.config, ...this.runConfig, seed: this.sim.config.seed };
   }
 
-  /** Download the current world as a file. False when that failed (a notice says why). */
+  /**
+   * Download the current world as a file. False when that failed (a notice says why). A browser that asks first or
+   * blocks downloads does not tell, so the notice says where the file goes, not that it is there.
+   */
   save(): boolean {
     let json: string;
     try {
@@ -907,14 +933,15 @@ export class App {
       this.toaster.show(errMsg(err), { kind: 'error', title: 'Could not save the world.' });
       return false;
     }
-    const name = `artificial-life_${this.sim.state.scenarioId || 'experiment'}_seed${this.sim.config.seed}_t${this.sim.tick}.json`;
+    const name = saveFileName(this.sim);
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
     const a = h('a', { href: url, download: name, style: 'display:none' });
     document.body.append(a);
     a.click();
     a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-    this.confirm(`Saved ${name} (${(json.length / 1048576).toFixed(json.length > 1048576 ? 1 : 2)} MB).`);
+    // some browsers ask first where to put the file, and read it only after the answer
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    this.confirm(`It goes to your Downloads folder as ${name} (${(json.length / 1048576).toFixed(json.length > 1048576 ? 1 : 2)} MB). To open it again, choose "Load a saved world" in Settings or on the first page.`, { title: 'Saving this world as a file.', timeout: 15000 });
     return true;
   }
 
@@ -950,7 +977,8 @@ export class App {
       : why === 'too-large' ? `${file.name} is too large to load.`
       : why === 'not-a-save' ? `${file.name} is not an Artificial Life save.`
       : `${file.name} is damaged and cannot be loaded.`;
-    let msg = errMsg(err).replace(/^Cannot load: /, '');
+    // the title already says the first half of what the loader says about a newer version
+    let msg = why === 'newer-version' ? 'Open it with the version that made it, or get the newest version of the app first.' : errMsg(err).replace(/^Cannot load: /, '');
     msg = msg.charAt(0).toUpperCase() + msg.slice(1);
     console.info('Rejected save file:', errMsg(err));
     this.toaster.show(this.hasRun ? `${msg} Your current run was not changed.` : msg, { kind: 'error', title, timeout: 10000 });
@@ -970,10 +998,9 @@ export class App {
       return;
     }
     let sim: Simulation;
-    const warnings: string[] = [];
+    const read: LoadOptions = { warnings: [] };
     try {
-      const state = deserializeState(text, { warnings });
-      sim = Simulation.fromState(state);
+      sim = Simulation.fromState(deserializeState(text, read));
     } catch (err) {
       this.loadRefused(file, err);
       return;
@@ -984,14 +1011,16 @@ export class App {
       return;
     }
     this.showLoaded(sim);
-    const day = Math.floor(sim.state.env.day) + 1;
-    this.confirm(`Loaded ${file.name}: day ${fmtInt(day)}, ${plural(sim.state.agents.length, 'creature')}.`, { action: this.backToLeftRun(), timeout: 5000 });
-    if (warnings.length) {
-      console.info('Save file repairs:', warnings);
-      const shown = warnings.slice(0, 3).join('; ');
-      const more = warnings.length > 3 ? ` (and ${warnings.length - 3} more in the console)` : '';
-      this.toaster.show(`${shown}${more}`, { kind: 'bad', title: `Repaired ${plural(warnings.length, 'problem')} in the save.`, timeout: 12000 });
-    }
+    this.sayOpened(`Loaded ${file.name}: day ${fmtInt(savedDay)}, ${plural(sim.state.agents.length, 'creature')}.`, read, 5000);
+  }
+
+  /** One notice about a world that was just opened: first that it worked, then what had to be repaired in it. */
+  private sayOpened(done: string, read: LoadOptions, timeout: number): void {
+    if (read.warnings?.length) console.info('Repairs while loading:', read.warnings);
+    const more = this.withSaved(openedWords(read.warnings ?? [], read.version));
+    const opts = { action: this.backToLeftRun(), timeout: more ? 15000 : timeout };
+    if (more) this.confirm(more, { ...opts, title: done });
+    else this.confirm(done, opts);
   }
 
   /** Put a world that was read from a file or from this device on screen (a run of its own). */
@@ -1119,10 +1148,12 @@ export class App {
    */
   private keepNow(): Promise<boolean> {
     const sim = this.sim;
-    if (!this.hasRun || (sim.tick < KEEP_MIN_TICKS && !sim.state.interventionLog.length)) return Promise.resolve(true);
-    if (sim.tick === this.keptTick) return this.keeping;
+    if (!this.hasRun || (sim.tick < KEEP_MIN_TICKS && !touched(sim.state))) return Promise.resolve(true);
+    const marks = sim.state.favorites?.join() ?? ''; // these can change while the world stands still
+    if (sim.tick === this.keptTick && marks === this.keptMarks) return this.keeping;
     this.lastKept = performance.now();
     this.keptTick = sim.tick;
+    this.keptMarks = marks;
     const s = sim.state;
     let creatures = 0;
     for (const a of s.agents) if (a.alive) creatures++;
@@ -1158,8 +1189,9 @@ export class App {
   async continueKept(id: string): Promise<void> {
     const meta = (await keptWorlds()).find((m) => m.id === id);
     let sim: Simulation;
+    const read: LoadOptions = { warnings: [] };
     try {
-      sim = await openKept(id);
+      sim = await openKept(id, read);
     } catch (err) {
       console.info('Kept world refused:', errMsg(err));
       this.toaster.show(sentence(errMsg(err).replace(/^Cannot load: /, '')), { kind: 'error', title: 'This world cannot be opened.', timeout: 9000 });
@@ -1169,12 +1201,13 @@ export class App {
     this.showLoaded(sim);
     this.runId = id;
     this.keptTick = sim.tick;
+    this.keptMarks = sim.state.favorites?.join() ?? '';
     if (meta?.view) {
       this.camera.setZoom(meta.view.zoom, false);
       this.camera.x = meta.view.x;
       this.camera.y = meta.view.y;
     }
-    this.confirm(`Welcome back: ${this.scenario.name}, day ${fmtInt(Math.floor(sim.state.env.day) + 1)}, ${plural(sim.state.agents.length, 'creature')}.`);
+    this.sayOpened(`Welcome back: ${this.scenario.name}, day ${fmtInt(Math.floor(sim.state.env.day) + 1)}, ${plural(sim.state.agents.length, 'creature')}.`, read, 3200);
   }
 
   // ============================================================== notices

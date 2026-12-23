@@ -2918,7 +2918,6 @@ try {
     });
   });
 
-  // =================================================================== save / load
   // ================================================================ time machine: undo, go back, continue
   await section('time machine', async () => {
     const look = () =>
@@ -3086,6 +3085,7 @@ try {
     });
   });
 
+  // =================================================================== save / load
   await section('save and load', async () => {
     await fresh('eden', 12345, 0);
     // a run with a few interventions, so the save carries an intervention log
@@ -3133,9 +3133,11 @@ try {
       const json = JSON.parse(readFileSync(savedPath, 'utf8'));
       assert(json && typeof json === 'object' && JSON.stringify(json).length > 1000, 'not a save');
       saved = { ...st, name: dl.suggestedFilename() };
-      assert(dl.suggestedFilename().endsWith('.json') && dl.suggestedFilename().includes(`t${st.tick}`), dl.suggestedFilename());
+      const day = await ev(() => Math.floor(window.app.sim.state.env.day) + 1);
+      assert(dl.suggestedFilename() === `artificial-life_eden_seed${json.state.config.seed}_day${day}_t${st.tick}.json`, dl.suggestedFilename());
+      // where the file goes and how to open it again, without claiming what the browser does not tell
       const t = await page.locator('.toasts .toast').textContent();
-      assert(t.startsWith(`Saved ${dl.suggestedFilename()} (`), `confirmation "${t}"`);
+      assert(t.includes(`goes to your Downloads folder as ${dl.suggestedFilename()} (`) && t.includes('To open it again, choose "Load a saved world"'), `notice "${t}"`);
       return `${dl.suggestedFilename()} (${(readFileSync(savedPath).length / 1024).toFixed(0)} kB)`;
     });
     await check('Load a saved world restores the saved state (tick and hash)', async () => {
@@ -3144,8 +3146,9 @@ try {
       await stepN(25);
       await openDrawer();
       await loadThroughChooser(() => toolBtn('.drawer', 'Load a saved world').click(), savedPath);
-      assert(asked, 'no "Load it?" question before the load replaced the run');
+      assert(!asked, 'asked "Load it?" although the run is kept on this device');
       await waitFor((t) => window.app.sim.tick === t, saved.tick);
+      assert((await page.locator('.toasts .toast-act').textContent()) === 'Back to my run', 'the notice offers no way back to the run that was replaced');
       const st = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash() }));
       assert(st.tick === saved.tick && st.hash === saved.hash, `loaded tick ${st.tick} hash ${st.hash}, saved ${saved.tick} ${saved.hash}`);
       const after = await stepN(40);
@@ -3218,6 +3221,142 @@ try {
       const st = await ev(() => ({ open: window.app.startOpen, running: window.app.running, id: window.app.sim.state.scenarioId, top: document.querySelector('.exp-name').textContent }));
       await ev(() => window.app.setPaused(true));
       assert(!st.open && st.running && st.id === 'eden' && st.top === 'Garden of Eden', JSON.stringify(st));
+    });
+
+    // ---- what a file can hold: a replay under way, damage, an older or a newer version, an unknown experiment
+    const loadBtn = () => toolBtn('.drawer', 'Load a saved world').click();
+    const replayBtn = () => page.locator('.drawer button', { hasText: 'Replay my interventions' });
+    const notice = () => page.locator('.toasts .toast').textContent();
+    /** Write a changed copy of the save, load it through Settings and return the notice. */
+    const loadChanged = async (name, change) => {
+      const f = JSON.parse(readFileSync(savedPath, 'utf8'));
+      change(f);
+      const path = join(tmp, name);
+      writeFileSync(path, JSON.stringify(f));
+      await openDrawer();
+      await loadThroughChooser(loadBtn, path);
+      await page.locator('.toasts .toast', { hasText: name }).waitFor({ timeout: 5000 });
+      return notice();
+    };
+    await check('Replay in the middle of a replay keeps what has still to happen again', async () => {
+      await openDrawer();
+      await loadThroughChooser(loadBtn, savedPath);
+      await waitFor((t) => window.app.sim.tick === t, saved.tick);
+      await sleep(300);
+      const label = await replayBtn().textContent();
+      assert(/\(2\)$/.test(label), `button "${label}"`);
+      await replayBtn().click();
+      await stepN(5); // nothing has happened again yet
+      await sleep(300);
+      assert((await replayBtn().textContent()) === label && !(await replayBtn().isDisabled()), `during the replay: "${await replayBtn().textContent()}", disabled ${await replayBtn().isDisabled()}`);
+      await replayBtn().click();
+      assert((await tick()) === 0 && /Your 2 interventions will happen again/.test(await notice()), `tick ${await tick()}, notice "${await notice()}"`);
+      const h = await stepN(saved.tick);
+      assert(h === saved.hash, `hash ${h} after the second replay, saved ${saved.hash}`);
+    });
+    await check('a damaged save gives one notice: first that it was loaded, then what was repaired', async () => {
+      const t = await loadChanged('damaged.json', ({ state: s }) => {
+        s.agents[0].food = 'lots';
+        s.stats.samples[0].population = 'many';
+        s.stats.chronicle.doubled = -1e9; // used to freeze the app at the next sample
+        s.disasters.push({ id: 9, kind: 'drought', x: 9, y: 9, radius: 9, startTick: s.tick, duration: 900, intensity: 0.5, active: true, killed: '<b>9</b>' });
+      });
+      assert(t.startsWith('Loaded damaged.json: day 1, ') && /Some of it was damaged and has been repaired: creatures, the charts and disasters\./.test(t), `notice "${t}"`);
+      await sleep(600);
+      assert((await page.locator('.toasts .toast').count()) === 1 && (await notice()) === t, `replaced by "${await notice()}"`);
+      await stepN(120);
+      assert((await tick()) === saved.tick + 120, 'the damaged world does not run');
+      return t.slice(0, 160);
+    });
+    await check('a save of an older version loads, and a replay tells that the rules have changed', async () => {
+      const t = await loadChanged('older.json', (f) => (f.version = f.state.version = 1));
+      assert(t.startsWith('Loaded older.json: day 1, ') && /made with an older version/.test(t), `notice "${t}"`);
+      await openDrawer();
+      await sleep(300);
+      await replayBtn().click();
+      const r = await notice();
+      assert(/Your 2 interventions will happen again/.test(r) && /its rules have changed since/.test(r), `notice "${r}"`);
+      return r;
+    });
+    await check('a save of a newer version is refused with a clear message', async () => {
+      const before = await ev(() => window.app.sim.hash());
+      const t = await loadChanged('newer.json', (f) => (f.version = 99));
+      assert(/^newer\.json was made by a newer version\..*Your current run was not changed\.$/.test(t), `notice "${t}"`);
+      assert((await ev(() => window.app.sim.hash())) === before, 'the run changed');
+      return t;
+    });
+    await check('a save of an experiment this version does not have goes on, but is not restarted as another one', async () => {
+      const t = await loadChanged('unknown.json', (f) => (f.state.scenarioId = 'moon-base'));
+      assert(t.startsWith('Loaded unknown.json'), `notice "${t}"`);
+      const at = await tick();
+      await openDrawer();
+      await sleep(300);
+      for (const [btn, what] of [[replayBtn(), 'replay'], [toolBtn('.drawer', 'Restart'), 'restart']]) {
+        await btn.click();
+        assert(new RegExp(`^Cannot ${what}\\..*does not have \\("moon-base"\\)`).test(await notice()), `${what}: "${await notice()}"`);
+        assert((await tick()) === at, `${what} replaced the world`);
+      }
+      await stepN(20);
+      assert((await tick()) === at + 20, 'the world does not go on');
+    });
+    await check('where the browser cannot keep a run, loading asks: Keep my run, and Save mine first', async () => {
+      await fresh('two-civs', 777, 200);
+      await ev(() => {
+        window.app.keepNowReal = window.app.keepNow;
+        window.app.keepNow = () => Promise.resolve(false); // as in a private window
+      });
+      try {
+        const mine = await ev(() => window.app.sim.hash());
+        const ask = async () => {
+          await openDrawer();
+          const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), loadBtn()]);
+          await fc.setFiles(savedPath);
+          await page.locator('.modal.confirm').waitFor({ state: 'visible', timeout: 5000 });
+        };
+        await ask();
+        await page.locator('.modal.confirm button', { hasText: 'Keep my run' }).click();
+        await sleep(300);
+        assert((await ev(() => window.app.sim.hash())) === mine && /Nothing was loaded/.test(await notice()), `notice "${await notice()}"`);
+        await ask();
+        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.locator('.modal.confirm button', { hasText: 'Save mine first' }).click()]);
+        await waitFor((t) => window.app.sim.tick === t, saved.tick);
+        const file = JSON.parse(readFileSync(await dl.path(), 'utf8'));
+        assert(file.state.scenarioId === 'two-civs' && file.tick === 200, `saved ${file.state.scenarioId} at tick ${file.tick}`);
+        const t = await notice();
+        assert(/^Loaded .*The run you had before is in your Downloads folder\.$/.test(t), `notice "${t}"`);
+        return dl.suggestedFilename();
+      } finally {
+        await ev(() => (window.app.keepNow = window.app.keepNowReal));
+      }
+    });
+    await check('the choice about random disasters on the start screen survives a save and a replay', async () => {
+      await page.locator('.exp-btn').click();
+      await page.locator('.st-item', { has: page.locator('.st-item-name', { hasText: exact('Survival of the Fittest') }) }).click();
+      await page.locator('#st-seed').fill('5');
+      const sw = page.locator('.st-disasters input');
+      assert(await sw.isChecked(), 'this experiment starts with random disasters');
+      await page.locator('.st-disasters label').first().click();
+      await page.locator('.st-start').click();
+      await waitFor(() => !window.app.startOpen && window.app.sim.state.scenarioId === 'fittest');
+      await ev(() => window.app.setPaused(true));
+      await ev(() => window.app.enqueue({ kind: 'addFood', x: 500, y: 400, radius: 30, amount: 2 }));
+      await stepN(10);
+      const rate = () => ev(() => window.app.sim.config.disasterRate);
+      assert((await rate()) === 0, `random disasters ${await rate()} after Start`);
+      await openDrawer();
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), toolBtn('.drawer', 'Save this world').click()]);
+      const path = join(tmp, 'quiet.json');
+      await dl.saveAs(path);
+      await fresh('eden', 1, 5);
+      await openDrawer();
+      await loadThroughChooser(loadBtn, path);
+      await waitFor(() => window.app.sim.state.scenarioId === 'fittest');
+      await sleep(300);
+      await replayBtn().click();
+      assert((await tick()) === 0 && (await rate()) === 0, `tick ${await tick()}, random disasters ${await rate()} after the replay`);
+      await toolBtn('.drawer', 'Restart').click();
+      assert((await rate()) === 0, `random disasters ${await rate()} after Restart`);
+      await ev(() => window.app.showSettings(false));
     });
   });
 

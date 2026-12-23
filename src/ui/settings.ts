@@ -7,6 +7,7 @@ import { CONFIG_TOGGLES } from './controls';
 import { exportActions } from './export';
 import { DialogFocus } from './a11y';
 import { fmtInt, fold, h, icon, slider, toggle, type SliderCtl, type ToggleCtl } from './dom';
+import { countActions, replayKey, replayLog } from './replay';
 import { parseSeed, SEED_RULE } from './start';
 
 export interface SettingsDrawer {
@@ -125,7 +126,7 @@ export function buildSettings(app: App): SettingsDrawer {
     {
       type: 'button',
       class: 'btn wide',
-      tip: 'Start again from the beginning with this seed and redo every intervention you made, at the tick you made it. With the same seed you get your run again; with another seed you see the same interventions in a different world.',
+      tip: 'Start again from the beginning with this seed and redo everything you did, each at its moment. With the same seed you get your run again; with another seed you see the same interventions in a different world.',
       onclick: withSeed((s) => app.replay(s)),
     },
     icon('replay', 15),
@@ -205,7 +206,7 @@ export function buildSettings(app: App): SettingsDrawer {
     }
   };
 
-  let lastLogLen = -1;
+  let shownLog = '';
   const sync = () => {
     const sim = app.sim;
     const cfg = sim.config;
@@ -228,9 +229,11 @@ export function buildSettings(app: App): SettingsDrawer {
       }
       if (c.input.checked !== Boolean(cfg[k])) c.set(Boolean(cfg[k]));
     }
-    const n = sim.state.interventionLog.length;
-    if (n !== lastLogLen) {
-      lastLogLen = n;
+    // also what a replay in progress has still to do again
+    const log = replayKey(sim.state);
+    if (log !== shownLog) {
+      shownLog = log;
+      const n = countActions(replayLog(sim.state));
       replayLabel.textContent = n ? `Replay my interventions (${fmtInt(n)})` : 'Replay my interventions';
       replayBtn.toggleAttribute('disabled', n === 0);
     }
@@ -245,7 +248,7 @@ export function buildSettings(app: App): SettingsDrawer {
   const onSimChanged = () => {
     pendingTick.clear();
     for (const k of Object.keys(pending)) delete (pending as Record<string, unknown>)[k];
-    lastLogLen = -1;
+    shownLog = '';
     seedInput.dataset.seed = '';
     for (const [k, s] of paramSliders) s.set(Number(app.sim.config[k]));
     for (const [k, c] of cfgToggles) c.set(Boolean(app.sim.config[k]));

@@ -1,7 +1,7 @@
 // OWNER: UI shell (time machine). Worlds kept in the browser's own storage (IndexedDB), so a reload or a closed
 // tab loses nothing: the start screen offers to continue them. Each run has its own slot and the newest few are
 // kept. This is a convenience on this device, not a backup: "Save this world" still makes a file.
-import { simFromClone } from '../sim/persistence';
+import { simFromClone, type LoadOptions } from '../sim/persistence';
 import type { Simulation } from '../sim/simulation';
 import type { SimState } from '../sim/types';
 
@@ -130,13 +130,13 @@ export async function keptWorlds(): Promise<KeptMeta[]> {
 
 /**
  * Open a kept world. It goes through the same checks as a save file, since an older or newer version of the app
- * may have kept it. Throws a readable error when it is gone or cannot be used.
+ * may have kept it (`options` tells what was repaired). Throws a readable error when it is gone or cannot be used.
  */
-export async function openKept(id: string): Promise<Simulation> {
+export async function openKept(id: string, options: LoadOptions = {}): Promise<Simulation> {
   const d = await db();
   const state = d ? ((await result(d.transaction(WORLDS).objectStore(WORLDS).get(id))) as SimState | undefined) : undefined;
   if (!state) throw new Error('This world is no longer on this device.');
-  return simFromClone(state);
+  return simFromClone(state, options);
 }
 
 /** Remove a kept world from this device. */

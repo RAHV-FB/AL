@@ -197,6 +197,11 @@ export class Painter {
     return this.strokeId;
   }
 
+  /** Another world came on screen: strokes up to this id are in its record, so the next one gets a higher id. */
+  startAfter(used: number): void {
+    this.strokeId = Math.max(this.strokeId, used);
+  }
+
   begin(x: number, y: number, now: number): void {
     this.active = true;
     this.strokeId = this.strokeId >= 2 ** 31 - 1 ? 1 : this.strokeId + 1;
