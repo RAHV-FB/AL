@@ -38,6 +38,7 @@ import type { ChartMark } from './marks';
 import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope, nearDeath } from './moments';
 import { againText, createTimePanel, momentWords, type TimePanel } from './timeline';
 import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept } from './keep';
+import { LivingPreview } from './preview';
 import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
 import { openedWords } from './loadnote';
 import { StepBudget } from './budget';
@@ -259,6 +260,11 @@ export class App {
 
   /** World shown behind the start screen (null = the current run). */
   private preview: { sim: Simulation; sc: ScenarioDef } | null = null;
+  /** It lives on the map: a twin of it runs there, which nothing but the map is given. The world itself waits at its first moment. */
+  private readonly living = new LivingPreview(
+    (shown) => Simulation.create({ scenario: this.start.selected, seed: shown.config.seed, config: { disasterRate: this.start.disasterRate } }),
+    (twin) => this.renderer.motion.capture(twin),
+  );
   /** Settings chosen on the start screen for this run (the random-disasters switch); Restart and Replay keep them. */
   private runConfig: Partial<SimConfig> = {};
   /** The Map key is open or closed as the screen and the user want it (decided once, when the first world is shown). */
@@ -551,6 +557,7 @@ export class App {
     // ---------------------------------------------------------- input
     this.bindCanvas(top);
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
+    for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel']) window.addEventListener(t, () => this.living.touch(performance.now()), { capture: true, passive: true });
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
       if (e.key === 'Enter') this.endKeyStroke();
@@ -731,6 +738,11 @@ export class App {
   /** The world on screen: the start screen preview while it is open, else the current run. */
   get shownSim(): Simulation {
     return this.startOpen && this.preview ? this.preview.sim : this.sim;
+  }
+
+  /** What the map draws: the same world, or behind the start screen its living twin. */
+  private get drawnSim(): Simulation {
+    return (this.startOpen && this.living.sim) || this.shownSim;
   }
 
   // ============================================================== layout builders
@@ -3595,7 +3607,9 @@ export class App {
     const t = performance.now();
     this.simulate(Math.min(1000, passed)); // (all of a slow frame counts, or the chosen speed is not kept; a page that was hidden does not catch up)
     this.stepMs = performance.now() - t;
-    this.renderer.motion.pose(this.shownSim, this.tickAcc);
+    if (this.startOpen) this.living.frame(this.shownSim, this.start.disasterRate, now, this.reduceMotion || document.hidden);
+    else this.living.end();
+    this.renderer.motion.pose(this.drawnSim, this.living.sim ? this.living.part : this.tickAcc);
     this.updateCamera(now, dt);
     this.updateHover();
     this.updateBrush();
@@ -3752,8 +3766,8 @@ export class App {
         const v = this.view as unknown as Record<string, unknown>;
         for (const t of VIEW_TOGGLES) if (t.key !== 'showMinimap') sv[t.key] = v[t.key];
         sv.showRelations = v.showRelations;
-        sv.steadyLight = v.steadyLight;
-        this.renderer.render(this.shownSim, this.startView, now);
+        sv.steadyLight = true; // its nights pass quickly (preview.ts): they would only flicker
+        this.renderer.render(this.drawnSim, this.startView, now);
       } else this.renderer.render(this.sim, this.view, now);
     } catch (err) {
       if (!this.renderErrLogged) {

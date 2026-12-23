@@ -37,12 +37,14 @@ Wording: the app calls the simulated individuals **creatures** and their groups 
 
 ### Start an experiment
 
-The app opens on a start screen. It lists the [experiments](#experiments) and shows for the chosen one its island, paused, what it is about, what to watch for, and what happens by itself with random disasters on or off. On phones and in small windows the details, with the seed, open under the chosen experiment.
+The app opens on a start screen. It lists the [experiments](#experiments) and shows for the chosen one its island, what it is about, what to watch for, and what happens by itself with random disasters on or off. On phones and in small windows the details, with the seed, open under the chosen experiment.
 
 - **Seed:** type a whole number from 0 to 4294967295, or leave the box empty for the experiment's own seed. The same seed gives the same world. Start refuses a seed that is not valid instead of quietly using another one, and so does the seed box in Settings.
 - **Random disasters:** the switch starts at the experiment's own setting. Restart and Replay keep your choice.
 - **Start paused:** the new world waits at its first moment until you press Play. The choice is remembered.
 - **With a goal:** two experiments can be played for a [goal](#goals). The list says which.
+
+The island on the start screen lives: from about a second after you choose an experiment its creatures walk, eat and have children at normal speed, and the nights, when they sleep, pass quickly. That is only a look ahead. Start begins at the first moment of the world, and the numbers on the page describe that moment. The island stands still when your device is set to reduce motion, and after two minutes in which nobody touches the page.
 
 A run starts at 1× (30 ticks per second). The start screen also continues a world you ran before, loads a saved one and shows the keyboard shortcuts. The Experiments button, with the experiment's name, at the top left brings it back.
 
@@ -521,6 +523,7 @@ The tests run in Node with Vitest. A `*` stands for any ending; a file not named
 | `tests/ui-*.test.ts` | the interface without a browser: the goals and how they are decided, which tribe is yours, its place and the causes in the news about it, brush previews that match applied radii, day labels that match the clock, the sentences of the Overview and the marks on the charts against the state, charts that name their first and last day at every length of a run and end at this very moment, the four things to try, touch gestures, contrast, American spelling, and the accessibility helpers (roving focus keys, throttled event announcements, chart text alternatives) |
 | **The map** | |
 | `tests/motion.test.ts` | the glide between two ticks: every creature is drawn on the way from its last place to its present one, and jumps where it should (newborns, long moves, another world, a gap in the ticks); the world and its state hash stay untouched |
+| `tests/preview.test.ts` | the living island behind the start screen: the world that Start takes over stays at its first moment and has the very history the preview showed; the preview starts over with another choice, passes the nights quickly, and stands still with reduced motion or when nobody is there |
 | `tests/redraw.test.ts` | when the map is drawn, on a counting stand-in for the canvas: an edit made while paused shows at once, a world that stands still is drawn once a second only, the light stays even when asked to, and a new season's colors appear on the whole screen together |
 | `tests/camp-labels.test.ts`, `tests/disaster-fx.test.ts`, `tests/life-marks.test.ts`, `tests/map-colors.test.ts`, `tests/pick.test.ts`, `tests/tribe-palette.test.ts`, `tests/designer-color.test.ts` | places for tribe names, marks for disasters, births, deaths and fights, colors that stay apart for color-blind viewers, which creature a click means, the color promised in the options of Add creatures is the one the new group gets, and one of that group is the founder, the others helped |
 | **Documents and CI** | |
