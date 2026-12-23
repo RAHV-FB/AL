@@ -1391,6 +1391,19 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     d.duration = num(r, 'disasters', d.duration, 0, 0, BIG);
     d.intensity = num(r, 'disasters', d.intensity, 0.5, 0, 1);
     d.active = bool(r, 'disasters', d.active, true);
+    // optional, for the end entry in the log: who started it, who was there, deaths counted with a stronger disaster
+    const drop = (k: string): void => {
+      r.fix(`disasters.${k}`);
+      delete d[k];
+    };
+    if (d.origin !== undefined && d.origin !== 'user') drop('origin');
+    if (d.there !== undefined && !(Array.isArray(d.there) && d.there.length <= 100_000 && d.there.every(isInt))) drop('there');
+    if (d.before !== undefined && !(isInt(d.before) && d.before >= 0)) drop('before');
+    if (d.shared !== undefined) {
+      const sh = d.shared;
+      if (isObj(sh) && isInt(sh.n) && sh.n > 0 && (sh.kind === null || (typeof sh.kind === 'string' && DISASTER_SET.has(sh.kind)))) d.shared = { n: sh.n, kind: sh.kind };
+      else drop('shared');
+    }
     return d;
   });
   const scheduled = list(r, 'scheduled', raw.scheduled, MAX_SCHEDULED, false, (e) => {
@@ -1493,7 +1506,14 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
         peak: int(r, 'epidemic.peak', e.peak, 0, 0, Number.MAX_SAFE_INTEGER),
         ...(e.cases === undefined ? {} : { cases: int(r, 'epidemic.cases', e.cases, 0, 0, Number.MAX_SAFE_INTEGER) }),
         ...(e.recovered === undefined ? {} : { recovered: int(r, 'epidemic.recovered', e.recovered, 0, 0, Number.MAX_SAFE_INTEGER) }),
+        ...(e.told === undefined ? {} : { told: int(r, 'epidemic.told', e.told, 0, 0, Number.MAX_SAFE_INTEGER) }),
       };
+      // a save made before `told` existed had already logged that the epidemic spreads
+      if (e.spread !== undefined ? flag('spread') : e.told === undefined && state.epidemic.active) state.epidemic.spread = true;
+      const o = e.outbreak;
+      if (isObj(o) && isInt(o.n) && o.n > 0 && typeof o.user === 'boolean' && isFiniteNum(o.x) && isFiniteNum(o.y) && isFiniteNum(o.radius)) {
+        state.epidemic.outbreak = { n: o.n, user: o.user, x: o.x, y: o.y, radius: o.radius };
+      } else if (o !== undefined) r.fix('epidemic.outbreak');
     } else r.fix('epidemic');
   }
   // optional: the tribe the user called their own, living or gone, as long as the world has its record (the oldest
