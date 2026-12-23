@@ -89,7 +89,9 @@ export function scheduledText(sc: ScenarioDef): string {
   if (evs.every((e) => e.repeat > 0 && e.repeat === evs[0].repeat)) return `${listed(kinds, 'or')} every ${plural(Math.round(evs[0].repeat / len / evs.length), 'day')} from day ${Math.min(...evs.map((e) => e.day))} on`;
   return listed(
     kinds.map((k) => {
-      const days = evs.filter((e) => e.what === k).map((e) => String(e.day));
+      const of = evs.filter((e) => e.what === k);
+      if (of.every((e) => e.repeat > 0 && e.repeat === of[0].repeat)) return `${k} every ${plural(Math.round(of[0].repeat / len / of.length), 'day')} from day ${Math.min(...of.map((e) => e.day))} on`;
+      const days = of.map((e) => String(e.day));
       return `${k} on ${days.length > 1 ? 'days' : 'day'} ${listed(days)}`;
     }),
   );

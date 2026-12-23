@@ -47,14 +47,14 @@ function runDays(id: string, days: number, seed: number) {
 describe('preset dynamics', () => {
   for (const seed of [42, 12345])
     it(`collapse: overshoot below the cap, a starvation crash after the drought of day 9, then recovery (seed ${seed})`, () => {
-      const { sim, pop, peak, deathsBy } = runDays('collapse', 18, seed);
+      const { sim, pop, peak, deathsBy } = runDays('collapse', 20, seed);
       const cap = sim.config.maxAgents;
       expect(peak, 'the land, not the population cap, stops the boom').toBeLessThan(cap * 0.95);
-      const trough = Math.min(...pop.slice(9, 18));
+      const trough = Math.min(...pop.slice(9, 19));
       expect(trough, 'the famine kills most of the tribe').toBeLessThan(peak * 0.4);
       expect(trough, 'but some survive').toBeGreaterThan(20);
       expect(deathsBy('starvation', 9, 16), 'starvation is the cause').toBeGreaterThan(peak * 0.4);
-      expect(pop[18], 'the survivors recover once the rain returns').toBeGreaterThan(trough * 1.15);
+      expect(pop[20], 'the survivors recover once the rain returns').toBeGreaterThan(trough * 1.3);
     }, 600_000);
 
   it('eden: grows to the population cap in peace; the dry season stops the births, and the rain brings them back', () => {

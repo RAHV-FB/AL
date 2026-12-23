@@ -83,7 +83,7 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'eden',
     name: 'Garden of Eden',
-    tagline: 'Plenty of food for everyone, until a dry season comes',
+    tagline: 'Plenty of food for everyone until a dry season comes',
     description:
       'Plants regrow twice as fast as normal, each tile holds 50% more food, staying alive costs less and no disaster comes by chance. ' +
       'Three small, gentle tribes start far apart. On day 5 a season of abundance (the large green circle) fills the middle of the island with even more food. ' +
@@ -239,7 +239,7 @@ export const SCENARIOS: ScenarioDef[] = [
     lookFor: [
       'Four peoples that hardly ever mix: few creatures cross the mountains, and unlike ones have no children together',
       'More than one peak in the chart "Who has which value" for body size, and whether one build crowds out the others',
-      'Droughts and cold snaps driving creatures out of their corner, and strangers meeting where they flee to',
+      'Droughts and cold snaps striking one corner at a time: hardly anyone is born there while they last, and some creatures leave',
     ],
     config: {
       mutationRate: 0.25,

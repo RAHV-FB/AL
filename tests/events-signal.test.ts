@@ -155,7 +155,8 @@ describe('disasters: one start entry and one end entry', () => {
     const evs = sim.state.events.filter((e) => /rain|drought/i.test(e.message));
     expect(evs.map((e) => e.message)).toEqual([
       'Day 1: the rain fails. Drought: plant regrowth is down 45%.', // the note's own words, then the name the end entry uses
-      'The drought is over. Plant regrowth is back to normal. No one starved while it lasted.',
+      // whoever read the announcement is told what came of it (here: nobody lives in this world)
+      'The drought is over. Plant regrowth is back to normal. No one starved while it lasted. The population is 0, as when it began.',
     ]);
     expect(evs[0].severity).toBe('major');
     expect(sim.state.events.some((e) => e.category === 'intervention')).toBe(false);

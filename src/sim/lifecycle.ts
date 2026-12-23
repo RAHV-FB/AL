@@ -188,7 +188,7 @@ export function updateVitals(sim: Simulation, a: Agent): void {
   // ---- ageing & timers
   const prevAge = a.age;
   a.age = prevAge + 1;
-  if (a.reproCooldown > 0) {
+  if (a.reproCooldown !== 0) {
     const pass = 1 + plentyAt(sim, a.x, a.y);
     a.reproCooldown = a.reproCooldown > pass ? a.reproCooldown - pass : 0;
   }

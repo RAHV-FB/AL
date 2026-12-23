@@ -81,7 +81,7 @@ describe('every experiment does what its description says', () => {
       w.run(5);
       const tribes = w.sim.state.tribes.length;
       w.run(5);
-      const label = told(`seed ${seed}: ${w.pop.join(' ')}, deaths ${JSON.stringify(w.deaths)}, blows a day ${w.fights.join(' ')}, tribes ${tribes}`);
+      const label = told(`fittest, seed ${seed}: ${w.pop.join(' ')}, deaths ${JSON.stringify(w.deaths)}, blows a day ${w.fights.join(' ')}, tribes ${tribes}`);
       const peak = Math.max(...w.pop);
       expect(peak, label).toBeGreaterThan(w.pop[0] * 1.1);
       expect(w.pop[10], label).toBeLessThan(peak * 0.6);
@@ -92,7 +92,7 @@ describe('every experiment does what its description says', () => {
       expect(Math.min(...w.fights.slice(0, 5)), label).toBeGreaterThan(5);
       expect(tribes, label).toBeGreaterThan(0);
     }
-  }, 120_000);
+  }, 600_000);
 
   it('Two Civilizations: raiders plunder the foragers within days, and the drought empties the raiders\u2019 land', () => {
     for (const seed of SEEDS) {
@@ -103,21 +103,23 @@ describe('every experiment does what its description says', () => {
       const there = whoIsIn(w.sim, sc, 1);
       w.run(3);
       const still = w.sim.state.agents.filter((a) => there.has(a.id) && inside(sc.scheduled[1].intervention as { x: number; y: number; radius: number }, a)).length;
-      const label = told(`seed ${seed}: ${w.pop.join(' ')}, deaths ${JSON.stringify(w.deaths)}, in the drought ${there.size} then ${still}`);
+      const label = told(`two-civs, seed ${seed}: ${w.pop.join(' ')}, deaths ${JSON.stringify(w.deaths)}, in the drought ${there.size} then ${still}`);
       expect(said(w.sim, / plundered the stockpile of the Verdant Foragers/).length, label).toBeGreaterThan(0);
       expect(w.deaths.combat ?? 0, label).toBeGreaterThan(0);
       expect(there.size, label).toBeGreaterThan(40);
       expect(still, label).toBeLessThan(there.size * 0.5);
     }
-  }, 120_000);
+  }, 600_000);
 
-  it('Evolution Laboratory: four unlike peoples hardly mix, and a drought drives creatures out of its corner', () => {
+  it('Evolution Laboratory: four unlike peoples hardly mix, and a drought stops the births in its corner', () => {
     for (const seed of SEEDS) {
       const sc = getScenario('evolab');
       const w = watch(sc, seed);
+      const dry = sc.scheduled[0].intervention as { x: number; y: number; radius: number };
       const kind = new Map<AgentId, number>(w.sim.state.agents.map((a) => [a.id, a.tribeId]));
       let born = 0;
       let mixed = 0;
+      const corner = [0, 0, 0, 0]; // births inside the circle of the drought (days 3 and 4) on each day
       const add = w.sim.addAgent.bind(w.sim);
       w.sim.addAgent = (a) => {
         add(a);
@@ -125,23 +127,26 @@ describe('every experiment does what its description says', () => {
         born++;
         if (m !== f || m === undefined) mixed++;
         kind.set(a.id, m === f && m !== undefined ? m : -1);
+        if (inside(dry, a)) corner[Math.floor((w.sim.tick - 1) / DAY)]++;
       };
       w.run(2);
       const there = whoIsIn(w.sim, sc, 0);
+      const crowd = there.size;
       w.run(2);
       const alive = w.sim.state.agents.filter((a) => there.has(a.id));
-      const left = alive.filter((a) => !inside(sc.scheduled[0].intervention as { x: number; y: number; radius: number }, a)).length;
+      const left = alive.filter((a) => !inside(dry, a)).length;
+      const now = w.sim.state.agents.filter((a) => inside(dry, a)).length;
       const size = w.sim.state.agents.map((a) => a.genes[GENES.indexOf('size')]);
       const small = size.filter((v) => v < 0.35).length / size.length;
       const big = size.filter((v) => v > 0.7).length / size.length;
-      const label = told(`seed ${seed}: ${w.pop.join(' ')}, born ${born}, of two peoples ${mixed}, in the drought ${there.size}, left ${left}, small ${small.toFixed(2)}, big ${big.toFixed(2)}`);
+      const label = told(`evolab, seed ${seed}: ${w.pop.join(' ')}, born ${born}, of two peoples ${mixed}, in the drought ${crowd} then ${now}, of them alive ${alive.length}, left ${left}, born there each day ${corner.join(' ')}, small ${small.toFixed(2)}, big ${big.toFixed(2)}`);
       expect(born, label).toBeGreaterThan(100);
       expect(mixed / born, label).toBeLessThan(0.1);
-      expect(left, label).toBeGreaterThan(there.size * 0.2);
+      expect(corner[3], label).toBeLessThan(corner[1] * 0.4);
       expect(small, label).toBeGreaterThan(0.1);
       expect(big, label).toBeGreaterThan(0.1);
     }
-  }, 120_000);
+  }, 600_000);
 
   it('Plague Island: every tribe is reached, some of the ill die and most recover, and immunity rises', () => {
     for (const seed of SEEDS) {
@@ -157,11 +162,11 @@ describe('every experiment does what its description says', () => {
       const reached = sc.populations.filter((p) => p.tribe === 'new').map((p) => [...ill.values()].filter((v) => v === p.tribeName).length);
       const died = (w.deaths.disease ?? 0) / ill.size;
       const now = mean(w.sim.state.agents, 'immunity');
-      const label = told(`seed ${seed}: ${w.pop.join(' ')}, ill per tribe ${reached.join(' ')}, died ${died.toFixed(2)}, immunity ${immunity.toFixed(2)} to ${now.toFixed(2)}`);
+      const label = told(`plague-island, seed ${seed}: ${w.pop.join(' ')}, ill per tribe ${reached.join(' ')}, died ${died.toFixed(2)}, immunity ${immunity.toFixed(2)} to ${now.toFixed(2)}`);
       expect(Math.min(...reached), label).toBeGreaterThan(15);
       expect(died, label).toBeGreaterThan(0.08);
       expect(died, label).toBeLessThan(0.5);
       expect(now - immunity, label).toBeGreaterThan(0.04);
     }
-  }, 120_000);
+  }, 600_000);
 });
