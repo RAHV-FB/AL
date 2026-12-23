@@ -6,8 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { simFromClone } from '../src/sim/persistence';
 import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
-import { compareRows, compareRuns, geneVerdict, verdict, type Comparison } from '../src/ui/compare';
-import { copyState } from '../src/ui/history';
+import type { Intervention, InterventionRecord } from '../src/sim/types';
+import { compareRows, compareRuns, geneVerdict, verdict, whatYouDid, whenYouDid, type Comparison } from '../src/ui/compare';
+import { copyState, History } from '../src/ui/history';
+import { samplesNow } from '../src/ui/samples';
 
 const parted = (act: boolean) => {
   const mine = Simulation.create({ scenario: findScenario('eden')!, seed: 12345 });
@@ -44,7 +46,7 @@ describe('compareRuns', () => {
     expect(c.ticks[0]).toBeLessThanOrEqual(100);
     expect(c.popWith[0]).toBe(c.popWithout[0]);
     expect(verdict(c, 'your meteor')).toMatch(/^\d+ fewer creatures live here than would without your meteor\.$/);
-    const rows = compareRows(c, (id) => mine.state.tribes.find((t) => t.id === id)!.name);
+    const rows = compareRows(c, mine.state.tribes, twin.state.tribes);
     expect(rows[0]).toEqual({ label: 'Creatures', with: c.with.population, without: c.without.population });
     expect(rows.map((r) => r.label)).toContain(mine.state.tribes[0].name);
   });
@@ -56,8 +58,83 @@ describe('compareRuns', () => {
   });
 });
 
+describe('what is left out', () => {
+  /** A click while time stands still, as the app does it: the point for Undo first, then the change. */
+  const click = (h: History, sim: Simulation, iv: Intervention) => {
+    h.before(sim, iv, 0);
+    sim.enqueue(iv);
+    sim.applyPending();
+  };
+  const group = (x: number, count = 20): Intervention => ({ kind: 'spawn', x, y: 400, radius: 60, count, archetype: 'scout', newTribe: true }) as Intervention;
+
+  it('two clicks at one moment are one change: the other world has neither, and an earlier one is in both', () => {
+    const sim = Simulation.create({ scenario: findScenario('eden')!, seed: 12345 });
+    const h = new History();
+    h.start(sim);
+    sim.run(60);
+    click(h, sim, { kind: 'addFood', x: 300, y: 300, radius: 60, amount: 5 });
+    sim.run(60);
+    const before = copyState(sim);
+    click(h, sim, group(400));
+    click(h, sim, group(700));
+    expect(h.undoPoint!.state.interventionLog).toHaveLength(2); // Undo takes back one click only
+    const p = h.momentOf(h.undoPoint!, sim);
+    expect(p.tick).toBe(120);
+    expect(p.state.interventionLog).toHaveLength(1);
+    expect(simFromClone(structuredClone(p.state)).hash()).toBe(simFromClone(before).hash());
+  });
+
+  it('it is still one change when there were more clicks than Undo keeps: an earlier world does again what came before', () => {
+    const sim = Simulation.create({ scenario: findScenario('eden')!, seed: 12345 });
+    const h = new History();
+    h.start(sim);
+    sim.run(60);
+    click(h, sim, { kind: 'disaster', disaster: 'meteor', x: 500, y: 400, radius: 80, intensity: 1, duration: 60 });
+    sim.run(60);
+    const before = simFromClone(copyState(sim));
+    for (let i = 0; i < 9; i++) click(h, sim, group(300 + 60 * i, 3));
+    const p = h.momentOf(h.undoPoint!, sim);
+    const other = simFromClone(structuredClone(p.state));
+    other.run(150 - other.tick);
+    before.run(30);
+    expect(p.tick).toBe(120);
+    expect(other.state.agents.length).toBe(before.state.agents.length);
+    expect(other.state.interventionLog).toEqual(before.state.interventionLog); // the meteor, and none of the nine groups
+    expect(other.hash()).toBe(before.hash());
+  });
+
+  it('a tribe founded after the worlds parted is another one there, even with the same number and name', () => {
+    const { mine, twin } = parted(false);
+    const c = compareRuns(samplesNow(mine), samplesNow(twin), 100)!;
+    const [t] = mine.state.tribes;
+    const added = { id: 99, name: 'Pymfolk', foundedTick: 100, founderId: 1 };
+    c.with.members.set(99, 76);
+    c.without.members.set(99, 44);
+    const rows = compareRows(c, [...mine.state.tribes, added], [...twin.state.tribes, { ...added, foundedTick: 170, founderId: 7 }]);
+    expect(rows.filter((r) => r.label === 'Pymfolk')).toEqual([
+      { label: 'Pymfolk', with: 76, without: null },
+      { label: 'Pymfolk', with: null, without: 44 },
+    ]);
+    // one that was there before is the same in both
+    c.with.members.set(t.id, 3);
+    c.without.members.set(t.id, 30);
+    expect(compareRows(c, mine.state.tribes, twin.state.tribes)).toContainEqual({ label: t.name, with: 3, without: 30 });
+  });
+
+  it('names it, and says when', () => {
+    const at = (tick: number, intervention: Intervention): InterventionRecord => ({ tick, intervention });
+    const day = (t: number) => Math.floor(t / 600) + 1;
+    const two = [at(1900, group(400, 76)), at(1900, group(700, 76))];
+    expect(`${whatYouDid(two)}${whenYouDid(two, day)}`).toBe('the 152 creatures you added on day 4');
+    expect(whatYouDid(two, 100)).toBe('the 100 creatures you added'); // a full world took no more
+    const mixed = [at(700, { kind: 'disaster', disaster: 'meteor', x: 1, y: 1, radius: 50, intensity: 1, duration: 0 }), ...two];
+    expect(`${whatYouDid(mixed)}${whenYouDid(mixed, day)}`).toBe('your meteor and the 152 creatures you added since day 2');
+    expect(whatYouDid([])).toBe('what you did');
+  });
+});
+
 describe('wording', () => {
-  const side = (population: number, speed = 0.5) => ({ population, births: 0, deaths: 0, byCause: {}, tribes: 1, infected: 0, members: new Map(), genes: [speed, ...Array(10).fill(0.5), population / 100] }); // the last one is hue: never worth a word
+  const side = (population: number, speed = 0.5) => ({ population, births: 0, deaths: 0, added: 0, byCause: {}, tribes: 1, infected: 0, members: new Map(), genes: [speed, ...Array(10).fill(0.5), population / 100] }); // the last one is hue: never worth a word
   const c = (a: number, b: number, sa = 0.5, sb = 0.5): Comparison => ({ tick: 1, with: side(a, sa), without: side(b, sb), ticks: [], popWith: [], popWithout: [] });
   it('says more, fewer, about the same, and nobody left on either side', () => {
     expect(verdict(c(1240, 1000), 'what you did')).toBe('240 more creatures live here than would without what you did.');
