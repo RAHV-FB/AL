@@ -10,6 +10,7 @@ import { clockOfTick, dayOfTick } from './analytics';
 import { fmtInt, plural } from './dom';
 import { actionLabel, inSentence } from './history';
 import { changesMade, type LinkWishes } from './link';
+import { markSent } from './sender';
 import { listOf } from './story-base';
 import { settingName, settingValue } from './story-data';
 
@@ -165,13 +166,17 @@ export class LinkShow {
   private map: { x: number; y: number; zoom: number; w: number; h: number } | null = null;
   private settledAt = 0;
 
+  private readonly ticks: ReadonlySet<number>;
+
   constructor(replay: readonly InterventionRecord[]) {
     this.scenes = scenesOf(replay);
+    this.ticks = new Set(replay.map((r) => r.tick));
   }
 
-  /** Another moment of the same world is on screen. */
-  goTo(tick: number): void {
-    const i = this.scenes.findIndex((s) => s.end >= tick);
+  /** The world as it begins, or another moment of it, is on screen. */
+  goTo(sim: Simulation): void {
+    markSent(sim, this.ticks);
+    const i = this.scenes.findIndex((s) => s.end >= sim.tick);
     this.next = this.ahead = i < 0 ? this.scenes.length : i;
     this.untold = [];
   }

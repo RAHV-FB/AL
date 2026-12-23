@@ -710,6 +710,7 @@ export class App {
   /** What the maker of a link did is shown as it happens. `quick`: the days before the first of it go by quickly. */
   private showChanges(recipe: RunRecipe, quick: boolean): void {
     this.show = new LinkShow(recipe.replay);
+    this.show.goTo(this.sim);
     const { tick } = this.show.scenes[0];
     const sp = SPEEDS[this.speedIdx];
     if (sp > 2 || sp === 0) this.setSpeed(2);
@@ -1293,7 +1294,7 @@ export class App {
     if (!open || same?.foundedTick !== open.foundedTick) this.tribeId = NONE;
     this.trip = this.halted = null;
     this.rushTo = this.waitUntil = 0;
-    this.show?.goTo(sim.tick);
+    this.show?.goTo(sim);
     this.toWatch = null;
     this.stopped = null;
     this.today = Math.floor(sim.state.env.day) + 1;

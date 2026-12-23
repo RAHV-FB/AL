@@ -49,6 +49,7 @@ import { isMine, ordinal } from './mytribe';
 import { chartsPicture, type LegendItem } from './picture';
 import { eventLine, linkNames, writeLine, type NameOpener } from './namelinks';
 import { samplesNow } from './samples';
+import { whoDid } from './sender';
 import { inUse, mineMark, tribesToShow, whenLeft } from './tribelist';
 
 export interface AnalyticsPanel {
@@ -675,7 +676,7 @@ export function nowSentences(sim: Simulation): NowSentence[] {
   }
   if (latest && latest.message) {
     // a scripted note already starts with its day ("Day 4: a dry season ..."): say the day once, from the clock
-    const msg = plainText(latest.message.trim()).replace(/^Day \d+\s*[:,.]\s*/i, '');
+    const msg = whoDid(sim, latest, plainText(latest.message.trim()).replace(/^Day \d+\s*[:,.]\s*/i, ''));
     add(6, 6, `Day ${dayOfTick(sim, latest.tick)}: ${/[.!?]$/.test(msg) ? msg : `${msg}.`}`, { event: latest });
   }
 

@@ -12,6 +12,7 @@ import { clockOfTick, dayOfTick, plainText } from './analytics';
 import { chips, fmtInt, h, icon, plural } from './dom';
 import { Announcer, liveRegion } from './a11y';
 import { eventLine, writeLine, type NameOpener } from './namelinks';
+import { whoDid } from './sender';
 
 /** Screen readers hear at most one summary of new events per this many ms (the list itself is not live). */
 const ANNOUNCE_GAP_MS = 10_000;
@@ -198,7 +199,7 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
       const li = list.querySelector<HTMLElement>(`li[data-id="${ev.id}"]`);
       const msg = li?.querySelector<HTMLElement>('.ev-msg');
       if (!li || !msg) continue;
-      const text = plainText(ev.message);
+      const text = whoDid(s, ev, plainText(ev.message));
       if (msg.textContent !== text) writeLine(msg, eventLine(s, ev, text), names);
       const sev = `ev-s-${ev.severity}`;
       if (!li.classList.contains(sev)) {
@@ -220,7 +221,7 @@ export function createEventLog(container: HTMLElement, onJump: (x: number, y: nu
   function row(ev: SimEvent, s: Simulation): HTMLElement {
     const k = KIND_OF.get(ev.category);
     const msg = h('span', { class: 'ev-msg' });
-    writeLine(msg, eventLine(s, ev, plainText(ev.message)), names);
+    writeLine(msg, eventLine(s, ev, whoDid(s, ev, plainText(ev.message))), names);
     const line = h(
       'div',
       { class: 'ev-line' },
