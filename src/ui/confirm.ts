@@ -4,12 +4,16 @@ import { h } from './dom';
 export interface ConfirmOpts {
   title: string;
   message: string;
+  /** Lines listed below the message. */
+  list?: string[];
   /** Label of the button that goes ahead. */
   ok: string;
   /** Label of the button that changes nothing (also Esc and a click outside). */
   cancel: string;
   /** Optional third choice, between the two (for example "Save mine first"). */
   alt?: string;
+  /** The button that has the focus at first (default: the one that changes nothing). */
+  focus?: 'ok';
 }
 
 export type ConfirmChoice = 'ok' | 'alt' | 'cancel';
@@ -22,7 +26,7 @@ export function confirmOpen(): boolean {
 }
 
 /**
- * Ask a question in a modal dialog and resolve with the choice. Focus starts on the safe button, Tab
+ * Ask a question in a modal dialog and resolve with the choice. Focus starts on the safe button (see `focus`), Tab
  * stays inside the dialog, Esc cancels, and no other keyboard shortcut reaches the app meanwhile.
  * Focus returns to where it was when the dialog closes.
  */
@@ -38,7 +42,7 @@ export function askConfirm(o: ConfirmOpts): Promise<ConfirmChoice> {
       'div',
       { class: 'modal confirm', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'confirm-title', 'aria-describedby': 'confirm-msg' },
       h('h2', { id: 'confirm-title' }, o.title),
-      h('p', { id: 'confirm-msg', class: 'confirm-msg' }, o.message),
+      h('div', { id: 'confirm-msg', class: 'confirm-msg' }, h('p', null, o.message), o.list ? h('ul', null, ...o.list.map((t) => h('li', null, t))) : null),
       h('div', { class: 'confirm-actions' }, ...buttons),
     );
     const back = h('div', { class: 'modal-back show confirm-back' }, modal);
@@ -77,6 +81,6 @@ export function askConfirm(o: ConfirmOpts): Promise<ConfirmChoice> {
     open = true;
     window.addEventListener('keydown', onKey, true);
     document.body.append(back);
-    cancel.focus();
+    (o.focus === 'ok' ? ok : cancel).focus();
   });
 }
