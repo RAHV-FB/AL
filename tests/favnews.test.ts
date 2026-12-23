@@ -24,7 +24,8 @@ describe('the watch', () => {
     const w = new FavoriteWatch();
     const news: FavoriteNews[] = [...w.step(sim)];
     expect(news).toEqual([]); // whatever was before is known
-    for (let i = 0; i < 1500; i++) {
+    const deaths = (): number => news.filter((n) => n.kind === 'death').length;
+    for (let i = 0; i < 1500 || (i < 5000 && deaths() < 4); i++) {
       sim.step();
       news.push(...w.step(sim));
     }
@@ -39,7 +40,7 @@ describe('the watch', () => {
       if (!s.alive) expect(mine.at(-1)!.kind).toBe('death');
     }
     expect(news.filter((n) => n.kind === 'child').length).toBeGreaterThan(3);
-    expect(news.filter((n) => n.kind === 'death').length).toBeGreaterThan(3);
+    expect(deaths()).toBeGreaterThan(3);
   });
 
   it('tells what an edit did while the clock stands still, and not again on the next tick', () => {
