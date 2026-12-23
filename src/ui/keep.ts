@@ -72,6 +72,7 @@ function db(): Promise<IDBDatabase | null> {
       };
       d.onclose = () => (dbPromise = opened = null); // the browser closed it (its data were cleared)
       resolve((opened = d));
+      keepReady();
     };
     req.onerror = () => resolve(null);
     req.onblocked = () => resolve(null);
@@ -81,6 +82,28 @@ function db(): Promise<IDBDatabase | null> {
 
 // Asked for as soon as the page opens: the answer takes a moment, and whoever leaves before it has come leaves nothing behind.
 if (typeof indexedDB !== 'undefined') void db();
+
+/** When this page last wrote something (performance.now()). */
+let wroteAt = -Infinity;
+/** Sooner than the browsers forget how much room there is. */
+const ASK_AGAIN_MS = 15_000;
+
+/**
+ * Before Chromium finishes a write it asks how much room there is, and if the page is gone before the answer comes, it
+ * throws the write away (one of 60 on a very busy computer). It remembers an answer for half a minute: a tiny write
+ * gets one. So this belongs before all that may be worth keeping: when the page opens, and when somebody comes back to it.
+ */
+export function keepReady(): void {
+  if (!opened || performance.now() - wroteAt < ASK_AGAIN_MS) return;
+  wroteAt = performance.now();
+  try {
+    const metas = opened.transaction(META, 'readwrite').objectStore(META);
+    metas.put({ id: '?' });
+    metas.delete('?');
+  } catch {
+    /* closed meanwhile */
+  }
+}
 
 const done = (tx: IDBTransaction): Promise<boolean> =>
   new Promise((resolve) => {
@@ -182,6 +205,7 @@ export async function keepWorld(sim: Simulation | null, meta: Omit<KeptMeta, 'at
   let tx: IDBTransaction | undefined;
   try {
     tx = d.transaction([META, WORLDS], 'readwrite');
+    wroteAt = performance.now();
     const ok = done(tx);
     const worlds = tx.objectStore(WORLDS);
     if (beside) putWorld(worlds, meta.id, beside);

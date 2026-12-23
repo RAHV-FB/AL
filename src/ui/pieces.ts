@@ -3,7 +3,7 @@
 // What is written to the browser's own storage travels there in a message, unless it is larger than some 64 kB: then the
 // browser fetches it from the page a little later. A page that is closing is gone by then, and with it all that was to be
 // kept. Measured on a busy computer: of 100 worlds handed over whole while the page was reloading 68 were lost, of 100
-// in pieces 3 (those had no time to be written at all, see App.leaving).
+// in pieces 3 (for these see keepReady() in keep.ts and App.leaving).
 
 export interface Piece {
   /** Where it belongs: the names of the fields on the way there (none: the value itself). */

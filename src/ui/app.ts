@@ -38,7 +38,7 @@ import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSen
 import type { ChartMark } from './marks';
 import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope, nearDeath } from './moments';
 import { againText, createTimePanel, momentWords, type TimePanel } from './timeline';
-import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept, type KeptMeta, type WorldNumbers } from './keep';
+import { forgetKept, holdSlot, keepReady, keepWorld, keptWorlds, newRunId, openElsewhere, openKept, type KeptMeta, type WorldNumbers } from './keep';
 import { LivingPreview } from './preview';
 import { markSent, ownDeeds, sameSender, sentOf, whoDid } from './sender';
 import { OLDER_RULES, countActions, firstMoment, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
@@ -646,7 +646,9 @@ export class App {
     // leaving the page (or a phone switching apps): keep the world as it is now
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.keepNow();
+      else keepReady();
     });
+    for (const t of ['pointerdown', 'keydown'] as const) window.addEventListener(t, keepReady, { capture: true, passive: true }); // (what is done next may be worth keeping)
     window.addEventListener('beforeunload', (e) => this.leaving(e));
     window.addEventListener('pagehide', () => this.keepNow());
     window.addEventListener('beforeprint', () => !this.startOpen && printStory(() => this.openStory()));
