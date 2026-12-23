@@ -217,6 +217,14 @@ export function helpedText(name: string, was: Needs, is: Needs): string {
   return `${name}'s ${went.join(' and its ')}.${cured ? ' It is no longer ill.' : was.ill ? ' It is still ill.' : ''}`;
 }
 
+/** After Undo: what the help had changed is as it was: "Undone: Tithfum is 49% hungry again." */
+export function undoneHelpText(name: string, was: Needs, is: Needs): string {
+  if (was.ill && !is.ill) return `Undone: ${name} is ill again.`;
+  if (is.hunger < was.hunger) return `Undone: ${name} is ${was.hunger}% hungry again.`;
+  if (is.health > was.health) return `Undone: ${name} has ${was.health}% of its health again.`;
+  return is.energy > was.energy ? `Undone: ${name} has ${was.energy}% of its energy again.` : 'Undone.';
+}
+
 /** How it goes some time after the help: "Half a day later, Tithfum is 23% hungry and has 100% of its health." */
 export function laterText(sim: Simulation, id: AgentId, name: string, ticks: number): string {
   const a = sim.getAgent(id);
@@ -240,6 +248,13 @@ export function pickCrowd(sim: Simulation, reach: number): { x: number; y: numbe
     if (!best || n > best.n) best = { x, y, n };
   }
   return best;
+}
+
+/** Are there at least two creatures within `reach` of a place? */
+export function crowdIn(sim: Simulation, x: number, y: number, reach: number): boolean {
+  let n = 0;
+  for (const a of sim.state.agents) if (a.alive && dist2(a.x, a.y, x, y) <= reach * reach && ++n > 1) return true;
+  return false;
 }
 
 /**

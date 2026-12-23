@@ -19,6 +19,7 @@ import {
   helpedText,
   laterText,
   metText,
+  crowdIn,
   meteorRadius,
   missing,
   needText,
@@ -32,6 +33,7 @@ import {
   pickWallLine,
   rollCall,
   struckText,
+  undoneHelpText,
   undoneText,
   wallText,
   wounded,
@@ -41,7 +43,7 @@ import {
   type Story,
   type WallLine,
 } from './firststeps';
-import type { ToolId, ToolSettings } from './tools';
+import { takeSize, type ToolId, type ToolSettings } from './tools';
 
 type StepId = 'meet' | 'help' | 'meteor' | 'wall';
 
@@ -143,8 +145,8 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   let lent: ToolSettings | null = null;
   /** The world just before the user's action. */
   let before: { step: StepId; id: AgentId; needs: Needs | null; roll: Roll; terrain: Uint8Array | null } | null = null;
-  /** The action whose result is told: how to see that it was undone, and what to say then. */
-  let deed: { actions: number; undone: () => string } | null = null;
+  /** The action whose result is told (`at`: its tick): how to see that it was undone, and what to say then. */
+  let deed: { actions: number; at: number; undone: () => string } | null = null;
   let undoSaid = false;
 
   const panel = (): HTMLElement | null => stage.querySelector('.tool-panel');
@@ -238,7 +240,10 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     const { tool } = stepOf(step);
     step = null;
     mark = null;
-    if (lent) Object.assign(app.settings, lent);
+    if (lent) {
+      Object.assign(app.settings, lent);
+      takeSize(app.tool.id, app.settings); // the user may have another tool in hand by now: with its own size
+    }
     lent = null;
     if (tool !== 'inspect' && app.tool.id === tool) app.setTool(keep ? tool : 'inspect');
     paintSteps();
@@ -389,8 +394,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       const r = meteorRadius(sim, c.x, c.y, METEOR.intensity, METEOR.radius);
       take({ ...METEOR, radius: r });
       lookAt(c.x, c.y, 2 * r, 2 * r, keys);
-      const crowd = c.n > 1;
-      begin(id, () => `${app.keyAim ? 'Press Enter to drop a meteor in the circle.' : forPointer(crowd && inView() ? 'Click the crowd to drop a meteor on it.' : 'Click anywhere to drop a meteor there.')} You can undo it.`, { x: c.x, y: c.y, r }, keys);
+      begin(id, () => `${app.keyAim ? 'Press Enter to drop a meteor in the circle.' : forPointer(inView() && crowdIn(app.sim, c.x, c.y, r) ? 'Click the crowd to drop a meteor on it.' : 'Click anywhere to drop a meteor there.')} You can undo it.`, { x: c.x, y: c.y, r }, keys);
     } else {
       const p = pickWallLine(sim, keys);
       take({ terrain: TERRAIN.Wall, radius: 10 });
@@ -545,6 +549,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       const { sim } = app;
       const { tick } = sim;
       const actions = sim.state.interventionLog.length;
+      const at = sim.state.interventionLog[actions - 1]?.tick ?? tick;
       const undo = undoButton();
       if (b.step === 'help' && b.needs) {
         const { id, needs } = b;
@@ -552,7 +557,8 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         if (!a) return false;
         helped.add(id);
         const { name, thought } = a;
-        const now = helpedText(name, needs, needsOf(a));
+        const is = needsOf(a);
+        const now = helpedText(name, needs, is);
         const read = performance.now() + 8000;
         // half a day later: did it help?
         let later = '';
@@ -572,19 +578,19 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
           return !c ? '' : c.thought === thought ? actionText(app.sim, c) : doingText(app.sim, c);
         };
         finish(words, then, NONE, undo);
-        deed = { actions, undone: () => `Undone: ${name} is ${needs.hunger}% hungry again.` };
+        deed = { actions, at, undone: () => undoneHelpText(name, needs, is) };
       } else if (b.step === 'meteor') {
         const d = sim.state.disasters[sim.state.disasters.length - 1];
         const dead = missing(sim, b.roll);
         const hurt = wounded(sim, b.roll);
         finish(struckText(sim, d, b.roll, dead, hurt, friend), () => aftermathText(app.sim, hurt), NONE, undo);
-        deed = { actions, undone: () => undoneText(app.sim, b.roll, dead) };
+        deed = { actions, at, undone: () => undoneText(app.sim, b.roll, dead) };
       } else if (b.terrain) {
         const tiles = newWall(sim, b.terrain);
         const { text, watch, named } = wallText(sim, tiles, b.roll);
         finish(text, () => pastWallText(app.sim, tiles, watch, named), watch, undo);
         until = Infinity; // (the wall may be painted over)
-        deed = { actions, undone: () => 'Undone: your wall is gone.' };
+        deed = { actions, at, undone: () => 'Undone: your wall is gone.' };
       }
       return true;
     },
@@ -607,6 +613,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     meeting: () => isOpen && step === 'meet' && mediaMatches(COMPACT_QUERY),
 
     worldChanged(sameRun) {
+      undoSaid = false; // (what an earlier step back said is no answer to the next Undo)
       if (!isOpen) return;
       if (!sameRun) {
         met.clear();
@@ -617,6 +624,9 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
         return idle();
       }
       if (deed && app.sim.state.interventionLog.length < deed.actions) {
+        // back in time by the timeline: it has not happened yet, and it will happen again
+        const { at } = deed;
+        if (app.sim.state.pendingReplay?.some((r) => r.tick === at)) return idle();
         const words = deed.undone();
         const id = step;
         idle();
