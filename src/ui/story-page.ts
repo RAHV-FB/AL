@@ -39,7 +39,7 @@ interface Doc {
   /** Offered under the sheet, on screen only. */
   next: { text: string; steps: NextStep[] } | null;
   /** Called when the sheet is laid out on screen, and with the width of the paper before it is printed. */
-  layout(width?: number): void;
+  layout(paper?: number): void;
 }
 
 let current: { close(): void } | null = null;
@@ -201,7 +201,7 @@ function worldDoc(sim: Simulation, linked: number, steps: NextStep[]): Doc {
   const fromLink = linkedNote(sim, linked);
   const wide = Math.min(860, Math.max(300, window.innerWidth));
   const map = mapPicture(sim, wide * (wide < 500 ? 3 : 2), wide);
-  const mapEl = h('img', { class: 'paper-map', alt: mapWords(sim, s), width: map.width, height: map.height, src: map.toDataURL('image/jpeg', 0.93) });
+  const mapEl = h('img', { class: 'paper-map on-screen', alt: mapWords(sim, s), width: map.width, height: map.height, src: map.toDataURL('image/jpeg', 0.93) });
 
   const events = s.events.map((e) => h('li', null, h('span', { class: 'paper-num', 'aria-hidden': 'true' }, String(e.n)), h('b', null, `Day ${fmtInt(e.day)}`), h('span', null, e.text)));
   const chart = s.series.length > 1 ? chartFigure(sim, s, () => events) : null;
@@ -209,11 +209,13 @@ function worldDoc(sim: Simulation, linked: number, steps: NextStep[]): Doc {
   const note = (t: string | null) => (t ? h('p', { class: 'paper-note' }, t) : null);
   const address = h('a', { href: s.link, target: '_blank', rel: 'noopener' }, bareAddress(s.link));
   const about = h('p', null, linkNote(s, null));
+  const figure = h('figure', { class: 'paper-figure' }, mapEl, h('figcaption', null, mapCaption(s)));
+  let printed = false;
   const body = h(
     'article',
     { class: 'paper' },
     h('header', null, h('p', { class: 'paper-top' }, h('span', null, s.experiment), h('span', null, s.clock)), h('h2', { id: 'story-title' }, s.title), h('p', { class: 'paper-lead' }, s.headline)),
-    h('figure', { class: 'paper-figure' }, mapEl, h('figcaption', null, mapCaption(s))),
+    figure,
     h('ul', { class: 'paper-facts' }, ...s.facts.map((f) => h('li', null, h('b', null, f.value), ` ${f.label}`))),
     section(TITLES.events, chart?.el ?? null, h('ol', { class: 'paper-events' }, ...events), note(s.eventsNote)),
     s.tribes.length || s.tribesNote ? section(TITLES.tribes, s.tribes.length ? h('ul', { class: 'paper-tribes' }, ...s.tribes.map((t) => h('li', null, tribeMarkSvg(t.hue), h('p', null, h('b', null, t.name), ` ${t.text}`)))) : null, note(s.tribesNote)) : null,
@@ -234,7 +236,15 @@ function worldDoc(sim: Simulation, linked: number, steps: NextStep[]): Doc {
     text: async () => storyText(s, await link),
     picture: (brief) => worldPicture(sim, s, fromLink, brief),
     next: steps.length ? { text: 'This world is empty now. What would you like to do?', steps } : null,
-    layout: (w) => chart?.layout(w),
+    layout: (paper) => {
+      chart?.layout(paper);
+      if (!paper || printed) return;
+      // paper is smaller than the screen: a map with larger names. A canvas, as it is there at once.
+      const c = mapPicture(sim, 1800, 540);
+      c.className = 'paper-map on-paper';
+      figure.prepend(c);
+      printed = true;
+    },
   };
 }
 
@@ -332,25 +342,42 @@ function canSharePictures(): boolean {
   }
 }
 
-/** Text width of A4 and text height of Letter, the smaller of both papers, less the margins in story.css (96 px to an inch). */
-const PRINT_W = 680;
-const PRINT_H = 950;
+/** Width and height of the text on A4 and on Letter, within the margins in story.css (96 px to an inch). */
+const PAPERS: [width: number, height: number][] = [[680, 1020], [702, 953]];
 /** Tried in this order until the story fits on two pages: height of the map in millimeters, size of the type in points. */
-const PRINT_SIZES: [map: number, type: number][] = [[118, 10.5], [104, 10.5], [90, 10.5], [80, 10], [70, 9.5], [60, 9]];
+const PRINT_SIZES: [map: number, type: number][] = [[112, 11], [104, 11], [104, 10.5], [94, 10.5], [90, 10], [80, 10], [70, 9.5]];
+
+/** True when the story takes two pages at the most: the first one ends before the block that its lower edge would cut. */
+function fitsTwoPages(paper: HTMLElement, height: number): boolean {
+  const zero = paper.getBoundingClientRect().top;
+  let end = height;
+  for (const el of paper.querySelectorAll('header, figure, .paper-facts, li, .paper-people > div, p, h3, footer')) {
+    const r = el.getBoundingClientRect();
+    // a heading never stands alone at the end of a page
+    const bottom = el.tagName === 'H3' && el.nextElementSibling ? el.nextElementSibling.getBoundingClientRect().top + 40 : r.bottom;
+    if (r.top - zero < end && bottom - zero > end) end = r.top - zero;
+  }
+  return paper.offsetHeight - end <= height - 8;
+}
 
 /** Give the printed page the largest map and type that leave the story on two pages. */
 function fitPrint(paper: HTMLElement): void {
-  // the rules for paper, switched on for a moment to measure with them
+  // the rules for paper as a copy that also holds on screen, for the moment of measuring (the real ones stay untouched:
+  // a browser that sees their medium change here may leave them out when it prints)
   const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((r): r is CSSMediaRule => r instanceof CSSMediaRule && r.media.mediaText === 'print' && r.cssText.includes('.paper'));
-  for (const r of rules) r.media.mediaText = 'all';
-  paper.style.width = `${PRINT_W}px`;
+  const copy = h('style', null, rules.flatMap((r) => [...r.cssRules]).map((r) => r.cssText).join('\n'));
+  document.head.append(copy);
   for (const [map, type] of PRINT_SIZES) {
     paper.style.setProperty('--map-h', `${map}mm`);
     paper.style.setProperty('--type', `${type}pt`);
-    if (paper.offsetHeight <= 2 * PRINT_H - 70) break; // what cannot be split leaves a gap at the end of the first page
+    const fits = PAPERS.every(([width, height]) => {
+      paper.style.width = `${width}px`;
+      return fitsTwoPages(paper, height);
+    });
+    if (fits) break;
   }
   paper.style.width = '';
-  for (const r of rules) r.media.mediaText = 'print';
+  copy.remove();
 }
 
 const toPng = (c: HTMLCanvasElement): Promise<Blob | null> => new Promise((resolve) => c.toBlob(resolve, 'image/png'));
@@ -439,7 +466,7 @@ function openPaper(app: Host, sim: Simulation, doc: Doc): void {
   let scrolled = 0;
   const onPrint = (): void => {
     scrolled = scroll.scrollTop;
-    doc.layout(PRINT_W);
+    doc.layout(PAPERS[0][0]);
     fitPrint(doc.body);
   };
   const printed = (): void => {
