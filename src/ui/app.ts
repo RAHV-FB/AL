@@ -34,6 +34,8 @@ import { carryMyTribe } from './mytribe';
 import { MyTribe, tribeMarkEl } from './mytribeview';
 import { createTwinCard, type TwinCard } from './twin';
 import { createLabCard, type LabCard } from './lab';
+import { changesMade, onGrid, readRecipe, type RunRecipe } from './link';
+import { askAboutLink, copyRunLink } from './share';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
@@ -100,14 +102,14 @@ interface DragState {
   moved: boolean;
 }
 
-/** URL hash options: #run starts the default experiment at once; #run=<id>&seed=<n> picks one. */
-function readHash(): { run: string | null; seed: number | undefined; seedText: string | null } {
+/** URL hash options: #run starts the default experiment at once; #run=<id>&seed=<n> picks one, &log= adds what was done in it (link.ts). */
+function readHash(): { run: string | null; seed: number | undefined; seedText: string | null; log: string | null } {
   try {
     const p = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const seedText = p.get('seed');
-    return { run: p.has('run') ? (p.get('run') ?? '') : null, seed: parseSeed(seedText ?? ''), seedText };
+    return { run: p.has('run') ? (p.get('run') ?? '') : null, seed: parseSeed(seedText ?? ''), seedText, log: p.get('log') };
   } catch {
-    return { run: null, seed: undefined, seedText: null };
+    return { run: null, seed: undefined, seedText: null, log: null };
   }
 }
 
@@ -407,7 +409,10 @@ export class App {
     this.setTool('inspect');
     this.setSpeed(2);
     this.updateTransport();
-    if (hash.run !== null) {
+    if (hash.run !== null && hash.log !== null && first.id === hash.run && !badHashSeed(hash)) {
+      this.hasRun = true;
+      void this.followLink(hash.log, first, this.sim.config.seed, true);
+    } else if (hash.run !== null) {
       this.hasRun = true;
       this.setPaused(false);
       this.maybeShowHint();
@@ -436,6 +441,7 @@ export class App {
     const said: string[] = [];
     if (hash.run && !SCENARIOS.some((s) => s.id === hash.run)) said.push(`This version has no experiment ${quoteShort(hash.run)}, so ${sc.name} was opened instead.`);
     if (badHashSeed(hash)) said.push(`${quoteShort(hash.seedText ?? '')} is not a seed (${SEED_RULE.replace(/^A seed is /, 'it must be ').replace(/\.$/, '')}), so the experiment's own seed ${this.sim.config.seed} was used.`);
+    if (said.length && hash.log !== null) said.push('The changes in the link belong to that run, so they were left out.');
     if (said.length) this.toaster.show(said.join(' '), { kind: 'bad', title: 'Part of the link was not understood.', timeout: 12000 });
   }
 
@@ -453,8 +459,41 @@ export class App {
       return;
     }
     const seed = hash.seed ?? defaultSeedOf(sc);
+    if (hash.log !== null) return this.followLink(hash.log, sc, seed, false);
     if (!(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it'))) return;
-    this.startScenario(sc, { seed });
+    this.startScenario(sc, { seed, config: {} });
+  }
+
+  /**
+   * Start the run a link holds: its settings, and everything its maker did, at the same moments. What it will do is
+   * said before it starts. `opening`: the page was opened on the link, so the world it begins with is on screen.
+   */
+  private async followLink(packed: string, sc: ScenarioDef, seed: number, opening: boolean): Promise<void> {
+    let recipe: RunRecipe;
+    try {
+      recipe = await readRecipe(packed, sc);
+    } catch (err) {
+      this.toaster.show(`${errMsg(err)} ${opening ? `${sc.name} starts without them.` : 'Your current run goes on.'}`, { kind: 'bad', title: 'The link was not understood.', timeout: 12000 });
+      if (opening) this.setPaused(false);
+      return;
+    }
+    const n = changesMade(recipe.replay).length;
+    const sim = Simulation.create({ scenario: sc, seed, config: recipe.config });
+    const choice = n ? await askAboutLink(recipe, sc, sim, opening) : 'ok';
+    if (!opening && (choice === 'cancel' || !(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it')))) return;
+    const all = choice === 'ok' && n > 0;
+    if (!this.startScenario(sc, { seed, config: recipe.config, replay: all ? recipe.replay : [], quiet: true, keepLink: opening })) return;
+    this.linked = all ? recipe.replay.length : 0;
+    this.setPaused(false);
+    this.confirm(`Started ${sc.name} with seed ${seed}.${all ? ` The link's ${plural(n, 'change')} will happen at the same moments as before.` : ''}`, { action: this.backToLeftRun(), timeout: 7000 });
+  }
+
+  /** How many entries of the intervention log came with the link this run was started from (0: all are the user's own). */
+  linked = 0;
+
+  /** Put a link to this run on the clipboard. */
+  copyLink(): void {
+    void copyRunLink(this);
   }
 
   /**
@@ -831,10 +870,10 @@ export class App {
 
   // ============================================================== experiment lifecycle
   /** Start a scenario from tick 0 (optionally with a seed and interventions to replay). */
-  startScenario(sc: ScenarioDef, opts: { seed?: number; replay?: InterventionRecord[]; quiet?: boolean } = {}): boolean {
+  startScenario(sc: ScenarioDef, opts: { seed?: number; replay?: InterventionRecord[]; quiet?: boolean; config?: Partial<SimConfig>; keepLink?: boolean } = {}): boolean {
     let sim: Simulation;
-    // the same experiment keeps the start screen's choices (random disasters on or off)
-    const cfg = sc.id === this.scenario.id ? this.runConfig : {};
+    // the same experiment keeps the start screen's choices (random disasters on or off); a link brings its own
+    const cfg = opts.config ?? (sc.id === this.scenario.id ? this.runConfig : {});
     try {
       sim = Simulation.create({ scenario: sc, seed: opts.seed, replay: opts.replay, config: cfg });
     } catch (err) {
@@ -854,7 +893,7 @@ export class App {
     this.setSim(sim, sc);
     this.runConfig = cfg;
     this.hasRun = true;
-    this.forgetLink();
+    if (!opts.keepLink) this.forgetLink();
     store.set('lastScenario', sc.id);
     if (fromStart) this.setPaused(false);
     if (!opts.quiet) this.confirm(`Started ${sc.name} with seed ${sim.config.seed}.`, { action: this.backToLeftRun(), timeout: 5000 });
@@ -917,6 +956,7 @@ export class App {
         if (this.keptTick !== -1) this.leftRun = this.runId;
       }
       this.history.clear();
+      this.linked = 0;
       this.runId = newRunId();
       this.keptTick = -1;
     }
@@ -1393,6 +1433,7 @@ export class App {
   // ============================================================== interventions
   /** The single path for world changes: queue on the simulation (deterministic, recorded, replayable). */
   enqueue(iv: Intervention): void {
+    iv = onGrid(iv); // short numbers, so that a link to this run stays short
     if (iv.kind !== 'setConfig') this.aimed = true;
     // the world as it is now is what Undo goes back to (one point per brush stroke or slider drag)
     const label = actionLabel(iv, this.sim);

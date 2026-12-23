@@ -3935,6 +3935,51 @@ try {
       await ctx.close();
       assert(!st.open && st.running && st.id === 'eden' && st.t > 0, JSON.stringify(st));
     });
+    await check('a copied link holds the whole run: it says what it will change, then gives the same world', async () => {
+      const { ctx, p } = await openPage(1280, 720, 'url', '#run=two-civs&seed=77');
+      page = p;
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+      const made = await ev(() => {
+        const { app } = window;
+        const s = app.sim;
+        app.setPaused(true);
+        while (s.tick < 60) s.step();
+        app.enqueue({ kind: 'spawn', x: 700.123, y: 400.777, count: 9, radius: 40, tribe: 'new', tribeName: 'Newcomers' });
+        for (let i = 0; i < 5; i++) app.enqueue({ kind: 'addFood', x: 300 + i * 11.37, y: 420.5, radius: 40, amount: 4, stroke: 21 });
+        app.enqueue({ kind: 'setConfig', patch: { foodRegen: 0.6 } });
+        while (s.tick < 120) s.step();
+        app.showSettings(true);
+        return { tick: s.tick, hash: s.hash() };
+      });
+      await p.locator('.drawer button', { hasText: 'Copy a link to this run' }).click();
+      await waitFor(() => /Link copied/.test(document.querySelector('.toast')?.textContent ?? ''));
+      const link = await ev(() => navigator.clipboard.readText());
+      await ctx.close();
+      const again = await openPage(1280, 720, 'url', link.slice(link.indexOf('#')));
+      page = again.p;
+      await waitFor(() => document.querySelector('.modal.confirm'));
+      const said = await ev(() => ({ text: document.querySelector('.modal.confirm').innerText, tick: window.app.sim.tick, running: window.app.running }));
+      await page.keyboard.press('Enter');
+      await waitFor(() => window.app.running);
+      const got = await ev((tick) => {
+        const { app } = window;
+        app.setPaused(true);
+        while (app.sim.tick < tick) app.sim.step();
+        return { tick: app.sim.tick, hash: app.sim.hash() };
+      }, made.tick);
+      await again.ctx.close();
+      assert(/This link replays 3 changes/.test(said.text) && /added 9 creatures/.test(said.text) && said.tick === 0 && !said.running, JSON.stringify(said));
+      assert(got.tick === made.tick && got.hash === made.hash, `${JSON.stringify(got)} instead of ${JSON.stringify(made)}`);
+    });
+    await check('a damaged link is refused with a sentence, and the experiment starts without it', async () => {
+      const { ctx, p } = await openPage(1280, 720, 'url', '#run=eden&seed=9&log=zThisIsNotALog');
+      page = p;
+      await waitFor(() => document.querySelector('.toast'));
+      await sleep(300);
+      const st = await ev(() => ({ toast: document.querySelector('.toast').innerText, running: window.app.running, seed: window.app.sim.config.seed, t: window.app.sim.tick }));
+      await ctx.close();
+      assert(/The link was not understood/.test(st.toast) && st.running && st.seed === 9 && st.t > 0, JSON.stringify(st));
+    });
   });
 
   // =================================================================== layout and contrast
