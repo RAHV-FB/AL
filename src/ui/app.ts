@@ -11,7 +11,7 @@ import type { Camera } from '../render/camera';
 import { geneLayerIndex } from '../render/geneLayer';
 import { GENE_WORDS } from './evolution';
 import { GENES, type GeneName } from '../sim/types';
-import { PICK_PX, pickAgents, screenGapPx, zoomAnchor } from '../render/pick';
+import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
 import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
 import { createInspector, describeAction, type Inspector, type InspectorHandlers } from './inspector';
@@ -1520,7 +1520,7 @@ export class App {
    */
   private agentAtClick(sx: number, sy: number, cycle: boolean): Agent | null {
     const cam = this.camera;
-    const list = pickAgents(cam, this.sim.state.agents, sx, sy, undefined, undefined, this.renderer.motion.sync(this.sim));
+    const list = this.renderer.pickAgents(this.sim, sx, sy);
     const now = performance.now();
     const last = this.lastPick;
     const again = cycle && Math.hypot(sx - last.x, sy - last.y) <= 4 && now - last.t > 500;
@@ -2808,6 +2808,28 @@ export class App {
     card.style.transform = `translate(${Math.round(Math.max(4, x))}px, ${Math.round(Math.max(4, y))}px)`;
   }
 
+  /** Room kept at the right of the map: the zoom buttons, or an open list or key that would hide the legend of the layer on the map. */
+  private rightInset(): number {
+    const leg = this.renderer.legendRect;
+    const o = this.canvas.getBoundingClientRect();
+    for (const e of leg.visible ? this.stage.querySelectorAll('.layers-menu, .map-key') : []) {
+      const r = e.getBoundingClientRect();
+      if (r.width > 1 && r.bottom - o.top > leg.y - 6 && r.left - o.left - leg.w - 12 >= 8) return this.camera.viewW - (r.left - o.left);
+    }
+    return ZOOM_COL;
+  }
+
+  /** Boxes (x0, y0, x1, y1 from the map's corner, one after the other) of what lies over the map: controls, open panels, messages. */
+  private mapCovers(): number[] {
+    const out: number[] = [];
+    const o = this.canvas.getBoundingClientRect();
+    for (const e of this.stage.querySelectorAll(':scope > :not(canvas, .sr-only, .hover-card, .pills, .map-tr, .toasts), .pills > *, .map-tr > *, .toasts > *')) {
+      const r = e.getBoundingClientRect();
+      if (r.width > 1 && r.height > 1) out.push(r.left - o.left - 2, r.top - o.top - 2, r.right - o.left + 2, r.bottom - o.top + 2);
+    }
+    return out;
+  }
+
   /** Keep the hint box, zoom buttons and tool options clear of the minimap wherever the renderer puts it. */
   private layoutHud(): void {
     const r = this.renderer as unknown as {
@@ -2823,8 +2845,10 @@ export class App {
     const upright = mediaMatches(UPRIGHT_QUERY);
     const strip = upright ? this.bottomStack() : 0;
     this.view.insets!.bottom = strip;
+    this.view.insets!.right = this.rightInset();
     this.placePills(upright);
     this.placeToasts(upright);
+    this.view.covers = this.mapCovers();
     // a legend taller than the room kept for it (a future renderer change) lays the panel out again
     const tall = !!rect && !!leg && leg.visible && leg.y < rect.y - LEGEND_ZONE ? Math.round(leg.y) : 0;
     const key = rect ? `${rect.visible}|${Math.round(rect.x)}|${Math.round(rect.y)}|${Math.round(rect.w)}|${Math.round(rect.h)}|${vw}|${vh}|${ties}|${tall}|${strip}` : `none|${vw}|${vh}|${strip}`;

@@ -28,6 +28,7 @@ const C_TEXT = '#e8e3d8';
 const C_MUTED = '#aba596';
 /** Legend width (CSS px), the same as the other data layers' legends. */
 export const GENE_LEGEND_WIDTH = 184;
+export const GENE_LEGEND_HEIGHT = 100;
 const W = GENE_LEGEND_WIDTH;
 
 /** Gene scale of a run: [lo, hi] in gene units (0..1). Founders' mean ± 2 spreads, at least ±MIN_HALF. */
@@ -87,7 +88,7 @@ export interface GeneLegendWords {
  */
 export function drawGeneLegend(ctx: CanvasRenderingContext2D, sim: Simulation, gene: number, words: GeneLegendWords, right: number, bottom: number): number {
   const pad = 10;
-  const h = 100;
+  const h = GENE_LEGEND_HEIGHT;
   const x = right - W;
   const y = bottom - h;
   flatPanel(ctx, x, y, W, h);
@@ -152,7 +153,7 @@ function mark(ctx: CanvasRenderingContext2D, cx: number, top: number, filled: bo
   }
 }
 
-function clip(ctx: CanvasRenderingContext2D, s: string, maxW: number): string {
+export function clip(ctx: CanvasRenderingContext2D, s: string, maxW: number): string {
   if (ctx.measureText(s).width <= maxW) return s;
   let t = s;
   while (t.length > 1 && ctx.measureText(`${t}…`).width > maxW) t = t.slice(0, -1);

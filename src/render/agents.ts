@@ -86,6 +86,8 @@ export type AgentColorMode = 'tribe' | 'genes';
 export class AgentPainter {
   /** Indices (into sim.state.agents) of visible agents, and their radii (world units). */
   vis = new Int32Array(1024);
+  /** Id of each visible agent, for picking after the list of agents has changed. */
+  private ids = new Int32Array(1024);
   rad = new Float32Array(1024);
   /** Drawn place (world units) and heading of each visible agent, between two ticks (see motion.ts): never use a.x, a.y to draw. */
   xs = new Float64Array(1024);
@@ -120,6 +122,11 @@ export class AgentPainter {
 
   constructor(private readonly motion = new Motion()) {}
 
+  /** Take a part of the screen that lies under something else (a control, a legend), whatever is there already. */
+  block(x0: number, y0: number, x1: number, y1: number): void {
+    this.boxes.push(x0, y0, x1, y1);
+  }
+
   /** Start a frame of labels: forget the boxes taken last frame. */
   beginLabels(): void {
     this.boxes.length = 0;
@@ -137,6 +144,7 @@ export class AgentPainter {
     if (this.vis.length >= n) return;
     const m = Math.max(n, this.vis.length * 2);
     this.vis = new Int32Array(m);
+    this.ids = new Int32Array(m);
     this.rad = new Float32Array(m);
     this.xs = new Float64Array(m);
     this.ys = new Float64Array(m);
@@ -201,6 +209,7 @@ export class AgentPainter {
       let r = agentRadius(a);
       if (r < minR) r = minR;
       this.vis[n] = i;
+      this.ids[n] = a.id;
       this.rad[n] = r;
       this.xs[n] = x;
       this.ys[n] = y;
@@ -255,6 +264,7 @@ export class AgentPainter {
       if (x >= x0 + margin && x <= x1 - margin && y >= y0 + margin && y <= y1 - margin) on++;
       const r = agentRadius(a);
       this.vis[n] = i;
+      this.ids[n] = a.id;
       this.rad[n] = r < minR ? minR : r;
       this.xs[n] = x;
       this.ys[n] = y;
@@ -270,6 +280,12 @@ export class AgentPainter {
     const pos = this.pos;
     pos.set(counts);
     for (let k = 0; k < n; k++) this.order[pos[this.bucketOf[k]]++] = k;
+  }
+
+  /** Place of an agent in the drawing order of the last frame (the higher, the more on top), -1 when it was not drawn. */
+  drawnAt(id: number): number {
+    for (let j = this.visN - 1; j >= 0; j--) if (this.ids[this.order[j]] === id) return j;
+    return -1;
   }
 
   /** World-space pass (ctx in world units). `diseaseMode` thickens the infected rings. */
@@ -603,6 +619,7 @@ export class AgentPainter {
       const s = Math.min(11, Math.max(4.6, rs * 0.3));
       const gx = sx + rs * 0.74 + s * 0.9;
       const gy = sy - rs * 0.74 - s * 0.9;
+      if (overlaps(this.boxes, gx - s, gy - s, gx + s, gy + s)) continue; // names stay readable
       switch (act) {
         case 'eat': {
           const p = (eat ??= new Path2D());
