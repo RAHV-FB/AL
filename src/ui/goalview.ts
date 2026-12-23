@@ -27,6 +27,8 @@ export interface GoalHost {
 /** What an experiment's description says about its goal, with the button that starts the experiment for it. */
 export interface GoalOffer {
   el: HTMLElement;
+  /** The button: under the text, or in a small window beside Start, where it is always in view. */
+  go: HTMLElement;
   /** Show this experiment's goal (nothing when it has none). */
   show(scenarioId: string): void;
   /** The goal to play for: after a press on the button here, until the next start (undefined: none). */
@@ -37,7 +39,7 @@ export function goalOffer(start: () => void): GoalOffer {
   let shown = '';
   let pressed = false;
   const note = h('p', { class: 'st-note', id: 'st-goal-note' });
-  const go = () => {
+  const press = () => {
     pressed = true;
     try {
       start();
@@ -45,13 +47,15 @@ export function goalOffer(start: () => void): GoalOffer {
       pressed = false;
     }
   };
-  const el = h('div', { class: 'st-goal', role: 'group', 'aria-label': 'Goal' }, note, h('button', { type: 'button', class: 'btn st-goal-go', 'aria-describedby': note.id, onclick: go }, icon('play', 15), 'Start with the goal'));
+  const go = h('button', { type: 'button', class: 'btn st-goal-go', 'aria-describedby': note.id, onclick: press }, icon('play', 15), 'Start with the goal');
+  const el = h('div', { class: 'st-goal', role: 'group', 'aria-label': 'Goal' }, note);
   return {
     el,
+    go,
     show(id) {
       shown = id;
       const g = goalIn(id);
-      el.hidden = !g;
+      el.hidden = go.hidden = !g;
       if (g) note.replaceChildren(h('b', null, `Goal, if you want one: ${g.title.charAt(0).toLowerCase()}${g.title.slice(1)}.`), ` ${g.ask} ${g.rules} Every tool is allowed, and nothing in the world helps you.`);
     },
     get chosen() {
