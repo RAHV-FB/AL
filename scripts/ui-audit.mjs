@@ -550,26 +550,30 @@ try {
       assert(!a.top && !a.side && !a.rail, `main screen controls shown behind the start screen: ${JSON.stringify(a)}`);
       return 'paused at tick 0, window.app.sim exists';
     });
-    await check('the selected world is drawn right of the column, fitted to the view', async () => {
+    await check('the selected world is drawn right of the column and above the details, fitted to the room', async () => {
       const r = await ev(() => {
-        const col = document.querySelector('.start').getBoundingClientRect().width;
+        const col = document.querySelector('.st-foot').getBoundingClientRect().right;
         const c = window.__ui.canvasRect();
+        const room = document.querySelector('.st-detail').getBoundingClientRect().top;
         const s = window.app.shownSim;
         const a = window.app.camera.worldToScreen(0, 0);
         const b = window.app.camera.worldToScreen(s.worldW, s.worldH);
-        return { ...window.__ui.canvasStats(null, col + 20, 20, c.w - col - 40, c.h - 40), col, cw: c.w, ch: c.h, x0: a.x, y0: a.y, x1: b.x, y1: b.y, scen: s.state.scenarioId, sel: document.querySelector('.st-item.on .st-item-name')?.textContent };
+        return { ...window.__ui.canvasStats(null, col + 20, 20, c.w - col - 40, room - 40), col, cw: c.w, ch: room, x0: a.x, y0: a.y, x1: b.x, y1: b.y, scen: s.state.scenarioId, sel: document.querySelector('.st-item.on .st-item-name')?.textContent };
       });
       assert(r.colors > 40, `the preview looks blank (${r.colors} colours)`);
       assert(r.x0 >= r.col - 1 && r.x1 <= r.cw + 1 && r.y0 >= -1 && r.y1 <= r.ch + 1, `world drawn at ${r.x0.toFixed(0)}..${r.x1.toFixed(0)} x ${r.y0.toFixed(0)}..${r.y1.toFixed(0)}, column ${r.col}px`);
       assert(r.x1 - r.x0 > (r.cw - r.col) * 0.6 || r.y1 - r.y0 > r.ch * 0.6, 'the preview is not fitted to the free space');
       return `${r.sel}: ${r.colors} colours, world at x ${r.x0.toFixed(0)} to ${r.x1.toFixed(0)}`;
     });
-    await check('lists every experiment with its name and one short line', async () => {
-      const items = await ev(() => [...document.querySelectorAll('.st-item')].map((b) => ({ name: b.querySelector('.st-item-name')?.textContent, tag: b.querySelector('.st-item-tag')?.textContent ?? '' })));
+    await check('lists every experiment with its name and one short line that is never cut off', async () => {
+      const items = await ev(() => [...document.querySelectorAll('.st-item')].map((b) => {
+        const t = b.querySelector('.st-item-tag');
+        return { name: b.querySelector('.st-item-name')?.textContent, tag: t?.textContent ?? '', cut: t.scrollWidth > t.clientWidth + 1 || t.getClientRects().length > 1 || t.offsetHeight > 24 };
+      }));
       assert(items.length === scenarios.length && scenarios.length >= 7, `${items.length} items for ${scenarios.length} experiments`);
       for (let i = 0; i < items.length; i++) {
         assert(items[i].name === scenarios[i].name, `item ${i} "${items[i].name}" vs "${scenarios[i].name}"`);
-        assert(items[i].tag.length > 8 && items[i].tag.length < 120, `tagline of ${items[i].name}: "${items[i].tag}"`);
+        assert(items[i].tag.length > 8 && !items[i].cut, `line of ${items[i].name}: "${items[i].tag}", cut or wrapped: ${items[i].cut}`);
       }
       return items.map((i) => i.name).join(', ');
     });
@@ -583,10 +587,18 @@ try {
           const d = document.querySelector('.st-detail');
           const look = [...(d?.querySelectorAll('.st-look li') ?? [])].map((l) => l.textContent);
           return {
-            selected: item?.getAttribute('aria-selected'),
+            selected: item?.getAttribute('aria-checked'),
+            focus: document.activeElement === item,
+            start: document.querySelector('.st-start').textContent,
+            // everything about the experiment is in view, without scrolling
+            inView: ['.st-name', '.st-desc', '.st-look li:last-child', '.st-disasters', '.st-dis-note'].filter((q) => {
+              const r = d.querySelector(q).getBoundingClientRect();
+              const b = d.getBoundingClientRect();
+              return r.top < b.top || r.bottom > b.bottom || r.bottom > innerHeight;
+            }),
+            dis: d?.querySelector('.st-dis-note')?.textContent ?? '',
             name: item?.querySelector('.st-item-name')?.textContent,
             detailName: d?.querySelector('.st-name')?.textContent,
-            tagline: d?.querySelector('.st-tagline')?.textContent ?? '',
             desc: d?.querySelector('.st-desc')?.textContent ?? '',
             watch: d?.querySelector('h3')?.textContent ?? '',
             look,
@@ -601,7 +613,10 @@ try {
           };
         });
         assert(st.selected === 'true' && st.name === sc.name && st.detailName === sc.name, `selected ${st.name} (${st.selected}), details of ${st.detailName}`);
-        assert(st.tagline.length > 8 && st.desc.length > 40, `line "${st.tagline}", description "${st.desc}"`);
+        assert(st.focus && st.start === `Start ${sc.name}`, `the keyboard's frame is on the choice: ${st.focus}, button "${st.start}"`);
+        assert(st.desc.length > 40, `description "${st.desc}"`);
+        assert(!st.inView.length, `not in view without scrolling: ${st.inView.join(', ')}`);
+        assert(/Planned in any case: /.test(st.dis), `beside the disasters switch: "${st.dis}"`);
         assert(st.watch === 'What to watch for', `heading "${st.watch}"`);
         assert(st.look.length >= Math.min(2, sc.look) && st.look.length <= 4 && st.look.length === Math.min(4, sc.look), `${st.look.length} points to watch for (lookFor has ${sc.look})`);
         const def = Number(/^(\d+)/.exec(st.placeholder)?.[1]);
@@ -629,16 +644,23 @@ try {
     await check('a typed seed regenerates the preview', async () => {
       await page.locator('#st-seed').fill('777');
       await waitFor(() => window.app.shownSim.config.seed === 777, null, 3000);
-      const note = await page.locator('.st-foot .st-note').textContent();
+      const note = await page.locator('.seed-row + .st-note').textContent();
       assert(note === "The world's recipe number: same seed, same world.", `note "${note}"`);
       assert((await tick()) === 0 && !(await ev(() => window.app.running)), 'the run moved');
     });
     await check('an invalid seed is marked and leaves the preview alone', async () => {
       await page.locator('#st-seed').fill('12ab');
       await sleep(500);
-      const st = await ev(() => ({ bad: document.querySelector('#st-seed').classList.contains('bad'), note: document.querySelector('.st-foot .st-note').textContent, seed: window.app.shownSim.config.seed }));
+      const st = await ev(() => ({ bad: document.querySelector('#st-seed').classList.contains('bad'), note: document.querySelector('.seed-row + .st-note').textContent, seed: window.app.shownSim.config.seed }));
       await page.locator('#st-seed').fill('777');
       assert(st.bad && /whole number from 0 to 4294967295/.test(st.note) && st.seed === 777, JSON.stringify(st));
+    });
+    await check('a seed that is too long is refused, not cut to another one', async () => {
+      await page.locator('#st-seed').fill('');
+      await page.locator('#st-seed').pressSequentially('123456789012');
+      const st = await ev(() => ({ v: document.querySelector('#st-seed').value, bad: document.querySelector('#st-seed').classList.contains('bad') }));
+      await page.locator('#st-seed').fill('777');
+      assert(st.v === '123456789012' && st.bad, JSON.stringify(st));
     });
     await check('New seed puts a random seed in the box and regenerates the preview', async () => {
       await page.locator('.st-foot .seed-row .btn', { hasText: 'New seed' }).click();
@@ -647,9 +669,19 @@ try {
       await waitFor((v) => window.app.shownSim.config.seed === v, v, 3000);
       return `seed ${v}`;
     });
-    await check('Keyboard shortcuts opens the help list; Esc closes it and keeps the start screen', async () => {
-      await page.locator('.st-links .link', { hasText: 'Keyboard shortcuts' }).click();
-      assert(await page.locator('.modal-back.show').isVisible(), 'help not shown');
+    await check('Keyboard shortcuts opens Help at the shortcuts, Help at its top; Esc closes it and keeps the start screen', async () => {
+      const seen = async (what) => {
+        await page.locator('.st-links .link', { hasText: what }).click();
+        assert(await page.locator('.modal-back.show').isVisible(), 'help not shown');
+        return ev(() => {
+          const box = document.querySelector('.modal').getBoundingClientRect();
+          const r = document.querySelector('.help-controls').getBoundingClientRect();
+          return r.top >= box.top - 1 && r.bottom <= box.bottom;
+        });
+      };
+      assert(await seen('Keyboard shortcuts'), 'the shortcuts are not in view');
+      await page.keyboard.press('Escape');
+      assert(!(await seen('Help')), 'Help did not open at its top');
       await page.keyboard.press('Escape');
       const st = await ev(() => ({ help: document.querySelector('.modal-back').classList.contains('show'), start: window.app.startOpen }));
       assert(!st.help && st.start, JSON.stringify(st));
@@ -723,6 +755,7 @@ try {
     });
     await check('Back to current run closes it without changes', async () => {
       const t1 = await tick();
+      const t0 = Date.now();
       await page.locator('.st-back').click();
       await frames(1);
       const st = await ev(() => {
@@ -731,7 +764,8 @@ try {
         return { open: a.startOpen, same: a.sim === b.sim, running: a.running, dx: a.camera.x - b.x, dy: a.camera.y - b.y, dz: a.camera.zoom - b.z, t: a.sim.tick };
       });
       assert(!st.open && st.same && st.running, JSON.stringify(st));
-      assert(st.t >= t1 && st.t <= t1 + 3, `tick ${t1} then ${st.t}`);
+      const most = 3 + ((Date.now() - t0) / 1000) * 30; // it runs again at 1x since the click, however slow this machine is
+      assert(st.t >= t1 && st.t <= t1 + most, `tick ${t1} then ${st.t}`);
       assert(Math.abs(st.dx) < 1e-6 && Math.abs(st.dy) < 1e-6 && Math.abs(st.dz) < 1e-9, `camera moved by ${st.dx}, ${st.dy}, zoom ${st.dz}`);
     });
     await check('Esc on the start screen goes back to the run', async () => {
