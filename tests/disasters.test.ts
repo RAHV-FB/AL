@@ -313,7 +313,7 @@ describe('disasters: agents', () => {
     expect(sick.length).toBeGreaterThanOrEqual(8);
     for (const a of sick) expect(a.virulence).toBeCloseTo(0.5, 5);
     expect(outside.every((a) => a.infection === 0)).toBe(true);
-    expect(sim.state.events.some((e) => e.category === 'disease' && e.message.startsWith('Plague outbreak'))).toBe(true);
+    expect(sim.state.events.some((e) => e.category === 'disease' && e.message.startsWith('A plague breaks out in the '))).toBe(true);
   });
 
   it('a plague on the whole map: strength sets how many catch it at once (at least 3), duration how many more', () => {

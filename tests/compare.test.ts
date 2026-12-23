@@ -11,9 +11,9 @@ import { compareRows, compareRuns, geneVerdict, verdict, whatYouDid, whenYouDid,
 import { copyState, History } from '../src/ui/history';
 import { samplesNow } from '../src/ui/samples';
 
-const parted = (act: boolean) => {
+const parted = (act: boolean, at = 100) => {
   const mine = Simulation.create({ scenario: findScenario('eden')!, seed: 12345 });
-  mine.run(100);
+  mine.run(at);
   const twin = simFromClone(copyState(mine));
   if (act) {
     const t = mine.state.tribes[0];
@@ -49,6 +49,15 @@ describe('compareRuns', () => {
     const rows = compareRows(c, mine.state.tribes, twin.state.tribes);
     expect(rows[0]).toEqual({ label: 'Creatures', with: c.with.population, without: c.without.population });
     expect(rows.map((r) => r.label)).toContain(mine.state.tribes[0].name);
+  });
+
+  it('counts what the action did at once, also when it came at the very tick of a sample', () => {
+    const { mine, twin } = parted(true, 120);
+    const c = compareRuns(mine.state.stats.samples, twin.state.stats.samples, 120)!;
+    const hit = mine.state.lineage.filter((r) => r.deathCause === 'disaster' && r.deathTick <= c.tick);
+    expect(hit.some((r) => r.deathTick === 120), 'nobody was hit at once, so this proves nothing').toBe(true);
+    expect(c.with.byCause.disaster).toBe(hit.length);
+    expect(c.without.byCause.disaster ?? 0).toBe(0);
   });
 
   it('is null until both worlds have a sample after the parting', () => {
@@ -130,6 +139,11 @@ describe('what is left out', () => {
     const mixed = [at(700, { kind: 'disaster', disaster: 'meteor', x: 1, y: 1, radius: 50, intensity: 1, duration: 0 }), ...two];
     expect(`${whatYouDid(mixed)}${whenYouDid(mixed, day)}`).toBe('your meteor and the 152 creatures you added since day 2');
     expect(whatYouDid([])).toBe('what you did');
+    // what was taken away is named as the act: "without the creatures you removed" would be the world on screen
+    const kill: Intervention = { kind: 'killAgent', id: 1 };
+    expect(whatYouDid([at(1, kill)])).toBe('your killing of a creature');
+    expect(whatYouDid([at(1, kill), at(2, { ...kill, id: 2 }), at(3, { kind: 'remove', x: 1, y: 1, radius: 50 })])).toBe('your killing of 2 creatures and your removal of creatures');
+    expect(whatYouDid([at(1, { kind: 'removeFood', x: 1, y: 1, radius: 50 }), at(1, { kind: 'boostAgent', id: 1 })])).toBe('your removal of food and your healing of a creature');
   });
 });
 
@@ -141,6 +155,8 @@ describe('wording', () => {
     expect(verdict(c(101, 100), 'that')).toBe('About as many creatures live here as would without that.');
     expect(verdict(c(0, 50), 'your plague')).toBe('Nobody is left here. Without your plague, 50 creatures would be alive.');
     expect(verdict(c(1, 0), 'that')).toBe('Without that, nobody would be left. Here 1 creature is alive.');
+    expect(verdict(c(0, 0), 'your plague')).toBe('Nobody is left here, and nobody would be left without your plague either.');
+    expect(verdict(c(0, 0), '')).toBe('Nobody is left at this moment, neither here nor in your world as it was.');
   });
   it('mentions genes only once they clearly differ', () => {
     expect(geneVerdict(c(10, 10, 0.5, 0.52))).toBe('');

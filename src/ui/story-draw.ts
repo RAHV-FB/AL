@@ -1,27 +1,42 @@
 // OWNER: story page. The pictures of the story: the map as it is now, the population chart with the events marked,
 // and the whole page as one tall picture (PNG). The chart's geometry is pure and shared by the page (SVG) and the
 // picture (canvas), so both show the same thing.
+import { AgentPainter } from '../render/agents';
 import { Renderer, type ViewOptions } from '../render/renderer';
 import { tribeColor, tribeMark, tribeMarkPath } from '../render/colors';
+import { expressTraits } from '../sim/genetics';
+import { recordOf } from '../sim/lifelog';
 import type { Simulation } from '../sim/simulation';
-import type { Agent } from '../sim/types';
+import type { Agent, AgentId } from '../sim/types';
 import { niceTicks } from './charts';
 import { fmtInt } from './dom';
 import type { Point } from './story-base';
 
-/** Colors of the paper: dark ink on a warm white, one green for the line of the chart. */
-export const PAPER = { sheet: '#fdfcf9', ink: '#24211c', soft: '#5c564a', line: '#d8d2c4', lead: '#a79f8d', green: '#3f6d35', wash: 'rgba(63,109,53,0.1)' } as const;
+/** Colors of the paper: dark ink on a warm white, one green for the line of the chart, and the plain ground of a portrait. */
+export const PAPER = { sheet: '#fdfcf9', ink: '#24211c', soft: '#5c564a', line: '#d8d2c4', lead: '#a79f8d', green: '#3f6d35', wash: 'rgba(63,109,53,0.1)', ground: '#b9b29d' } as const;
 /** A book face on every system; the names come first on Apple, Windows, Linux and Android in that order. */
 export const SERIF = '"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Cambria,"Noto Serif",Georgia,serif';
 
 // ------------------------------------------------------------------ the map
+
+/** What a picture needs of a creature. */
+type Sitter = Pick<Agent, 'id' | 'alive' | 'x' | 'y' | 'heading' | 'age' | 'traits' | 'health' | 'carried' | 'action' | 'infection' | 'tribeId'>;
+
+/** The same world with the sun up, and with nobody in it but `who`, if given, nor the numbers of a strike over it. Everything else is read from the simulation itself. */
+function byDay(sim: Simulation, who?: Sitter): Simulation {
+  const { state } = sim;
+  return Object.create(sim, {
+    state: { value: { ...state, env: { ...state.env, daylight: 1 }, ...(who ? { agents: [who], disasters: [] } : {}) } },
+    ...(who ? { getAgent: { value: (id: AgentId) => (id === who.id ? who : undefined) } } : {}),
+  }) as Simulation;
+}
 
 /**
  * The world as it is now, by day and without tools, `width` pixels wide. `cssWidth`: how wide it will be shown, so
  * that names and creatures come out as large as they are on the map in the app. `at`: only the part around a creature, with
  * nobody else on it, `ratio` times as high as it is wide.
  */
-export function mapPicture(sim: Simulation, width: number, cssWidth: number, view: Partial<ViewOptions> = {}, at?: { who: Agent; zoom: number; ratio: number }): HTMLCanvasElement {
+export function mapPicture(sim: Simulation, width: number, cssWidth: number, view: Partial<ViewOptions> = {}, at?: { who: Sitter; zoom: number; ratio: number }): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(width);
   const ratio = at?.ratio ?? sim.worldH / sim.worldW;
@@ -38,13 +53,59 @@ export function mapPicture(sim: Simulation, width: number, cssWidth: number, vie
     cam.x = at.who.x;
     cam.y = at.who.y;
   }
-  // the same world with the sun up; everything else is read from the simulation itself
-  const { state } = sim;
-  const day = Object.create(sim, { state: { value: { ...state, env: { ...state.env, daylight: 1 }, ...(at ? { agents: [at.who] } : {}) } } }) as Simulation;
+  const day = byDay(sim, at?.who);
   const v: ViewOptions = { overlay: 'none', selectedId: -1, hoverId: -1, showVision: false, showTrails: false, showRelations: false, showConnections: false, showCamps: true, showLabels: false, brush: null, showMinimap: false, showLegend: false, ...view };
   // twice: marks of disasters fade in after the first frame
   r.render(day, v, 0);
   r.render(day, v, 4000);
+  return canvas;
+}
+
+// ------------------------------------------------------------------ the portrait of a creature
+
+/** What is known of its looks: it lives, all of it was kept when it died, or, long after, only its color is left. */
+export type Likeness = 'living' | 'kept' | 'color';
+
+/** Someone who stands there and looks up at the reader, a little to the side. */
+const POSE = { alive: true, heading: 1.15, carried: 0, action: 'idle', infection: 0 } as const;
+
+/**
+ * Who sits for the portrait of a creature: itself, or, after its death, what was kept of it: the body its genes gave
+ * it, as large as it had grown, in the color of its tribe and where it died. Null when there is no record of it.
+ */
+export function sitterOf(sim: Simulation, id: AgentId): { who: Sitter; known: Likeness } | null {
+  const a = sim.getAgent(id);
+  if (a) return { who: a, known: 'living' };
+  const rec = recordOf(sim, id);
+  if (!rec) return null;
+  const kept = rec.story;
+  // without its genes: a grown body of middling size, in the color that is on record for everybody
+  const traits = kept ? expressTraits(kept.genes) : { ...expressTraits([]), hue: rec.hue };
+  const age = kept ? rec.deathTick - rec.birthTick : traits.maturityAge;
+  return { who: { ...POSE, id, traits, age, health: traits.maxHealth, tribeId: rec.tribeId, x: kept?.x ?? 0, y: kept?.y ?? 0 }, known: kept ? 'kept' : 'color' };
+}
+
+/**
+ * A creature from close by, as on the map: the ground around it, `across` world units from side to side, and nobody
+ * else. Where only its color is known there is no place either, so it stands on plain ground. Null: not on record.
+ */
+export function portraitOf(sim: Simulation, id: AgentId, width: number, cssWidth: number, ratio: number, across: number): HTMLCanvasElement | null {
+  const it = sitterOf(sim, id);
+  if (!it) return null;
+  const zoom = cssWidth / across;
+  if (it.known !== 'color') return mapPicture(sim, width, cssWidth, { showCamps: false }, { who: it.who, zoom, ratio });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(width);
+  canvas.height = Math.round(width * ratio);
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = PAPER.ground;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const px = width / across;
+  ctx.setTransform(px, 0, 0, px, canvas.width / 2, canvas.height / 2);
+  const painter = new AgentPainter();
+  const alone = byDay(sim, it.who);
+  painter.collect(alone, zoom, -across, -across, across, across);
+  painter.draw(ctx, alone, zoom);
   return canvas;
 }
 

@@ -540,8 +540,9 @@ function warCause(sim: Simulation, t: Tribe, o: Tribe): string {
 export function withOwnLoss(text: string, t: Tribe | undefined, lost: number): string {
   if (!t || lost <= 0) return text;
   const name = t.name.replace(/^the\s/i, '');
-  const here = [`${lost} of the ${name}`, `${lost} ${name}`, `all from the ${name}`, `from the ${name}`].find((s) => text.includes(s));
-  if (here) return text.replace(here, here.endsWith(`from the ${name}`) ? here.replace('from the', 'from your') : `${lost} of your ${name}`);
+  // the number with what stands before it: "9 Sherkin" is also the end of the "19 Sherkin" of another tribe of that name
+  const here = [`(${lost} of the ${name}`, ` ${lost} of the ${name}`, `(${lost} ${name}`, ` ${lost} ${name}`, `from the ${name}`].find((s) => text.includes(s));
+  if (here) return text.replace(here, () => (here.startsWith('from the') ? `from your ${name}` : `${here[0]}${lost} of your ${name}`));
   return `${text} ${lost} of your ${name} ${/ killed\b| died\b/.test(text) ? 'died' : lost === 1 ? 'was among them' : 'were among them'}.`;
 }
 

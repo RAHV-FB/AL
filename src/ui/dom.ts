@@ -301,8 +301,8 @@ export interface ToastOpts {
   /** How long it stays (ms). Infinity: until it is closed, one of its buttons is used or another notice comes. */
   timeout?: number;
   onClick?: () => void;
-  /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. */
-  action?: ToastAction;
+  /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. `about`: a sentence on where it leads. */
+  action?: ToastAction & { about?: string };
   /** A second button beside it. */
   also?: ToastAction;
   /** The buttons, in place of these two, where the world decides what they can offer: asked again while the notice shows. */
@@ -342,6 +342,8 @@ export class Toaster {
   /** Show a notice in place of the one there is. Returns how to close it again (nothing happens once it is gone). */
   show(message: string, opts: ToastOpts = {}): () => void {
     const kind = opts.kind ?? 'info';
+    const about = opts.action?.about;
+    if (about) message = message ? `${message} ${about}` : about;
     this.clear();
     const close = h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss' }, icon('x', 14));
     const text = h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null);
@@ -402,7 +404,7 @@ export class Toaster {
       });
     }
     // a notice being read (pointer over it or keyboard focus inside) does not time out under the reader
-    const ms = opts.timeout ?? (kind === 'error' ? 8000 : 4000);
+    const ms = (opts.timeout ?? (kind === 'error' ? 8000 : 4000)) + (about ? 3000 : 0);
     const read = () => el.matches(':hover, :active') || el.contains(document.activeElement);
     const hold = () => window.clearTimeout(this.timer);
     const resume = () => {

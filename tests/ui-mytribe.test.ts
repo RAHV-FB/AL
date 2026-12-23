@@ -316,6 +316,8 @@ describe('the news about it', () => {
     hare.name = 'The Broumbumari';
     expect(withOwnLoss('Meteor: 50 killed (41 Sherkin and 9 Broumbumari), 117 injured.', hare, 9)).toBe('Meteor: 50 killed (41 Sherkin and 9 of your Broumbumari), 117 injured.');
     expect(withOwnLoss('Meteor: 5 killed (3 Sherkin and 2 of the Wolf Pack), 1 injured.', wolf, 2)).toBe('Meteor: 5 killed (3 Sherkin and 2 of your Wolf Pack), 1 injured.');
+    // the other tribe has the same name, and its number ends in the same digit
+    expect(withOwnLoss('Meteor: 28 killed (19 Broumbumari and 9 Broumbumari), 1 injured.', hare, 9)).toBe('Meteor: 28 killed (19 Broumbumari and 9 of your Broumbumari), 1 injured.');
     expect(withOwnLoss('Meteor: 9 killed (all from the Broumbumari), 1 injured.', hare, 9)).toBe('Meteor: 9 killed (all from your Broumbumari), 1 injured.');
     expect(withOwnLoss('Meteor: 50 killed, 117 injured.', hare, 9)).toBe('Meteor: 50 killed, 117 injured. 9 of your Broumbumari died.');
     expect(withOwnLoss('Removed 12 creatures.', wolf, 1)).toBe('Removed 12 creatures. 1 of your Wolf Pack was among them.');

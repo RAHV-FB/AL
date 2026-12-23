@@ -9,7 +9,7 @@ import { layerScale } from '../render/overlays';
 import type { OverlayKind } from '../render/renderer';
 import { GENES } from '../sim/types';
 import { GENE_WORDS } from '../sim/words';
-import { usingPointer } from './a11y';
+import { DialogFocus } from './a11y';
 import { COMPACT_QUERY, forPointer, h, icon, isCoarsePointer, mediaMatches, store } from './dom';
 import './help.css';
 
@@ -190,7 +190,7 @@ export interface MapKey {
   /** Close it to make room, which is not the user's choice: nothing is remembered. */
   hide(): void;
   /** Until the user opens or closes the key: open on large screens where it hides nothing that matters. */
-  settle(hides: (panel: DOMRect) => boolean): void;
+  settle(hides: () => boolean): void;
   /** Whether the map is close enough for the marks on creatures: the key explains what is on the map now. */
   closeUp(v: boolean): void;
   /** The layer that is on (and the gene it shows): the key says what the colors mean now. */
@@ -202,16 +202,18 @@ export function buildMapKey(onHelp: () => void): MapKey {
   let open = false;
   /** Opened or closed by hand since the page was loaded (on a phone that is not kept for the next visit). */
   let touched = false;
+  const focus = new DialogFocus();
   const show = (v: boolean): void => {
     open = v;
     panel.classList.toggle('show', v);
     button.classList.toggle('on', v);
     button.setAttribute('aria-expanded', String(v));
-    if (!v && !usingPointer() && panel.contains(document.activeElement)) button.focus({ preventScroll: true });
+    if (!v) focus.menuClosed(panel, button);
   };
   const set = (v: boolean): void => {
     touched = true;
     show(v);
+    if (v) focus.opened(null, button);
     if (!mediaMatches(COMPACT_QUERY)) store.set('mapkey', v ? '1' : '0');
   };
   const always = keyList(KEY_ALWAYS, false);
@@ -221,14 +223,27 @@ export function buildMapKey(onHelp: () => void): MapKey {
   const scale = h('li', { class: 'mk-row', hidden: true });
   food.after(scale);
   let followed = '';
-  const panel = h(
+  // where the map is too low for all of it, its last line says so until the end is reached
+  const below = h('div', { class: 'mk-below', 'aria-hidden': 'true', onclick: () => body.scrollBy({ top: body.clientHeight - 60 }) }, 'More below', icon('chevronDown', 14));
+  const body = h(
     'div',
-    { class: 'map-key', role: 'region', 'aria-label': 'Map key' },
-    h('div', { class: 'mk-head' }, h('span', null, 'Map key'), h('button', { type: 'button', class: 'btn icon ghost mk-x', 'aria-label': 'Close the map key', onclick: () => set(false) }, icon('x', 14))),
+    { class: 'mk-body', onscroll: () => sayMore() },
     always,
     h('p', { class: 'mk-far' }, 'Zoom in to see who is eating, resting, fleeing, courting, hurt or carrying food.'),
     h('div', { class: 'mk-near' }, h('p', { class: 'mk-title' }, 'Close up'), keyList(KEY_CLOSE, false)),
     h('button', { type: 'button', class: 'link mk-more', onclick: onHelp }, 'More in Help'),
+    below,
+  );
+  const sayMore = (): void => void below.classList.toggle('show', body.scrollHeight - body.clientHeight - body.scrollTop > 6);
+  if (typeof ResizeObserver === 'function') {
+    const sizes = new ResizeObserver(sayMore);
+    for (const e of [body, ...body.children]) if (e !== below) sizes.observe(e);
+  }
+  const panel = h(
+    'div',
+    { class: 'map-key', role: 'region', 'aria-label': 'Map key' },
+    h('div', { class: 'mk-head' }, h('span', null, 'Map key'), h('button', { type: 'button', class: 'btn icon ghost mk-x', 'aria-label': 'Close the map key', onclick: () => set(false) }, icon('x', 14))),
+    body,
   );
   const button = h(
     'button',
@@ -249,7 +264,7 @@ export function buildMapKey(onHelp: () => void): MapKey {
       if (touched) return;
       // on a phone it would cover a third of the map: there it opens only when asked for
       show(chosen !== '0' && !mediaMatches(COMPACT_QUERY));
-      if (chosen === null && open && hides(panel.getBoundingClientRect())) show(false);
+      if (chosen === null && open && hides()) show(false);
     },
     closeUp: (v) => void panel.classList.toggle('near', v),
     follow(layer, gene) {

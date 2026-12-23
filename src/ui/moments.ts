@@ -64,7 +64,7 @@ function plight(a: Agent): string {
 }
 
 /**
- * Watches the favorites, and with 'all' every tribe, epidemics and the last death. Call step() after every tick. A world just opened or gone back to starts with everything already known, so nothing old stops time.
+ * Watches the favorites, and with 'all' every tribe, plagues and the last death. Call step() after every tick. A world just opened or gone back to starts with everything already known, so nothing old stops time.
  */
 export class MomentWatch {
   private sim: Simulation | null = null;
@@ -165,7 +165,7 @@ export class MomentWatch {
       let n = 0;
       for (const a of sim.state.agents) if (a.alive && a.infection > 0) n++;
       const at = [...sim.state.events].reverse().find((ev) => ev.category === 'disease' && ev.x !== undefined);
-      out.push({ text: `An epidemic is spreading: ${n} creatures are ill.`, x: at?.x, y: at?.y });
+      out.push({ text: `A plague is spreading: ${n} creatures are ill.`, x: at?.x, y: at?.y });
     }
     this.ill = ill;
   }

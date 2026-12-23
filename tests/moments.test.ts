@@ -112,7 +112,7 @@ describe('everybody', () => {
     expect(sim.state.tribes.every((t) => t.extinctTick !== -1)).toBe(true);
   });
 
-  it('for everybody: a big tribe with few left, its end with the cause, an epidemic, and nobody left', () => {
+  it('for everybody: a big tribe with few left, its end with the cause, a plague, and nobody left', () => {
     const sim = make('two-civs', 12345, 90);
     const w = new MomentWatch();
     until(sim, w, 'all', 1);
@@ -127,10 +127,10 @@ describe('everybody', () => {
     const gone = until(sim, w, 'all', 200)!;
     expect(gone[0].text).toMatch(new RegExp(`^The ${t.name} are gone: .*in fights`));
     expect(t.extinctTick).toBe(sim.tick - 1);
-    // an epidemic is said once, with how many are ill
+    // a plague is said once, with how many are ill
     for (const a of sim.state.agents.slice(0, 60)) Object.assign(a, { infection: 400, virulence: 0.1 });
     const ill = until(sim, w, 'all', 40)!;
-    expect(ill[0].text).toMatch(/^An epidemic is spreading: \d+ creatures are ill\.$/);
+    expect(ill[0].text).toMatch(/^A plague is spreading: \d+ creatures are ill\.$/);
     expect(until(sim, w, 'all', 20)).toBeNull();
     for (const a of [...sim.state.agents]) if (a.alive) sim.killAgent(a, 'disaster');
     expect(until(sim, w, 'all', 3)!.map((m) => m.text)).toContain('Nobody is left. The last creature has died.');
