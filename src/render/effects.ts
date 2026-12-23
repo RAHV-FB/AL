@@ -32,6 +32,16 @@ interface Tracked {
   cover: Cover | null;
   /** How many newer ones of its kind go on at the same place. They share one name, that of the newest. */
   newer: number;
+  /** Where its sign and its casualty count stood in the last frame (CSS px). */
+  sign: Spot | null;
+  toll: Spot | null;
+}
+
+/** Place of a sign on the canvas, and which of its texts stands there. */
+interface Spot {
+  x: number;
+  y: number;
+  text: number;
 }
 
 /** So many of one kind at one place are drawn. More would only hide the land and hold up the page. */
@@ -191,6 +201,8 @@ export class DisasterFx {
   private movedAt = -Infinity;
   /** Number of disasters currently drawn (for stats/debug). */
   visible = 0;
+  /** The camera stands where it stood in the last frame: signs keep their places too, unless something came to stand there. */
+  still = false;
 
   /** Update the tracked set from the simulation. */
   sync(sim: Simulation, time: number): void {
@@ -220,7 +232,7 @@ export class DisasterFx {
           this.done.add(d.id);
           continue;
         }
-        t = { d, firstSeen: time, endedAt: -1, stamp, fresh, sick: 0, counted: false, cover: d.kind === 'coldsnap' ? snowCover(sim, d) : null, newer: 0 };
+        t = { d, firstSeen: time, endedAt: -1, stamp, fresh, sick: 0, counted: false, cover: d.kind === 'coldsnap' ? snowCover(sim, d) : null, newer: 0, sign: null, toll: null };
         this.tracked.set(d.id, t);
       }
       t.d = d;
@@ -635,9 +647,9 @@ export class DisasterFx {
    * Labels of local disasters (screen space, CSS px): above the top of the mark, or, when that is above the
    * map area (zoomed in inside a disaster), just inside the top of the map area where it crosses the mark.
    * A fresh meteor impact also gets its casualty count over the crater; its label then leaves the toll out.
-   * `view` is the visible world rectangle, `top` the first free CSS px row of the map area. `reserve` takes a
-   * label box when it is free, so agent labels keep clear of it; when it returns false the label moves aside
-   * over its mark, then up a row, so it never lies under a control or over another disaster's label.
+   * `top` is the first free CSS px row of the map area. `reserve` takes a label box when it is free, so agent
+   * labels keep clear of it; when it returns false the label moves along its mark, under it or into it, or gets
+   * shorter, so it never lies under a control or over a camp, a name or another label.
    */
   drawLabels(
     ctx: CanvasRenderingContext2D,
@@ -647,7 +659,6 @@ export class DisasterFx {
     zoom: number,
     viewW: number,
     viewH: number,
-    view?: { x0: number; y0: number; x1: number; y1: number },
     worldW = Infinity,
     worldH = Infinity,
     top = 0,
@@ -655,7 +666,7 @@ export class DisasterFx {
   ): void {
     if (!this.tracked.size) return;
     const calm = reducedMotion();
-    // casualty counts first, so the names make room for them
+    // casualty counts first, so the labels make room for them
     for (const t of this.tracked.values()) {
       const d = t.d;
       t.counted = false;
@@ -675,11 +686,26 @@ export class DisasterFx {
       ctx.font = `500 12px ${FONT}`;
       if (small) w = Math.max(w, ctx.measureText(small).width / 2 + 11);
       const hh = small ? 45 : 29;
-      const x = Math.max(4, Math.min(viewW - 4 - 2 * w, cx - w));
-      // over the crater, clear of the camp name a strike on a camp would put just below it, or a little higher or lower
-      const y0 = Math.max(top + 4, Math.min(viewH - 4 - hh, cy - 44 - (calm ? 0 : 12 * Math.min(1, age / 700))));
-      const y = [y0, y0 - 30, y0 + 40].find((v) => v >= top && v + hh <= viewH && (!reserve || reserve(x, v, x + 2 * w, v + hh) !== false));
-      if (y === undefined) continue; // the label below tells the toll
+      // over the crater, or the nearest place above, below or beside it where it covers no camp and no name
+      const R = d.radius * zoom;
+      const home = Math.max(4, Math.min(viewW - 4 - 2 * w, cx - w));
+      const was = this.still ? t.toll : null;
+      let at = null as Spot | null;
+      const put = (x: number, y: number): boolean => {
+        if (reserve && reserve(x, y, x + 2 * w, y + hh) === false) return false;
+        at = { x, y, text: 0 };
+        return true;
+      };
+      if (!was || !put(was.x, was.y))
+        for (const dy of [-56, -86, 14, -116, 44]) {
+          const y = Math.max(top + 4, Math.min(viewH - 4 - hh, cy + dy));
+          if (slide(home, Math.max(4, cx - R - w), Math.min(viewW - 4 - 2 * w, cx + R - w), (x) => put(x, y)) !== null) break;
+        }
+      t.toll = at;
+      if (!at) continue; // the label below tells the toll
+      const x = at.x;
+      let y = at.y;
+      if (!calm) y += 12 * (1 - Math.min(1, age / 700)); // it rises to its place
       t.counted = true;
       ctx.globalAlpha = Math.min(1, A);
       flatPanel(ctx, x, y, 2 * w, hh);
@@ -705,56 +731,65 @@ export class DisasterFx {
       if (!(R > 0) || t.newer) continue;
       const A = this.labelAlpha(t, time);
       if (A < 0.05) continue;
-      const text = t.counted ? DISASTER_LABEL[d.kind] : disasterText(d, t.endedAt >= 0, false, t.sick);
-      const w = (ctx.measureText(text).width + NOTE_PAD) / 2;
-      let row = -12;
-      // the top of the mark inside the world
-      let sx = toSX(Math.max(0, Math.min(worldW, d.x)));
-      let sy = toSY(Math.max(0, d.y - R)) - 5;
-      // how far it may slide sideways and still belong to the mark
-      let x0 = sx;
-      let x1 = sx;
-      if (sy < top + NOTE_H + 4) {
-        // the top is above the map area: write the label inside the mark, at the top of the map area
-        if (!view) continue;
-        sy = inside;
-        row = -row; // more room further down
-        const wy = view.y0 + (sy - NOTE_H) / zoom;
-        const dy = wy - d.y;
-        if (Math.abs(dy) >= R || wy < 0 || wy > worldH) continue;
-        const half = (w + 4) / zoom;
-        const hw = Math.sqrt(R * R - dy * dy);
-        const lo = Math.max(d.x - hw + half, view.x0 + half + 8 / zoom, half);
-        const hi = Math.min(d.x + hw - half, view.x1 - half - 8 / zoom, worldW - half);
-        if (lo > hi) continue;
-        sx = toSX(Math.max(lo, Math.min(hi, d.x)));
-        x0 = toSX(lo);
-        x1 = toSX(hi);
-      } else {
-        const left = toSX(d.x - R);
-        const right = toSX(d.x + R);
-        if (right < 0 || left > viewW || sy > viewH + 40) continue;
-        // keep the label on the canvas, still above the mark; above a small one at the edge as well as it goes
-        const half = w + 4;
-        const lo = Math.max(half, left);
-        const hi = Math.min(viewW - half, right);
-        sx = lo <= hi ? Math.max(lo, Math.min(hi, sx)) : Math.max(half, Math.min(viewW - half, sx));
-        x0 = lo <= hi ? lo : sx;
-        x1 = lo <= hi ? hi : sx;
-      }
-      if (reserve) {
-        // while the place is taken (another label, a control over the map) move aside, then a little on; give up after 84 px
-        let x: number | null = null;
-        for (let k = 0; k < 8 && x === null; k++) {
-          if (k) sy += row;
-          if (sy - NOTE_H - 2 < top) break;
-          x = slide(sx, x0, x1, (c) => reserve(c - w - 2, sy - NOTE_H - 2, c + w + 2, sy + 2) !== false);
+      const texts = [t.counted ? DISASTER_LABEL[d.kind] : disasterText(d, t.endedAt >= 0, false, t.sick), DISASTER_LABEL[d.kind], ''];
+      const widths = texts.map((v) => noteWidth(ctx, v));
+      const r = R * zoom;
+      const mx = toSX(d.x);
+      const my = toSY(d.y);
+      // the part of the mark that lies in the world
+      const high = Math.max(my - r, toSY(0));
+      const low = Math.min(my + r, toSY(worldH));
+      if (mx + r < 0 || mx - r > viewW || low < top || high > viewH) continue;
+      const was = this.still ? t.sign : null;
+      let at = null as Spot | null; // (x: its middle, y: its lower edge)
+      const put = (i: number, x: number, y: number): boolean => {
+        const w = widths[i] / 2;
+        if (y - NOTE_H - 2 < top || y + 2 > viewH) return false;
+        if (reserve && reserve(x - w - 2, y - NOTE_H - 2, x + w + 2, y + 2) === false) return false;
+        at = { x, y, text: i };
+        return true;
+      };
+      // in one of these rows (as its lower edge), as near to the middle of the mark as it goes
+      const row = (i: number, y: number): boolean => {
+        const half = widths[i] / 2 + 4;
+        const reach = r < 40 ? r + half - 8 : r; // a small mark may have it at one of its corners
+        let lo = mx - reach;
+        let hi = mx + reach;
+        if (y > high && y - NOTE_H < low) {
+          // inside: both ends of it within the circle, and within the world
+          const dy = Math.max(Math.abs(y - my), Math.abs(y - NOTE_H - my));
+          const chord = dy < r ? Math.sqrt(r * r - dy * dy) : 0;
+          lo = Math.max(mx - chord, toSX(0)) + half;
+          hi = Math.min(mx + chord, toSX(worldW)) - half;
+          if (lo > hi) return false;
         }
-        if (x === null) continue;
-        sx = x;
-      }
+        lo = Math.max(lo, half);
+        hi = Math.min(hi, viewW - half);
+        // on the canvas at all events: over a small mark at the edge as well as it goes
+        const home = Math.max(half, Math.min(viewW - half, Math.max(lo, Math.min(hi, mx))));
+        return slide(home, lo, hi, (x) => put(i, x, y)) !== null;
+      };
+      // to the right or the left of the mark
+      const beside = (i: number, dy: number): boolean => {
+        const d = r + widths[i] / 2 + 4;
+        return [mx + d, mx - d].some((x) => x - d + r >= 0 && x + d - r <= viewW && put(i, x, my + NOTE_H / 2 + dy));
+      };
+      const rows = (from: number, step: number, n: number): number[] => Array.from({ length: Math.max(0, n) }, (_, k) => from + k * step);
+      const open = high - 5 >= top + NOTE_H + 4;
+      const under = rows(low + NOTE_H + 5, 12, 3);
+      const first = open ? high + NOTE_H + 8 : Math.max(inside, high + NOTE_H + 8);
+      const within = rows(first, 12, Math.min(20, Math.floor((low - 8 - first) / 12) + 1));
+      // the best places first: over the mark, under it, beside it, inside. Where the top of the mark is beyond the map area:
+      // inside, from the controls at the top down
+      const [out, inn] = open ? [[...rows(high - 5, -12, 3), ...under], within] : [within, under];
+      const near = (i: number): boolean => (was?.text === i && put(i, was.x, was.y)) || out.some((y) => row(i, y)) || [0, -14, 14].some((dy) => beside(i, dy)) || inn.some((y) => row(i, y));
+      const above = (i: number): boolean => open && rows(high - 41, -12, 4).some((y) => row(i, y));
+      // with its toll or its name alone, else both further above, else as the triangle alone
+      void (near(0) || near(1) || above(0) || above(1) || near(2) || above(2));
+      t.sign = at;
+      if (!at) continue;
       ctx.globalAlpha = Math.min(1, A * 1.2);
-      drawNote(ctx, d.kind, text, Math.round(sx - w) + 0.5, Math.round(sy - NOTE_H) + 0.5, 2 * w);
+      drawNote(ctx, d.kind, texts[at.text], Math.round(at.x - widths[at.text] / 2) + 0.5, Math.round(at.y - NOTE_H) + 0.5, widths[at.text]);
     }
     ctx.globalAlpha = 1;
     ctx.textAlign = 'left';
@@ -762,13 +797,13 @@ export class DisasterFx {
   }
 
   /**
-   * Find room for the notes of whole-map disasters: at the top centre of the map, or the nearest free place to
-   * a side of it. `reserve` takes a box when it is free (screen space, CSS px). Call it before the names.
+   * Find room for the notes of whole-map disasters: in the row at `first` or close below it, in the middle of the map or
+   * beside it; the short form ("Drought") where the whole sentence has no room, at last the triangle alone, down to the
+   * middle of the map. `reserve` takes a box when it is free (screen space, CSS px): call it after what a note may not cover.
    */
-  placeNotes(ctx: CanvasRenderingContext2D, time: number, viewW: number, viewH: number, insets: { top: number; right: number; bottom: number; left: number }, reserve: (x0: number, y0: number, x1: number, y1: number) => boolean): void {
+  placeNotes(ctx: CanvasRenderingContext2D, time: number, viewW: number, viewH: number, insets: { top: number; right: number; bottom: number; left: number }, first: number, reserve: (x0: number, y0: number, x1: number, y1: number) => boolean): void {
     this.notes.length = 0;
     if (!this.tracked.size) return;
-    let y = insets.top + 48;
     const cx = (insets.left + viewW - insets.right) / 2;
     ctx.font = NOTE_FONT;
     for (const t of this.tracked.values()) {
@@ -776,12 +811,25 @@ export class DisasterFx {
       if (d.radius > 0 || t.newer) continue;
       const A = this.labelAlpha(t, time);
       if (A < 0.05) continue;
-      const text = disasterText(d, t.endedAt >= 0, true, t.sick);
-      const w = ctx.measureText(text).width + NOTE_PAD;
-      let x: number | null = null;
-      for (; x === null && y < viewH * 0.6; y += 32) x = slide(Math.round(cx - w / 2), 8, viewW - 8 - w, (c) => reserve(c, y, c + w, y + 27));
-      if (x === null) return;
-      this.notes.push({ text, kind: d.kind, alpha: Math.min(1, A * 1.3), x: x + 0.5, y: y - 32, w });
+      const over = t.endedAt >= 0;
+      const texts = [disasterText(d, over, true, t.sick), disasterText(d, over, false, t.sick), ''];
+      const widths = texts.map((v) => noteWidth(ctx, v));
+      const was = this.still ? t.sign : null;
+      let at = null as Spot | null;
+      const put = (text: number, x: number, y: number): boolean => {
+        if (!reserve(x - 2, y - 2, x + widths[text] + 2, y + NOTE_H + 2)) return false;
+        at = { x, y, text };
+        return true;
+      };
+      for (let i = 0; i < 3 && !at; i++) {
+        if (was?.text === i && put(i, was.x, was.y)) break;
+        const low = i ? Math.max(first, viewH * 0.6) : first + 64;
+        for (let y = first; !at && y <= low && y + NOTE_H + 2 <= viewH; y += 16) slide(Math.round(cx - widths[i] / 2), 8, viewW - 8 - widths[i], (x) => put(i, x, y));
+      }
+      t.sign = at;
+      if (!at) continue;
+      this.notes.push({ text: texts[at.text], kind: d.kind, alpha: Math.min(1, A * 1.3), x: at.x + 0.5, y: at.y, w: widths[at.text] });
+      first = at.y + 32; // the next one stands below it
     }
   }
 
@@ -804,10 +852,15 @@ export class DisasterFx {
   }
 }
 
+/** Width of a note in its box (font set by the caller). Without words it is a square. */
+function noteWidth(ctx: CanvasRenderingContext2D, text: string): number {
+  return text ? ctx.measureText(text).width + NOTE_PAD : NOTE_H;
+}
+
 /** A note in its dark box (font set by the caller): the triangle of a disaster, or a leaf for abundance (as in ui/marks.ts), then the words. */
 function drawNote(ctx: CanvasRenderingContext2D, kind: DisasterKind, text: string, x: number, y: number, w: number): void {
   flatPanel(ctx, x, y, w, NOTE_H);
-  const mx = x + 10;
+  const mx = x + (text ? 10 : 8);
   const my = y + NOTE_H / 2 - 5;
   ctx.beginPath();
   if (kind === 'bloom') {

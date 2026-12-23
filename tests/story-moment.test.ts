@@ -84,15 +84,15 @@ describe('one moment, told twice', () => {
     renderer.render(sim, view, 1);
     expect(seen()).toEqual([1]);
     const hash = sim.hash();
-    const light: number[] = [];
+    const drawn: [boolean, number][] = []; // as a picture (which has no night), and the daylight of the world
     const draw = renderer.render.bind(renderer);
     renderer.render = (s, v, t) => {
-      light.push(s.state.env.daylight);
+      drawn.push([Boolean(v.picture), s.state.env.daylight]);
       draw(s, v, t);
       expect(seen()).toEqual([1]); // it does not fade in anew
     };
     takeMap(sim, canvas as unknown as HTMLCanvasElement, renderer, view, 400);
-    expect(light).toEqual([1, 0.1]);
+    expect(drawn).toEqual([[true, 0.1], [false, 0.1]]);
     expect(sim.hash()).toBe(hash);
   });
 });

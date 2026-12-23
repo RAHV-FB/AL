@@ -4140,6 +4140,12 @@ export class App {
     const fast = sp === 0 || sp > NIGHT_MAX_SPEED;
     this.view.steadyLight = this.reduceMotion || fast;
     this.view.daysFlyBy = fast && this.running;
+    if (this.view.overlay !== 'none') {
+      // on an upright phone the legend is one line, and it makes way for the side panel and for a tool: the map key explains the colors too
+      const upright = mediaMatches(UPRIGHT_QUERY);
+      this.view.legendLine = upright;
+      this.view.showLegend = !upright || (this.tool.id === 'inspect' && this.root.classList.contains('no-side'));
+    }
     this.camera.free = this.startOpen;
     try {
       if (this.startOpen) {

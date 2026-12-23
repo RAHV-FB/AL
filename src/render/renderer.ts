@@ -15,7 +15,7 @@ import { SOCIAL_TUNING } from '../sim/social';
 import { isAdult } from '../sim/lifecycle';
 import { Camera } from './camera';
 import { TerrainLayer, type GroundView } from './terrainLayer';
-import { LEGEND_WIDTH, OverlayLayer } from './overlays';
+import { LEGEND_LINE, LEGEND_WIDTH, OverlayLayer } from './overlays';
 import { Care } from './care';
 import { DisasterFx, reducedMotion } from './effects';
 import { AgentPainter, DETAIL_ZOOM, MIN_DOT_PX, agentRadius, smallMap, type AgentColorMode } from './agents';
@@ -56,12 +56,16 @@ export interface ViewOptions {
   showMinimap?: boolean;
   /** Overlay legend in the bottom-right corner (default true). */
   showLegend?: boolean;
+  /** ... as one line: on a map too small for a list. */
+  legendLine?: boolean;
   /** Keep the map in even daylight, for speeds at which nights would flash by and for people who asked for less motion. */
   steadyLight?: boolean;
   /** The days fly by: no mark that comes and goes with them, or it would blink. */
   daysFlyBy?: boolean;
   /** No marks for births, deaths and fights (the look ahead behind the start screen). */
   quiet?: boolean;
+  /** One frame for a picture to keep: with the sun up (a night is nearly black on paper), all of the ground painted, and no controls to stay clear of. */
+  picture?: boolean;
   /** Legend of the connection lines at the left edge (default true; off where the tools need the room). */
   tiesLegend?: boolean;
   /** Screen areas (CSS px) covered by UI panels; minimap & legends stay clear of them (`legend`: at the bottom, for the legend of the data layer alone). */
@@ -129,7 +133,7 @@ export class Renderer {
   /** The signs of care: favorites' stars, the glow of a healed creature, falling food. */
   readonly care = new Care();
 
-  readonly terrain = new TerrainLayer();
+  private terrain = new TerrainLayer();
   private overlays = new OverlayLayer();
   private fx = new DisasterFx();
   private painter = new AgentPainter(this.motion);
@@ -319,6 +323,7 @@ export class Renderer {
     const z = cam.zoom;
     const vw = cam.viewW;
     const vh = cam.viewH;
+    this.fx.still = this.camX === cam.x && this.camY === cam.y && this.camZ === z;
     this.camX = cam.x;
     this.camY = cam.y;
     this.camZ = z;
@@ -360,11 +365,12 @@ export class Renderer {
     g.x1 = vr.x1;
     g.y1 = vr.y1;
     g.zoom = z;
+    g.whole = view.picture;
     this.terrain.draw(ctx, WW, WH, g);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     this.drawFrost(ctx, env, WW, WH);
-    const dark = this.drawNight(ctx, env, sim, even === 1, WW, WH);
+    const dark = view.picture ? 0 : this.drawNight(ctx, env, sim, even === 1, WW, WH);
     ctx.strokeStyle = PAL.border2;
     ctx.lineWidth = px;
     ctx.strokeRect(0, 0, WW, WH);
@@ -417,9 +423,10 @@ export class Renderer {
     }
     const lr = this.legendRect;
     lr.visible = view.showLegend !== false && view.overlay !== 'none';
+    const line = lr.visible && view.legendLine ? this.overlays.line(ctx, sim, view.overlay, gene, vw - ins.right - 20) : null;
     if (lr.visible) {
-      lr.w = geneOn ? GENE_LEGEND_WIDTH : LEGEND_WIDTH;
-      lr.h = geneOn ? GENE_LEGEND_HEIGHT : this.overlays.legendHeight(sim, ground);
+      lr.w = line ? line.w : geneOn ? GENE_LEGEND_WIDTH : LEGEND_WIDTH;
+      lr.h = line ? LEGEND_LINE : geneOn ? GENE_LEGEND_HEIGHT : this.overlays.legendHeight(sim, ground);
       lr.x = vw - ins.right - 12 - lr.w;
       lr.y = vh - Math.max(ins.bottom, ins.legend ?? 0) - 12 - lr.h;
       if (mm.visible && lr.x < mm.x + mm.w + 12) lr.y = Math.min(lr.y, mm.y - 12 - lr.h); // a narrow map: above the minimap
@@ -428,26 +435,32 @@ export class Renderer {
     const cr = this.connectionsLegendRect;
     this.placeConnectionsLegend(ctx, lines > 0 && view.tiesLegend !== false, edges, ins, vh);
     if (cr.visible) this.painter.block(cr.x, cr.y, cr.x + cr.w, cr.y + cr.h);
-    this.fx.placeNotes(ctx, time, vw, vh, ins, this.reserveLabel);
     this.painter.drawSelectedName(ctx, sim, z, cam.x, cam.y, vw, vh, view.showLabels, sel ? sel.id : -1);
     if (view.showCamps) this.campLabels.draw(ctx, sim, z, this.campSize(z) * z, this.toSX, this.toSY, vw, vh, this.reserveLabel);
-    else this.campLabels.spots.length = 0;
-    this.fx.drawLabels(ctx, time, this.toSX, this.toSY, z, vw, vh, vr, WW, WH, ins.top, this.reserveLabel);
+    else this.campLabels.spots.length = this.campLabels.houses.length = 0;
+    const huts = this.campLabels.houses;
+    // the signs of disasters take what is left: they cover no camp, no name, no favorite and not the selected creature
+    this.painter.around(sim, sel ? [sel.id, ...(state.favorites ?? [])] : (state.favorites ?? []), huts, z, this.toSX, this.toSY, () => {
+      this.fx.placeNotes(ctx, time, vw, vh, ins, ins.top + (view.picture ? 8 : 48), this.reserveLabel);
+      this.fx.drawLabels(ctx, time, this.toSX, this.toSY, z, vw, vh, WW, WH, ins.top, this.reserveLabel);
+    });
     const hov = view.hoverId >= 0 && view.hoverId !== view.selectedId ? sim.getAgent(view.hoverId) : undefined;
     if (hov) this.drawRing(ctx, hov, false);
     if (sel) this.drawRing(ctx, sel, true);
     // sleepers are marked while the map is light: a dark one says it already, and nearly everyone sleeps then
     const restMarks = dark < 0.5 && !view.daysFlyBy;
-    this.painter.drawScreen(ctx, sim, z, cam.x, cam.y, vw, vh, view.showLabels, sel ? sel.id : -1, restMarks, view.showCamps ? this.campLabels.houses : undefined);
+    this.painter.drawScreen(ctx, sim, z, cam.x, cam.y, vw, vh, view.showLabels, sel ? sel.id : -1, restMarks, huts);
     this.stats.labels = this.painter.labelsDrawn;
     if (sel && this.tieAgents.length) this.drawTieMarkers(ctx, sel, vw, vh, ins);
     this.marks.drawPing(ctx, time, this.toSX, this.toSY);
     this.fx.drawScreen(ctx);
 
+    this.overlays.rows.length = 0; // (of a list that is not there no row can be clicked)
     if (lr.visible) {
       const right = lr.x + lr.w;
       const bottom = lr.y + lr.h;
-      if (geneOn) drawGeneLegend(ctx, sim, gene, GENE_WORDS[GENES[gene]], right, bottom);
+      if (line) this.overlays.drawLine(ctx, line, lr.x, lr.y);
+      else if (geneOn) drawGeneLegend(ctx, sim, gene, GENE_WORDS[GENES[gene]], right, bottom);
       else this.overlays.drawLegend(ctx, sim, ground, right, bottom);
     }
     if (mm.visible) {

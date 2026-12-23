@@ -136,7 +136,7 @@ Print it or save it as a PDF (one or two pages of A4 or Letter; the browser's ow
 
 "Its life on one page" under the life story of a creature opens the same kind of page for one creature, alive or dead: who it is, its portrait (the dead as they were in life, or in the color of their tribe once their genes are no longer on record), its days in order from birth with what you did for it in bold, and its family. Most lives print on one sheet of paper.
 
-The camera button at the map takes a picture of this moment: the map as it is on screen, without the controls, by daylight, with the latest news above it and the day below ("I dropped a meteor: 67 killed."). Save it, or on a phone share it.
+The camera button at the map takes a picture of this moment: the map as it is on screen, without the controls, by daylight, with the latest news above it and the day below, and with a layer on also what its colors mean ("I dropped a meteor: 67 killed."). Save it, or on a phone share it.
 
 ### Exporting data
 
@@ -205,7 +205,7 @@ A tribe or a creature named in the event log, in the sentences under Now or on a
 
 In a small window (narrower than 700 px or shorter than 500 px at the default text size, which includes a desktop at 200% zoom), the side panel starts closed so the map gets the screen. Text, controls and these breakpoints follow the browser's text-size setting, so large text gets the same small-screen layout instead of an overflowing top bar.
 
-On an upright phone the map fills the screen, and a world opens close to where most is going on: at your own tribe, else at the largest one. The top bar takes two rows; the day and the number of creatures are always in it: where it gets tight the year makes way first, then the season. The button under plus and minus shows the whole island, and the small picture on it shows which part you are looking at. The side panel opens as a sheet under the map: tapping a creature opens it and brings the creature to the middle of the map above it. Drag the top of the sheet up to read it in full height and down to close it, or use the arrow and the cross there; picking a tool closes it too.
+On an upright phone the map fills the screen, and a world opens close to where most is going on: at your own tribe, else at the largest one. The top bar takes two rows; the day and the number of creatures are always in it: where it gets tight the year makes way first, then the season. The button under plus and minus shows the whole island, and the small picture on it shows which part you are looking at. The legend of a layer is one line there, and it makes way for the side panel and for a tool. The side panel opens as a sheet under the map: tapping a creature opens it and brings the creature to the middle of the map above it. Drag the top of the sheet up to read it in full height and down to close it, or use the arrow and the cross there; picking a tool closes it too.
 
 A tool and the panel never stand open together there. "Show on map" and "Show their camp" make a tall panel small first. When you close the panel for the first time, its button in the top bar says "Panel" for half a minute.
 

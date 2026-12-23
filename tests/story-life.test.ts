@@ -136,15 +136,14 @@ describe('the life of one creature on a page', () => {
 
   it('has all of the ground on a picture at once, where the map paints it little by little', () => {
     fakeDom();
-    const unfinished = (whole: boolean): boolean => {
+    const unfinished = (picture: boolean): boolean => {
       const canvas = new FakeCanvas(720, 260);
       const r = new Renderer(canvas as unknown as HTMLCanvasElement);
       r.resize();
-      r.terrain.whole = whole;
       r.camera.setWorld(sim.worldW, sim.worldH);
       Object.assign(r.camera, { zoom: 15, targetZoom: 15, x: sim.worldW / 2, y: sim.worldH / 2 });
-      r.render(sim, { overlay: 'none', selectedId: -1 } as unknown as ViewOptions, 0);
-      return r.terrain.busy;
+      r.render(sim, { overlay: 'none', selectedId: -1, picture } as unknown as ViewOptions, 0);
+      return (r as unknown as { terrain: { busy: boolean } }).terrain.busy;
     };
     expect([unfinished(false), unfinished(true)]).toEqual([true, false]);
   });
