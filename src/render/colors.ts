@@ -19,6 +19,9 @@ export const PAL = {
   ink: 'rgba(19,18,16,0.88)',
 } as const;
 
+/** Flat wash over the land in the middle of the night: [r, g, b, opacity]. */
+export const NIGHT_WASH: readonly [number, number, number, number] = [10, 11, 14, 0.52];
+
 /** Line colours of the connections between agents. */
 export const TIE = {
   family: PAL.sand,
@@ -87,12 +90,15 @@ export function earthyHue(hue: number): number {
   return t < 55 ? t : t < 140 ? 65 + (t - 55) : 195 + (t - 140);
 }
 
-/** [r,g,b] 0..255 of each tribe colour slot, and of its darker outline shade. */
+/** [r,g,b] 0..255 of each tribe colour slot, and of its outline on the map. */
 const SLOT_RGB: number[][] = TRIBE_PALETTE.map((hex) => {
   const v = parseInt(hex.slice(1), 16);
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
 });
-const SLOT_SHADE: number[][] = SLOT_RGB.map((c) => c.map((v) => Math.round(v * 0.36)));
+// light colours get a near-black outline, dark ones an off-white one: on any ground, by day or night, either
+// the colour or its outline contrasts at least 3:1 (tests/tribe-palette.test.ts)
+const isLight = (c: number[]): boolean => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 128;
+const SLOT_LINE: number[][] = SLOT_RGB.map((c) => (isLight(c) ? c.map((v) => Math.round(v * 0.06)) : [248, 244, 236].map((w, i) => Math.round(w * 0.95 + c[i] * 0.05))));
 const tribeStrCache = new Map<number, string>();
 
 function slotCss(rgb: number[], key: number, a: number): string {
@@ -115,10 +121,10 @@ export function tribeColor(hue: number, a = 1): string {
   return slotCss(SLOT_RGB[s], s, a);
 }
 
-/** Darker shade of a tribe colour, for outlines on the map. */
-export function tribeShade(hue: number, a = 1): string {
+/** Outline of a tribe colour on the map: near black around a light colour, off-white around a dark one. */
+export function tribeOutline(hue: number, a = 1): string {
   const s = tribeSlot(hue);
-  return slotCss(SLOT_SHADE[s], s + TRIBE_SLOT_COUNT, a);
+  return slotCss(SLOT_LINE[s], s + TRIBE_SLOT_COUNT, a);
 }
 
 /** [r,g,b] 0..255 of a tribe colour, written into `out` (for pixel buffers). */
