@@ -477,7 +477,7 @@ export function findFood(sim: Simulation, x: number, y: number, radius: number):
       if (d2 > r2) continue;
       const idx = row + tx;
       const f = food[idx];
-      if (!(f >= MIN_FORAGE_FOOD) || !PASSABLE[terr[idx]]) continue;
+      if (!(f >= MIN_FORAGE_FOOD) || f <= best || !PASSABLE[terr[idx]]) continue; // the score is never above f
       const score = f / (1 + Math.sqrt(d2) * inv);
       if (score > best) {
         best = score;

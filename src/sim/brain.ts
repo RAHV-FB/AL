@@ -220,9 +220,7 @@ function resetPercept(): void {
   P.allyPow = 0;
   P.allyN = 0;
   P.localN = 0;
-  cands.length = 0;
-  engagedN = 0;
-  tallyLen = 0;
+  clearLists();
   P.threat = null;
   P.threatW = 0;
   P.threatLevel = 0;
@@ -244,8 +242,15 @@ function resetPercept(): void {
   P.cohX = 0;
   P.cohY = 0;
   P.cohN = 0;
-  aggressors.length = 0;
-  kids.length = 0;
+}
+
+/** Empty the lists of a think (setting the length of an array is a slow call, even when it is empty already). */
+function clearLists(): void {
+  if (aggressors.length) aggressors.length = 0;
+  if (kids.length) kids.length = 0;
+  if (cands.length) cands.length = 0;
+  engagedN = 0;
+  tallyLen = 0;
 }
 
 // food candidates, best first (think only); the chosen one is copied to fX/fY/...
@@ -279,6 +284,11 @@ function clamp01(v: number): number {
 
 function clamp(v: number, lo: number, hi: number): number {
   return v > lo ? (v < hi ? v : hi) : lo;
+}
+
+/** Rounded to 3 decimals. */
+function r3(v: number): number {
+  return Math.round(v * 1000) / 1000;
 }
 
 function pct(v: number): number {
@@ -472,7 +482,7 @@ function pruneMemory(a: Agent, tick: number): void {
     if (!Number.isFinite(m.x) || !Number.isFinite(m.y) || !(m.value >= 0.5) || tick - m.tick > FOOD_MEMORY_TTL) continue;
     food[w++] = m;
   }
-  food.length = w;
+  if (w < food.length) food.length = w;
   const dng = a.memory.danger;
   w = 0;
   for (let i = 0; i < dng.length; i++) {
@@ -480,7 +490,7 @@ function pruneMemory(a: Agent, tick: number): void {
     if (!Number.isFinite(m.x) || !Number.isFinite(m.y) || !(m.value > 0) || tick - m.tick > DANGER_MEMORY_TTL) continue;
     dng[w++] = m;
   }
-  dng.length = w;
+  if (w < dng.length) dng.length = w;
 }
 
 /** Remembered danger at (x,y): 0 (safe) .. 1. */
@@ -614,6 +624,8 @@ function scanLocalFood(sim: Simulation, a: Agent, tick: number): void {
   const tx0 = Math.floor(a.x / ts);
   const ty0 = Math.floor(a.y / ts);
   const R = LOCAL_SCAN_TILES;
+  const meal = fcMeal;
+  let sum = 0;
   for (let oy = -R; oy <= R; oy++) {
     const ty = ty0 + oy;
     if (ty < 0 || ty >= w.height) continue;
@@ -624,11 +636,13 @@ function scanLocalFood(sim: Simulation, a: Agent, tick: number): void {
       const f = w.food[idx];
       if (!(f > 0)) continue;
       if (!TERRAIN_INFO[w.terrain[idx] as TerrainType].passable) continue;
-      localFood += f;
+      sum += f;
       if (ox === 0 && oy === 0) continue;
-      if (f >= 0.75) considerFood(a, (tx + 0.5) * ts, (ty + 0.5) * ts, f, 1, false, tick);
+      // distance and danger only lower the score: most tiles hold too little to beat the list from any distance
+      if (f >= 0.75 && (fcLen < FOOD_CANDS || (f < meal ? f : meal) > fcScore[FOOD_CANDS - 1])) considerFood(a, (tx + 0.5) * ts, (ty + 0.5) * ts, f, 1, false, tick);
     }
   }
+  localFood = sum;
 }
 
 /** Best adjacent (3×3) tile with food, written to fX/fY; false when none. */
@@ -1451,7 +1465,7 @@ export function think(sim: Simulation, a: Agent): void {
       }
       mem[w++] = m;
     }
-    mem.length = w;
+    if (w < mem.length) mem.length = w;
   }
   const haveFoodTarget = chooseFood(sim, a);
   // scarcity: food within the local scan per head of everyone around (0 plenty .. 1 nothing to go round)
@@ -2220,17 +2234,27 @@ function begin(sim: Simulation, a: Agent, t: Thought, choice: Choice): void {
   // a planned route only serves a move toward a goal; drop it once the agent eats, rests, flees or wanders
   if (a.route && (action === 'eat' || action === 'rest' || action === 'idle' || action === 'flee' || (action === 'wander' && a.targetId === NONE))) a.route = undefined;
 
+  // field by field, in the order of ACTIONS (writing them by a computed name is many times slower)
   const ut = a.utilities;
-  for (let k = 0; k < N_ACTIONS; k++) ut[ACTIONS[k]] = Math.round(U[k] * 1000) / 1000;
+  ut.idle = r3(U[I_IDLE]);
+  ut.wander = r3(U[I_WANDER]);
+  ut.explore = r3(U[I_EXPLORE]);
+  ut.forage = r3(U[I_FORAGE]);
+  ut.eat = r3(U[I_EAT]);
+  ut.rest = r3(U[I_REST]);
+  ut.flee = r3(U[I_FLEE]);
+  ut.attack = r3(U[I_ATTACK]);
+  ut.share = r3(U[I_SHARE]);
+  ut.mate = r3(U[I_MATE]);
+  ut.socialize = r3(U[I_SOCIAL]);
+  ut.gohome = r3(U[I_HOME]);
+  ut.deposit = r3(U[I_DEPOSIT]);
+  ut.withdraw = r3(U[I_WITHDRAW]);
 
   const threatened = P.threat !== null || P.attacked || zoneDanger > 0.05 || action === 'attack';
   a.decisionCooldown = threatened ? 3 + rng.int(3) : 6 + rng.int(9);
 
-  aggressors.length = 0;
-  kids.length = 0;
-  cands.length = 0;
-  engagedN = 0;
-  tallyLen = 0;
+  clearLists();
   P.threat = P.avenge = P.mate = P.needy = P.friend = null;
 }
 
