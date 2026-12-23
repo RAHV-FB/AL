@@ -4,7 +4,7 @@
 // actions back, and pausing on a day.
 import './timeline.css';
 import type { Simulation } from '../sim/simulation';
-import type { SimEvent, StatsSample, Tribe } from '../sim/types';
+import type { SimEvent, SimState, StatsSample, Tribe } from '../sim/types';
 import { clockOfTick, dayOfTick, dayPosOfTick, dayTickLabel, dayTicks, plainText } from './analytics';
 import { fill, fmtInt, h, icon, isCoarsePointer, plural } from './dom';
 import type { History, RestorePoint, Trip } from './history';
@@ -49,13 +49,16 @@ export function momentWords(sim: Simulation, tick: number): string {
   return clockOfTick(sim, Math.max(0, tick - 1)).replace(/^Day/, 'day');
 }
 
-/** What is possible after going to an earlier moment of the run that ends at `end`. */
-export function againText(sim: Simulation, end: RestorePoint, mark: ChartMark | null = null): string {
+/**
+ * What is possible at an earlier moment of the run that ends at `end`. `mark`: the event that is about to happen.
+ * `button`: a button that says "Back to my run" follows right after the words.
+ */
+export function againText(sim: Simulation, end: RestorePoint, mark: ChartMark | null = null, button = false): string {
   const at = momentWords(sim, sim.tick);
+  const last = momentWords(sim, end.tick);
   const [day, clock] = at.split(', ');
-  const what = mark ? ` This is about to happen: ${plainText(shortText(mark.text, 120))}.` : '';
-  const later = end.state.interventionLog.length + (end.state.interventionLogDropped ?? 0) > sim.state.interventionLog.length + (sim.state.interventionLogDropped ?? 0);
-  return `You are on ${day} again, ${clock}.${what} Let time run and everything happens as it did${later ? ', also what you did later' : ''}. What you do now starts a new branch; Back to my run returns to ${momentWords(sim, end.tick).split(',')[0]}.`;
+  const back = last.startsWith(`${day},`) ? last : last.split(',')[0];
+  return `You are on ${day} again, ${mark ? `shortly before this: ${plainText(shortText(mark.text, 120))}` : clock}. What you do now starts a new branch${button ? '' : `; Back to my run returns to ${back}`}.`;
 }
 
 /**
@@ -80,6 +83,12 @@ export function wholeRun(sim: Simulation, history: History): Simulation {
   const byId = new Map(tribes.map((t) => [t.id, t]));
   const whole = { state: { ...last, events, tribes }, config: last.config, tick: last.tick, getTribe: (id: number) => byId.get(id), getAgent: () => undefined };
   return whole as unknown as Simulation; // only read
+}
+
+/** Whether the user did something in the run after the moment on screen. */
+function repeats(sim: Simulation, end: RestorePoint): boolean {
+  const done = (s: SimState) => s.interventionLog.length + (s.interventionLogDropped ?? 0);
+  return done(end.state) > done(sim.state);
 }
 
 const markIcon = (kind: MarkKind): SVGSVGElement => {
@@ -157,9 +166,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
     again,
     empty,
     line,
-    read,
-    steps,
-    trip,
+    h('div', { class: 'tl-foot' }, read, steps, trip),
     key,
     h('div', { class: 'tl-more' }, h('div', { class: 'tl-stops' }, stopForm, stopSet, dayNote), runs, undo),
   );
@@ -182,6 +189,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
   const hour = () => Math.max(1, Math.round(host.sim.config.dayLength / HOURS_PER_DAY));
   const place = (tick: number) => (scale.to > scale.from ? Math.min(1, Math.max(0, (tick - scale.from) / (scale.to - scale.from))) : 0);
   const pct = (tick: number) => `${(place(tick) * 100).toFixed(3)}%`;
+  const same = (m: ChartMark | null) => (m && marks.find((x) => x.tick === m.tick && x.text === m.text)) ?? null;
   /** The moment to watch an event from. */
   const lead = (m: ChartMark) => Math.max(scale.from, m.tick - LEAD_TICKS);
 
@@ -342,7 +350,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
     const { history, sim } = host;
     const left = history.left;
     const acts = history.points.filter((p) => p.kind === 'action').slice(0, 6);
-    const id = `${[...left, ...acts].map((p) => p.id).join()}|${history.end?.id ?? 0}|${history.end ? momentWords(sim, sim.tick) : ''}|${host.watching?.tick ?? ''}`;
+    const id = `${[...left, ...acts].map((p) => p.id).join()}|${history.end?.id ?? 0}|${history.end ? momentWords(sim, sim.tick) : ''}`;
     if (id === listed) return;
     listed = id;
     fill(
@@ -358,7 +366,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
     );
     const end = history.end;
     again.style.display = end ? '' : 'none';
-    if (end) fill(again, h('p', null, againText(sim, end, host.watching)), h('button', { type: 'button', class: 'btn', onclick: () => host.goBackTo(end.id) }, icon('undo', 15), 'Back to my run'));
+    if (end) fill(again, h('div', null, h('p', null, againText(sim, end)), h('p', { class: 'back-note' }, `Until you do something, everything happens as it did${repeats(sim, end) ? ', also what you did later' : ''}.`)), h('button', { type: 'button', class: 'btn', onclick: () => host.goBackTo(end.id) }, icon('undo', 15), 'Back to my run'));
   };
 
   const paintStop = () => {
@@ -402,14 +410,14 @@ export function createTimePanel(host: TimeHost): TimePanel {
     if ((sig !== drawn || grown > 1.01) && !shapes.matches(':hover')) {
       drawn = sig;
       whole = wholeRun(sim, history);
-      const at = picked;
       marks = collectMarks(whole).marks.filter((m) => m.tick >= now.from && m.tick <= now.to);
-      picked = at ? (marks.find((m) => m.tick === at.tick && m.text === at.text) ?? null) : null;
+      picked = same(picked);
       paintMarks();
       paintAxis();
       points = history.path.filter((p) => p.kind !== 'left').map((p) => ({ b: h('i'), tick: p.tick }));
       fill(kept, ...points.map((x) => x.b));
     }
+    if (!touched) picked = same(host.watching); // the event the user came to see, until it has happened
     samples = last.stats.samples;
     paintLand();
     reposition();

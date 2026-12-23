@@ -222,6 +222,14 @@ export class History {
     return null;
   }
 
+  /**
+   * The action that made the run on screen a branch of another one (null: it is none, or that is not kept). Its
+   * state waits to do again what the user did later in the other run: continued, it is that run as it was.
+   */
+  get branchPoint(): RestorePoint | null {
+    return this.past().reverse().find((p) => p.watched !== 0) ?? null;
+  }
+
   point(id: number): RestorePoint | null {
     return this.points.find((p) => p.id === id) ?? null;
   }

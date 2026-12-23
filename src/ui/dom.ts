@@ -278,7 +278,7 @@ export class Toaster {
     const close = h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss' }, icon('x', 14));
     const el = h(
       'div',
-      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}`, role: kind === 'error' ? 'alert' : 'status' },
+      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}${opts.action && message.length > 90 ? ' toast-long' : ''}`, role: kind === 'error' ? 'alert' : 'status' },
       h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
       opts.action
         ? h(

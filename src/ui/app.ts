@@ -51,7 +51,7 @@ export function dayPace(secondsPerDay: number): string {
 /** Hard budget for simulation stepping per animation frame (ms). */
 const STEP_BUDGET_MS = 12;
 /** The same on the way to another moment: nothing moves on screen but the progress bar. */
-const TRIP_BUDGET_MS = 28;
+const TRIP_BUDGET_MS = 40;
 const PAN_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 /** Moving the map with the keys: a tap moves it this far (CSS px), a held key speeds up from slow to full speed (px/s) over PAN_RAMP_MS. */
 const PAN_TAP = 8;
@@ -1158,14 +1158,13 @@ export class App {
     }
     const end = this.history.end;
     if (!end) return;
-    const text = againText(this.sim, end, mark);
     if (mediaMatches(COMPACT_QUERY)) {
       // the panel would hide the map: it closes, and what is possible now is said in a notice
       this.toggleBackMenu(false);
-      this.confirm(text, { timeout: 14000, action: { label: 'Back to my run', run: () => this.goBackTo(end.id) } });
+      this.confirm(againText(this.sim, end, mark, true), { timeout: 14000, action: { label: 'Back to my run', run: () => this.goBackTo(end.id) } });
     } else {
       this.timePanel.open();
-      this.speaker.say(text);
+      this.speaker.say(againText(this.sim, end, mark));
     }
   }
 
@@ -1234,7 +1233,7 @@ export class App {
 
   private updateUndo(): void {
     const p = this.history.undoPoint;
-    this.twin?.offer(p);
+    this.twin?.offer(p, this.history.branchPoint);
     const label = p ? `Undo: ${p.label.toLowerCase()} (Ctrl+Z)` : 'Nothing to undo yet';
     if (this.text.undo === label) return;
     this.text.undo = label;
@@ -1249,6 +1248,7 @@ export class App {
     const show = v ?? !m.classList.contains('show');
     if (show === m.classList.contains('show')) return;
     m.classList.toggle('show', show);
+    m.closest('.topbar')?.classList.toggle('time-open', show);
     if (show) this.timePanel.open();
     else this.trip = null; // closed on the way: stay here
     this.el.backBtn.setAttribute('aria-expanded', String(show));

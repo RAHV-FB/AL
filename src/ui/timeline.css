@@ -19,9 +19,13 @@
 .back-note { margin: 2px 0 6px; color: var(--muted); font-size: 0.75rem; line-height: 1.5; text-wrap: pretty; }
 .no-line .tl-line, .no-line .tl-read, .no-line .tl-steps, .no-line .tl-key, .back-menu:not(.no-line) > .back-note { display: none; }
 
+/* notices of the map would otherwise lie on it */
+.topbar.time-open { z-index: 9; }
+
 /* where you are after going back */
 .tl-again { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; padding: 8px 8px 8px 12px; border-left: 3px solid var(--accent); background: var(--panel-2); }
-.tl-again p { flex: 1 1 auto; margin: 0; line-height: 1.5; text-wrap: pretty; }
+.tl-again > div { flex: 1 1 auto; }
+.tl-again p { margin: 0; line-height: 1.5; text-wrap: pretty; }
 .tl-again .btn { flex: none; border-color: var(--accent); color: var(--accent); }
 
 /* the line */
@@ -106,8 +110,21 @@
 @media (max-width: 43.75em) {
   .back-menu { top: var(--top-h); left: 0; right: 0; width: auto; max-height: calc(100vh - var(--top-h)); max-height: calc(100dvh - var(--top-h)); border-width: 0 0 1px; transform: none; }
   .tl-again { flex-direction: column; align-items: stretch; gap: 8px; }
-  .tl-steps { flex-wrap: wrap; justify-content: space-between; }
+}
+@media (max-width: 43.75em) and (min-height: 31.3125em) {
+  .tl-steps { flex-wrap: wrap; }
+  .tl-steps .btn.icon { flex: 1; }
   .tl-go { flex: 1 0 100%; order: 2; }
+}
+/* short (a phone on its side): what was chosen and the way there stand side by side under the line */
+@media (max-height: 31.25em) {
+  .back-menu { top: var(--top-h); width: min(760px, calc(100vw - 20px)); max-height: calc(100vh - var(--top-h)); max-height: calc(100dvh - var(--top-h)); padding-top: 2px; }
+  .tl-head { margin-bottom: -8px; }
+  .tl-foot { display: flex; flex-wrap: wrap; gap: 0 14px; }
+  .tl-read { flex: 1 1 200px; min-height: 0; }
+  .tl-steps, .tl-trip { flex: none; }
+  .tl-trip { min-width: 280px; }
+  .tl-go { min-width: 11.5em; }
 }
 @media (pointer: coarse) {
   .back-menu { --tw: 17px; }
@@ -120,7 +137,6 @@
   .back-menu .tl-range::-webkit-slider-runnable-track { height: 56px; }
   .back-menu .tl-range::-webkit-slider-thumb { width: var(--tw); height: 56px; margin-top: 0; border-width: 0 5px; }
   .back-menu .tl-range::-moz-range-thumb { width: var(--tw); height: 56px; border-width: 0 5px; }
-  .tl-steps .btn.icon { width: 52px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .tl-shape { transition: transform 0.12s ease-out; }
