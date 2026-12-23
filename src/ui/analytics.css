@@ -802,6 +802,27 @@ details[open] > .insp-sec-title::before {
   gap: 8px;
   min-width: 0;
 }
+/* the dead have a portrait beside their name */
+.insp-face {
+  grid-row: 1 / span 3;
+  width: 68px;
+  height: 68px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.insp-face canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.insp-face[hidden] {
+  display: none;
+}
+.insp-head.with-face {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  column-gap: 12px;
+}
 .insp-name {
   font-size: 0.9375rem;
   font-weight: 600;

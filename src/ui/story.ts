@@ -371,7 +371,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
       continue; // told below, from the record
     }
     if (kind === 'child' && childNames.has(/^Had a child, ([^,]+),/.exec(text)?.[1] ?? '')) continue; // told below, with the child itself
-    const age = !member && (kind === 'birth' || kind === 'old') ? `, ${old(e.tick)}` : '';
+    const age = kind === 'old' ? ` at ${ageDays(e.tick - rec.birthTick, dl)}` : kind === 'birth' && !member ? `, ${old(e.tick)}` : '';
 
     // the same thing again on the same day is told once: attackers in one list, what you did with a count
     const attacker = kind === 'fight' ? (named ?? { text: text.slice('Attacked by '.length) }) : null;

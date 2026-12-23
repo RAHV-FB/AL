@@ -15,6 +15,8 @@ import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type Relationship, type Traits } from '../sim/types';
 import { ACTION_LABELS, OPTION_LABELS, ROLE_LABELS, clockOfTick, plainText, speedText, tilesText, type Measures } from './analytics';
 import { FORGOTTEN, creatureStory, storyPerson, type CreatureStory, type StoryEntry, type StoryPerson } from './story';
+import { lifeCaption } from './life';
+import { portraitOf, sitterOf } from './story-draw';
 import { ageDays } from '../sim/logtext';
 import { GENE_WORDS } from '../sim/words';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
@@ -92,6 +94,9 @@ export function describeAction(sim: Simulation, a: Agent): string {
       return `${ACTION_LABELS[a.action] ?? a.action}.`;
   }
 }
+
+/** Side of the portrait of the dead (CSS px). */
+const FACE_PX = 68;
 
 const wordsOf = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}%]+/gu) ?? [];
 
@@ -427,7 +432,10 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     bFind.addEventListener('click', () => openList());
     const meta2Line = h('div', 'insp-meta insp-meta-line');
     meta2Line.append(meta2, bFind);
-    head.append(nameLine, meta1, meta2Line);
+    // the map shows the living; of the dead a portrait stays, as it was in life
+    const face = h('div', 'insp-face');
+    face.hidden = true;
+    head.append(face, nameLine, meta1, meta2Line);
     root.append(head);
 
     const deathLine = h('p', 'insp-death');
@@ -623,6 +631,20 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       }
       deathLine.hidden = alive;
       setText(deathLine, story.death);
+      if (face.hidden && !alive) {
+        face.hidden = false;
+        // drawn once, a moment after the page is there: it takes longer than all the rest
+        window.setTimeout(() => {
+          const it = root.isConnected && sitterOf(s2, id);
+          const picture = it && portraitOf(s2, id, FACE_PX * Math.min(3, Math.max(1, window.devicePixelRatio || 1)), FACE_PX, 1, 14);
+          if (!picture) return;
+          face.dataset.tip = lifeCaption(story, it.known, '');
+          picture.setAttribute('role', 'img');
+          picture.setAttribute('aria-label', face.dataset.tip);
+          face.append(picture);
+        }, 30);
+      }
+      head.classList.toggle('with-face', !face.hidden);
       // the keyboard stays in the panel when the button it was on goes away with the life it belonged to
       const lostFocus = !alive && !btns.hidden && (btns.contains(document.activeElement) || endB.contains(document.activeElement));
       btns.hidden = !alive;

@@ -62,6 +62,7 @@ import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
 import { WhereMap } from './where';
 import { closeStory, openWorldStory, printStory, storyButton, storyOpen } from './story-page';
+import { WayBack } from './wayback';
 import { openMoment } from './moment';
 import { Sheet } from './sheet';
 import { sideEdge } from './sideedge';
@@ -259,6 +260,8 @@ export class App {
   private readonly where = new WhereMap();
   private sheet!: Sheet;
   private readonly extinct = new ExtinctCard({ back: () => this.toggleBackMenu(true), add: () => this.pickTool('spawn'), again: () => this.restart(), say: (text) => this.speaker.say(text) });
+  /** From the creature or tribe that a name on a page led to, back to that page. */
+  readonly way = new WayBack(this);
   private readonly backButton = new BackButton(() => this.overMap());
   private readonly tabBtns = new Map<Tab, HTMLButtonElement>();
   private readonly panes = new Map<Tab, HTMLElement>();
@@ -519,6 +522,7 @@ export class App {
     const handlers: InspectorHandlers = {
       onSelect: (id: number) => this.showAgent(id, false),
       onFollow: (id: number) => {
+        this.way.end();
         if (this.followId === id) return this.stopFollow();
         this.select(id);
         this.follow(id);
@@ -900,7 +904,7 @@ export class App {
     }
     // on narrow screens the panel is a sheet under the map with its own close button
     const close = h('button', { type: 'button', class: 'btn icon ghost side-x', 'aria-label': 'Close the panel', onclick: () => this.closeSide() }, icon('x', 16));
-    this.el.side = h('aside', { class: 'side', 'data-tip-side': 'left', 'aria-label': 'What is happening' }, bar, close, panesEl);
+    this.el.side = h('aside', { class: 'side', 'data-tip-side': 'left', 'aria-label': 'What is happening' }, bar, close, this.way.el, panesEl);
     this.sheet = new Sheet(this.root, this.el.side, bar, () => this.closeSide());
     close.before(this.sheet.button);
     this.el.side.append(sideEdge(this.root, this.el.side));
@@ -1031,6 +1035,7 @@ export class App {
   /** Show the start screen: the current run pauses until Start or "Back to my world". */
   openStart(): void {
     if (this.startOpen) return;
+    this.way.end();
     const cam = this.camera;
     this.resumeState = { x: cam.x, y: cam.y, zoom: cam.zoom, running: this.running, followId: this.followId };
     if (this.running) this.togglePause();
@@ -2004,6 +2009,7 @@ export class App {
 
   /** Open the page of a creature named in a sentence, living or dead. */
   openAgent(id: number): void {
+    this.revealSide();
     this.showAgent(id, false);
     if (!usingPointer()) this.focusCreature();
   }
@@ -2079,6 +2085,7 @@ export class App {
 
   /** After a death: follow its child (or a later descendant) instead. A favorite hands its star on. */
   private goOnWith(from: number, to: number): void {
+    this.way.end();
     // the notice may have waited: whoever it named can be gone as well by now
     if (!this.sim.getAgent(to)) to = creatureStory(this.sim, from)?.heir?.id ?? to;
     if (isFavorite(this.sim, from) && !isFavorite(this.sim, to)) this.markFavorite(to, true);
@@ -2087,6 +2094,7 @@ export class App {
   }
 
   private clickAt(sx: number, sy: number, shift: boolean, tool: ToolId = this.tool.id, reach = PICK_PX): void {
+    this.way.end();
     const w = this.camera.screenToWorld(sx, sy);
     const sim = this.sim;
     switch (tool) {
@@ -2429,6 +2437,7 @@ export class App {
 
   /** The F key. */
   toggleFollow(): void {
+    this.way.end();
     const a = this.sim.getAgent(this.followId !== -1 ? this.followId : this.view.selectedId);
     if (this.followId !== -1) {
       this.stopFollow();
@@ -2667,8 +2676,10 @@ export class App {
 
   showSide(show: boolean): void {
     this.root.classList.toggle('no-side', !show);
-    if (!show) this.sheet.setFull(false);
-    else this.nameSideButton(false);
+    if (!show) {
+      this.sheet.setFull(false);
+      this.way.end(); // it stood in the panel
+    } else this.nameSideButton(false);
     if (show && mediaMatches(SHEET_QUERY)) {
       this.mapKey.hide(); // it would cover what the sheet leaves of the map
       if (this.tool.id !== 'inspect') this.setTool('inspect'); // so would its options, and it needs the map: one tap brings it back
@@ -2808,9 +2819,28 @@ export class App {
     if (this.startOpen) return this.hasRun ? () => this.closeStart() : null;
     if (this.menuOpen) return () => this.closeMenus();
     if (this.drawer.isOpen) return () => this.showSettings(false);
+    if (this.way.isOpen) return () => this.way.go();
     if (!mediaMatches(COMPACT_QUERY)) return null;
     if (this.mapKey.isOpen) return () => this.mapKey.set(false);
     return this.root.classList.contains('no-side') ? null : () => this.showSide(false);
+  }
+
+  /** What the side panel shows now, as a way to show it again (wayback.ts). */
+  sideNow(): () => void {
+    const { tab, tribeId, followId } = this;
+    const { selectedId } = this.view;
+    const pane = this.panes.get(tab)!;
+    const { scrollTop } = pane;
+    const shut = this.root.classList.contains('no-side');
+    return () => {
+      this.tribeId = tribeId;
+      this.select(selectedId);
+      if (followId !== -1) this.follow(followId);
+      this.setTab(tab);
+      this.updatePanel(tab, true);
+      pane.scrollTop = scrollTop;
+      if (shut) this.showSide(false);
+    };
   }
 
   setTab(t: Tab): void {
@@ -3533,6 +3563,7 @@ export class App {
    * The walk starts again from the current centre when the selection was changed some other way.
    */
   cycleAgent(dir: 1 | -1): void {
+    this.way.end();
     if (this.startOpen) return;
     const sim = this.sim;
     let c = this.cycle;
@@ -4528,6 +4559,7 @@ export class App {
     if (force) for (const t of this.panes.keys()) this.updatePanel(t, true);
     else if (!this.startOpen && !this.root.classList.contains('no-side')) this.updatePanel(this.tab, false);
     this.checkEvents();
+    this.way.sync();
     this.backButton.sync();
     if (this.drawer.isOpen) this.drawer.sync();
     if (this.history.end) this.updateUndo(); // what is done again can be undone again
