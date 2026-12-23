@@ -279,13 +279,16 @@ export function applyIntervention(sim: Simulation, raw: Intervention): void {
     case 'boostAgent': {
       const a = sim.getAgent(iv.id);
       if (!a) break;
+      const did = kindnesses(a);
       a.health = num(a.traits.maxHealth, a.health);
       a.food = num(a.traits.maxFood, a.food);
       a.energy = 1;
       if (a.sinceMeal !== undefined) a.sinceMeal = 0;
       const cured = cure(sim, a);
-      addHistory(sim, a, 'Healed and fed by you');
-      sim.log('intervention', 'good', `${fullName(sim, a)} was healed and fed by you${cured ? ' and is no longer ill' : ''}.`, { x: a.x, y: a.y, agentId: a.id, tribeId: a.tribeId });
+      if (!did.length && !cured) break; // it wanted for nothing: nothing to tell
+      addHistory(sim, a, `${listed([...did, ...(cured ? ['cured'] : [])]).replace(/^./, (c) => c.toUpperCase())} by you`);
+      const text = did.length ? `was ${listed(did)} by you${cured ? ' and is no longer ill' : ''}` : 'was cured by you';
+      sim.log('intervention', 'good', `${fullName(sim, a)} ${text}.`, { x: a.x, y: a.y, agentId: a.id, tribeId: a.tribeId });
       break;
     }
     case 'addFood':
@@ -447,6 +450,29 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
 
 // ------------------------------------------------------------------ agents
 
+/** What healing changes for a creature as it is now: healed, fed, given rest, or nothing when it wants for nothing. */
+function kindnesses(a: Agent): string[] {
+  const did: string[] = [];
+  if (a.health < 0.99 * a.traits.maxHealth) did.push('healed');
+  if (a.food < 0.95 * a.traits.maxFood) did.push('fed');
+  if (a.energy < 0.95) did.push('given rest');
+  return did;
+}
+
+/** "healed", "healed and fed", "healed, fed and given rest". */
+const listed = (words: readonly string[]): string => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : (words[0] ?? ''));
+
+/** The starving creatures within a circle of new food remember it, once for each time the user came. */
+function rememberFood(sim: Simulation, x: number, y: number, radius: number): void {
+  if (sim.scripted) return; // the experiment's own doing
+  const text = 'Was starving when you brought food';
+  const lately = sim.state.tick - sim.config.dayLength / 4;
+  for (const a of agentsInRadius(sim, x, y, radius)) {
+    if (a.food > 0.2 * a.traits.maxFood || a.history.some((e) => e.tick > lately && e.text === text)) continue;
+    addHistory(sim, a, text);
+  }
+}
+
 function remove(sim: Simulation, x: number, y: number, r: number, stroke?: number): void {
   if (!isPoint(x, y)) return;
   const victims = agentsInRadius(sim, x, y, brushRadius(sim, r));
@@ -470,6 +496,7 @@ function addFood(sim: Simulation, x: number, y: number, r: number, amount: numbe
     total += next - cur;
     if (next > cur) tiles.push(i);
   });
+  if (total >= 0.05) rememberFood(sim, x, y, brushRadius(sim, r));
   logBrush(sim, 'addFood', stroke, { x, y }, [total], tiles, ([t], n) => (t >= 0.05 ? ['good', `Added ${fmtFood(t)} food over ${plural(n, 'tile')}.`] : null));
 }
 
@@ -577,16 +604,14 @@ function paintTerrain(sim: Simulation, x: number, y: number, r: number, terrain:
 
 // ------------------------------------------------------------------ event log: one entry per brush stroke
 
-/** The latest brush stroke's log entry and its running totals (per simulation; not saved). */
-interface StrokeEntry {
-  stroke: number;
-  kind: Intervention['kind'];
-  ev: SimEvent;
-  sums: number[];
-  /** Ids counted once in the whole stroke: the tiles it changed (terrain: the creatures it moved). */
-  tiles: Set<number>;
+/** state.openStroke.tiles as a set, to count every one of them once (a cache: rebuilt from the state after a load). */
+const strokeTiles = new WeakMap<object, Set<number>>();
+
+/** The log entry with this id, or undefined when it has left the log (ids rise, and the one wanted is near the end). */
+function eventById(evs: SimEvent[], id: number): SimEvent | undefined {
+  for (let i = evs.length - 1; i >= 0 && evs[i].id >= id; i--) if (evs[i].id === id) return evs[i];
+  return undefined;
 }
-const openStrokes = new WeakMap<Simulation, StrokeEntry>();
 
 /**
  * Log one brush stamp. `sums` are this stamp's numbers and `tiles` the tiles it changed; `render` turns
@@ -594,6 +619,7 @@ const openStrokes = new WeakMap<Simulation, StrokeEntry>();
  * stamps of one drag (same `stroke` id and kind, applied one after another) share one entry, updated in
  * place with the stroke's totals (tiles counted once), so a drag adds one entry and not one per stamp.
  * Deterministic: stroke ids are part of the recorded interventions, so a replay groups them the same way.
+ * The totals are part of the state (state.openStroke), so a stroke also goes on in the same entry after a load.
  */
 function logBrush(
   sim: Simulation,
@@ -604,25 +630,33 @@ function logBrush(
   tiles: number[] | null,
   render: (sums: number[], tiles: number) => [SimEvent['severity'], string] | null,
 ): void {
-  const open = openStrokes.get(sim);
   const evs = sim.state.events;
-  if (stroke !== undefined && open && open.stroke === stroke && open.kind === kind && evs.length > 0 && evs[0].id <= open.ev.id) {
+  const open = sim.state.openStroke;
+  const ev = open && stroke !== undefined && open.stroke === stroke && open.kind === kind ? eventById(evs, open.event) : undefined;
+  if (open && ev) {
     for (let k = 0; k < sums.length; k++) open.sums[k] = (open.sums[k] ?? 0) + sums[k];
-    if (tiles) for (const i of tiles) open.tiles.add(i);
-    const out = render(open.sums, open.tiles.size);
-    if (out && (out[0] !== open.ev.severity || out[1] !== open.ev.message)) {
-      open.ev.severity = out[0];
-      open.ev.message = out[1];
+    if (tiles?.length) {
+      let seen = strokeTiles.get(open);
+      if (!seen) strokeTiles.set(open, (seen = new Set(open.tiles)));
+      for (const i of tiles) {
+        if (seen.has(i)) continue;
+        seen.add(i);
+        open.tiles.push(i);
+      }
+    }
+    const out = render(open.sums, open.tiles.length);
+    if (out && (out[0] !== ev.severity || out[1] !== ev.message)) {
+      ev.severity = out[0];
+      ev.message = out[1];
       sim.eventEdits++;
     }
     return;
   }
-  const set = new Set(tiles ?? []);
-  const out = render(sums, set.size);
+  const out = render(sums, tiles?.length ?? 0);
   if (!out) return; // no effect, no entry (the stroke's first effective stamp opens it)
   sim.log('intervention', out[0], out[1], at);
-  if (stroke === undefined) openStrokes.delete(sim);
-  else openStrokes.set(sim, { stroke, kind, ev: evs[evs.length - 1], sums: [...sums], tiles: set });
+  if (stroke === undefined) delete sim.state.openStroke;
+  else sim.state.openStroke = { stroke, kind, event: evs[evs.length - 1].id, sums: [...sums], tiles: [...(tiles ?? [])] };
 }
 
 // ------------------------------------------------------------------ disasters
