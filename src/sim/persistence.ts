@@ -1108,7 +1108,7 @@ function sanitizeAgent(a: Obj, refs: Refs, r: Repairs): void {
   mem.food = list(r, 'agent.memory', mem.food ?? [], AGENT_CAPS.foodMemory, false, (e) => memorySpot(r, 'agent.memory', e));
   mem.danger = list(r, 'agent.memory', mem.danger ?? [], AGENT_CAPS.dangerMemory, false, (e) => memorySpot(r, 'agent.memory', e));
   a.memory = mem;
-  a.history = lifeLog(r, 'agent.history', a.history ?? []);
+  a.history = lifeLog(r, 'agent.history', refs, a.history ?? []);
   const st = isObj(a.stats) ? a.stats : (r.fix('agent.stats'), {} as Obj);
   for (const k of ['foodEaten', 'distance', 'kills', 'shared', 'received', 'fights']) st[k] = num(r, 'agent.stats', st[k] ?? 0, 0, 0, BIG);
   a.stats = st;
@@ -1257,10 +1257,14 @@ function capLineage(lineage: Obj[], gone: Obj[], r: Repairs): Obj[] {
 }
 
 /** A personal life log (of a living creature, or in the kept story of a dead one). */
-function lifeLog(r: Repairs, field: string, v: unknown): Obj[] {
+function lifeLog(r: Repairs, field: string, refs: Refs, v: unknown): Obj[] {
   return list(r, field, v, AGENT_CAPS.history, true, (e) => {
     if (!isObj(e) || typeof e.text !== 'string') return null;
     e.tick = num(r, field, e.tick, 0);
+    if (e.who !== undefined && !(isInt(e.who) && e.who >= 1 && e.who < refs.nextAgentId)) {
+      r.fix(field);
+      delete e.who;
+    }
     if (e.text.length > 300) e.text = e.text.slice(0, 300);
     return e;
   });
@@ -1280,7 +1284,7 @@ function keptStory(v: unknown, dead: boolean, refs: Refs, r: Repairs): Obj | und
   return {
     role: typeof v.role === 'string' && ROLE_SET.has(v.role) ? v.role : (r.fix(f), 'none'),
     genes: fixedNumArray(r, f, v.genes, GENE_COUNT, 0.5, 0, 1),
-    history: lifeLog(r, f, v.history ?? []),
+    history: lifeLog(r, f, refs, v.history ?? []),
     stats: Object.fromEntries(['foodEaten', 'distance', 'kills', 'shared', 'received', 'fights'].map((k) => [k, num(r, f, stats[k] ?? 0, 0, 0, BIG)])),
     skills: Object.fromEntries(['forage', 'combat', 'social'].map((k) => [k, num(r, f, skills[k] ?? 0, 0, 0, 1)])),
     friends: ids(v.friends),

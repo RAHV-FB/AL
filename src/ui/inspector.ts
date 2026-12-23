@@ -317,13 +317,16 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     if (p.alive) handlers.onShowOnMap?.(p.id);
   };
 
+  const personTip = (p: StoryPerson): string => (p.fate ? `${p.name}, ${p.fate}` : p.name);
+
   /** A name that opens the creature, alive or dead. In a list the dead are marked with a word, in a sentence they are not. */
   const personEl = (p: StoryPerson, inSentence = false, tip?: string): HTMLElement => {
     const el = h(p.known ? 'button' : 'span', `insp-person${p.alive ? '' : ' insp-dead'}`);
     if (el instanceof HTMLButtonElement) {
       el.type = 'button';
       el.addEventListener('click', () => pick(p));
-      el.dataset.tip = tip ?? (p.fate ? `${p.name}, ${p.fate}` : p.name);
+      el.dataset.who = String(p.id);
+      el.dataset.tip = tip ?? personTip(p);
     }
     el.textContent = p.alive || inSentence ? p.name : `${p.name} (dead)`;
     return el;
@@ -369,6 +372,17 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     if (extra) list.append(h('span', 'insp-muted', extra));
     host.append(list);
   });
+
+  /** While the same people stay in the rows, only their tooltips go on: ages, meetings. */
+  const renewTips = (rows: HTMLElement[], people: { ref: StoryPerson; tip?: string }[]): void => {
+    const tips = new Map(people.map((p) => [String(p.ref.id), p.tip ?? personTip(p.ref)]));
+    for (const row of rows) {
+      row.querySelectorAll<HTMLElement>('button[data-who]').forEach((b) => {
+        const tip = tips.get(b.dataset.who!);
+        if (tip !== undefined && b.dataset.tip !== tip) b.dataset.tip = tip;
+      });
+    }
+  };
 
   function buildView(s: Simulation, id: AgentId): View {
     const root = h('div', 'insp-body');
@@ -766,7 +780,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
             famDesc.querySelector('.insp-names')!.append(b);
           });
         }
-      }
+      } else renewTips([famParents, famGrand, famSibs, famKids, famGrandkids], [story.parents, story.grandparents, story.siblings, story.children, story.grandchildren].flat().map((ref) => ({ ref })));
 
       // friends and enemies (rebuilt only when the people or their groups change)
       const rels: Relationship[] = a ? [...a.relationships] : [];
@@ -791,7 +805,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
         nameRow(relEnemies, 'Enemies', groups[1], 'None');
         relOthers.hidden = !alive;
         if (alive) nameRow(relOthers, 'Knows', groups[2], 'Nobody else yet');
-      }
+      } else renewTips([relFriends, relEnemies, relOthers], groups.flat());
 
       const tr = story.traits;
       const genes = story.genes;

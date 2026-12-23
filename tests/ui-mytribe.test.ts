@@ -169,6 +169,24 @@ describe('the news about it', () => {
     expect(run(Simulation.fromState(copyState(sim)), new TribeWatch(), ROUND * 2)).toEqual([]);
   });
 
+  it('its numbers add up, and one death is told as one', () => {
+    const { sim, wolf } = world(60, 20);
+    setMyTribe(sim, wolf.id);
+    const watch = new TribeWatch();
+    run(sim, watch, 2);
+    kill(sim, wolf, 9, 'starvation');
+    kill(sim, wolf, 8, 'combat');
+    kill(sim, wolf, 5, 'disease');
+    kill(sim, wolf, 1, 'disaster');
+    expect(run(sim, watch, ROUND + 1)[0].text).toMatch(/: 9 died of hunger, 8 in fights, 5 of disease, 1 in a disaster\.$/);
+    const few = world(1, 20);
+    setMyTribe(few.sim, few.wolf.id);
+    kill(few.sim, few.wolf, 1, 'combat', few.hare);
+    expect(run(few.sim, new TribeWatch(), 1)).toEqual([]);
+    few.sim.run(ROUND);
+    expect(standingText(few.sim, standing(few.sim)!)).toBe('gone since day 1: their only member died in a fight against the Hare Folk');
+  });
+
   it('a tribe that lived long is not said to have died of what most of its dead had died of', () => {
     const { sim, wolf } = world(30, 20);
     setMyTribe(sim, wolf.id);
@@ -262,6 +280,19 @@ describe('the news about it', () => {
     expect(peace.map((n) => n.kind)).toEqual(['peace']);
     expect(peace[0].text).toBe('The Wolf Pack and the Hare Folk have made peace: the attacks between them have stopped. The war lasted less than a day.');
     expect(peace[0].good).toBe(true);
+  });
+
+  it('the largest because another tribe fell, while the next largest stayed as it was', () => {
+    const { sim, wolf, hare } = world(18, 14);
+    const calm = () => spawn(sim, 500, 60, { fertility: 0, aggression: 0, longevity: 1 }, 800);
+    const third = foundTribe(sim, calm(), Array.from({ length: 24 }, calm), 'Big Folk');
+    setMyTribe(sim, wolf.id);
+    const watch = new TribeWatch();
+    run(sim, watch, sim.config.dayLength + ROUND + 1); // so that there is a day ago to compare with
+    kill(sim, wolf, 1, 'disease');
+    kill(sim, third, 22, 'disease');
+    const top = run(sim, watch, ROUND + 1).find((n) => n.kind === 'largest')!;
+    expect(top.text).toBe(`The Wolf Pack are now the largest tribe, with ${of(sim, wolf).length} members. The Hare Folk have ${of(sim, hare).length}.`);
   });
 
   it('the largest, and the last one left', () => {

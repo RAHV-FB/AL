@@ -666,8 +666,8 @@ function handleKill(sim: Simulation, killer: Agent, victim: Agent): void {
   victim.lastAttackerId = killer.id; // (a bystander may have struck the last blow; the entry about the death names it)
   noteKill(sim, killer, victim);
   killer.stats.kills++;
-  addHistory(sim, killer, `Killed ${victim.name}`);
-  addHistory(sim, victim, `Killed by ${killer.name}`);
+  addHistory(sim, killer, `Killed ${victim.name}`, victim.id);
+  addHistory(sim, victim, `Killed by ${killer.name}`, killer.id);
   const tk = liveTribe(sim, killer.tribeId);
   const tv = liveTribe(sim, victim.tribeId);
   // one entry for the first killing in this world, and for the first between any two peoples (not once more for every
@@ -727,7 +727,7 @@ export function attack(sim: Simulation, attacker: Agent, defender: Agent): void 
   adjustRelationship(sim, defender, attacker, newIncident ? K.attackGrudge : -0.1);
   adjustRelationship(sim, attacker, defender, -0.05);
   if (newIncident) {
-    addHistory(sim, defender, `Attacked by ${attacker.name}`);
+    addHistory(sim, defender, `Attacked by ${attacker.name}`, attacker.id);
     for (const r of defender.relationships) {
       if (r.kin === 0) continue;
       const kinAgent = sim.getAgent(r.id);
@@ -808,7 +808,7 @@ export function shareFood(sim: Simulation, giver: Agent, receiver: Agent, amount
   adjustRelationship(sim, giver, receiver, K.giftAffinityGiver);
   learn(giver, 'social', 0.02);
   learn(receiver, 'social', 0.005);
-  if (wasStarving && toStomach > 0.1 * receiver.traits.maxFood) addHistory(sim, receiver, `Saved from starvation by ${giver.name}`);
+  if (wasStarving && toStomach > 0.1 * receiver.traits.maxFood) addHistory(sim, receiver, `Saved from starvation by ${giver.name}`, giver.id);
 
   const tg = liveTribe(sim, giver.tribeId);
   const tr = liveTribe(sim, receiver.tribeId);
@@ -1165,7 +1165,7 @@ function considerJoinOrFound(sim: Simulation, a: Agent, nb: Agent[]): void {
   const first = sim.state.nextTribeId === 1;
   const t = foundTribe(sim, a, eligible.slice());
   addHistory(sim, a, `Founded ${the(t)} with ${eligible.length} others`);
-  for (const o of eligible) addHistory(sim, o, `Helped ${a.name} found ${the(t)}`);
+  for (const o of eligible) addHistory(sim, o, `Helped ${a.name} found ${the(t)}`, a.id);
   sim.log(
     'tribe',
     first ? 'major' : 'good',
@@ -1515,7 +1515,7 @@ function split(sim: Simulation, parent: Tribe, founder: Agent, faction: Agent[],
     }
   }
   addHistory(sim, founder, `Led ${others.length} followers away from ${the(parent)} to found ${the(nt)}`);
-  for (const m of others) addHistory(sim, m, `Followed ${founder.name} to found ${the(nt)}`);
+  for (const m of others) addHistory(sim, m, `Followed ${founder.name} to found ${the(nt)}`, founder.id);
   markSplit(sim, parent);
   // the friendship and the wars it starts out with are part of this entry: later ones about them would repeat it
   const c = cacheOf(sim);

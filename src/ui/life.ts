@@ -7,7 +7,7 @@ import { clockOfTick } from './analytics';
 import { fmtInt, h, plural } from './dom';
 import { exportFileName } from './export';
 import { plainLink } from './link';
-import { childrenOf, creatureStory, deathPhrase, storyPerson, type CreatureStory, type StoryPerson } from './story';
+import { childrenOf, creatureStory, storyPerson, type CreatureStory, type StoryPerson } from './story';
 import { listOf } from './story-base';
 import { scenarioName } from './story-data';
 import { mapPicture, PAPER, tallPicture } from './story-draw';
@@ -16,11 +16,11 @@ import { bareAddress, closing, entry, heading, openPaper, small, TYPE, type Doc,
 /** Who it is, in a few plain sentences. */
 export function lifeLead(st: CreatureStory): string {
   const has = st.alive ? 'has' : 'had';
-  const said = [st.alive ? `${st.name} is ${st.age} and ${st.tribe ? `lives with ${theTribe(st.tribe)}` : 'belongs to no tribe'}.` : `${st.name} ${deathPhrase(st.cause)} on day ${fmtInt(st.diedOnDay ?? 0)}, ${st.age}.${st.tribe ? ` It belonged to ${theTribe(st.tribe)}.` : ''}`];
+  const said = [st.alive ? `${st.name} is ${st.age} and ${st.tribe ? `lives with ${theTribe(st.tribe)}` : 'belongs to no tribe'}.` : `${st.name} ${st.how} on day ${fmtInt(st.diedOnDay ?? 0)}, ${st.age}.${st.tribe ? ` It belonged to ${theTribe(st.tribe)}.` : ''}`];
   const { total, living } = st.descendants;
   if (!st.childCount) said.push(`It ${has} no children.`);
-  else if (total <= st.childCount) said.push(`It ${has} ${plural(st.childCount, 'child', 'children')}, ${st.childCount === 1 ? (living ? 'who is alive' : 'who has died') : living === st.childCount ? 'all alive' : `${living ? fmtInt(living) : 'none'} of them alive`}.`);
-  else if (living === total) said.push(`It ${has} ${plural(st.childCount, 'child', 'children')}. All ${fmtInt(total)} of its descendants are alive.`);
+  else if (total <= st.childCount) said.push(`It ${has} ${plural(st.childCount, 'child', 'children')}, ${st.childCount === 1 ? (living ? 'who is alive' : 'who has died') : living === st.childCount ? (living === 2 ? 'both alive' : 'all alive') : `${living ? fmtInt(living) : 'none'} of them alive`}.`);
+  else if (living === total) said.push(`It ${has} ${plural(st.childCount, 'child', 'children')}. ${living === 2 ? 'Both' : `All ${fmtInt(total)}`} of its descendants are alive.`);
   else said.push(`It ${has} ${plural(st.childCount, 'child', 'children')}. ${living ? `Of its ${fmtInt(total)} descendants, ${fmtInt(living)} ${living === 1 ? 'is' : 'are'}` : `None of its ${fmtInt(total)} descendants is`} alive.`);
   return said.join(' ');
 }
