@@ -47,10 +47,13 @@ export function changedSettings(sim: Simulation): { key: Setting; name: string; 
 
 const valueText = (v: number | boolean): string => (typeof v === 'boolean' ? (v ? 'on' : 'off') : Number.isInteger(v) ? String(v) : v.toFixed(2));
 
+/** What the user did with the tools. A changed setting is not one of them: files and pictures name it as a setting. */
+const actionsOf = (sim: Simulation) => changesMade(sim.state.interventionLog).filter((r) => r.intervention.kind !== 'setConfig');
+
 /** What sets this run apart from the untouched experiment, in words: ["plant regrowth 0.30", "2 actions"]. */
 export function changesInWords(sim: Simulation): string[] {
   const out = changedSettings(sim).map((c) => `${c.name.toLowerCase()} ${valueText(c.value)}`);
-  const acts = changesMade(sim.state.interventionLog).filter((r) => r.intervention.kind !== 'setConfig').length;
+  const acts = actionsOf(sim).length;
   if (acts) out.push(`${acts} ${acts === 1 ? 'action' : 'actions'}`);
   return out;
 }
@@ -70,7 +73,7 @@ export function runHeader(): string[] {
 /** The values of those columns at each of these ticks (rising). */
 export function runColumns(sim: Simulation, ticks: readonly number[]): unknown[][] {
   const log = sim.state.interventionLog;
-  const acts = changesMade(log);
+  const acts = actionsOf(sim);
   const changed = new Set(log.flatMap((r) => (r.intervention.kind === 'setConfig' ? Object.keys(r.intervention.patch) : [])));
   const start: SimConfig = { ...ownSettings(sim), ...sim.state.startConfig };
   const at = Object.fromEntries(PARAM_SPECS.map((p) => [p.key, changed.has(p.key) ? start[p.key] : sim.config[p.key]]));
@@ -110,7 +113,7 @@ export function runCsv(sim: Simulation, link: { url: string; note?: string } | n
   for (const { tick, intervention: iv } of sim.state.interventionLog) {
     const v = iv.kind === 'setConfig' ? Object.values(iv.patch).map((x) => (typeof x === 'boolean' ? valueText(x) : x)) : 'amount' in iv ? [iv.amount] : 'count' in iv ? [iv.count] : 'intensity' in iv ? [iv.intensity] : [''];
     const at = iv as { x?: number; y?: number; radius?: number };
-    rows.push(['your action', ...when(tick), actionLabel(iv, sim), v.length === 1 ? v[0] : v.join(' '), at.x, at.y, at.radius, JSON.stringify(iv)]);
+    rows.push([iv.kind === 'setConfig' ? 'setting you changed' : 'your action', ...when(tick), actionLabel(iv, sim), v.length === 1 ? v[0] : v.join(' '), at.x, at.y, at.radius, JSON.stringify(iv)]);
   }
   return toCsv(RUN_FILE_HEADER, rows);
 }

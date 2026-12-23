@@ -135,7 +135,7 @@ Two experiments can be played for a goal. The switch "With a goal" stands in the
 
 | Experiment | Goal | What counts |
 |---|---|---|
-| Survival of the Fittest | Bring them through the first winter | At least 85 creatures alive when spring comes on day 13; those you add, and their descendants, do not count |
+| Survival of the Fittest | Bring them through the first winter | At least 100 creatures alive when spring comes on day 13; those you add, and their descendants, do not count |
 | Two Civilizations | Let a small tribe of your own last 20 days | Place at most 20 creatures as a new tribe; 20 days later it must still have members, and those you add later do not count |
 
 - One line above "Now" in the Overview says what to reach and how it stands. The x beside it leaves the goal, and the world goes on.
@@ -216,9 +216,9 @@ The Settings drawer holds:
 
 Exports are built in the browser and downloaded as files; nothing is sent anywhere. The buttons sit under the population chart in the Overview, and the three CSVs are also under Save and load in Settings. File names carry the experiment, what was changed, the seed and the day, so a control and a treatment never share a name: `artificial-life_fittest_seed42_day16_timeseries.csv` and `artificial-life_fittest_plant-regrowth-0.30_2-actions_seed42_day16_timeseries.csv`.
 
-- Time series CSV: one row per stats sample (every 30 ticks; older history is merged into longer rows, see `ticks_since_last_row`) and a last row for the moment of saving. Columns: `tick`, `day` (a decimal on the calendar the charts use, so `floor(day)` is the day the clock shows; one day is 600 ticks), `calendar_day`, `time_of_day`, the population, births, added creatures and deaths since the last row (so each population is the one before plus births plus added minus deaths), deaths by cause, `births_last_day` and `deaths_last_day` (the counts over the last day that the charts and the key numbers show), average health, energy and hunger in percent, average age in days, food on the map, average soil fertility, infected, new infections and recoveries since the last row, immune, tribes, mean and highest generation, fights and food shares, agents per role, the mean and standard deviation of every gene by name (`gene_speed_mean_0to1`, `gene_speed_sd_0to1`, ...), the run (`experiment`, `seed`, `your_actions_so_far` and one `setting_<name>` column per setting, each as it was at that row) and one `tribe_<id>_<name>_members` column per tribe. Averages are empty while nobody is alive.
+- Time series CSV: one row per stats sample (every 30 ticks; older history is merged into longer rows, see `ticks_since_last_row`) and a last row for the moment of saving. Columns: `tick`, `day` (a decimal on the calendar the charts use, so `floor(day)` is the day the clock shows; one day is 600 ticks), `calendar_day`, `time_of_day`, the population, births, added creatures and deaths since the last row (so each population is the one before plus births plus added minus deaths), deaths by cause, `births_last_day` and `deaths_last_day` (the counts over the last day that the charts and the key numbers show), average health, energy and hunger in percent, average age in days, food on the map, average soil fertility, infected, new infections and recoveries since the last row, immune, tribes, mean and highest generation, fights and food shares, agents per role, the mean and standard deviation of every gene by name (`gene_speed_mean_0to1`, `gene_speed_sd_0to1`, ...), the run (`experiment`, `seed`, `your_actions_so_far`, which counts what you did with the tools, and one `setting_<name>` column per setting, each as it was at that row) and one `tribe_<id>_<name>_members` column per tribe. Averages are empty while nobody is alive.
 - Creatures CSV: every living agent now, with id, name, tribe, generation, parents, age in days, role, action, position, health, energy and hunger, skills, each gene as its raw value from 0 to 1 (`gene_<name>_0to1`) and the traits they give (speed in units per tick, vision in units, maximum age in days and so on), and the same columns about the run. Sort it by any column to find agents.
-- Settings and actions CSV: the experiment, the seed, every setting at the start, everything you did with its tick, day, place and size, and a link that runs it all again. The `exact` column holds each setting and action as the simulation got it: with them the same world can be run again, tick for tick.
+- Settings and actions CSV: the experiment, the seed, every setting at the start, every setting you changed and every action with its tick, day, place and size, and a link that runs it all again. The `exact` column holds each of them as the simulation got it: with them the same world can be run again, tick for tick.
 - Charts PNG: the charts open in the Overview, with their whole titles, legends and marks, as one image on white, 1,200 pixels wide or more, headed by the experiment, the seed, what was changed and the day. Open sections under More charts first to include them. "Save" at a chart, or "Save picture" when it is enlarged, makes such a picture of that chart alone.
 
 Text in the CSVs that a spreadsheet would run as a formula (a tribe named `=1+1`) gets an apostrophe in front. The files are UTF-8. A byte order mark stands at the start only when a name has a letter outside plain English: Excel needs it to read such letters, while base R would take it for a part of the first column's name (read such a file with `fileEncoding = "UTF-8-BOM"`).
@@ -267,7 +267,6 @@ Agents also have:
 - a personal life log of up to 20 entries (brawls make way for milestones). When it dies, the log stays with its lineage record, together with its genes, role, skills, lifetime counts and closest friends and enemies
 
 Agents die of hunger, old age or disease, in fights or in disasters, or when you kill or remove them.
-Agents die of starvation, old age, combat, disease or disasters, or when you remove or kill them.
 
 ### Navigation and migration
 
@@ -302,9 +301,7 @@ There are 12 genes, each in [0, 1], and `genetics.expressTraits` turns them into
 | aggression | fighting and stealing | injuries |
 | sociability (Friendliness) | company and tribe affinity | crowding |
 | altruism (Generosity) | sharing and helping | food given away |
-| sociability | company and tribe affinity | crowding |
-| altruism | sharing and helping | food given away |
-| hue (Color) | none (neutral marker) | drifts by mutation, so family lines keep a color of their own. Creatures in a tribe are drawn in the tribe's color: Layers, Color by gene, Color shows this one instead |
+| hue (Color marker) | none (neutral marker) | drifts by mutation, so family lines keep a color of their own. Creatures in a tribe are drawn in the tribe's color: Layers, Color by gene, Color marker shows this one instead |
 
 ### Reproduction
 
