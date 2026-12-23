@@ -14,8 +14,8 @@ export interface Piece {
   value: unknown;
 }
 
-/** As large (bytes) as a piece may become, by a count that is never too low: well below the limit of the browsers. */
-const PIECE = 48_000;
+/** As large (bytes) as a piece may become, by a count that is never too low: the browsers draw the line at 65,536. */
+const PIECE = 60_000;
 
 type Fields = Record<string, unknown>;
 type Numbers = Float32Array | Int32Array | Uint8Array;
