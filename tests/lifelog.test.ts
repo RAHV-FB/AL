@@ -2,11 +2,11 @@
  * Life logs, the kept stories of the dead and the user's favorites: what is kept and for how long, that saves
  * (new, old and damaged) and restore points carry it, and that none of it touches how a world goes on.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { weakness } from '../src/sim/brain';
 import { LIMITS } from '../src/sim/constants';
 import { addHistory } from '../src/sim/lifecycle';
-import { pruneStories } from '../src/sim/lifelog';
+import { pruneStories, recordOf } from '../src/sim/lifelog';
 import { deserializeState, loadSim, serializeSim } from '../src/sim/persistence';
 import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
@@ -14,6 +14,7 @@ import { adjustRelationship, attack } from '../src/sim/social';
 import type { LineageRecord } from '../src/sim/types';
 import { carryFavorites, favoritesOf, isFavorite, setFavorite } from '../src/ui/favorites';
 import { copyState, History } from '../src/ui/history';
+import { creatureStory } from '../src/ui/story';
 
 const make = (id = 'two-civs', ticks = 30, seed = 7): Simulation => {
   const sim = Simulation.create({ scenario: findScenario(id)!, seed });
@@ -103,21 +104,81 @@ describe('the story of the dead', () => {
     sim.state.lineage = [old, parent, beloved, child, ...recent].map((l) => ({ ...l, story: { ...story } }));
     sim.reindex();
     sim.state.favorites = [9003];
-    expect(pruneStories(sim.state, 3)).toBe(5);
+    expect(pruneStories(sim.state, 3)).toBe(3); // besides the favorite's own and its child's
     expect(sim.state.lineage.filter((l) => l.story).map((l) => l.id)).toEqual([9002, 9003, 9004, 9011, 9012]);
   });
+});
 
-  it('and their records outlast a full registry', () => {
+describe('a full registry', () => {
+  const full = LIMITS.lineage;
+  afterEach(() => void (LIMITS.lineage = full));
+
+  /** The same creatures die and arrive in both worlds, quickly, so that the registry is cut again and again. */
+  const turnOver = (sims: Simulation[], ticks: number): number => {
+    let cuts = 0;
+    for (let t = 0; t < ticks; t += 2) {
+      const before = sims[0].state.lineage;
+      const old = sims[0].state.agents.slice(0, 6).map((a) => a.id);
+      for (const sim of sims) {
+        for (const id of old) sim.enqueue({ kind: 'killAgent', id });
+        sim.enqueue({ kind: 'spawn', x: 300, y: 300, count: 6, radius: 60 });
+        sim.run(2);
+      }
+      if (sims[0].state.lineage !== before) cuts++;
+      expect(sims[1].hash()).toBe(sims[0].hash());
+    }
+    return cuts;
+  };
+
+  it('sets the records of favorites and their families aside, and the world stays the same to the last bit', () => {
+    let plain = make(); // whole families are here from the start
+    let loved = make();
+    LIMITS.lineage = plain.state.lineage.length + 10;
+    const parent = loved.state.lineage.find((l) => l.parents[0] !== -1 && loved.getAgent(l.parents[0]))!.parents[0];
+    const others = loved.state.agents.slice(0, 5).map((a) => a.id);
+    for (const id of [parent, ...others]) setFavorite(loved, id, true);
+    const kids = loved.state.lineage.filter((l) => l.parents.includes(parent)).map((l) => l.id);
+    expect(turnOver([plain, loved], 100)).toBeGreaterThan(3);
+
+    expect(plain.state.remembered).toBeUndefined();
+    expect(plain.lineageById.has(parent)).toBe(false);
+    expect(loved.lineageById.has(parent)).toBe(false); // the registry lets go of it, the user's side does not
+    expect(recordOf(loved, parent)?.id).toBe(parent);
+    const story = creatureStory(loved, parent)!;
+    expect(story.complete).toBe(true);
+    expect(story.children.map((c) => c.id)).toEqual(expect.arrayContaining(kids));
+    expect(isFavorite(loved, parent)).toBe(true);
+
+    // also over a save and a load, a restore point, and on
+    plain = loadSim(serializeSim(plain));
+    loved = loadSim(serializeSim(loved));
+    expect(loved.hash()).toBe(plain.hash());
+    expect(creatureStory(loved, parent)).toEqual(story);
+    expect(copyState(loved).remembered).toEqual(loved.state.remembered);
+    expect(turnOver([plain, loved], 40)).toBeGreaterThan(1);
+    expect(recordOf(loved, parent)?.story).toBeDefined();
+
+    // without the star, its records go at the next cut
+    for (const id of favoritesOf(loved)) setFavorite(loved, id, false);
+    expect(recordOf(loved, parent)).toBeDefined();
+    turnOver([plain, loved], 30);
+    expect(loved.state.remembered).toBeUndefined();
+    expect(creatureStory(loved, parent)).toBeNull();
+  });
+
+  it('is repaired when a save holds records that are set aside for nobody, twice or damaged', () => {
     const sim = make();
-    const extra: LineageRecord[] = [];
-    for (let i = 0; i < LIMITS.lineage + 5; i++) extra.push(record(50_000 + i, 1));
-    sim.state.lineage = [...extra, ...sim.state.lineage];
-    sim.reindex();
-    expect(setFavorite(sim, 50_000, true)).toBe(true);
-    sim.flush();
-    expect(sim.state.lineage.length).toBeLessThanOrEqual(LIMITS.lineage);
-    expect(sim.lineageById.has(50_000)).toBe(true);
-    expect(sim.lineageById.has(50_001)).toBe(false);
+    const id = sim.state.agents[0].id;
+    setFavorite(sim, id, true);
+    const raw = JSON.parse(serializeSim(sim));
+    const child = { ...record(3, 20), id: 900_000, parents: [id, -1] };
+    raw.state.nextAgentId = 1_000_000;
+    raw.state.remembered = [child, { ...record(3, 20), id: 900_001 }, { ...child }, { ...record(4, -1), id: 900_002, parents: [id, -1] }, { ...raw.state.lineage[1] }, 'x'];
+    const state = deserializeState(JSON.stringify(raw));
+    expect(state.remembered?.map((l) => l.id)).toEqual([900_000]);
+    expect(state.favorites).toEqual([id]);
+    delete raw.state.favorites;
+    expect(deserializeState(JSON.stringify(raw)).remembered).toBeUndefined();
   });
 });
 

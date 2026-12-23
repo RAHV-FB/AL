@@ -33,6 +33,7 @@
 import type { Simulation } from './simulation';
 import { LIMITS, TERRAIN_INFO } from './constants';
 import { addHistory, growthFactor, isAdult } from './lifecycle';
+import { noteEnd, noteJoin, noteKill, noteLeave, notePeace, noteWar } from './tribeBooks';
 import {
   G,
   GENE_COUNT,
@@ -547,10 +548,12 @@ function checkDiplomacy(sim: Simulation, ta: Tribe, tb: Tribe): void {
   const where = { x: (ta.homeX + tb.homeX) / 2, y: (ta.homeY + tb.homeY) / 2, tribeId: ta.id };
   if (!c.wars.has(key)) {
     if (m < K.warDeclare) {
+      noteWar(sim, ta, tb);
       c.wars.add(key);
       sim.log('conflict', 'major', `War: ${the(ta)} and ${the(tb)} are now at war.`, where);
     }
   } else if (m > K.peace) {
+    notePeace(sim, ta, tb);
     c.wars.delete(key);
     sim.log('conflict', 'good', `Peace: ${the(ta)} and ${the(tb)} have ended their war.`, where);
   }
@@ -629,6 +632,7 @@ function handleKill(sim: Simulation, killer: Agent, victim: Agent): void {
   if (!victim.alive) return;
   victim.health = 0;
   sim.killAgent(victim, 'combat');
+  noteKill(sim, killer, victim);
   killer.stats.kills++;
   addHistory(sim, killer, `Killed ${victim.name}`);
   addHistory(sim, victim, `Killed by ${killer.name}`);
@@ -871,8 +875,10 @@ export function joinTribe(sim: Simulation, a: Agent, tribeId: TribeId): void {
     leaveTribe(sim, a);
     return;
   }
-  if (a.tribeId !== NONE) leaveTribe(sim, a);
+  const from = a.tribeId;
+  if (from !== NONE) leaveTribe(sim, a, tribeId);
   if (t.extinctTick !== -1) t.extinctTick = -1; // explicitly re-populated (e.g. spawn into an old tribe)
+  noteJoin(sim, t, from);
   a.tribeId = tribeId;
   t.members++;
   t.totalJoined++;
@@ -881,9 +887,11 @@ export function joinTribe(sim: Simulation, a: Agent, tribeId: TribeId): void {
   if (rec) rec.tribeId = tribeId;
 }
 
-export function leaveTribe(sim: Simulation, a: Agent): void {
+/** Leave the tribe: for the tribe `to` (joinTribe), or for a life alone. */
+export function leaveTribe(sim: Simulation, a: Agent, to: TribeId = NONE): void {
   if (a.tribeId === NONE) return;
   const t = sim.getTribe(a.tribeId);
+  if (t) noteLeave(sim, t, to);
   if (t && t.members > 0) t.members--;
   a.tribeId = NONE;
   const rec = sim.lineageById.get(a.id);
@@ -1286,6 +1294,7 @@ export function recountMembers(sim: Simulation): void {
 
 function markExtinct(sim: Simulation, t: Tribe, c: SocialCache): void {
   const s = sim.state;
+  noteEnd(sim, t);
   t.extinctTick = s.tick;
   t.members = 0;
   t.stockpile = 0; // the camp's store is abandoned

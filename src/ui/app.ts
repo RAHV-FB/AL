@@ -199,6 +199,7 @@ export class App {
   private keys = new Set<string>();
   private flight: { fx: number; fy: number; tx: number; ty: number; t0: number } | null = null;
 
+  /** How far the picture is into the latest tick (0 to 1): creatures are drawn that far between their last two places. */
   private tickAcc = 0;
   private lastFrame = 0;
   private lastPanel = 0;
@@ -333,7 +334,7 @@ export class App {
       onBoost: (id: number) => this.enqueue({ kind: 'boostAgent', id }),
       onShowOnMap: (id: number) => this.showAgent(id, true),
     };
-    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.flyTo(x, y, true), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m) });
+    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => { this.flyTo(x, y, true); this.ripple(x, y, 30, 'rgba(214,166,72,0.9)'); }, onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m) });
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
     this.lab = createLabCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The other worlds stopped.', timeout: 8000 }));
@@ -1375,12 +1376,13 @@ export class App {
           this.confirm('Click a creature to heal it, or Shift-click it to kill it.', { timeout: 2500 });
           return;
         }
+        const at = this.renderer.motion.sync(sim);
         if (shift) {
           this.enqueue({ kind: 'killAgent', id: a.id });
-          this.ripple(a.x, a.y, 14, 'rgba(207,91,69,0.95)');
+          this.ripple(at.x(a), at.y(a), 14, 'rgba(207,91,69,0.95)');
         } else {
           this.enqueue({ kind: 'boostAgent', id: a.id });
-          this.ripple(a.x, a.y, 14, 'rgba(214,166,72,0.95)');
+          this.ripple(at.x(a), at.y(a), 14, 'rgba(214,166,72,0.95)');
         }
         break;
       }
@@ -1397,7 +1399,7 @@ export class App {
    */
   private agentAtClick(sx: number, sy: number, cycle: boolean): Agent | null {
     const cam = this.camera;
-    const list = pickAgents(cam, this.sim.state.agents, sx, sy);
+    const list = pickAgents(cam, this.sim.state.agents, sx, sy, undefined, undefined, this.renderer.motion.sync(this.sim));
     const now = performance.now();
     const last = this.lastPick;
     const again = cycle && Math.hypot(sx - last.x, sy - last.y) <= 4 && now - last.t > 500;
@@ -1415,7 +1417,7 @@ export class App {
     const id = this.view.hoverId !== -1 ? this.view.hoverId : this.pressHoverId;
     if (id === -1 || Math.hypot(sx - this.hoverAt.x, sy - this.hoverAt.y) > 3) return null;
     const a = this.sim.getAgent(id);
-    return a && a.alive && screenGapPx(this.camera, a, sx, sy) <= PICK_PX + 6 ? a : null;
+    return a && a.alive && screenGapPx(this.camera, a, sx, sy, this.renderer.motion.sync(this.sim)) <= PICK_PX + 6 ? a : null;
   }
 
   /** Expanding ring at a world position (visual confirmation of a click). */
@@ -1434,7 +1436,6 @@ export class App {
     if (this.running) this.simError = false;
     // an edit made just before the pause has not been applied yet: show it now, not at the next play
     else if (this.sim.state.pendingQueue?.length) this.needsApply = true;
-    this.tickAcc = 0;
     this.perfDirty = true;
     this.limitedUntil = 0;
     this.updateTransport();
@@ -1450,6 +1451,7 @@ export class App {
     if (this.running) this.running = false;
     this.simError = false;
     this.safeStep(1);
+    this.tickAcc = 0;
     this.updateTransport();
     this.updatePanels(false);
   }
@@ -1463,7 +1465,6 @@ export class App {
       b.classList.toggle('on', on);
       b.setAttribute('aria-checked', String(on));
     }
-    this.tickAcc = 0;
     this.limitedUntil = 0;
     this.perfDirty = true;
     this.text.limited = '';
@@ -1484,7 +1485,10 @@ export class App {
   private safeStep(n: number): number {
     let done = 0;
     try {
-      for (; done < n; done++) this.sim.step();
+      for (; done < n; done++) {
+        this.renderer.motion.capture(this.sim);
+        this.sim.step();
+      }
     } catch (err) {
       this.onSimError(err);
     }
@@ -1574,7 +1578,7 @@ export class App {
     const focusId = this.followId !== -1 ? this.followId : this.view.selectedId;
     const focus = focusId !== -1 ? sim.getAgent(focusId) : undefined;
     const rect = { x0: 56, y0: 8, x1: Math.max(64, cam.viewW - ZOOM_COL), y1: Math.max(16, cam.viewH - 8) };
-    const p = zoomAnchor(cam, sim.state.agents, focus, rect);
+    const p = zoomAnchor(cam, sim.state.agents, focus, rect, this.renderer.motion.sync(sim));
     if (p) {
       if (factor > 1 && this.followId === -1 && Math.hypot(p.sx - cam.viewW / 2, p.sy - cam.viewH / 2) > 40) {
         // glide the creatures to the middle while zooming in, so they stay in view press after press
@@ -2345,6 +2349,7 @@ export class App {
     if (this.drag?.kind === 'paint') this.painter.hold(this.settings.radius, performance.now(), this.tool.airbrush);
     else if (this.keyStroke) this.paintByKey();
     this.simulate(dt);
+    this.renderer.motion.pose(this.shownSim, this.tickAcc);
     this.updateCamera(now, dt);
     this.updateHover();
     this.updateBrush();
@@ -2399,6 +2404,7 @@ export class App {
             this.stepTimed();
             ticks++;
           } while (fits());
+          this.tickAcc = 1;
         } else {
           const perSec = BASE_TPS * sp;
           this.tickAcc = Math.min(this.tickAcc + (dt / 1000) * perSec, perSec * 0.25 + 1);
@@ -2408,17 +2414,19 @@ export class App {
             this.stepTimed();
             ticks++;
             n--;
-            if (n > 0 && !fits()) {
-              this.tickAcc = 0;
-              break;
-            }
+            if (n > 0 && !fits()) break; // the ticks that did not fit are dropped, not owed
           }
         }
-      } else if (this.needsApply) {
-        // paused: the edit takes effect now, and the clock stays where it is
-        this.sim.applyPending();
-        // the panels refresh on tick changes, and the tick did not change: refresh them for the edit
-        this.panelsStale = true;
+      } else {
+        // paused: whoever was between two places walks on to where they are, and play goes on from there
+        this.tickAcc = Math.min(1, this.tickAcc + (dt / 1000) * BASE_TPS * Math.max(1, SPEEDS[this.speedIdx]));
+        if (this.needsApply) {
+          // the edit takes effect now, and the clock stays where it is
+          this.sim.applyPending();
+          this.renderer.invalidate();
+          // the panels refresh on tick changes, and the tick did not change: refresh them for the edit
+          this.panelsStale = true;
+        }
       }
     } catch (err) {
       this.onSimError(err);
@@ -2430,6 +2438,7 @@ export class App {
 
   /** One simulation tick, timed into the smoothed per-tick cost used for frame budgeting. */
   private stepTimed(): void {
+    this.renderer.motion.capture(this.sim);
     const t = performance.now();
     this.sim.step();
     const ms = performance.now() - t;
@@ -2451,8 +2460,9 @@ export class App {
       if (a) {
         // 16% of the gap per 60 Hz frame, at any frame rate (exponential smoothing over dt); instant with reduced motion
         const k = this.reduceMotion ? 1 : 1 - Math.pow(0.84, dt / (1000 / 60));
-        cam.x += (a.x - cam.x) * k;
-        cam.y += (a.y - cam.y) * k;
+        const at = this.renderer.motion;
+        cam.x += (at.x(a) - cam.x) * k;
+        cam.y += (at.y(a) - cam.y) * k;
       } else {
         const rec = this.sim.lineageById.get(this.followId);
         if (rec) this.confirm(`${rec.name} ${rec.deathCause ? DEATH_LABEL[rec.deathCause] : 'died'}. The camera stopped following.`, { timeout: 4000 });

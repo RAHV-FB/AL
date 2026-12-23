@@ -47,11 +47,12 @@ import { noteDisasterDeath, updateDisasters } from './disasters';
 import { updateDisease } from './disease';
 import { think, act } from './brain';
 import { updateVitals } from './lifecycle';
-import { keepStory, pruneStories, storyKeepers } from './lifelog';
+import { keepStory, pruneStories, rememberFamilies } from './lifelog';
 import { declareRivalry, recountMembers, updateSocial } from './social';
 import { createStatsState, updateStats } from './stats';
 import { applyIntervention, normalizeIntervention } from './interventions';
 import { resetNavBudget } from './pathfinding';
+import { noteArrival, noteDeath, openBooks } from './tribeBooks';
 
 export interface CreateOptions {
   scenario: ScenarioDef;
@@ -443,6 +444,7 @@ export class Simulation {
     };
     this.state.lineage.push(rec);
     this.lineageById.set(rec.id, rec);
+    noteArrival(this, agent);
     if (agent.parents[0] !== NONE) {
       this.state.stats.counters.births++;
       this.state.stats.totals.births++;
@@ -475,6 +477,7 @@ export class Simulation {
     c.deathsByCause[cause] = (c.deathsByCause[cause] ?? 0) + 1;
     this.state.stats.totals.deaths++;
     noteDisasterDeath(this, agent, cause);
+    noteDeath(this, agent, cause);
     const rec = this.lineageById.get(agent.id);
     if (rec) {
       rec.deathTick = this.state.tick;
@@ -496,15 +499,15 @@ export class Simulation {
   private pruneLineage(): void {
     const s = this.state;
     const excess = s.lineage.length - Math.floor(LIMITS.lineage * 0.9);
-    const spared = storyKeepers(s);
-    let removed = 0;
+    const gone: LineageRecord[] = [];
     const keep: LineageRecord[] = [];
     for (const rec of s.lineage) {
-      if (removed < excess && rec.deathTick !== -1 && !spared.has(rec.id)) {
+      if (gone.length < excess && rec.deathTick !== -1) {
         this.lineageById.delete(rec.id);
-        removed++;
+        gone.push(rec);
       } else keep.push(rec);
     }
+    rememberFamilies(s, gone);
     s.lineage = keep;
   }
 
@@ -538,6 +541,7 @@ export class Simulation {
     };
     s.tribes.push(t);
     this.tribeById.set(t.id, t);
+    openBooks(this, t, founder);
     // cap stored tribes: drop oldest extinct ones
     if (s.tribes.length > LIMITS.tribesKept) {
       const idx = s.tribes.findIndex((tr) => tr.extinctTick !== -1);
@@ -570,7 +574,7 @@ export class Simulation {
     category: EventCategory,
     severity: SimEvent['severity'],
     message: string,
-    extra?: { x?: number; y?: number; agentId?: AgentId; tribeId?: TribeId },
+    extra?: Pick<SimEvent, 'x' | 'y' | 'agentId' | 'tribeId' | 'agents' | 'tribes'>,
   ): void {
     const s = this.state;
     if (category === 'intervention' && this.scripted) category = 'scenario';
