@@ -106,12 +106,12 @@ describe('a life told', () => {
       '4: Attacked by Toa, Gym, Ver and 2 others.',
       '5: Had a child with Ly: Ge.',
       '6: Became a grandparent: Ba had Um.',
-      '7: Lost a child: Ba starved to death, 5 days old.',
+      '7: Lost a child: Ba died of hunger, 5 days old.',
       '9: Died of old age, 11 days old.',
     ]);
     expect(s.entries.find((e) => e.kind === 'kindness')!.then).toBe('Lived 5 more days and had 1 more child, who outlived it.');
     expect(s.children.map((c) => [c.name, c.alive, c.fate])).toEqual([
-      ['Ba', false, 'starved to death on day 7, 5 days old'],
+      ['Ba', false, 'died of hunger on day 7, 5 days old'],
       ['Ge', true, '4 days old'],
     ]);
     expect(s.traits!.maxHealth).toBeGreaterThan(0);
@@ -133,7 +133,7 @@ describe('a life told', () => {
       '2: Had a child with Ly: Ba.',
       '5: Had a child with Ly: Ge.',
       '6: Became a grandparent: Ba had Um.',
-      '7: Lost a child: Ba starved to death, 5 days old.',
+      '7: Lost a child: Ba died of hunger, 5 days old.',
       '9: Died of old age, 11 days old.',
     ]);
     expect(creatureStory(sim, 999_999)).toBeNull();

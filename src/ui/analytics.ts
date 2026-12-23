@@ -1,4 +1,5 @@
 import { paintTribeSwatch, tribeColor as paletteColor } from '../render/colors';
+import { MARKER_NAME, isColorMarker } from '../render/geneLayer';
 /**
  * Overview panel (OWNER: UI panels). From top to bottom: a few plain sentences about what is happening now
  * (describeNow), key numbers with small trend lines, one population chart, the tribes list, and the detailed
@@ -797,7 +798,7 @@ function createEvolutionView(body: HTMLElement, onGene: (gene: number) => void, 
       if (onShowGene && sim.population > 0) {
         // while the map is coloured by a trait, the same button takes the colours off again
         const gi = shown >= 0 ? shown : show ? show.index : GENES.indexOf('speed');
-        const name = GENE_WORDS[GENES[gi]].name.toLowerCase();
+        const name = (isColorMarker(gi) ? MARKER_NAME : GENE_WORDS[GENES[gi]].name).toLowerCase();
         const b = h('button', 'an-chip', shown >= 0 ? `Stop coloring the map by ${name}` : `Color the map by ${name}`);
         b.type = 'button';
         b.dataset.tip =
