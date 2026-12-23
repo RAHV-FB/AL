@@ -214,7 +214,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
       return fail(NO_THREAD);
     }
     fill(body, h('div', { class: 'lab-run' }, state, stopBtn), bar, line, row('Compare', outcomeSel), chartBox, key, evo, table, note, after, said);
-    chart = new LineChart(chartBox, { height: 130, xFormat: dayTickLabel, xTicks: dayAxis, xHoverFormat: clockOfDayPos, ariaLabel: 'This world and the other worlds' });
+    chart = new LineChart(chartBox, { whole: true, height: 130, xFormat: dayTickLabel, xTicks: dayAxis, xHoverFormat: clockOfDayPos, ariaLabel: 'This world and the other worlds' });
     said.textContent = `Repeating the experiment in ${count.value} other worlds.`;
     paint();
     if (!usingPointer()) stopBtn.focus({ preventScroll: true });

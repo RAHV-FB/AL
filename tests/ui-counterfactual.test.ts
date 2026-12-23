@@ -46,9 +46,13 @@ const thread = vi.hoisted(() => {
   return t;
 });
 vi.mock('../src/ui/twin.worker?worker&inline', () => ({ default: thread.Thread }));
+const drawn = vi.hoisted(() => [] as { whole?: boolean }[]);
 vi.mock('../src/ui/charts', async (original) => ({
   ...(await original<object>()),
   LineChart: class {
+    constructor(_: unknown, opts: { whole?: boolean }) {
+      drawn.push(opts);
+    }
     setData(): void {}
     destroy(): void {}
   },
@@ -220,5 +224,7 @@ describe('worlds that did not happen', () => {
     c.update(mine.sim, SCENARIO);
     expect(note()).toContain('You have changed something in this world since the test began');
     c.reset();
+    expect(drawn.length).toBeGreaterThan(1);
+    expect(drawn.every((o) => o.whole), 'half creatures or tribes on the axis of one of the two cards').toBe(true);
   });
 });
