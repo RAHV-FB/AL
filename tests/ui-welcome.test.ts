@@ -274,7 +274,7 @@ describe('drop a meteor', () => {
     expect(aftermathText(sim, hurt)).toBe(`Of the ${hurt.length} wounded, ${hurt.length - 1} are still alive.`);
     const a = all(sim)[0];
     a.action = 'flee';
-    a.thought = 'Fleeing the meteor strike';
+    a.thought = 'Fleeing the meteor';
     expect(aftermathText(sim, hurt)).toBe('Watch the survivors: 1 is running away.');
   });
 

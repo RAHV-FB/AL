@@ -10,6 +10,7 @@ import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer
 import type { Camera } from '../render/camera';
 import { DETAIL_ZOOM, actionText } from '../render/agents';
 import { geneLayerIndex, isColorMarker } from '../render/geneLayer';
+import { DISEASE } from '../sim/disease';
 import { ageDays } from '../sim/logtext';
 import { GENE_WORDS } from '../sim/words';
 import { GENES, NONE, type GeneName, type TribeId } from '../sim/types';
@@ -47,6 +48,7 @@ import { carryFavorites, isFavorite, setFavorite } from './favorites';
 import { FavoriteDesk, afterName } from './favnews';
 import type { Query } from './find';
 import { creatureStory } from './story';
+import { casesIn } from './story-events';
 import { createNeedsCard, type NeedsCard } from './needs';
 import { carryGoal } from './goals';
 import { Goals } from './goalview';
@@ -1851,7 +1853,7 @@ export class App {
     if (!on) this.pendingEvent = null;
   }
 
-  /** Simulation events worth a pop-up: wars, tribes dying out, epidemics, scheduled or big disasters, crashes. */
+  /** Simulation events worth a pop-up: wars, tribes dying out, plagues, scheduled or big disasters, crashes. */
   private isMajor(ev: SimEvent): boolean {
     if (this.mine.tells(ev)) return false; // the user's own tribe: its news says it, with the cause
     switch (ev.category) {
@@ -1863,7 +1865,8 @@ export class App {
         return Boolean(t && t.extinctTick !== -1); // died out
       }
       case 'disease':
-        return ev.severity === 'major' || /epidemic/i.test(ev.message);
+        // also one that spreads, and the end of one that had spread (the user's own begins with "Your")
+        return ev.severity === 'major' || /^The plague spreads\b/.test(ev.message) || (/^The plague\b/.test(ev.message) && (casesIn(ev.message)?.worst ?? 0) > DISEASE.epidemicThreshold);
       case 'environment':
       case 'disaster':
         return ev.severity === 'major';

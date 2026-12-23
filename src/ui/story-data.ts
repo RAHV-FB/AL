@@ -487,7 +487,7 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
   const lost = fall ? fall.from.population - fall.to.population : 0;
   const fell = fall ? flowsOf(samples, fall.from.tick, fall.to.tick) : null;
 
-  // one blow: a disaster or an epidemic that killed many
+  // one blow: a disaster or a plague that killed many
   for (const b of beats) {
     if (!b.kind || !b.dead || b.dead < 5) continue;
     const pop = populationAt(n.series, b.tick - 1) ?? populationAt(n.series, b.tick) ?? n.peak;
@@ -496,9 +496,9 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
     const title =
       b.kind === 'meteor' ? (b.you ? 'The day you dropped a meteor' : 'The day the meteor fell')
       : b.kind === 'plague' ? (b.you ? 'The plague you started' : 'The plague')
-      : b.kind === 'coldsnap' ? (great ? 'The great cold' : 'The cold days')
+      : b.kind === 'coldsnap' ? (great ? 'The great cold snap' : 'The cold snap')
       : b.kind === 'blight' ? 'The blight'
-      : great ? 'The great drought' : 'The dry days';
+      : great ? 'The great drought' : 'The drought';
     const began = `On day ${day(b.tick)} ${lower(firstSentence(b.text))}`;
     // it broke the world: tell how far down it went
     const broke = fall && fell && b.kind !== 'meteor' && lost >= 0.35 * fall.from.population && fall.to.tick > b.tick && b.dead >= 0.5 * fell.deaths;
@@ -521,7 +521,7 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
     const title =
       founders ? 'When the first ones grew old'
       : cause === 'starvation' ? (share >= 0.7 ? 'The great hunger' : 'The hungry days')
-      : cause === 'disease' ? 'The sickness'
+      : cause === 'disease' ? 'The days of plague'
       : cause === 'combat' ? 'The days of fighting'
       : cause === 'old_age' ? 'A world growing old'
       : 'The great decline';

@@ -228,7 +228,10 @@ describe('the words of the timeline', () => {
     is('Added 5 creatures, founding the Teisani.', 'you added 5 creatures, founding the Teisani');
     is('Meteor strike in the north: 5 killed, 3 injured.', 'the meteor strike in the north: 5 killed, 3 injured');
     is('The Edenites have died out after 1.2 days.', 'the Edenites died out after 1.2 days');
-    is('Epidemic spreading: 30 infected.', 'the epidemic spread: 30 infected');
+    is('Epidemic spreading: 30 infected.', 'the epidemic spread: 30 infected'); // (as a world of an older version says it)
+    is('A meteor strikes in the north (30 tiles wide): 5 killed, 3 injured.', 'a meteor strikes in the north: 5 killed, 3 injured');
+    is('The plague spreads: 30 infected.', 'the plague spreads: 30 infected');
+    is('Day 5: abundance across the center of the island.', 'abundance across the center of the island');
     is('Settings changed: food growth 1.2.', 'the settings changed: food growth 1.2');
     is('Day 5: plants bloom across the center of the island.', 'plants bloom across the center of the island');
     is('A drought begins in the west. Plant regrowth is down 60%.', 'a drought begins in the west');
