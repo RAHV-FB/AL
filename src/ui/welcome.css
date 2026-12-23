@@ -49,6 +49,17 @@
 .wl-step.done .wl-icon, .wl-step[aria-pressed='true'] .wl-icon { color: var(--accent); }
 .wl-short, .hint-box.narrow .wl-long, .hint-box.tight .wl-steps { display: none; }
 .hint-box.narrow .wl-short { display: inline; }
+/* a narrow map: short words, Undo in their row, and the sentence runs around the cross */
+.hint-box.narrow { grid-template: 'say say' auto 'act steps' auto / auto minmax(0, 1fr); gap: 4px 0; padding: 4px 6px 6px; font-size: 0.875rem; }
+.hint-box.narrow .wl-say::before { content: ''; float: right; width: 34px; height: 26px; }
+.hint-box.narrow .wl-x { position: absolute; top: 4px; right: 4px; }
+.hint-box.narrow .wl-steps { display: flex; gap: 4px; }
+.hint-box.narrow .wl-step, .hint-box.narrow .wl-act { flex: 1 1 auto; gap: 5px; height: max(34px, 2.125rem); padding: 0 6px; font-size: 0.8125rem; }
+.hint-box.narrow .wl-act { margin-right: 4px; }
+/* a finger, or hardly any room: the words stand under their pictures */
+.hint-box.stack .wl-steps { display: grid; }
+.hint-box.stack .wl-step, .hint-box.stack .wl-act { flex-direction: column; gap: 1px; height: max(42px, 2.625rem); padding: 0; font-size: 0.75rem; line-height: 1.25; }
+.hint-box.stack .wl-act { width: 44px; }
 /* notices sit above it */
 .stage.hint-on .toasts { bottom: var(--hint-top, 64px); }
 
@@ -68,11 +79,7 @@
 
 /* touch screens: every button at least 44 px */
 @media (pointer: coarse) {
-  .wl-step { height: max(44px, 2.75rem); }
-  /* a phone: short words under their pictures, and Undo (or its story) in the same row */
-  .hint-box.narrow { grid-template: 'say say x' auto 'act steps steps' auto / auto minmax(0, 1fr) auto; gap: 4px 0; padding: 4px 6px 6px; font-size: 0.875rem; }
+  .wl-step, .hint-box.narrow .wl-step, .hint-box.narrow .wl-act { height: max(44px, 2.75rem); }
   .hint-box.narrow .wl-say { padding-top: 6px; }
-  .hint-box.narrow .wl-steps { gap: 4px; }
-  .hint-box.narrow .wl-step, .hint-box.narrow .wl-act { flex-direction: column; gap: 1px; padding: 0; font-size: 0.75rem; line-height: 1.25; }
-  .hint-box.narrow .wl-act { width: 44px; margin-right: 4px; }
+  .hint-box.narrow .wl-say::before { width: 40px; height: 36px; }
 }

@@ -3134,6 +3134,7 @@ export class App {
     this.el.hint.classList.toggle('squeezed', hintW < 220);
     // short words on its buttons where the full ones do not fit, and no buttons on a map that is narrow and low
     this.el.hint.classList.toggle('narrow', hintW < 500);
+    this.el.hint.classList.toggle('stack', hintW < 500 && (hintW < 370 || isCoarsePointer()));
     this.el.hint.classList.toggle('tight', hintW < 300 && vh < 330);
     // notices sit above it
     this.stage.style.setProperty('--hint-top', `${hintH > 0 ? bottom + hintH + 10 : 18}px`);

@@ -226,8 +226,9 @@ describe('drop a meteor', () => {
   it('names the creature the user met when it is among the dead', () => {
     const c = pickCrowd(sim, 75)!;
     const { was, dead, hurt } = strike(75, c.x, c.y);
-    expect(struckText(sim, c, was, dead, hurt, dead[0])).toContain(`${was.get(dead[0])!.name}, whom you met, is among the dead.`);
-    expect(struckText(sim, c, was, dead, hurt, NONE)).not.toContain('whom you met');
+    expect(struckText(sim, c, was, dead, hurt, dead[0])).toMatch(new RegExp(`^The meteor killed ${dead.length} of the .+, ${was.get(dead[0])!.name} among them, and hurt ${hurt.length} more\\.$`));
+    expect(struckText(sim, c, was, dead, [], dead[0])).toMatch(/ among them\.$/);
+    expect(struckText(sim, c, was, dead, hurt, NONE)).not.toContain('among them');
   });
 
   it('says that it hit nobody', () => {

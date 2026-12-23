@@ -283,8 +283,8 @@ export function struckText(sim: Simulation, d: { x: number; y: number }, was: Ro
   const tribes = new Set(dead.map((id) => was.get(id)?.tribeId ?? NONE));
   const only = tribes.size === 1 ? sim.getTribe([...tribes][0]) : undefined;
   const who = dead.length === 1 ? (was.get(dead[0])?.name ?? 'one creature') : only ? `${fmtInt(dead.length)} of ${theTribe(only)}` : `${fmtInt(dead.length)} creatures`;
-  const friend = dead.length > 1 && dead.includes(met) ? ` ${was.get(met)!.name}, whom you met, is among the dead.` : '';
-  return `The meteor killed ${who}${hurt ? ` and hurt ${fmtInt(hurt)} more` : ''}.${friend}`;
+  const friend = dead.length > 1 && dead.includes(met) ? `, ${was.get(met)!.name} among them,` : '';
+  return `The meteor killed ${who}${friend}${hurt ? ` and hurt ${fmtInt(hurt)} more` : ''}.`.replace(/,\.$/, '.');
 }
 
 /** Whom to watch after a meteor: those running from it, then how many of the wounded live. Without any, how many creatures are left at all. */
