@@ -1,0 +1,208 @@
+/* OWNER: tribe pages. The Tribe tab (tri-) and names as links (name-link) wherever a sentence has them.
+   The Creature panel's classes do the rest (analytics.css). */
+.tri-root .an-link[hidden],
+.tri-page[hidden],
+.tri-index[hidden] {
+  display: none;
+}
+.tri-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: -4px 0 4px -3px;
+}
+.tri-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.tri-head .an-sw {
+  align-self: center;
+}
+.tri-name {
+  margin: 0;
+  font-size: 1.0625rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tri-text p {
+  margin: 0 0 4px;
+}
+.tri-text p:last-child {
+  margin-bottom: 0;
+}
+.tri-lead {
+  margin: 4px 0 10px;
+  font-size: 0.84375rem;
+}
+.tri-text + div:not([hidden]) {
+  margin-top: 8px;
+}
+.tri-flows {
+  margin-top: 6px;
+}
+.tri-flows .an-legend {
+  margin: 0 0 2px;
+}
+.tri-note {
+  margin: 6px 0 0;
+}
+
+/* a tribe (or a member) and a line about it */
+.tri-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tri-list li + li {
+  border-top: 1px solid color-mix(in srgb, var(--_border) 60%, transparent);
+}
+.tri-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  align-items: center;
+  gap: 1px 8px;
+  width: 100%;
+  padding: 6px 0;
+}
+button.tri-row {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.tri-row:hover {
+  background: var(--_panel2);
+}
+button.tri-row:focus-visible {
+  outline: 2px solid var(--_ochre);
+  outline-offset: 1px;
+}
+.tri-row-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.tri-row-text {
+  grid-column: 2;
+  color: var(--_muted);
+  font-size: 0.75rem;
+}
+.tri-none {
+  border: 1px solid var(--_muted);
+  border-radius: 50%;
+}
+.tri-index .insp-h {
+  margin-bottom: 2px;
+}
+.tri-index .tri-list + .insp-h {
+  margin-top: 14px;
+}
+.tri-index p {
+  margin: 0 0 6px;
+}
+
+.tri-genes {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+}
+.tri-genes[hidden] {
+  display: none;
+}
+.tri-genes caption {
+  padding-bottom: 3px;
+  color: var(--_muted);
+  text-align: left;
+}
+.tri-genes th {
+  padding: 1px 0;
+  color: var(--_muted);
+  font-weight: 400;
+  text-align: left;
+}
+.tri-genes thead th:not(:first-child),
+.tri-genes td {
+  width: 4.5em;
+  padding: 1px 0;
+  text-align: right;
+}
+
+/* a name in a sentence: the text around it, underlined, and nothing jumps when it is pressed */
+.name-word {
+  white-space: nowrap;
+}
+.name-link {
+  display: inline;
+  white-space: normal;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.name-link:hover {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+.name-link:disabled {
+  color: inherit;
+  text-decoration: none;
+  cursor: default;
+}
+.name-link:focus-visible {
+  outline: 2px solid var(--ochre);
+  outline-offset: 1px;
+  border-radius: 1px;
+}
+@media (pointer: coarse) {
+  .tri-back,
+  .tri-root .an-link {
+    min-height: 44px;
+  }
+  .tri-row,
+  .tri-person {
+    position: relative;
+    min-height: 44px;
+    align-content: center;
+    align-items: center;
+  }
+  /* in a list, the whole row is the name's button */
+  .tri-row .name-link::after,
+  .tri-person .name-link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  /* taller to the finger, without pushing the lines of the sentence apart */
+  .name-link {
+    margin: -6px 0;
+    padding: 6px 0;
+  }
+}
+
+/* the side panel's four tabs: closer together in the narrow panel, without icons on a very narrow phone, and in
+   two rows when the text is set so large that they do not fit in one */
+.side .tabs {
+  flex-wrap: wrap;
+}
+@media (max-width: 1360px) {
+  .side .tab {
+    gap: 5px;
+    padding-left: 3px;
+    padding-right: 3px;
+  }
+}
+@media (max-width: 21.5em) {
+  .side .tab svg {
+    display: none;
+  }
+}

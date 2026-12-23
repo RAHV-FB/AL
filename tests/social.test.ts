@@ -217,11 +217,13 @@ describe('combat', () => {
     const sim = makeSim();
     const att = spawn(sim, 100, 100);
     const def = spawn(sim, 104, 100);
+    att.food = 10; // hungry: a full stomach would leave the body
     def.carried = 12;
     def.health = 0.5;
     sim.spatial.rebuild(sim.state.agents);
     const deaths0 = sim.state.stats.counters.deathsByCause.combat;
     const before = totalFood(att, def);
+    const stamina = att.energy;
     attack(sim, att, def);
     expect(def.alive).toBe(false);
     expect(def.deathCause).toBe('combat');
@@ -229,7 +231,12 @@ describe('combat', () => {
     expect(sim.state.stats.counters.deathsByCause.combat).toBe(deaths0 + 1);
     expect(att.carried).toBeGreaterThanOrEqual(12 - 1e-9); // all carried food (+ stomach overflow)
     expect(def.carried).toBeCloseTo(0, 6);
-    expect(totalFood(att, def)).toBeCloseTo(before, 6); // looting moves food, never creates it
+    // the killer eats the body, too, as far as its stomach and its arms have room; the loot itself only changes hands
+    const body = SOCIAL_TUNING.bodyFood * def.traits.size;
+    expect(totalFood(att, def)).toBeGreaterThan(before + 1);
+    expect(totalFood(att, def)).toBeLessThanOrEqual(before + body + 1e-6);
+    expect(att.food).toBeLessThanOrEqual(att.traits.maxFood);
+    expect(att.energy).toBeCloseTo(stamina - SOCIAL_TUNING.blowEnergy, 6);
     expect(att.history.some((h) => h.text.includes(def.name))).toBe(true);
   });
 

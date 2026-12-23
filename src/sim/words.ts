@@ -9,6 +9,8 @@ import type { DeathCause, GeneName } from './types';
 export interface GeneWords {
   /** The one plain name used everywhere ("Speed", "Eyesight"). */
   name: string;
+  /** What it does, and what it costs. */
+  about: string;
   /** Short word for the low and the high end of the scale (map legend). */
   lo: string;
   hi: string;
@@ -20,19 +22,19 @@ export interface GeneWords {
 }
 
 export const GENE_WORDS: Record<GeneName, GeneWords> = {
-  speed: { name: 'Speed', lo: 'slow', hi: 'fast', up: '%faster', down: '%slower', copula: true },
-  size: { name: 'Body size', lo: 'small', hi: 'big', up: '%bigger', down: '%smaller', copula: true },
-  perception: { name: 'Eyesight', lo: 'sees near', hi: 'sees far', up: 'see %further', down: 'see %less far', copula: false },
-  metabolism: { name: 'Hunger rate', lo: 'slow', hi: 'fast', up: 'burn food %faster', down: 'burn food %more slowly', copula: false },
-  aggression: { name: 'Aggression', lo: 'peaceful', hi: 'aggressive', up: 'more aggressive', down: 'more peaceful', copula: true },
-  sociability: { name: 'Friendliness', lo: 'loner', hi: 'sociable', up: 'seek more company', down: 'keep more to themselves', copula: false },
-  altruism: { name: 'Generosity', lo: 'selfish', hi: 'generous', up: 'share more food', down: 'share less food', copula: false },
-  fertility: { name: 'Breeding drive', lo: 'few young', hi: 'many young', up: 'breed more often', down: 'breed less often', copula: false },
+  speed: { name: 'Speed', about: 'How fast it moves. Fast creatures reach food and escape danger first, but every stride costs energy.', lo: 'slow', hi: 'fast', up: '%faster', down: '%slower', copula: true },
+  size: { name: 'Body size', about: 'How big it grows: more strength and health, and a hungrier body.', lo: 'small', hi: 'big', up: '%bigger', down: '%smaller', copula: true },
+  perception: { name: 'Eyesight', about: 'How far away it sees food, mates and danger. Good eyes need a little more food.', lo: 'sees near', hi: 'sees far', up: 'see %further', down: 'see %less far', copula: false },
+  metabolism: { name: 'Hunger rate', about: 'How fast its body works: it heals and recovers sooner, and gets hungry sooner.', lo: 'slow', hi: 'fast', up: 'burn food %faster', down: 'burn food %more slowly', copula: false },
+  aggression: { name: 'Aggression', about: 'How readily it fights rivals and takes their food.', lo: 'peaceful', hi: 'aggressive', up: 'more aggressive', down: 'more peaceful', copula: true },
+  sociability: { name: 'Friendliness', about: 'How much it wants company. It holds tribes together.', lo: 'loner', hi: 'sociable', up: 'seek more company', down: 'keep more to themselves', copula: false },
+  altruism: { name: 'Generosity', about: 'How readily it shares food with others and helps them.', lo: 'selfish', hi: 'generous', up: 'share more food', down: 'share less food', copula: false },
+  fertility: { name: 'Breeding drive', about: 'High: many children that each get little. Low: few children that each get more.', lo: 'few young', hi: 'many young', up: 'breed more often', down: 'breed less often', copula: false },
   // the gene sets how long a creature can live at most; how long it does live also depends on its world
-  longevity: { name: 'Lifespan', lo: 'short', hi: 'long', up: 'can live %longer', down: 'can live %less long', copula: false },
-  immunity: { name: 'Immunity', lo: 'weak', hi: 'strong', up: 'resist disease better', down: 'resist disease less well', copula: false },
-  efficiency: { name: 'Food per bite', lo: 'little', hi: 'a lot', up: 'get %more food from each bite', down: 'get %less food from each bite', copula: false },
-  hue: { name: 'Color', lo: 'low', hi: 'high', up: 'changed color', down: 'changed color', copula: false },
+  longevity: { name: 'Lifespan', about: 'How old it can get at most. A body that lasts needs more food.', lo: 'short', hi: 'long', up: 'can live %longer', down: 'can live %less long', copula: false },
+  immunity: { name: 'Immunity', about: 'How well it resists disease. That needs more food.', lo: 'weak', hi: 'strong', up: 'resist disease better', down: 'resist disease less well', copula: false },
+  efficiency: { name: 'Food per bite', about: 'How much food it gets from each bite. The better stomach needs a little more food itself.', lo: 'little', hi: 'a lot', up: 'get %more food from each bite', down: 'get %less food from each bite', copula: false },
+  hue: { name: 'Color marker', about: 'A color with no effect on survival, passed on to the children. To follow a family on the map, choose Color by gene, Color marker in the Layers menu. It drifts by chance over the generations.', lo: 'low', hi: 'high', up: 'changed color', down: 'changed color', copula: false },
 };
 
 /** Plain words for a cause of death. */

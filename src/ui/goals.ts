@@ -1,0 +1,189 @@
+// OWNER: goals. A run can be played for a goal: chosen on the start screen (one per experiment, so the list stays as
+// it is), kept in the world's state (SimState.goal) and judged here on every tick. The simulation knows nothing of it:
+// it never helps, and a run with a goal goes exactly like the same run without one. No DOM in here, so it is tested in
+// Node (what is shown: goalview.ts).
+import type { Simulation } from '../sim/simulation';
+import { theTribe } from '../sim/social';
+import { CAUSE_WORDS } from '../sim/words';
+import { DEATH_CAUSES, NONE, type AgentId, type GoalState, type SimState, type TribeId } from '../sim/types';
+import { dayOfTick } from './analytics';
+import { fmtInt, plural } from './dom';
+import { endCause } from './mytribe';
+import { cap, deathsBy } from './story-base';
+
+/** How a goal stands: what to say about it now, and how it ended once it is decided. */
+export interface GoalLook {
+  text: string;
+  end?: { won: boolean; why: string };
+}
+
+export interface Goal {
+  id: string;
+  /** The experiment it is played in. */
+  scenario: string;
+  /** What is asked for, in a few words: "Bring them through the first winter". */
+  title: string;
+  /** What counts, in whole sentences. */
+  rules: string;
+  look(sim: Simulation, g: GoalState): GoalLook;
+  /** For a goal about a tribe the user places: the one just placed, asked after every tick until there is one. */
+  tribe?(sim: Simulation): TribeId | undefined;
+}
+
+// ------------------------------------------------------------------ what the rules count
+
+/** The day the clock shows: that of the tick just played. */
+const today = (sim: Simulation): number => dayOfTick(sim, sim.tick - 1);
+
+/** "3 days to go", "the last day": until `day` begins. */
+function toGo(sim: Simulation, day: number): string {
+  const n = day - today(sim);
+  return n > 1 ? `${n} days to go` : 'the last day';
+}
+
+/** Creatures the user added, and everybody who has one of them among their forebears, per world. */
+const strangers = new WeakMap<SimState, { first: AgentId; next: AgentId; ids: Set<AgentId> }>();
+
+/**
+ * Living creatures that count: there when the run began (for a goal about a tribe the user places: when it was
+ * founded), or descended only from those. `tribe`: only its members.
+ */
+export function natives(sim: Simulation, g: GoalState, tribe?: TribeId): number {
+  const { state } = sim;
+  let s = strangers.get(state);
+  if (!s || s.first !== g.first) strangers.set(state, (s = { first: g.first, next: 0, ids: new Set() }));
+  const { lineage } = state;
+  let i = lineage.length;
+  while (i > 0 && lineage[i - 1].id >= s.next) i--;
+  for (; i < lineage.length; i++) {
+    const { id, parents } = lineage[i];
+    if (parents[0] === NONE ? id >= g.first : s.ids.has(parents[0]) || s.ids.has(parents[1])) s.ids.add(id);
+    s.next = id + 1;
+  }
+  if (!s.ids.size && tribe === undefined) return state.agents.length;
+  let n = 0;
+  for (const a of state.agents) if (a.alive && !s.ids.has(a.id) && (tribe === undefined || a.tribeId === tribe)) n++;
+  return n;
+}
+
+/** What happened since the run began: "184 were born since day 1; 213 died of old age, 61 of hunger." (the main causes) */
+function balance(sim: Simulation): string {
+  const { births } = sim.state.stats.totals;
+  const dead = DEATH_CAUSES.map((c) => ({ c, n: deathsBy(sim, c) })).filter((e) => e.n > 0);
+  dead.sort((a, b) => b.n - a.n);
+  const rest = dead.length > 4 ? dead.splice(3).reduce((n, e) => n + e.n, 0) : 0;
+  const text = dead.map(({ c, n }, i) => `${fmtInt(n)} ${i ? '' : c === 'removed' || c === 'smitten' ? 'were ' : 'died '}${CAUSE_WORDS[c].many}`).join(', ') + (rest ? `, ${fmtInt(rest)} of other causes` : '');
+  return `${births === 1 ? '1 was' : `${fmtInt(births)} were`} born since day 1${text ? `; ${text}` : ' and nobody died'}.`;
+}
+
+// ------------------------------------------------------------------ the goals
+
+/**
+ * Day 13 is the first day of the second spring: the founders' first winter is over. The number lies between what was
+ * measured in Survival of the Fittest with three seeds: a world left alone had 53, 73 and 88 creatures by then, one
+ * that was fed (a dab of Add food where most of the hungry are, in four places, six times a day) 186 and more.
+ */
+export const WINTER = { need: 120, day: 13 };
+
+const winter: Goal = {
+  id: 'winter',
+  scenario: 'fittest',
+  title: 'Bring them through the first winter',
+  rules: `At least ${WINTER.need} creatures must be alive when spring comes on day ${WINTER.day}. Those you add do not count, nor do their descendants.`,
+  look(sim, g) {
+    const n = natives(sim, g);
+    const spring = today(sim) >= WINTER.day;
+    if (!n || spring) {
+      const won = n >= WINTER.need;
+      const alive = `${n ? `only ${fmtInt(n)}` : 'none'} of the ${WINTER.need} it takes ${n === 1 ? 'is' : 'are'} alive`;
+      return { text: '', end: { won, why: won ? `Spring has come and ${fmtInt(n)} creatures are alive. It took ${WINTER.need}.` : `${spring ? `Spring has come, but ${alive}` : 'Nobody is left'}. ${balance(sim)}` } };
+    }
+    return { text: `${WINTER.need} creatures alive when spring comes on day ${WINTER.day}. Now there are ${fmtInt(n)}, ${toGo(sim, WINTER.day)}.` };
+  },
+};
+
+export const OWN = { size: 20, days: 20 };
+
+const own: Goal = {
+  id: 'own-tribe',
+  scenario: 'two-civs',
+  title: `Let a small tribe of your own last ${OWN.days} days`,
+  rules: `Use Add creatures to place at most ${OWN.size} as a new tribe. ${OWN.days} days later it must still have members. Creatures you add to it later do not count.`,
+  tribe(sim) {
+    const evs = sim.state.events;
+    // an action is logged on the tick it is applied, which is over when this is asked, or not when time stands still
+    for (let i = evs.length - 1; i >= 0 && evs[i].tick >= sim.tick - 1; i--) {
+      if (evs[i].category !== 'intervention') continue;
+      const t = sim.getTribe(evs[i].tribeId ?? NONE);
+      if (t && t.foundedTick === evs[i].tick && (t.books?.founders ?? Infinity) <= OWN.size) return t.id;
+    }
+    return undefined;
+  },
+  look(sim, g) {
+    const t = g.tribe === undefined ? undefined : sim.getTribe(g.tribe);
+    if (!t) return { text: `use Add creatures to place at most ${OWN.size} as a new tribe. It must last ${OWN.days} days.` };
+    const until = dayOfTick(sim, t.foundedTick) + OWN.days;
+    const name = theTribe(t);
+    if (t.extinctTick !== -1) {
+      const why = endCause(t);
+      return { text: '', end: { won: false, why: `${cap(name)} are gone after ${((t.extinctTick - t.foundedTick) / (sim.config.dayLength || 600)).toFixed(1)} days${why ? `: ${why}` : ''}.` } };
+    }
+    const left = natives(sim, g, t.id);
+    if (!left) return { text: '', end: { won: false, why: `Of the creatures you placed first and their descendants, none is left among ${name}.` } };
+    if (today(sim) >= until) return { text: '', end: { won: true, why: `${cap(name)} have lasted ${OWN.days} days. They have ${plural(left, 'member')} now.` } };
+    return { text: `${name} must last until day ${until}. ${plural(left, 'member')}, ${toGo(sim, until)}.` };
+  },
+};
+
+export const GOALS: readonly Goal[] = [winter, own];
+
+/** The goal an experiment can be played for (undefined: it has none). */
+export const goalIn = (scenarioId: string): Goal | undefined => GOALS.find((g) => g.scenario === scenarioId);
+
+// ------------------------------------------------------------------ playing for one
+
+/** The goal this run is played for, open or decided (undefined: free play, or a goal this version does not know). */
+export function goalOf(sim: Simulation): Goal | undefined {
+  const g = sim.state.goal;
+  return g && GOALS.find((x) => x.id === g.id && x.scenario === sim.state.scenarioId);
+}
+
+/** Play this run, which has just begun, for a goal. */
+export function startGoal(sim: Simulation, id: string | undefined): void {
+  if (id === undefined || !GOALS.some((g) => g.id === id && g.scenario === sim.state.scenarioId)) delete sim.state.goal;
+  else sim.state.goal = { id, first: sim.state.nextAgentId };
+}
+
+/** Judge the goal after a tick. Returns how it ended on the one tick it is decided. */
+export function judge(sim: Simulation): GoalState['end'] {
+  const g = sim.state.goal;
+  const goal = goalOf(sim);
+  if (!g || !goal || g.end) return undefined;
+  if (g.tribe === undefined) {
+    const id = goal.tribe?.(sim);
+    if (id !== undefined) {
+      g.tribe = id;
+      g.first = sim.state.nextAgentId; // whoever comes later does not count
+    }
+  }
+  const { end } = goal.look(sim, g);
+  if (end) {
+    const bent = end.won && sim.state.interventionLog.some((r) => r.intervention.kind === 'setConfig');
+    g.end = { won: end.won, tick: sim.tick, why: `${end.why}${bent ? " You changed the world's rules on the way." : ''}` };
+  }
+  return g.end;
+}
+
+/**
+ * Going back to before a goal was decided opens it again, as it was at that moment; decided earlier, it stays decided
+ * (the way there is played without judging). A goal the user has left stays left, except in a world that was left and
+ * is returned to (`returning`).
+ */
+export function carryGoal(from: Simulation, to: Simulation, returning: boolean): void {
+  const g = from.state.goal;
+  if (g) {
+    const at = (to.state.goal ??= { id: g.id, first: g.first });
+    if (at.tribe === undefined && g.tribe !== undefined && to.getTribe(g.tribe)) Object.assign(at, { first: g.first, tribe: g.tribe });
+    if (!at.end && g.end && g.end.tick <= to.tick) at.end = { ...g.end };
+  } else if (!returning) delete to.state.goal;
+}

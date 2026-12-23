@@ -1,0 +1,21 @@
+/* OWNER: phone layout. The side panel as a sheet under the map (sheet.ts), DRAG_QUERY */
+.side-grow { display: none; }
+@media (max-width: 43.75em) and (min-height: 31.3125em) {
+  .side-grow { display: inline-flex; position: absolute; top: 4px; right: 40px; z-index: 1; }
+  .side .tabs { padding-top: 5px; padding-right: 78px; touch-action: none; }
+  /* the line that says: pull here */
+  .side::before { content: ''; position: absolute; top: 4px; left: 50%; z-index: 1; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #5a554b; pointer-events: none; }
+  .al.sheet-full .side, .al.sheet-drag .side { grid-area: 2 / 1 / span 2 / auto; z-index: 5; }
+  .al.sheet-drag .side { align-self: end; }
+  /* a notice over a sheet in full height: at its end, not over its first lines */
+  .al.sheet-full .toasts { position: fixed; top: auto; bottom: 10px; }
+  .al.sheet-settle .side { transition: height 0.16s ease-out; }
+}
+@media (pointer: coarse) and (max-width: 43.75em) and (min-height: 31.3125em) {
+  .side-grow { right: 48px; }
+  .side .tabs { padding-right: 92px; }
+}
+/* the words of the tabs matter more than their pictures */
+@media (max-width: 26.25em) {
+  .side .tab svg { display: none; }
+}

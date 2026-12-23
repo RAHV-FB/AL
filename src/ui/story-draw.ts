@@ -4,6 +4,7 @@
 import { Renderer, type ViewOptions } from '../render/renderer';
 import { tribeColor, tribeMark, tribeMarkPath } from '../render/colors';
 import type { Simulation } from '../sim/simulation';
+import type { Agent } from '../sim/types';
 import { niceTicks } from './charts';
 import { fmtInt } from './dom';
 import type { Point } from './story-base';
@@ -17,23 +18,29 @@ export const SERIF = '"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiq
 
 /**
  * The world as it is now, by day and without tools, `width` pixels wide. `cssWidth`: how wide it will be shown, so
- * that names and creatures come out as large as they are on the map in the app.
+ * that names and creatures come out as large as they are on the map in the app. `at`: only the part around a creature, with
+ * nobody else on it, `ratio` times as high as it is wide.
  */
-export function mapPicture(sim: Simulation, width: number, cssWidth: number, view: Partial<ViewOptions> = {}): HTMLCanvasElement {
+export function mapPicture(sim: Simulation, width: number, cssWidth: number, view: Partial<ViewOptions> = {}, at?: { who: Agent; zoom: number; ratio: number }): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(width);
-  canvas.height = Math.round((width * sim.worldH) / sim.worldW);
+  const ratio = at?.ratio ?? sim.worldH / sim.worldW;
+  canvas.height = Math.round(width * ratio);
   const r = new Renderer(canvas);
   r.destroy(); // it is never on screen: nothing to watch
   const cam = r.camera;
   cam.viewW = cssWidth;
-  cam.viewH = (cssWidth * sim.worldH) / sim.worldW;
+  cam.viewH = cssWidth * ratio;
   cam.setWorld(sim.worldW, sim.worldH);
   cam.fit(sim.worldW, sim.worldH);
-  cam.zoom = cam.targetZoom = cam.viewW / sim.worldW; // fit() leaves a margin: a picture needs none
+  cam.zoom = cam.targetZoom = at?.zoom ?? cam.viewW / sim.worldW; // fit() leaves a margin: a picture needs none
+  if (at) {
+    cam.x = at.who.x;
+    cam.y = at.who.y;
+  }
   // the same world with the sun up; everything else is read from the simulation itself
   const { state } = sim;
-  const day = Object.create(sim, { state: { value: { ...state, env: { ...state.env, daylight: 1 } } } }) as Simulation;
+  const day = Object.create(sim, { state: { value: { ...state, env: { ...state.env, daylight: 1 }, ...(at ? { agents: [at.who] } : {}) } } }) as Simulation;
   const v: ViewOptions = { overlay: 'none', selectedId: -1, hoverId: -1, showVision: false, showTrails: false, showRelations: false, showConnections: false, showCamps: true, showLabels: false, brush: null, showMinimap: false, showLegend: false, ...view };
   // twice: marks of disasters fade in after the first frame
   r.render(day, v, 0);
@@ -138,7 +145,7 @@ export function chartShape(series: readonly Point[], events: readonly { n: numbe
   const xTicks: ChartShape['xTicks'] = [{ x: x0, label: `Day ${fmtInt(first)}`, align: 'start' }];
   const perDay = (x1 - x0) / Math.max(1e-9, dayAt(t1) - dayAt(t0));
   const step = DAY_STEPS.find((s) => s * perDay >= 1.35 * box.label) ?? DAY_STEPS[DAY_STEPS.length - 1];
-  for (let d = Math.ceil((first + 1) / step) * step; d <= last; d += step) {
+  for (let d = Math.ceil((first + 1) / step) * step; d < last; d += step) {
     const at = x0 + (d - dayAt(t0)) * perDay; // where that day begins
     if (at > x0 + 1.4 * box.label && at < x1 - 1.4 * box.label) xTicks.push({ x: at, label: fmtInt(d), align: 'middle' });
   }

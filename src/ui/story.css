@@ -98,6 +98,16 @@
 .paper-link a { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; overflow-wrap: anywhere; }
 .paper a:focus-visible, .paper button:focus-visible { outline: 2px solid var(--leaf); outline-offset: 3px; }
 
+/* a life: one line for each thing that happened, its day in front of the first of a day */
+.paper-days { margin: 0; padding: 0; list-style: none; }
+.paper-days li { display: grid; grid-template-columns: 62px 1fr; gap: 0 10px; padding: 5px 0; }
+.paper-days .by-you span { font-weight: 600; }
+
+/* a moment: the map with its headline */
+.paper-moment { padding-top: 44px; padding-bottom: 40px; }
+.paper-moment h2 { margin: 0; font-size: 32px; line-height: 1.22; }
+.paper-moment .paper-top { margin-top: 18px; }
+
 @media (max-width: 60em) {
   .story-name { overflow: hidden; }
   .story-acts .long { display: none; }
@@ -114,6 +124,7 @@
   .story .toasts { left: 10px; right: 10px; bottom: calc(68px + env(safe-area-inset-bottom)); }
   .paper { padding: 26px 20px 40px; }
   .paper h2 { font-size: 32px; }
+  .paper-moment h2 { font-size: 25px; }
   .paper-lead { font-size: 19px; }
   .paper-figure { margin: 22px -20px 0 !important; }
   .paper-figure figcaption { padding: 8px 20px 0; }
@@ -145,6 +156,7 @@
   .paper-facts b { font-size: 16pt; }
   .paper-chart { break-inside: avoid; }
   .paper-plot { margin-top: 5pt; }
+  .paper-days li { grid-template-columns: 42pt 1fr; gap: 0 6pt; padding: 1.5pt 0; break-inside: avoid; }
   .paper-events { margin-top: 8pt !important; }
   .paper-events li { grid-template-columns: 18pt 42pt 1fr; gap: 0 6pt; padding: 2.5pt 0; break-inside: avoid; }
   .paper-events li > span:last-child { grid-column: 3; }

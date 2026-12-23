@@ -15,9 +15,9 @@ import { makeSim, spawn } from './behavior-helpers';
 
 const ROUND = SOCIAL_TUNING.tribePeriod;
 
-/** Two peoples far apart in a small green world; nobody has children, so the numbers are the test's own. */
+/** Two peoples far apart in a small green world; their fertility is 0, so nobody has children and the numbers are the test's own. */
 function world(a = 30, b = 20): { sim: Simulation; wolf: Tribe; hare: Tribe } {
-  const sim = makeSim(3, 120, 80, { reproductionEnabled: false } as never);
+  const sim = makeSim(3, 120, 80);
   const group = (n: number, x: number, y: number, name: string): Tribe => {
     const list = Array.from({ length: n }, (_, i) => spawn(sim, x + (i % 6) * 6, y + Math.floor(i / 6) * 6, { fertility: 0, aggression: 0, longevity: 1 }, 800));
     return foundTribe(sim, list[0], list.slice(1), name);

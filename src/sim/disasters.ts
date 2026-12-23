@@ -659,8 +659,7 @@ function applyImmediate(sim: Simulation, d: Disaster, origin: DisasterOrigin): v
       const n = plagueOutbreak(sim, d);
       d.infected = n;
       noteOutbreak(sim, d, n);
-      const v = Math.min(1, d.intensity * configVirulence(sim));
-      const effect = n > 0 ? `${n} infected (virulence ${v.toFixed(2)}).` : 'It infects no one.';
+      const effect = n > 0 ? `${n} infected.` : 'It infects no one.';
       const where = areaText(sim, d);
       const msg = scripted
         ? startText(sim, d, origin, 'plague', effect)
