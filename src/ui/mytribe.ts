@@ -125,9 +125,12 @@ export function standingShort(s: Standing): string {
 
 // ------------------------------------------------------------------ causes
 
+/** CAUSE_WORDS[c].many for a number of dead: several die "in fights", one "in a fight". */
+const ofWhat = (c: DeathCause, n: number): string => (n === 1 ? CAUSE_WORDS[c].many.replace(/^in (.+)s$/, 'in a $1') : CAUSE_WORDS[c].many);
+
 /** What follows a number of dead: "12 died of hunger", "1 was removed by you"; for all of them "all died of hunger", "were all removed by you". */
 const died = (c: DeathCause, n: number, all = false): string =>
-  c === 'removed' || c === 'smitten' ? `${n === 1 ? 'was' : 'were'}${all ? ' all' : ''} ${CAUSE_WORDS[c].many}` : `${all ? 'all ' : ''}died ${CAUSE_WORDS[c].many}`;
+  c === 'removed' || c === 'smitten' ? `${n === 1 ? 'was' : 'were'}${all ? ' all' : ''} ${ofWhat(c, n)}` : `${all ? 'all ' : ''}died ${ofWhat(c, n)}`;
 
 /** Members a tribe lost, from its books (tribeBooks.ts): the dead by cause, most first, and those who left alive (not with a split). */
 interface Losses {
@@ -150,9 +153,12 @@ function latestLosses(t: Tribe): Losses {
   return losses(deaths, end?.left ?? 0);
 }
 
-/** "12 died of hunger, 3 in fights, 2 left": the three most frequent causes and those who left. */
+/** "12 died of hunger, 3 in fights, 2 left": the three most frequent causes, the rest of the dead, and those who left. */
 function lossText(l: Losses): string {
-  const dead = l.by.slice(0, 3).map(([c, n], i) => `${n} ${i ? CAUSE_WORDS[c].many : died(c, n)}`);
+  const dead = l.by.slice(0, 3).map(([c, n], i) => `${n} ${i ? ofWhat(c, n) : died(c, n)}`);
+  const rest = l.by.slice(3);
+  if (rest.length === 1) dead.push(`${rest[0][1]} ${ofWhat(...rest[0])}`);
+  else if (rest.length) dead.push(`${rest.reduce((s, e) => s + e[1], 0)} of other causes`);
   if (l.left > l.dead) return [`${l.left} left for other tribes or to live alone`, ...dead].join(', ');
   return [...dead, ...(l.left > 0 ? [`${l.left} left`] : [])].join(', ');
 }
@@ -168,7 +174,8 @@ function latestText(l: Losses, lost = ''): string {
 /** ", most of them against the Crimson Raiders": the tribe that killed most of the `n` who fell in fights, when it killed a good part of them. */
 function foeText(foe: { name: string; n: number } | undefined, n: number): string {
   if (!foe || foe.n * 4 < n) return '';
-  return `, ${foe.n >= n ? (n === 1 ? '' : 'all of them ') : foe.n * 2 > n ? 'most of them ' : `${foe.n} of them `}against ${theTribe(foe)}`;
+  if (n === 1) return ` against ${theTribe(foe)}`;
+  return `, ${foe.n >= n ? 'all of them ' : foe.n * 2 > n ? 'most of them ' : `${foe.n} of them `}against ${theTribe(foe)}`;
 }
 
 /**
@@ -509,7 +516,7 @@ function leadCause(sim: Simulation, id: TribeId, own: number, rival: Tribe, most
   if (sim.state.tribes.some((t) => t.parentTribeId === rival.id && t.foundedTick >= from)) return `${they} have split and have ${most} left.`;
   const own0 = before(id);
   const rival0 = before(rival.id);
-  if (rival0 !== undefined && rival0 - most > own - (own0 ?? own)) return `${they} fell from ${rival0} to ${most} within a day.`;
+  if (rival0 !== undefined && rival0 > most && rival0 - most > own - (own0 ?? own)) return `${they} fell from ${rival0} to ${most} within a day.`;
   return `${own0 !== undefined && own > own0 ? `A day ago they had ${own0}. ` : ''}${they} have ${most}.`;
 }
 
