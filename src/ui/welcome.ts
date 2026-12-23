@@ -297,8 +297,8 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       x0: rail ? rail.right - at.left + 8 : 8,
       y0: top ? top.bottom - at.top + 8 : 52,
       x1: Math.min(zoom ? zoom.left - at.left - 8 : app.camera.viewW, key ? key.left - at.left - 8 : Infinity),
-      // (the sentence about what came of it is longer than the one on screen now)
-      y1: mine.height ? mine.top - at.top - 52 : app.camera.viewH - 12,
+      // (the sentence about what came of it can be two lines longer than the one on screen now)
+      y1: mine.height ? mine.top - at.top - (el.classList.contains('flat') ? 26 : 52) : app.camera.viewH - 12,
     };
   };
 

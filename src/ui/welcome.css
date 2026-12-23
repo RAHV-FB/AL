@@ -83,3 +83,10 @@
   .hint-box.narrow .wl-say { padding-top: 6px; }
   .hint-box.narrow .wl-say::before { width: 40px; height: 36px; }
 }
+
+/* a low map (a phone on its side): all in one line, so that the middle of the map stays free */
+.hint-box.flat { grid-template: 'say act steps' auto / minmax(0, 1fr) auto auto; align-items: center; padding: 5px 52px 5px 6px; }
+.hint-box.flat .wl-say { padding: 0 6px 0 4px; line-height: 1.35; }
+.hint-box.flat .wl-say::before { display: none; }
+.hint-box.flat .wl-steps { grid-template-columns: repeat(4, 46px); }
+.hint-box.flat .wl-x { top: calc(50% - 22px); }
