@@ -140,7 +140,7 @@ export class CampLabels {
       }
       if (place < 0) {
         // no room for the name: the marker shape alone, on the corner of the camp
-        drawTribeMark(ctx, t.hue, cx + hx, top + 1, 4.5);
+        drawTribeMark(ctx, t.hue, cx + hx, top + 1, Math.min(4.5, s * 0.9));
         continue;
       }
       places.set(t.id, place);
