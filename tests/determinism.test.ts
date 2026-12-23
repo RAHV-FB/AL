@@ -6,7 +6,7 @@
  *  - different seed → different state
  *  - "restart & replay" (Simulation.create({ replay: interventionLog })) reproduces the original run
  *  - save → load → continue is indistinguishable from an uninterrupted run
- *  - no Math.random() inside the simulation
+ *  - no Math.random() and no clock inside the simulation
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
@@ -133,6 +133,22 @@ describe('determinism', () => {
       }
       Math.random = realRandom;
       expect(calls, 'Math.random() was used inside src/sim — use sim.rng instead').toBe(0);
+    });
+
+    // the runs above see only what happens in them; a clock on a rare path would go unnoticed until a replay parts
+    it('no file of the simulation reads a clock or draws unseeded luck', async () => {
+      const FS_MODULE = 'node:fs'; // (tsconfig has no @types/node)
+      const fs = (await import(/* @vite-ignore */ FS_MODULE)) as { readdirSync(p: URL): string[]; readFileSync(p: URL, enc: string): string };
+      const dir = new URL('../src/sim/', import.meta.url);
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.ts'));
+      expect(files.length).toBeGreaterThan(20);
+      const found: string[] = [];
+      for (const path of files) {
+        const code = fs.readFileSync(new URL(path, dir), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+        for (const m of code.matchAll(/\bDate\b|\bperformance\s*\.|\bMath\s*\.\s*random\b|\bcrypto\s*\./g)) found.push(`${path}: ${m[0]}`);
+      }
+      // the date that is written on a save, and nothing else
+      expect(found).toEqual(['persistence.ts: Date']);
     });
   });
 });
