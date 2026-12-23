@@ -6649,6 +6649,55 @@ try {
       assert(/They dropped a meteor on it on day 1\. Watch what happens\./.test(box) && !/12345/.test(box), box);
       assert(/The sender dropped a meteor here(: \d+ killed|\. Nobody was killed)\./.test(got.text) && got.x > 0.2 && got.x < 0.8 && got.y > 0.2 && got.y < 0.8, JSON.stringify(got));
     });
+    await check('until the next change of a link a label names its day and leads there, and after the last one the world is yours', async () => {
+      const { ctx, p } = await openPage(390, 664, 'url', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
+      page = p;
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+      const at = await ev(() => {
+        const { app } = window;
+        const s = app.sim;
+        app.setPaused(true);
+        while (s.tick < 60) s.step();
+        app.enqueue({ kind: 'spawn', x: 420, y: 380, count: 9, radius: 40, tribe: 'new' });
+        while (s.tick < 1100) s.step();
+        const a = s.state.agents.filter((x) => x.alive).sort((x, y) => y.y - x.y)[0];
+        app.enqueue({ kind: 'disaster', disaster: 'meteor', x: a.x, y: a.y, radius: 90, intensity: 1, duration: 60 });
+        s.step();
+        app.copyLink();
+        return [a.x, a.y];
+      });
+      await waitFor(() => /Link copied/.test(document.querySelector('.toast')?.textContent ?? ''));
+      const link = await ev(() => navigator.clipboard.readText());
+      await ctx.close();
+      const friend = await openPage(390, 664, 'url', link.slice(link.indexOf('#')), { hasTouch: true, isMobile: true });
+      page = friend.p;
+      await page.locator('.modal.confirm .btn.primary').click();
+      await waitFor(() => window.app.sim.tick > 0);
+      await ev(() => { while (window.app.sim.tick < 58) window.app.sim.step(); });
+      const label = page.locator('.next-box');
+      await label.waitFor({ timeout: 30_000 });
+      const st = await ev(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect();
+        const [n, go, z, map] = [box('.next-box'), box('.next-go'), box('.zoom'), box('canvas.world')];
+        return { text: document.querySelector('.next-box').textContent, told: document.querySelector('.toast')?.textContent ?? '', high: go.height, wide: go.width, apart: n.right <= z.left || n.top >= z.bottom, low: n.top > map.top + map.height * 0.75 && n.bottom <= map.bottom };
+      });
+      await label.locator('button').click();
+      await waitFor(() => window.app.sim.tick >= 1100 - 90, null, 60_000);
+      await sleep(300);
+      const near = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.next-box')), running: window.app.running, speed: window.app.el.speedLabel.textContent }));
+      await waitFor(() => /The sender dropped/.test(document.querySelector('.toast')?.textContent ?? ''), null, 30_000);
+      const got = await ev(([x, y]) => {
+        const { app } = window;
+        const q = app.camera.worldToScreen(x, y);
+        return { text: document.querySelector('.toast').innerText, x: q.x / app.camera.viewW, y: q.y / app.camera.viewH, tick: app.sim.tick };
+      }, at);
+      await page.locator('.toast .toast-x').click();
+      await waitFor(() => /The world is yours now/.test(document.querySelector('.toast')?.textContent ?? ''), null, 15_000);
+      await friend.ctx.close();
+      assert(st.text === 'Next change: day 3Go there' && /The sender added 9 creatures/.test(st.told) && st.high >= 44 && st.wide >= 44 && st.apart && st.low, JSON.stringify(st));
+      assert(!near.shown && near.running && near.speed === '1x', `shortly before it ${JSON.stringify(near)}`);
+      assert(/The sender dropped a meteor here/.test(got.text) && got.x > 0.2 && got.x < 0.8 && got.y > 0.2 && got.y < 0.8 && got.tick < 1300, JSON.stringify(got));
+    });
     await check('"Start paused" and "Stop on day" come with a link', async () => {
       const { ctx, p } = await openPage(1280, 720, 'url', '#run=eden&seed=9&rules=2&paused=1&stop=3');
       page = p;
@@ -7820,12 +7869,12 @@ function layoutAudit() {
     add('data legend', window.app.renderer.legendRect);
     add('connections legend', window.app.renderer.connectionsLegendRect);
   }
-  const hud = [...document.querySelectorAll('.rail, .tool-panel, .pills .pill, .map-tr > .layers-btn, .zoom, .hint-box')].filter(vis);
+  const hud = [...document.querySelectorAll('.rail, .tool-panel, .pills .pill, .next-box, .map-tr > .layers-btn, .zoom, .hint-box')].filter(vis);
   // the options panel of a tool stays open while it is used: it must not cover the map's own controls
   for (const tp of document.querySelectorAll('.tool-panel')) {
     if (!vis(tp)) continue;
     const a = tp.getBoundingClientRect();
-    for (const e of document.querySelectorAll('.pills .pill, .map-tr > .layers-btn, .zoom, .hint-box, .rail')) {
+    for (const e of document.querySelectorAll('.pills .pill, .next-box, .map-tr > .layers-btn, .zoom, .hint-box, .rail')) {
       if (!vis(e)) continue;
       const b = e.getBoundingClientRect();
       if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0) out.push(`the tool options panel covers ${name(e)}`);
