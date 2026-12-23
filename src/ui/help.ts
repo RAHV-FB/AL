@@ -2,20 +2,22 @@
 // key, "Things to try", a few words explained) and the small Map key panel on the map. Content only: the
 // dialog itself (opening, closing, focus) lives in app.ts.
 import { PAL, TIE } from '../render/colors';
+import { usingPointer } from './a11y';
 import { h, icon, store } from './dom';
 
 /** A sample tribe colour and its outline, like a dot on the map. */
 const DOT = '#c98a5a';
-const DOT_LINE = '#5b3b26';
+const DOT_LINE = '#0c0906';
 
 const svg = (body: string, w = 28, hgt = 16): string => `<svg width="${w}" height="${hgt}" viewBox="0 0 ${w} ${hgt}" aria-hidden="true" fill="none">${body}</svg>`;
 
 /** Map symbols in the order the key lists them: [swatch svg, short label, longer explanation]. */
 const KEY_ROWS: [string, string, string][] = [
-  [svg(`<circle cx="14" cy="8" r="4.6" fill="${DOT_LINE}"/><circle cx="14" cy="8" r="3.8" fill="${DOT}"/>`), 'Creature', 'Each dot is one creature. Its colour is its tribe; small dots are young ones.'],
+  [svg(`<circle cx="14" cy="8" r="5" fill="${DOT_LINE}"/><circle cx="14" cy="8" r="3.8" fill="${DOT}"/>`), 'Creature', 'Each dot is one creature. Its colour is its tribe; small dots are young ones.'],
   [svg(`<circle cx="14" cy="8" r="2.6" fill="${DOT}"/><circle cx="14" cy="8" r="6" stroke="${PAL.text}" stroke-width="1.4"/>`), 'Light ring', 'The creature a click would pick, under the pointer.'],
   [svg(`<circle cx="14" cy="8" r="2.6" fill="${DOT}"/><circle cx="14" cy="8" r="6.4" stroke="${PAL.ochre}" stroke-width="2.2"/>`), 'Gold ring', 'The creature you selected. Its name and needs are in the Creature tab.'],
   [svg(`<circle cx="14" cy="8" r="6.8" stroke="${PAL.text}" stroke-opacity="0.7" stroke-dasharray="3 2.5"/>`), 'Dashed circle', 'How far the selected creature can see.'],
+  [svg(`<circle cx="5" cy="8" r="1.9" fill="${DOT}"/><circle cx="5" cy="8" r="4.2" stroke="#cfe8ab" stroke-width="1.3"/><circle cx="14.6" cy="8" r="2.4" fill="#d2cdc0"/><path d="M20.4 5l6 6M26.4 5l-6 6" stroke="#ee7a60" stroke-width="1.7" stroke-linecap="round"/>`), 'Born, died, fighting', 'Short marks: a green ring opens around a newborn, a gray dot fades where a creature died, crossed strokes show a fight.'],
   [svg(`<path d="M9 13.5V8.2L14 3.2l5 5v5.3z" fill="${DOT}" stroke="${DOT_LINE}" stroke-width="1.2" stroke-linejoin="round"/>`), 'House', "A tribe's camp, where its members store food and sleep."],
   [svg(`<path d="M3 12.5h7v-4h8v-4h7" stroke="${PAL.muted}" stroke-width="1.2"/>`), 'Stepped line', "The edge of a tribe's land (its territory), when you zoom in. Layers, Territory colours it in."],
   [svg(`<path d="M3 5h22" stroke="${TIE.family}" stroke-width="1.8" stroke-linecap="round"/><path d="M3 9h22" stroke="${TIE.friend}" stroke-width="1.2" stroke-linecap="round"/><path d="M3 13h22" stroke="${TIE.enemy}" stroke-width="1.8" stroke-dasharray="4 3"/>`), 'Lines', 'Close up, lines join family (sand), friends (green) and enemies (red, dashed).'],
@@ -133,6 +135,7 @@ export function buildMapKey(): MapKey {
     button.classList.toggle('on', v);
     button.setAttribute('aria-expanded', String(v));
     store.set('mapkey', v ? '1' : '0');
+    if (!v && !usingPointer() && panel.contains(document.activeElement)) button.focus({ preventScroll: true });
   };
   panel.classList.toggle('show', open);
   button.classList.toggle('on', open);

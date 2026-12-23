@@ -340,6 +340,23 @@ function installPageHelpers() {
       }
       return true;
     },
+    /** Words the map writes while `draw` runs: the text, its left edge, its baseline or top, and its width (CSS px). */
+    written(draw) {
+      const c = CanvasRenderingContext2D.prototype;
+      const fill = c.fillText;
+      const out = [];
+      c.fillText = function (s, x, y) {
+        const w = this.measureText(s).width;
+        out.push({ s, x: this.textAlign === 'center' ? x - w / 2 : x, y, w, top: this.textBaseline === 'top' });
+        return fill.apply(this, arguments);
+      };
+      try {
+        draw();
+      } finally {
+        c.fillText = fill;
+      }
+      return out;
+    },
     text: (sel) => document.querySelector(sel)?.textContent ?? '',
     /** Labels of the visible sliders inside `scope`. */
     sliderLabels(scope) {
@@ -533,26 +550,30 @@ try {
       assert(!a.top && !a.side && !a.rail, `main screen controls shown behind the start screen: ${JSON.stringify(a)}`);
       return 'paused at tick 0, window.app.sim exists';
     });
-    await check('the selected world is drawn right of the column, fitted to the view', async () => {
+    await check('the selected world is drawn right of the column and above the details, fitted to the room', async () => {
       const r = await ev(() => {
-        const col = document.querySelector('.start').getBoundingClientRect().width;
+        const col = document.querySelector('.st-foot').getBoundingClientRect().right;
         const c = window.__ui.canvasRect();
+        const room = document.querySelector('.st-detail').getBoundingClientRect().top;
         const s = window.app.shownSim;
         const a = window.app.camera.worldToScreen(0, 0);
         const b = window.app.camera.worldToScreen(s.worldW, s.worldH);
-        return { ...window.__ui.canvasStats(null, col + 20, 20, c.w - col - 40, c.h - 40), col, cw: c.w, ch: c.h, x0: a.x, y0: a.y, x1: b.x, y1: b.y, scen: s.state.scenarioId, sel: document.querySelector('.st-item.on .st-item-name')?.textContent };
+        return { ...window.__ui.canvasStats(null, col + 20, 20, c.w - col - 40, room - 40), col, cw: c.w, ch: room, x0: a.x, y0: a.y, x1: b.x, y1: b.y, scen: s.state.scenarioId, sel: document.querySelector('.st-item.on .st-item-name')?.textContent };
       });
       assert(r.colors > 40, `the preview looks blank (${r.colors} colours)`);
       assert(r.x0 >= r.col - 1 && r.x1 <= r.cw + 1 && r.y0 >= -1 && r.y1 <= r.ch + 1, `world drawn at ${r.x0.toFixed(0)}..${r.x1.toFixed(0)} x ${r.y0.toFixed(0)}..${r.y1.toFixed(0)}, column ${r.col}px`);
       assert(r.x1 - r.x0 > (r.cw - r.col) * 0.6 || r.y1 - r.y0 > r.ch * 0.6, 'the preview is not fitted to the free space');
       return `${r.sel}: ${r.colors} colours, world at x ${r.x0.toFixed(0)} to ${r.x1.toFixed(0)}`;
     });
-    await check('lists every experiment with its name and one short line', async () => {
-      const items = await ev(() => [...document.querySelectorAll('.st-item')].map((b) => ({ name: b.querySelector('.st-item-name')?.textContent, tag: b.querySelector('.st-item-tag')?.textContent ?? '' })));
+    await check('lists every experiment with its name and one short line that is never cut off', async () => {
+      const items = await ev(() => [...document.querySelectorAll('.st-item')].map((b) => {
+        const t = b.querySelector('.st-item-tag');
+        return { name: b.querySelector('.st-item-name')?.textContent, tag: t?.textContent ?? '', cut: t.scrollWidth > t.clientWidth + 1 || t.getClientRects().length > 1 || t.offsetHeight > 24 };
+      }));
       assert(items.length === scenarios.length && scenarios.length >= 7, `${items.length} items for ${scenarios.length} experiments`);
       for (let i = 0; i < items.length; i++) {
         assert(items[i].name === scenarios[i].name, `item ${i} "${items[i].name}" vs "${scenarios[i].name}"`);
-        assert(items[i].tag.length > 8 && items[i].tag.length < 120, `tagline of ${items[i].name}: "${items[i].tag}"`);
+        assert(items[i].tag.length > 8 && !items[i].cut, `line of ${items[i].name}: "${items[i].tag}", cut or wrapped: ${items[i].cut}`);
       }
       return items.map((i) => i.name).join(', ');
     });
@@ -566,10 +587,18 @@ try {
           const d = document.querySelector('.st-detail');
           const look = [...(d?.querySelectorAll('.st-look li') ?? [])].map((l) => l.textContent);
           return {
-            selected: item?.getAttribute('aria-selected'),
+            selected: item?.getAttribute('aria-checked'),
+            focus: document.activeElement === item,
+            start: document.querySelector('.st-start').textContent,
+            // everything about the experiment is in view, without scrolling
+            inView: ['.st-name', '.st-desc', '.st-look li:last-child', '.st-disasters', '.st-dis-note'].filter((q) => {
+              const r = d.querySelector(q).getBoundingClientRect();
+              const b = d.getBoundingClientRect();
+              return r.top < b.top || r.bottom > b.bottom || r.bottom > innerHeight;
+            }),
+            dis: d?.querySelector('.st-dis-note')?.textContent ?? '',
             name: item?.querySelector('.st-item-name')?.textContent,
             detailName: d?.querySelector('.st-name')?.textContent,
-            tagline: d?.querySelector('.st-tagline')?.textContent ?? '',
             desc: d?.querySelector('.st-desc')?.textContent ?? '',
             watch: d?.querySelector('h3')?.textContent ?? '',
             look,
@@ -584,7 +613,10 @@ try {
           };
         });
         assert(st.selected === 'true' && st.name === sc.name && st.detailName === sc.name, `selected ${st.name} (${st.selected}), details of ${st.detailName}`);
-        assert(st.tagline.length > 8 && st.desc.length > 40, `line "${st.tagline}", description "${st.desc}"`);
+        assert(st.focus && st.start === `Start ${sc.name}`, `the keyboard's frame is on the choice: ${st.focus}, button "${st.start}"`);
+        assert(st.desc.length > 40, `description "${st.desc}"`);
+        assert(!st.inView.length, `not in view without scrolling: ${st.inView.join(', ')}`);
+        assert(/Planned in any case: /.test(st.dis), `beside the disasters switch: "${st.dis}"`);
         assert(st.watch === 'What to watch for', `heading "${st.watch}"`);
         assert(st.look.length >= Math.min(2, sc.look) && st.look.length <= 4 && st.look.length === Math.min(4, sc.look), `${st.look.length} points to watch for (lookFor has ${sc.look})`);
         const def = Number(/^(\d+)/.exec(st.placeholder)?.[1]);
@@ -612,16 +644,23 @@ try {
     await check('a typed seed regenerates the preview', async () => {
       await page.locator('#st-seed').fill('777');
       await waitFor(() => window.app.shownSim.config.seed === 777, null, 3000);
-      const note = await page.locator('.st-foot .st-note').textContent();
+      const note = await page.locator('.seed-row + .st-note').textContent();
       assert(note === "The world's recipe number: same seed, same world.", `note "${note}"`);
       assert((await tick()) === 0 && !(await ev(() => window.app.running)), 'the run moved');
     });
     await check('an invalid seed is marked and leaves the preview alone', async () => {
       await page.locator('#st-seed').fill('12ab');
       await sleep(500);
-      const st = await ev(() => ({ bad: document.querySelector('#st-seed').classList.contains('bad'), note: document.querySelector('.st-foot .st-note').textContent, seed: window.app.shownSim.config.seed }));
+      const st = await ev(() => ({ bad: document.querySelector('#st-seed').classList.contains('bad'), note: document.querySelector('.seed-row + .st-note').textContent, seed: window.app.shownSim.config.seed }));
       await page.locator('#st-seed').fill('777');
       assert(st.bad && /whole number from 0 to 4294967295/.test(st.note) && st.seed === 777, JSON.stringify(st));
+    });
+    await check('a seed that is too long is refused, not cut to another one', async () => {
+      await page.locator('#st-seed').fill('');
+      await page.locator('#st-seed').pressSequentially('123456789012');
+      const st = await ev(() => ({ v: document.querySelector('#st-seed').value, bad: document.querySelector('#st-seed').classList.contains('bad') }));
+      await page.locator('#st-seed').fill('777');
+      assert(st.v === '123456789012' && st.bad, JSON.stringify(st));
     });
     await check('New seed puts a random seed in the box and regenerates the preview', async () => {
       await page.locator('.st-foot .seed-row .btn', { hasText: 'New seed' }).click();
@@ -630,9 +669,19 @@ try {
       await waitFor((v) => window.app.shownSim.config.seed === v, v, 3000);
       return `seed ${v}`;
     });
-    await check('Keyboard shortcuts opens the help list; Esc closes it and keeps the start screen', async () => {
-      await page.locator('.st-links .link', { hasText: 'Keyboard shortcuts' }).click();
-      assert(await page.locator('.modal-back.show').isVisible(), 'help not shown');
+    await check('Keyboard shortcuts opens Help at the shortcuts, Help at its top; Esc closes it and keeps the start screen', async () => {
+      const seen = async (what) => {
+        await page.locator('.st-links .link', { hasText: what }).click();
+        assert(await page.locator('.modal-back.show').isVisible(), 'help not shown');
+        return ev(() => {
+          const box = document.querySelector('.modal').getBoundingClientRect();
+          const r = document.querySelector('.help-controls').getBoundingClientRect();
+          return r.top >= box.top - 1 && r.bottom <= box.bottom;
+        });
+      };
+      assert(await seen('Keyboard shortcuts'), 'the shortcuts are not in view');
+      await page.keyboard.press('Escape');
+      assert(!(await seen('Help')), 'Help did not open at its top');
       await page.keyboard.press('Escape');
       const st = await ev(() => ({ help: document.querySelector('.modal-back').classList.contains('show'), start: window.app.startOpen }));
       assert(!st.help && st.start, JSON.stringify(st));
@@ -706,6 +755,7 @@ try {
     });
     await check('Back to current run closes it without changes', async () => {
       const t1 = await tick();
+      const t0 = Date.now();
       await page.locator('.st-back').click();
       await frames(1);
       const st = await ev(() => {
@@ -714,7 +764,8 @@ try {
         return { open: a.startOpen, same: a.sim === b.sim, running: a.running, dx: a.camera.x - b.x, dy: a.camera.y - b.y, dz: a.camera.zoom - b.z, t: a.sim.tick };
       });
       assert(!st.open && st.same && st.running, JSON.stringify(st));
-      assert(st.t >= t1 && st.t <= t1 + 3, `tick ${t1} then ${st.t}`);
+      const most = 3 + ((Date.now() - t0) / 1000) * 30; // it runs again at 1x since the click, however slow this machine is
+      assert(st.t >= t1 && st.t <= t1 + most, `tick ${t1} then ${st.t}`);
       assert(Math.abs(st.dx) < 1e-6 && Math.abs(st.dy) < 1e-6 && Math.abs(st.dz) < 1e-9, `camera moved by ${st.dx}, ${st.dy}, zoom ${st.dz}`);
     });
     await check('Esc on the start screen goes back to the run', async () => {
@@ -1548,6 +1599,7 @@ try {
     ];
     for (const [label, kind] of KINDS) {
       await check(`disaster tool: ${label}`, async () => {
+        await page.keyboard.press('8'); // a few seconds after a strike the tool goes back to Inspect
         await openTool();
         await chip('.tool-panel .rows.two', label).click();
         assert((await ev(() => window.app.settings.disaster)) === kind, 'settings.disaster not updated');
@@ -1565,6 +1617,7 @@ try {
       });
     }
     await check('disaster tool: intensity and duration sliders', async () => {
+      await page.keyboard.press('8');
       await openTool();
       await chip('.tool-panel .rows.two', 'Drought').click();
       await setRange(slider('.tool-panel', 'Intensity'), 0.4);
@@ -1581,6 +1634,7 @@ try {
       return shown.join(', ');
     });
     await check('disaster tool: a meteor previews its capped impact radius and hides Duration and the whole-map button', async () => {
+      await page.keyboard.press('8');
       await openTool();
       await chip('.tool-panel .rows.two', 'Meteor').click();
       await setRange(slider('.tool-panel', 'Brush size'), 250);
@@ -1601,6 +1655,7 @@ try {
       await page.mouse.click(p.x, p.y);
       await waitTick(t0 + 1);
       const iv = await ev(() => window.app.sim.state.interventionLog.at(-1).intervention);
+      await page.keyboard.press('8');
       await openTool();
       await chip('.tool-panel .rows.two', 'Drought').click();
       await frames(2);
@@ -1614,6 +1669,29 @@ try {
       assert(!st0.dur && !st0.whole && st0.note === 'A meteor always strikes one spot.', `meteor options ${JSON.stringify(st0)}`);
       assert(after.preview === 250 && after.dur && after.whole, `after switching to Drought: ${JSON.stringify(after)}`);
       return `preview ${preview} = impact ${iv.radius}`;
+    });
+    await check('disaster tool: quick clicks all strike; a few seconds later a click on a creature only shows it', async () => {
+      const strikes = () => ev(() => window.app.sim.state.interventionLog.filter((q) => q.intervention.kind === 'disaster').length);
+      await page.keyboard.press('8');
+      const how = await page.locator('.tool-panel .tp-how').textContent();
+      const g = await ev(() => window.__ui.findTerrain(3, 3, window.app.sim.worldW * 0.5, window.app.sim.worldH * 0.5));
+      await ev(({ x, y }) => window.__ui.centre(x, y, 1), g);
+      await frames(2);
+      const p = await ev(({ x, y }) => window.__ui.screenOf(x, y), g);
+      const n0 = await strikes();
+      for (let i = 0; i < 5; i++) await page.mouse.click(p.x + i * 14, p.y);
+      const n5 = await strikes();
+      assert(n5 === n0 + 5, `${n5 - n0} strikes from 5 quick clicks`);
+      await waitFor(() => window.app.tool.id === 'inspect', null, 9000);
+      const a = await ev(() => {
+        const ag = window.__ui.isolatedAgent(9);
+        return ag && { id: ag.id, x: ag.x, y: ag.y };
+      });
+      assert(a, 'no target');
+      await clickWorld(a.x, a.y, { zoom: 3 });
+      const sel = await ev(() => window.app.view.selectedId);
+      assert(sel === a.id && (await strikes()) === n5, `selected ${sel} instead of ${a.id}, ${(await strikes()) - n5} more strikes`);
+      assert(how.includes('goes back to Inspect'), `the tool says "${how}"`);
     });
 
     // ---------------- bless or smite
@@ -1775,6 +1853,7 @@ try {
       ['Blight', 'blight'],
     ]) {
       await check(`${label} on the whole map`, async () => {
+        await page.keyboard.press('8');
         await openTool();
         await chip('.tool-panel .rows.two', label).click();
         const b = await ev(() => ({ t: window.app.sim.tick, next: window.app.sim.state.nextDisasterId, dl: window.app.sim.config.dayLength }));
@@ -1820,20 +1899,30 @@ try {
         for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - p[i]) + Math.abs(d[i + 1] - p[i + 1]) + Math.abs(d[i + 2] - p[i + 2]) > 24) n++;
         return n;
       }, keepMinimap);
-    await fresh('eden', 12345, 620); // by day: at dusk everyone gathers and sleeps, and nobody leaves a trail
+    await fresh('eden', 12345, 620); // the second morning: at dusk everybody goes to bed and leaves no trail
     await page.mouse.move(700, 20); // park the pointer on the top bar: no hover, no brush
     // a selected agent with visible relationships that walks for a while, so it leaves a trail
-    // (tick by tick with one frame each, so that a busy machine does not shorten the walk)
     let selA = -1;
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const walk = await ev((attempt) => {
-        const { sim, renderer: r, view } = window.app;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      selA = await ev((attempt) => {
+        const sim = window.app.sim;
         const moving = new Set(['forage', 'wander', 'explore', 'gohome', 'flee', 'socialize', 'mate']);
         const rel = (a) => a.relationships.filter((r) => sim.getAgent(r.id) && (r.kin > 0 || Math.abs(r.affinity) >= 0.12)).length >= 2;
-        const pool = sim.state.agents.filter((a) => rel(a) && moving.has(a.action) && a.energy > 0.4 && Math.hypot(a.vx, a.vy) > 0.5);
-        const a = pool[(attempt * 7) % Math.max(1, pool.length)] || sim.state.agents.find(rel) || sim.state.agents[0];
+        const pool = sim.state.agents.filter((a) => rel(a) && moving.has(a.action) && a.energy > 0.4);
+        const a = pool[attempt % Math.max(1, pool.length)] || sim.state.agents.find(rel) || sim.state.agents[0];
         window.app.select(a.id);
-        const extent = () => {
+        return a.id;
+      }, attempt);
+      await ev(() => {
+        window.app.setSpeed(4);
+        window.app.setPaused(false);
+      });
+      // on a busy machine the same walk takes longer
+      let extent = 0;
+      for (let i = 0; i < 12 && extent < 20; i++) {
+        await sleep(500);
+        extent = await ev(() => {
+          const r = window.app.renderer;
           let x0 = Infinity,
             y0 = Infinity,
             x1 = -Infinity,
@@ -1846,15 +1935,13 @@ try {
             y1 = Math.max(y1, r.trail[k + 1]);
           }
           return r.trailLen > 1 ? Math.hypot(x1 - x0, y1 - y0) : 0;
-        };
-        for (let i = 0; i < 60 && a.alive && extent() < 40; i++) {
-          sim.step();
-          r.render(sim, view, performance.now());
-        }
-        return { id: a.id, far: a.alive && extent() >= 40 };
-      }, attempt);
-      selA = walk.id;
-      if (walk.far) break;
+        });
+      }
+      await ev(() => {
+        window.app.setPaused(true);
+        window.app.setSpeed(2);
+      });
+      if (extent >= 20) break;
     }
     // so the disease and climate layers have content
     await ev(() => {
@@ -2023,6 +2110,97 @@ try {
       assert(r.camps === r.living && r.found === r.living, `${r.camps} camps drawn, ${r.found} found under the pointer, of ${r.living} tribes`);
       assert(r.named >= Math.min(r.living, 6), `only ${r.named} of ${r.living} tribes have their name on the map at zoom ${r.z.toFixed(2)}`);
       return `${r.named} of ${r.living} named at zoom ${r.z.toFixed(2)}`;
+    });
+    await check('the territory legend keeps names and tile counts apart, and each row belongs to its tribe', async () => {
+      const rows = await ev(() => {
+        const a = window.app;
+        const R = a.renderer;
+        const before = a.view.overlay;
+        a.view.overlay = 'territory';
+        const words = window.__ui.written(() => R.render(a.sim, a.view, 987654));
+        const out = R.overlays.rows.map((q) => {
+          const own = words.filter((w) => !w.top && w.y > q.y0 && w.y < q.y1 && w.x >= q.x0 && w.x < q.x1);
+          return { tribe: a.sim.state.tribes.find((t) => t.id === q.id).name, words: own.map((w) => w.s), room: own.length === 2 ? own[1].x - own[0].x - own[0].w : -1, own: R.tribeAt((q.x0 + q.x1) / 2, (q.y0 + q.y1) / 2) === q.id };
+        });
+        a.view.overlay = before;
+        return out;
+      });
+      assert(rows.length >= 2, `${rows.length} rows`);
+      for (const q of rows) {
+        assert(q.room >= 4 && (q.words[0] === q.tribe || q.words[0].endsWith('…')), `row of ${q.tribe}: "${q.words.join('" "')}", ${q.room.toFixed(1)} px between them`);
+        assert(Number(q.words[1].replaceAll(',', '')).toLocaleString('en-US') === q.words[1], `tiles written "${q.words[1]}"`);
+        assert(q.own, `a point on the row of ${q.tribe} is not taken for that tribe`);
+      }
+      return rows.map((q) => q.words.join(' ')).join(', ');
+    });
+    await check('tribe names keep clear of the controls, open lists and legends', async () => {
+      const out = [];
+      await openLayers();
+      for (const edge of ['.layers-menu', '.rail']) {
+        await ev((edge) => {
+          const a = window.app;
+          const c = window.__ui.canvasRect();
+          const e = document.querySelector(edge).getBoundingClientRect();
+          const t = a.sim.state.tribes.filter((t) => t.extinctTick === -1).sort((p, q) => q.members - p.members)[0];
+          // its camp stands 14 px beside the panel, so a name centred on the camp would run under it
+          const px = e.left - c.x > c.w / 2 ? e.left - c.x - 14 : e.right - c.x + 14;
+          const py = Math.max(e.top - c.y + 60, c.h / 2);
+          window.__ui.centre(t.homeX + (c.w / 2 - px) / 1.4, t.homeY + (c.h / 2 - py) / 1.4, 1.4);
+        }, edge);
+        await sleep(600);
+        const r = await ev((edge) => {
+          const a = window.app;
+          const R = a.renderer;
+          const c = window.__ui.canvasRect();
+          const names = new Set(a.sim.state.tribes.map((t) => t.name));
+          const words = window.__ui.written(() => R.render(a.sim, a.view, 987654)).filter((w) => w.top && names.has(w.s));
+          const over = [...document.querySelectorAll('.rail, .tool-panel, .pill, .mk-btn, .layers-btn, .layers-menu, .map-key, .zoom')].filter((e) => window.__ui.visible(e)).map((e) => {
+            const b = e.getBoundingClientRect();
+            return { what: e.className, x: b.x - c.x, y: b.y - c.y, w: b.width, h: b.height };
+          });
+          for (const [what, b] of [['legend', R.legendRect], ['connections legend', R.connectionsLegendRect], ['minimap', R.minimapRect]]) if (b.visible) over.push({ what, x: b.x, y: b.y, w: b.w, h: b.h });
+          const e = document.querySelector(edge).getBoundingClientRect();
+          return {
+            hits: words.flatMap((w) => over.filter((o) => w.x < o.x + o.w && w.x + w.w > o.x && w.y < o.y + o.h && w.y + 12 > o.y).map((o) => `${w.s} under ${o.what}`)),
+            near: words.filter((w) => w.x < e.right - c.x + 90 && w.x + w.w > e.left - c.x - 90).map((w) => w.s),
+          };
+        }, edge);
+        assert(!r.hits.length, r.hits.join(', '));
+        assert(r.near.length, `no name near ${edge}`);
+        out.push(`${r.near.join(', ')} beside ${edge}`);
+      }
+      await closeLayers();
+      return out.join('; ');
+    });
+    await check('in a crowd a click selects the creature drawn on top', async () => {
+      const p = await ev(() => {
+        const a = window.app;
+        const R = a.renderer;
+        const t = a.sim.state.tribes.filter((t) => t.extinctTick === -1).sort((p, q) => q.members - p.members)[0];
+        window.__ui.centre(t.homeX, t.homeY, 1.6);
+        R.render(a.sim, a.view, 987654);
+        const P = R.painter;
+        const dots = [];
+        for (let j = 0; j < P.visN; j++) {
+          const k = P.order[j];
+          const s = R.camera.worldToScreen(P.xs[k], P.ys[k]);
+          dots.push({ id: a.sim.state.agents[P.vis[k]].id, x: s.x, y: s.y, r: P.rad[k] * R.camera.zoom });
+        }
+        const c = window.__ui.canvasRect();
+        for (const d of dots) {
+          // the middle of a creature that another one stands on
+          const here = dots.filter((o) => Math.hypot(o.x - d.x, o.y - d.y) <= o.r - 1);
+          const top = here[here.length - 1];
+          if (top && top.id !== d.id && d.x > 200 && d.x < c.w - 200 && d.y > 120 && d.y < c.h - 200) return { x: c.x + d.x, y: c.y + d.y, top: top.id, under: d.id, here: here.length };
+        }
+        return null;
+      });
+      assert(p, 'nobody stands on anybody');
+      await page.mouse.click(p.x, p.y);
+      await frames(2);
+      const id = await ev(() => window.app.view.selectedId);
+      assert(id === p.top, `selected ${id}, on top is ${p.top} (over ${p.under})`);
+      return `${p.here} creatures under the pointer, the top one selected`;
     });
     await check('minimap click moves the camera there', async () => {
       const mm = await ev(() => ({ ...window.app.renderer.minimapRect, c: window.__ui.canvasRect(), W: window.app.sim.worldW, H: window.app.sim.worldH }));
@@ -2576,6 +2754,7 @@ try {
   await section('keyboard only', async () => {
     /** The map with keyboard focus, as after Tab or the start screen (no mouse in the way). */
     const mapFocus = async () => {
+      await page.mouse.move(700, 4);
       await ev(() => document.activeElement?.blur());
       await page.keyboard.press('Shift'); // the keyboard is in use, nothing else happens
       await page.locator('canvas.world').focus();
@@ -2622,6 +2801,21 @@ try {
       await waitFor((t) => [...document.querySelectorAll('.stage > .sr-only[aria-live]')].some((e) => e.textContent === t), said, 3000);
       assert(!r.notice && r.folded && (await page.locator('.undo-btn.fresh').count()) === 1, `notice "${r.notice}" over the map, options folded ${r.folded}`);
       return said;
+    });
+
+    await check('N puts the circle on a creature: Enter strikes there, even while the map is still gliding to it', async () => {
+      await fresh('eden', 12345, 40);
+      await mapFocus();
+      await page.keyboard.press('8');
+      await page.keyboard.press('n');
+      await page.keyboard.press('Enter');
+      const r = await ev(() => {
+        const a = window.app.sim.getAgent(window.app.view.selectedId);
+        const iv = window.app.sim.state.interventionLog.at(-1)?.intervention;
+        return { far: iv ? Math.hypot(iv.x - a.x, iv.y - a.y) : -1, r: iv?.radius };
+      });
+      assert(r.far >= 0 && r.far < 5, `struck ${r.far.toFixed(1)} units from the creature (circle ${r.r})`);
+      await page.keyboard.press('Escape');
     });
 
     await check('holding Enter with a brush paints on while the arrow keys move the map; one Undo takes it all back', async () => {
@@ -2675,6 +2869,339 @@ try {
       return `${healed} ${killed}`;
     });
 
+    /** What has the keyboard focus, in a few words, and whether its ring shows. */
+    const focusNow = () =>
+      ev(() => {
+        const a = document.activeElement;
+        const ring = a.matches(':focus-visible') && getComputedStyle(a.matches('.ctl-toggle input') ? a.nextElementSibling : a).outlineStyle !== 'none';
+        return { name: a === document.body ? 'nothing' : a.matches('canvas.world') ? 'map' : (a.getAttribute('aria-label') ?? a.textContent).trim().replace(/\s+/g, ' '), ring };
+      });
+    const press = async (...keys) => {
+      for (const k of keys) await page.keyboard.press(k);
+      await frames(2);
+    };
+    /** Put the keyboard on a control, as Tab would. */
+    const go = async (sel) => {
+      await page.keyboard.press('Shift');
+      await page.locator(sel).first().focus();
+    };
+
+    await check('Escape goes back one step: a menu or panel closes, then the map, then the tool goes, then the selection; the focus is never lost', async () => {
+      await fresh('eden', 12345, 40);
+      await page.mouse.move(700, 4); // a mouse on the map keeps the tool options folded
+      const steps = [];
+      const expect = async (what, focus, more = () => true) => {
+        await frames(2);
+        const f = await focusNow();
+        const s = await ev(() => ({ tool: window.app.tool.id, sel: window.app.view.selectedId !== -1, tab: window.app.tab }));
+        assert(f.name === focus && f.ring, `${what}: the focus is on "${f.name}" (ring ${f.ring}), expected "${focus}"`);
+        assert(more(s), `${what}: ${JSON.stringify(s)}`);
+        steps.push(what);
+      };
+      await go('.layers-btn');
+      await press('Enter');
+      await expect('Layers opened', 'None');
+      await press('ArrowDown', 'Escape');
+      await expect('Layers closed', 'Layers');
+      await go('.speed-label');
+      await press('Enter', 'ArrowDown');
+      const speed = await focusNow();
+      assert(/^2x/.test(speed.name), `the arrow keys in the speed menu went to "${speed.name}"`);
+      await press('Escape');
+      const back = await ev(() => document.activeElement === document.querySelector('.speed-label') && !document.querySelector('.speed-menu').classList.contains('show'));
+      assert(back, 'closing the speed menu did not give the focus back to its button');
+      await go('.mk-x');
+      await press('Escape');
+      await expect('map key hidden', 'Map key');
+      await press('Enter');
+      await go('button[aria-label="Settings"]');
+      await press('Enter', 'Tab', 'Escape');
+      await expect('Settings closed', 'Settings');
+      await press('m', 'n', '4', 'Tab');
+      await go('.tool-panel input[type=range]');
+      await press('Escape');
+      await expect('from the tool panel to the map', 'map', (s) => s.tool === 'addFood' && s.sel);
+      await press('Escape');
+      await expect('tool put away', 'map', (s) => s.tool === 'inspect' && s.sel);
+      await press('Enter', 'Tab', 'Tab', 'Escape');
+      await expect('from the creature panel to the map', 'map', (s) => s.sel && s.tab === 'inspector');
+      await press('Escape');
+      await expect('deselected', 'map', (s) => !s.sel);
+      return steps.length + ' steps';
+    });
+
+    await check('after Heal, Show on map, Kill, a stopped comparison, Undo and a notice the focus has a place', async () => {
+      await fresh('eden', 12345, 40);
+      await go('canvas.world');
+      const act = (n) => `.insp-btns .insp-btn >> nth=${n}`;
+      const out = [];
+      for (const [what, sel] of [['Show on map', act(1)], ['Heal', act(2)], ['Kill', act(3)]]) {
+        await press('n', 'Enter');
+        const name = (await focusNow()).name;
+        assert(name === (await page.locator('.insp-name').textContent()), `Enter on the map put the focus on "${name}", not on the creature's name`);
+        await go(sel);
+        await press('Enter');
+        const f = await focusNow();
+        assert(f.name === 'map' && f.ring, `after ${what} the focus is on "${f.name}"`);
+        out.push(what);
+      }
+      await go('.toast-act');
+      await press('Enter'); // Undo in the notice about the kill
+      assert((await focusNow()).name === 'map', `after Undo in the notice: "${(await focusNow()).name}"`);
+      await go('.undo-btn');
+      await press('Enter'); // the last thing to undo: the button switches off
+      const last = await focusNow();
+      assert(last.name === 'Go back in time' && last.ring, `after the last Undo: "${last.name}"`);
+      await go('canvas.world');
+      await press('3', 'Enter');
+      await go('.toast-x');
+      await press('Enter');
+      assert((await focusNow()).name === 'map', `after a notice was dismissed: "${(await focusNow()).name}"`);
+      // names under "Knows" and "Family" lead on to the next creature
+      await fresh('eden', 12345, 1800);
+      await go('canvas.world');
+      const id = await ev(() => window.app.sim.state.agents.filter((a) => a.alive && a.offspring > 0)[0]?.id);
+      await ev((id) => window.app.select(id), id);
+      await go('.insp-person');
+      const next = (await focusNow()).name;
+      await press('Enter');
+      const f = await focusNow();
+      assert(f.name === next && (await page.locator('.insp-name').textContent()) === next, `the name "${next}" led to "${f.name}"`);
+      return out.join(', ');
+    });
+
+    await check('V, C, E and M go to the tabs of the side panel and to the map; there the arrow keys scroll and Space still pauses', async () => {
+      await fresh('eden', 12345, 40);
+      await ev(() => window.app.showSide(false));
+      await go('canvas.world');
+      const r = [];
+      for (const [k, tab] of [['v', 'stats'], ['c', 'inspector'], ['e', 'events']]) {
+        await press(k);
+        const s = await ev(() => ({ tab: window.app.tab, at: document.activeElement.id, side: window.__ui.visible(document.querySelector('.side')) }));
+        assert(s.tab === tab && s.at === `pane-${tab}` && s.side, `${k}: ${JSON.stringify(s)}`);
+        r.push(k.toUpperCase());
+      }
+      await press('v');
+      const y = await ev(() => window.app.camera.y);
+      const paused = await ev(() => window.app.running);
+      await press('ArrowDown', 'ArrowDown', ' ');
+      await sleep(250);
+      const s = await ev(() => ({ y: window.app.camera.y, top: document.querySelector('.pane-stats').scrollTop, run: window.app.running }));
+      assert(s.top > 0 && s.y === y && s.run !== paused, `scrolled ${s.top}, map ${y} to ${s.y}, running ${paused} to ${s.run}`);
+      await press('m');
+      assert((await focusNow()).name === 'map', 'M did not go to the map');
+      return r.join(', ');
+    });
+
+    await check('with Settings open, Tab reaches nothing that lies behind it', async () => {
+      const bad = [];
+      for (const side of [true, false]) {
+        await fresh('eden', 12345, 0);
+        await ev((side) => window.app.showSide(side), side);
+        await go('button[aria-label="Settings"]');
+        await press('Enter');
+        const seen = [];
+        for (let i = 0; i < 60; i++) {
+          await page.keyboard.press('Tab');
+          const f = await ev(() => {
+            const a = document.activeElement;
+            if (a === document.body) return null;
+            const r = a.getBoundingClientRect();
+            const d = document.querySelector('.drawer').getBoundingClientRect();
+            const under = r.left < d.right && r.right > d.left && r.top < d.bottom && r.bottom > d.top && !a.closest('.drawer') && !a.matches('canvas');
+            return { name: a.getAttribute('aria-label') ?? a.textContent.trim().slice(0, 30), under };
+          });
+          if (!f) break;
+          seen.push(f.name);
+          if (f.under) bad.push(f.name);
+        }
+        assert(seen.length > 6, `only ${seen.length} stops`);
+        await press('Escape');
+        assert(!(await ev(() => document.querySelector('[inert]'))), 'something stayed switched off after Settings closed');
+      }
+      assert(!bad.length, `behind Settings: ${bad.join(', ')}`);
+    });
+
+    await check('the focus ring belongs to the keyboard: none at load, none for a mouse user who presses Space, and Enter then presses no hidden control', async () => {
+      const { ctx, p } = await openPage(1280, 800, 'ring');
+      const ring = () => p.evaluate(() => document.activeElement.matches('.st-item') && getComputedStyle(document.activeElement).outlineStyle !== 'none');
+      const load = await ring();
+      await p.keyboard.press('ArrowDown');
+      const key = await ring();
+      await ctx.close();
+      assert(!load && key, `ring at load ${load}, after an arrow key ${key}`);
+      await fresh('eden', 12345, 0);
+      const c = await ev(() => window.__ui.canvasRect());
+      await page.mouse.click(c.x + c.w * 0.5, c.y + c.h * 0.5);
+      await press(' ', 'w', ' ');
+      const mouse = await focusNow();
+      assert(mouse.name === 'map' && !mouse.ring, `after a click and Space: "${mouse.name}", ring ${mouse.ring}`);
+      await go('button[aria-label="Faster"]');
+      await page.locator('.layers-btn').click();
+      const idx = await ev(() => window.app.speedIdx);
+      await press('Enter');
+      assert((await ev(() => window.app.speedIdx)) === idx, 'Enter pressed a button that had lost its ring');
+      await press('Escape');
+    });
+
+    /** Everything the hidden live regions say while `run` goes on (and shortly after). */
+    const heard = async (run, wait = 600) => {
+      await ev(() => {
+        window.__heard = [];
+        window.__ear?.disconnect();
+        window.__ear = new MutationObserver((list) => {
+          for (const el of new Set(list.map((m) => (m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('[aria-live], [role=status], [role=alert]')))) {
+            const t = el?.textContent.trim();
+            if (t) window.__heard.push(t);
+          }
+        });
+        window.__ear.observe(document.body, { subtree: true, childList: true, characterData: true });
+      });
+      await run();
+      await sleep(wait);
+      return ev(() => (window.__ear.disconnect(), window.__heard));
+    };
+
+    await check('pause, play, speed, a kill, Undo and going back are each said once, briefly; the speed button says its value and the map says what it is', async () => {
+      await fresh('eden', 12345, 40);
+      await go('canvas.world');
+      const said = [];
+      const once = async (keys, want) => {
+        const h = await heard(() => press(...keys));
+        assert(h.length === 1 && want.test(h[0]), `${keys.join(', ')}: heard ${JSON.stringify(h)}, expected ${want} once`);
+        said.push(h[0]);
+      };
+      await once([' '], /^Playing\.$/);
+      await once([' '], /^Paused\.$/);
+      await once(['.'], /^Paused, day 1, \d\d:\d\d\.$/);
+      await once(['>', '>', '>'], /^Speed 8x\.$/);
+      const name = await page.locator('.speed-label').getAttribute('aria-label');
+      assert(name === 'Speed: 8x', `the speed button is called "${name}"`);
+      await press('9', 'n');
+      await sleep(200);
+      await once(['Shift+Enter'], /^Killed \S+\.$/);
+      await once(['Control+z'], /^Undone: killed [A-Z]\S+\. It is day 1, \d\d:\d\d again\.$/);
+      await press('Escape', 'Escape', 'n');
+      await sleep(200);
+      await once(['f'], /^Following [A-Z]\S+\.$/);
+      await once(['f'], /^No longer following\.$/);
+      await ev(() => window.app.toggleBackMenu(true));
+      await frames(2);
+      await go('.back-menu .menu-item');
+      await once(['Enter'], /^It is day 1, \d\d:\d\d again\./);
+      const map = await ev(() => {
+        const c = document.querySelector('canvas.world');
+        return [c.getAttribute('role'), c.getAttribute('aria-roledescription'), c.getAttribute('aria-label'), document.getElementById(c.getAttribute('aria-describedby')).textContent.length > 40].join();
+      });
+      assert(map === 'application,map,The world,true', `the map: ${map}`);
+      return said.join(' ');
+    });
+
+    await check('a held key toggles once; Alt combinations are left to the browser; a digit between press and release of the mouse waits', async () => {
+      await fresh('eden', 12345, 40);
+      await go('canvas.world');
+      const now = () => ev(() => JSON.stringify([window.app.running, window.app.followId !== -1, window.app.view.overlay, window.app.helpOpen, window.app.tool.id, window.app.tab, window.app.view.selectedId]));
+      const hold = async (key) => {
+        for (let i = 0; i < 12; i++) await page.keyboard.down(key);
+        await page.keyboard.up(key);
+        await frames(2);
+      };
+      await hold(' ');
+      assert(await ev(() => window.app.running), 'Space held down did not end in playing');
+      await hold(' ');
+      await press('n');
+      await hold('f');
+      assert(await ev(() => window.app.followId !== -1), 'F held down did not end in following');
+      const layer = await ev(() => window.app.view.overlay);
+      await press('o');
+      const one = await ev(() => window.app.view.overlay);
+      await press('Shift+O');
+      await hold('o');
+      const held = await ev(() => window.app.view.overlay);
+      assert(one !== layer && held === one, `O held down went from "${layer}" to "${held}", one press to "${one}"`);
+      const before = await now();
+      for (const k of ['f', 'h', 'n', 'o', 'v', 'c', 'e', 'm', '8']) await press(`Alt+${k}`);
+      assert((await now()) === before, `Alt combinations changed ${before} to ${await now()}`);
+      await press('1');
+      const c = await ev(() => window.__ui.canvasRect());
+      await page.mouse.move(c.x + c.w * 0.5, c.y + c.h * 0.5);
+      await page.mouse.down();
+      await press('8');
+      await page.mouse.up();
+      const r = await ev(() => ({ tool: window.app.tool.id, log: window.app.sim.state.interventionLog.length }));
+      assert(r.tool === 'inspect' && r.log === 0, `a click with a digit in the middle: ${JSON.stringify(r)}`);
+    });
+
+    await check('Settings stays open beside the map: a click on the map uses the tool, and closing a notice closes only the notice; an open menu takes the click', async () => {
+      await fresh('eden', 12345, 40);
+      await page.keyboard.press('2');
+      await page.locator('button[aria-label="Settings"]').click();
+      const c = await ev(() => window.__ui.canvasRect());
+      const at = [c.x + c.w * 0.55, c.y + c.h * 0.5];
+      const state = () => ev(() => ({ open: window.app.drawer.isOpen, pop: window.app.sim.population, notice: Boolean(document.querySelector('.toast')) }));
+      const a = await state();
+      await page.mouse.click(...at);
+      await frames(3);
+      const b = await state();
+      assert(b.open && b.pop > a.pop, `after a click on the map: ${JSON.stringify(b)}, before ${JSON.stringify(a)}`);
+      await ev(() => window.app.confirm('A notice.', { timeout: 20000 }));
+      await page.locator('.toast-x').click();
+      await frames(2);
+      const d = await state();
+      assert(d.open && !d.notice, `after closing the notice: ${JSON.stringify(d)}`);
+      await page.locator('.drawer-head button').click();
+      await page.locator('.layers-btn').click();
+      await page.mouse.click(...at);
+      await frames(3);
+      const e = await state();
+      assert(e.pop === d.pop && !(await ev(() => window.app.layers.isOpen)), `a click beside the open Layers menu: ${JSON.stringify(e)}`);
+      await page.keyboard.press('Escape');
+    });
+
+    await check('the Follow button says Stop following; Kill stands apart from Heal; small targets are at least 24 px; control outlines reach 3:1', async () => {
+      await fresh('eden', 12345, 1800);
+      const id = await ev(() => window.app.sim.state.agents.filter((a) => a.alive && a.offspring > 0)[0]?.id);
+      await ev((id) => window.app.showAgent(id, false), id);
+      await frames(3);
+      const row = () => ev(() => [...document.querySelectorAll('.insp-btns .insp-btn')].map((b) => ({ t: b.textContent, on: b.getAttribute('aria-pressed'), x: b.getBoundingClientRect().left, r: b.getBoundingClientRect().right, y: b.getBoundingClientRect().top, h: b.getBoundingClientRect().height })));
+      const off = await row();
+      await go('.insp-btns .insp-btn');
+      await press('Enter');
+      const on = await row();
+      assert(off[0].t === 'Follow' && off[0].on === 'false' && on[0].t === 'Stop following' && on[0].on === 'true', `${off[0].t} (${off[0].on}), then ${on[0].t} (${on[0].on})`);
+      assert(on.every((b, i) => b.x === off[i].x && b.y === off[i].y), `the buttons moved: ${JSON.stringify(on)}`);
+      await press('Enter');
+      assert(await ev(() => window.app.followId === -1), 'Stop following went on following');
+      const [heal, kill] = off.slice(-2);
+      assert(kill.t === 'Kill' && kill.x - heal.r >= 10 && kill.h >= 24, `Kill is ${(kill.x - heal.r).toFixed(0)} px from Heal and ${kill.h.toFixed(0)} px high`);
+      const small = await ev(() => [...document.querySelectorAll('.pane-inspector button')].filter((b) => window.__ui.visible(b) && b.getBoundingClientRect().height < 24).map((b) => b.textContent));
+      assert(!small.length, `lower than 24 px: ${small.join(', ')}`);
+      await page.locator('button[aria-label="Settings"]').click();
+      await frames(2);
+      const faint = await ev(() => {
+        const lum = (c) => {
+          const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const ground = (e) => {
+          for (let p = e.parentElement; p; p = p.parentElement) {
+            const c = getComputedStyle(p).backgroundColor;
+            if (!/, 0\)$|transparent/.test(c)) return c;
+          }
+          return 'rgb(0, 0, 0)';
+        };
+        const out = [];
+        for (const e of document.querySelectorAll('.drawer .box, .drawer .text, .drawer .select, .tool-panel .select, .st-list + * .box')) {
+          const [a, b] = [lum(getComputedStyle(e).borderTopColor), lum(ground(e))];
+          const k = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          if (k < 3) out.push(`${e.className} ${k.toFixed(2)}`);
+        }
+        return out;
+      });
+      assert(!faint.length, `outlines under 3:1: ${[...new Set(faint)].join(', ')}`);
+      await page.keyboard.press('Escape');
+    });
+
     await check('the mouse takes the circle back as soon as it moves over the map', async () => {
       await page.keyboard.press('4');
       const c = await ev(() => window.__ui.canvasRect());
@@ -2698,7 +3225,7 @@ try {
         const e = document.querySelector('.pane-inspector .insp-empty');
         return e && window.__ui.visible(e) ? e.textContent : '';
       });
-      assert(t === 'Click a creature on the map to see what it is doing and why.', `empty state "${t}"`);
+      assert(t === 'Click a creature on the map, or press N, to see what it is doing and why.', `empty state "${t}"`);
     });
     const fam = await ev(() => {
       const sim = window.app.sim;
@@ -3220,7 +3747,7 @@ try {
       await sleep(320);
       assert(!(await page.locator('.ev-end').isVisible()), 'still said in a new world');
     });
-    await check('clicking an event moves the camera to its place', async () => {
+    await check('clicking an event moves the camera to its place and marks it with a gold ring for about two seconds', async () => {
       const e = await ev(() => {
         const ids = new Set([...document.querySelectorAll('.ev-row > button')].map((r) => Number(r.parentElement.dataset.id)));
         return [...window.app.sim.state.events].reverse().find((x) => ids.has(x.id) && Number.isFinite(x.x) && Number.isFinite(x.y) && x.x > 30 && x.y > 30);
@@ -3232,7 +3759,19 @@ try {
       const cam = await ev(() => ({ x: window.app.camera.x, y: window.app.camera.y }));
       approx(cam.x, e.x, 3, 'camera x');
       approx(cam.y, e.y, 3, 'camera y');
-      return e.message.slice(0, 70);
+      const gold = () =>
+        ev(([x, y]) => {
+          const { ctx, camera } = window.app.renderer;
+          const k = ctx.canvas.width / ctx.canvas.clientWidth;
+          const p = camera.worldToScreen(x, y);
+          const at = Array.from({ length: 48 }, (_, i) => ctx.getImageData(Math.round((p.x + 12 * Math.cos((i * Math.PI) / 24)) * k), Math.round((p.y + 12 * Math.sin((i * Math.PI) / 24)) * k), 1, 1).data);
+          return at.filter((d) => Math.abs(d[0] - 240) + Math.abs(d[1] - 195) + Math.abs(d[2] - 100) < 90).length;
+        }, [e.x, e.y]);
+      const ring = await gold();
+      await sleep(2400);
+      const after = await gold();
+      assert(ring >= 30 && after < 10, `${ring} of 48 points of the ring are gold after the click, ${after} three seconds later`);
+      return `${e.message.slice(0, 70)} (ring ${ring}/48, then ${after}/48)`;
     });
   });
 
@@ -4006,6 +4545,246 @@ try {
     });
   });
   await context.close();
+
+  // =================================================================== fingers (real touches through the browser's own input path)
+  await section('touch', async () => {
+    const { ctx, p } = await openPage(390, 664, 'touch', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
+    page = p;
+    const cdp = await ctx.newCDPSession(p);
+    /** Fingers as [x, y, id]; a touchEnd lifts all of them. `at` (seconds) makes the time between two events exact on a busy machine. */
+    const touch = (type, pts, at) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id = 1]) => ({ x, y, id, radiusX: 12, radiusY: 12, force: 0.5 })), ...(at ? { timestamp: at } : {}) });
+    const tap = async (x, y, at = Date.now() / 1000) => {
+      await touch('touchStart', [[x, y]], at);
+      await touch('touchEnd', [], at + 0.05);
+    };
+    /** Two fingers that land `gap` ms apart and spread. */
+    const pinch = async (a, b, gap) => {
+      if (gap) await touch('touchStart', [[...a, 1]]);
+      if (gap) await sleep(gap);
+      await touch('touchStart', [[...a, 1], [...b, 2]]);
+      const n = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const [ux, uy] = [(b[0] - a[0]) / n, (b[1] - a[1]) / n];
+      for (let i = 1; i <= 6; i++) await touch('touchMove', [[a[0] - ux * i * 7, a[1] - uy * i * 7, 1], [b[0] + ux * i * 7, b[1] + uy * i * 7, 2]]);
+      await touch('touchEnd', []);
+      await sleep(60);
+    };
+    /** Paused, panel closed, Inspect: put a creature with nobody near it at a point of the page and give its id (-1: that point is not on the map). */
+    const bring = (x, y) =>
+      ev(async ({ x, y }) => {
+        const a = window.app;
+        a.setPaused(true);
+        a.stopFollow();
+        a.select(-1);
+        a.showSide(false);
+        a.setTool('inspect');
+        a.toaster.clear();
+        a.camera.setZoom(4, false);
+        await window.__ui.frames(2);
+        const all = a.sim.state.agents.filter((q) => q.alive);
+        const room = (q) => Math.min(...all.map((o) => (o === q ? Infinity : Math.hypot(o.x - q.x, o.y - q.y))));
+        const g = all.filter((q) => q.x > 130 && q.y > 130 && q.x < a.sim.worldW - 130 && q.y < a.sim.worldH - 130).sort((u, v) => room(v) - room(u))[0];
+        const r = a.canvas.getBoundingClientRect();
+        a.camera.x = g.x - (x - r.left - r.width / 2) / 4;
+        a.camera.y = g.y - (y - r.top - r.height / 2) / 4;
+        await window.__ui.frames(2);
+        window.__edits.length = window.__pressed.length = 0;
+        return document.elementFromPoint(x, y) === a.canvas ? g.id : -1;
+      }, { x, y });
+    const seen = () => ev(() => ({ edits: window.__edits.map((iv) => iv.kind), pressed: window.__pressed.slice(), selected: window.app.view.selectedId, follows: window.app.followId, zoom: window.app.camera.targetZoom, panel: !window.app.root.classList.contains('no-side'), running: window.app.running, tool: window.app.tool.id }));
+    await ev(async () => {
+      const a = window.app;
+      window.__edits = [];
+      window.__pressed = [];
+      const enqueue = a.enqueue.bind(a);
+      a.enqueue = (iv) => {
+        window.__edits.push(iv);
+        enqueue(iv);
+      };
+      document.addEventListener('click', (e) => {
+        const c = e.isTrusted && e.target.closest('button, summary, [role=tab], a, label, input');
+        if (c) window.__pressed.push((c.getAttribute('aria-label') || c.textContent).trim().slice(0, 30));
+      });
+      a.setPaused(true);
+      for (let i = 0; i < 200; i++) a.sim.step();
+      document.querySelector('.map-key.show .mk-x')?.click();
+      document.querySelector('.hint-box.show button')?.click();
+    });
+    // what appears over the map when a tap opens the side panel: Kill first
+    await bring(195, 400);
+    const spots = await ev(async () => {
+      const a = window.app;
+      a.select(a.sim.state.agents.find((q) => q.alive).id, true);
+      await window.__ui.frames(3);
+      const list = [...document.querySelectorAll('.side button, .side [role=tab], .side summary')].map((b) => ({ r: b.getBoundingClientRect(), name: (b.getAttribute('aria-label') || b.textContent).trim() }));
+      return list.filter((q) => q.r.width && q.r.top + q.r.height / 2 < innerHeight - 4).map((q) => ({ name: q.name.slice(0, 24), x: Math.round(q.r.left + q.r.width / 2), y: Math.round(q.r.top + q.r.height / 2) })).sort((u, v) => (v.name === 'Kill') - (u.name === 'Kill'));
+    });
+
+    await check('a tap on a creature never presses what comes up under the finger (Kill and the other buttons of the panel)', async () => {
+      let n = 0;
+      for (const q of spots.slice(0, 10)) {
+        const id = await bring(q.x, q.y);
+        if (id === -1) continue;
+        n++;
+        await tap(q.x, q.y);
+        await waitFor((id) => window.app.view.selectedId === id, id, 3000);
+        await sleep(420); // the browser's late click, and no double-tap with the next one
+        const st = await seen();
+        assert(st.panel && !st.edits.length && !st.pressed.length && !st.running, `a tap where ${q.name} appears: ${JSON.stringify(st)}`);
+      }
+      assert(n >= 4, `only ${n} of ${spots.length} buttons come up over the map`);
+      return `${n} taps${spots[0].name === 'Kill' ? ', the first where Kill appears' : ''}`;
+    });
+
+    await check('a double-tap follows the creature up close, although the first tap opened the panel', async () => {
+      const kill = spots.find((q) => q.name === 'Kill') ?? spots[0];
+      for (const [x, y] of [[195, 300], [kill.x, kill.y]]) {
+        const id = await bring(x, y);
+        if (id === -1) continue;
+        const at = Date.now() / 1000;
+        await tap(x, y, at);
+        await tap(x + 5, y - 4, at + 0.25);
+        await waitFor((id) => window.app.followId === id, id, 3000);
+        await sleep(200);
+        const st = await seen();
+        assert(st.selected === id && st.zoom > 4.5 && st.panel && !st.edits.length && !st.pressed.length, `at ${x},${y}: ${JSON.stringify(st)}`);
+      }
+    });
+
+    await check('two fingers zoom the map and never paint, with every brush', async () => {
+      await ev(() => {
+        window.__down = [];
+        document.addEventListener('pointerdown', () => window.__down.push(performance.now()), true);
+      });
+      let n = 0;
+      for (const id of ['terrain', 'addFood', 'removeFood', 'fertilize', 'remove'])
+        for (const gap of [0, 80]) {
+          await bring(195, 300);
+          await ev((id) => window.app.setTool(id), id);
+          await frames(2);
+          const free = await ev(() => {
+            const out = [];
+            for (let y = 100; y < innerHeight - 60; y += 10) for (let x = 60; x < innerWidth - 60; x += 10) if (document.elementFromPoint(x, y) === window.app.canvas) out.push([x, y]);
+            return out;
+          });
+          const a = free[Math.floor(free.length / 2)];
+          const b = free.find((q) => Math.hypot(q[0] - a[0], q[1] - a[1]) > 60 && Math.hypot(q[0] - a[0], q[1] - a[1]) < 90);
+          assert(a && b, `no room on the map for two fingers with ${id}`);
+          const z = (await seen()).zoom;
+          await ev(() => (window.__down.length = 0));
+          await pinch(a, b, gap);
+          const late = await ev(() => window.__down[1] - window.__down[0]);
+          if (late > 170) continue; // a busy machine: the second finger came too late to be one half of a pinch
+          n++;
+          const st = await seen();
+          assert(!st.edits.length, `${id}, ${Math.round(late)} ms apart: ${st.edits}`);
+          assert(st.zoom > z * 1.2, `${id}: zoom ${z} to ${st.zoom}`);
+        }
+      assert(n >= 5, `only ${n} pinches were quick enough to count`);
+      return `${n} pinches`;
+    });
+
+    await check('a finger paints a line that starts where it landed and is one step for Undo', async () => {
+      await bring(195, 300);
+      await ev(() => {
+        const a = window.app;
+        a.setTool('addFood');
+        a.setRadius(20);
+        window.__food = Float32Array.from(a.sim.state.world.food);
+      });
+      await frames(2);
+      const y = await ev(() => {
+        for (let y = 110; y < innerHeight; y += 6) if ([100, 150, 200, 250].every((x) => document.elementFromPoint(x, y) === window.app.canvas)) return y;
+        return -1;
+      });
+      assert(y > 0, 'no free line on the map');
+      const from = await ev((y) => window.app.camera.screenToWorld(100, y - window.app.canvas.getBoundingClientRect().top), y);
+      await touch('touchStart', [[100, y]]);
+      for (let x = 115; x <= 250; x += 15) await touch('touchMove', [[x, y]]);
+      await touch('touchEnd', []);
+      await sleep(80);
+      const st = await ev((f) => {
+        const [first] = window.__edits;
+        return { stamps: window.__edits.length, off: first ? Math.hypot(first.x - f.x, first.y - f.y) : -1, changed: window.app.sim.state.world.food.reduce((n, v, i) => n + (v !== window.__food[i] ? 1 : 0), 0) };
+      }, from);
+      await ev(() => window.app.undo());
+      await frames(2);
+      const left = await ev(() => window.app.sim.state.world.food.reduce((n, v, i) => n + (v !== window.__food[i] ? 1 : 0), 0));
+      assert(st.stamps > 2 && st.changed > 0 && st.off >= 0 && st.off < 3 && left === 0, `${JSON.stringify(st)}, ${left} tiles still changed after one Undo`);
+      return `${st.stamps} stamps, ${st.changed} tiles, 0 left after Undo`;
+    });
+
+    await check('a pinch that starts on a button zooms the map, not the page, and presses nothing', async () => {
+      await bring(195, 300);
+      const b = await ev(() => {
+        const r = document.querySelector('.rail-btn:nth-child(3)').getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2];
+      });
+      const z = (await seen()).zoom;
+      await pinch(b, [230, 330], 30);
+      await sleep(150);
+      const st = { ...(await seen()), page: await ev(() => window.visualViewport.scale) };
+      assert(st.page === 1 && st.zoom > z * 1.15 && !st.pressed.length && st.tool === 'inspect', JSON.stringify(st));
+    });
+
+    await check('the Disaster tool goes away by itself after a strike, and its button brings it back ready to strike', async () => {
+      await bring(195, 300);
+      const press = async (sel) => {
+        const [x, y] = await ev((q) => {
+          const r = document.querySelector(q).getBoundingClientRect();
+          return [r.left + r.width / 2, r.top + r.height / 2];
+        }, sel);
+        await tap(x, y);
+        await sleep(200);
+      };
+      await press('.rail-btn[aria-label^="Disaster"]');
+      const first = await ev(() => window.app.toolPanel.folded);
+      await tap(230, 220);
+      await waitFor(() => window.app.tool.id === 'inspect', null, 9000);
+      await press('.rail-btn[aria-label^="Disaster"]');
+      const back = await ev(() => ({ tool: window.app.tool.id, folded: window.app.toolPanel.folded }));
+      await tap(260, 380);
+      await sleep(200);
+      const st = await seen();
+      assert(!first && back.tool === 'disaster' && back.folded && st.edits.join() === 'disaster,disaster', `options folded at first ${first}, then ${JSON.stringify(back)}, ${st.edits.length} strikes`);
+    });
+
+    await check('a slider that a finger scrolls past keeps its value; a drag along it and a tap on it change it', async () => {
+      await openMore();
+      await sleep(350);
+      await ev(() => (document.querySelector('.drawer details.fold input[type=range]').dataset.probe = '1'));
+      const box = async () => {
+        await ev(() => document.querySelector('.drawer input[data-probe]').scrollIntoView({ block: 'center' }));
+        await frames(2);
+        return ev(() => {
+          const d = document.querySelector('.drawer input[data-probe]');
+          const r = d.getBoundingClientRect();
+          return { x: r.left, y: r.top + r.height / 2, w: r.width, v: d.value };
+        });
+      };
+      const val = () => ev(() => document.querySelector('.drawer input[data-probe]').value);
+      const b = await box();
+      const x = b.x + b.w * (Number(b.v) > 0.5 ? 0.15 : 0.85);
+      await touch('touchStart', [[x, b.y]]);
+      for (let i = 1; i <= 8; i++) await touch('touchMove', [[x + i / 4, b.y - i * 14]]);
+      await touch('touchEnd', []);
+      await sleep(250);
+      const after = await val();
+      assert(after === b.v, `scrolling past it moved it from ${b.v} to ${after}`);
+      const c = await box();
+      await tap(c.x + c.w * 0.3, c.y);
+      await sleep(120);
+      const tapped = await val();
+      await touch('touchStart', [[c.x + c.w * 0.3, c.y]]);
+      for (let i = 1; i <= 8; i++) await touch('touchMove', [[c.x + c.w * (0.3 + i * 0.05), c.y + 1]]);
+      await touch('touchEnd', []);
+      await sleep(120);
+      const dragged = await val();
+      await ev(() => window.app.showSettings(false));
+      assert(tapped !== after && dragged !== tapped, `tap: ${after} to ${tapped}, drag: to ${dragged}`);
+      return `${b.v} stays ${after}, a tap gives ${tapped}, a drag ${dragged}`;
+    });
+    await ctx.close();
+  });
 
   // =================================================================== URL options
   await section('url', async () => {

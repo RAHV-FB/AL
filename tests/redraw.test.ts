@@ -141,6 +141,8 @@ describe('a world that stands still', () => {
       'the brush moves': () => (view.brush!.x = 510),
       'room taken by panels': () => (view.insets = { top: 0, right: 300, bottom: 0, left: 0 }),
       'more room taken': () => (view.insets!.right = 320),
+      'controls over the map': () => (view.covers = [0, 0, 120, 60]),
+      'other controls': () => (view.covers = [0, 0, 120, 90]),
       'the camera moves': () => renderer.camera.panBy(3, 0),
       'the canvas changes size': () => (canvas.width = 790),
       'a tick': () => sim.step(),
@@ -176,6 +178,23 @@ describe('a world that stands still', () => {
     view.steadyLight = true;
     expect(drawn(30)).toBe(30);
     frames(200);
+  });
+
+  it('is drawn while a death fades, and while a place is pointed out', () => {
+    const { renderer, sim, drawn } = still();
+    sim.enqueue({ kind: 'killAgent', id: sim.state.agents[3].id });
+    sim.applyPending();
+    renderer.invalidate();
+    expect(drawn(1)).toBe(1);
+    expect(renderer.marks.count('death')).toBe(1);
+    expect(drawn(80)).toBe(80); // 1.3 s
+    drawn(80);
+    expect(renderer.marks.count('death')).toBe(0);
+    expect(drawn(60)).toBeLessThanOrEqual(2);
+    renderer.marks.ping(700, 500);
+    expect(drawn(130)).toBe(130); // 2.2 s
+    drawn(80);
+    expect(drawn(60)).toBeLessThanOrEqual(2);
   });
 
   it('is drawn at once when the page comes back after a while', () => {

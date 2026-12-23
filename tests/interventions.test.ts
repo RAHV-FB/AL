@@ -64,7 +64,7 @@ describe('spawn', () => {
     expect(inside).toBeGreaterThanOrEqual(20);
     const ev = lastEvent(sim);
     expect(ev.category).toBe('intervention');
-    expect(ev.message).toContain('Spawned 25 creatures');
+    expect(ev.message).toContain('Added 25 creatures');
     expect(ev.x).toBe(p.x);
   });
 
@@ -230,11 +230,9 @@ describe('paintTerrain', () => {
     expect(w.food[p.i]).toBe(0);
     expect(w.fertility[p.i]).toBe(0);
     expect(w.baseFertility[p.i]).toBe(0);
-    const killed = sim.state.stats.counters.deathsByCause.disaster;
-    expect(sim.state.agents.length + killed).toBe(15);
     expect(sim.state.agents.length).toBe(15); // open land around: everyone is pushed out
     for (const a of sim.state.agents) expect(sim.passableAt(a.x, a.y)).toBe(true);
-    expect(lastEvent(sim).message).toContain('displaced');
+    expect(lastEvent(sim).message).toContain('creatures had to move.');
 
     // painting the same terrain again changes nothing
     applyIntervention(sim, { kind: 'paintTerrain', x: p.x, y: p.y, radius: 40, terrain: TERRAIN.Wall });
@@ -269,7 +267,7 @@ describe('paintTerrain', () => {
     applyIntervention(sim, { kind: 'spawn', x: p.x, y: p.y, count: 4, radius: 10 });
     applyIntervention(sim, { kind: 'paintTerrain', x: p.x, y: p.y, radius: 5000, terrain: TERRAIN.DeepWater });
     expect(sim.state.agents.length).toBe(0);
-    expect(sim.state.stats.counters.deathsByCause.disaster).toBe(4);
+    expect(sim.state.stats.counters.deathsByCause).toMatchObject({ smitten: 4, disaster: 0 }); // the user walled them in
     for (let i = 0; i < sim.state.world.food.length; i++) expect(sim.state.world.food[i]).toBe(0);
   });
 });
