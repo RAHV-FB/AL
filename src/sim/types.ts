@@ -573,6 +573,11 @@ export interface SimState {
      */
     rivals?: number[];
   };
+  /**
+   * The tribe the user called their own (absent = none). Kept with the world and in saves; the simulation never
+   * reads it and it is not part of the hash.
+   */
+  myTribe?: TribeId;
   /** Epidemic log bookkeeping (disease.ts): saved so a loaded run reports the same deaths and peak. */
   epidemic?: { fresh: boolean; active: boolean; pandemic: boolean; deaths: number; peak: number };
 }

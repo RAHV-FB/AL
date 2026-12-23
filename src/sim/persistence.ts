@@ -1235,6 +1235,7 @@ const STATE_KEYS = new Set([
   'version', 'scenarioId', 'config', 'tick', 'rngState', 'disasterRngState', 'nextAgentId', 'nextTribeId', 'nextEventId', 'nextDisasterId',
   'world', 'env', 'agents', 'tribes', 'lineage', 'events', 'disasters', 'scheduled', 'interventionLog', 'stats',
   'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'startConfig',
+  'myTribe',
 ]);
 
 /** Next free id: the saved counter when it is sane, but always above every id in use. */
@@ -1449,6 +1450,11 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
         peak: int(r, 'epidemic.peak', e.peak, 0, 0, Number.MAX_SAFE_INTEGER),
       };
     } else r.fix('epidemic');
+  }
+  // optional: the tribe the user called their own, living or gone, while the world still has its record
+  if (raw.myTribe !== undefined) {
+    if (isInt(raw.myTribe) && refs.tribeIds.has(raw.myTribe)) state.myTribe = raw.myTribe;
+    else r.fix('myTribe');
   }
   if (raw.pendingQueue !== undefined) {
     const pq = list(r, 'pendingQueue', raw.pendingQueue, 1000, true, (e) => sanitizeIntervention(e, refs, r)) as unknown as Intervention[];
