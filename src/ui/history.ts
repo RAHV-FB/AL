@@ -144,6 +144,12 @@ export class History {
     return true;
   }
 
+  /** The latest action turned out to change nothing: forget its point, there is nothing to undo. */
+  dropAction(): void {
+    const p = this.undoPoint;
+    if (p) this.pts.splice(this.pts.indexOf(p), 1);
+  }
+
   /** Call after ticks ran: makes a point when a new day has begun since the last call. */
   tick(sim: Simulation): void {
     const day = Math.floor(sim.state.env.day);

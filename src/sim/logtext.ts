@@ -1,0 +1,34 @@
+/**
+ * Wording shared by the entries of the event log: places, sizes, counts and lists. Pure text helpers (no state,
+ * no randomness), so every module that logs can use them.
+ */
+
+/** Rough compass name of a map position: "north-west", "east", "center", … */
+export function placeName(world: { worldW: number; worldH: number }, x: number, y: number): string {
+  const fx = world.worldW > 0 ? x / world.worldW : 0.5;
+  const fy = world.worldH > 0 ? y / world.worldH : 0.5;
+  const ns = fy < 1 / 3 ? 'north' : fy > 2 / 3 ? 'south' : '';
+  const ew = fx < 1 / 3 ? 'west' : fx > 2 / 3 ? 'east' : '';
+  return ns && ew ? `${ns}-${ew}` : ns || ew || 'center';
+}
+
+/** Width of a circle in map tiles, as the tools give it: "22 tiles wide". */
+export function sizeText(radius: number, tileSize: number): string {
+  const n = Math.max(1, Math.round((2 * radius) / (tileSize > 0 ? tileSize : 8)));
+  return `${n} ${n === 1 ? 'tile' : 'tiles'} wide`;
+}
+
+/** "1 creature", "12 creatures". */
+export function count(n: number, noun = 'creature'): string {
+  return `${n} ${n === 1 ? noun : `${noun}s`}`;
+}
+
+/** "A", "A and B", "A, B and C". */
+export function listText(items: string[]): string {
+  return items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/** First letter as a capital. */
+export function cap(t: string): string {
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}

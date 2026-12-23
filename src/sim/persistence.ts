@@ -50,6 +50,7 @@ import { normalizeIntervention } from './interventions';
 import { NAV } from './pathfinding';
 import { ROUTE } from './steering';
 import { RAID_TREK_TICKS, TREK_TICKS } from './brain';
+import { openMissingBooks, readBooks } from './tribeBooks';
 import {
   ACTIONS,
   DEATH_CAUSES,
@@ -96,6 +97,8 @@ const MAX_DISASTERS = 1_000;
 const MAX_SCHEDULED = 5_000;
 /** Interventions waiting to be repeated or applied: more than the log holds, since a replay can be replayed. */
 const MAX_PENDING = 100_000;
+/** Creatures or tribes one event may name (SimEvent.agents, SimEvent.tribes). */
+const MAX_EVENT_NAMES = 12;
 const MAX_REPAIR_MESSAGES = 60;
 /**
  * Per-agent list caps. Twice the shared LIMITS: still bounds memory for hostile files, but never
@@ -279,14 +282,17 @@ function copyExtras(r: Repairs, field: string, from: Obj, to: Obj, known: Readon
   }
 }
 
-/** The fields checked one by one below, for checkExtras and copyExtras. */
+/**
+ * The fields checked one by one below, for checkExtras and copyExtras. An optional field with a check of its own
+ * belongs in here: copyExtras would carry over what that check refused.
+ */
 const KNOWN = {
   none: new Set<string>(),
   world: new Set(['width', 'height', 'tileSize', 'terrain', 'food', 'fertility', 'baseFertility', 'elevation', 'climateMod', 'territory', 'terrainVersion', 'navVersion']),
-  tribe: new Set(['id', 'name', 'hue', 'foundedTick', 'founderId', 'homeX', 'homeY', 'stockpile', 'members', 'peakMembers', 'totalJoined', 'extinctTick', 'relations', 'territory', 'roles', 'meanGenes', 'parentTribeId']),
+  tribe: new Set(['id', 'name', 'hue', 'foundedTick', 'founderId', 'homeX', 'homeY', 'stockpile', 'members', 'peakMembers', 'totalJoined', 'extinctTick', 'relations', 'territory', 'roles', 'meanGenes', 'parentTribeId', 'books']),
   lineage: new Set(['id', 'name', 'parents', 'generation', 'birthTick', 'deathTick', 'deathCause', 'hue', 'tribeId', 'offspring', 'story']),
-  event: new Set(['id', 'tick', 'category', 'severity', 'message', 'x', 'y', 'agentId', 'tribeId']),
-  disaster: new Set(['id', 'kind', 'x', 'y', 'radius', 'startTick', 'duration', 'intensity', 'active']),
+  event: new Set(['id', 'tick', 'category', 'severity', 'message', 'x', 'y', 'agentId', 'tribeId', 'agents', 'tribes']),
+  disaster: new Set(['id', 'kind', 'x', 'y', 'radius', 'startTick', 'duration', 'intensity', 'active', 'killed', 'injured', 'infected', 'deaths', 'origin', 'there', 'before', 'shared']),
   sample: new Set(['tick', 'population', 'births', 'deaths', 'avgHealth', 'avgEnergy', 'avgHunger', 'avgAge', 'totalFood', 'avgFertility', 'infected', 'tribeCount', 'meanGeneration', 'maxGeneration', 'fights', 'shares', 'deathsByCause', 'geneMeans', 'geneStd', 'geneHist', 'tribePops', 'roles', 'actions', 'added', 'infections', 'recoveries', 'immune', 'byTribe']),
   stats: new Set(['sampleInterval', 'samples', 'counters', 'totals', 'chronicle']),
   counters: new Set(['births', 'deaths', 'added', 'infections', 'recoveries', 'fights', 'shares', 'deathsByCause']),
@@ -294,7 +300,7 @@ const KNOWN = {
   chronicle: new Set(['startPop', 'doubled', 'firsts', 'day', 'dayStartPop', 'dayBirths', 'dayDeaths', 'dayCauses', 'halfRef', 'lastHalfTick']),
   record: new Set(['tick', 'intervention', 'note', 'repeat']),
   diplomacy: new Set(['wars', 'alliances', 'feuds', 'rivals']),
-  epidemic: new Set(['fresh', 'active', 'pandemic', 'deaths', 'peak', 'cases', 'recovered']),
+  epidemic: new Set(['fresh', 'active', 'pandemic', 'deaths', 'peak', 'cases', 'recovered', 'told', 'spread', 'outbreak']),
   stroke: new Set(['stroke', 'kind', 'event', 'sums', 'tiles']),
 };
 
@@ -740,8 +746,9 @@ function configValue(r: Repairs, key: keyof SimConfig, v: unknown): number | boo
     if (s !== v) r.fix(field);
     return s;
   }
+  // the simulation also runs below a slider's range (an experiment may turn births off with 0), so only less than 0 is wrong
   const spec = SPEC_BY_KEY.get(key);
-  const [lo, hi] = spec ? [spec.min, spec.max] : (EXTRA_BOUNDS[key] ?? [-BIG, BIG]);
+  const [lo, hi] = spec ? [Math.min(spec.min, 0), spec.max] : (EXTRA_BOUNDS[key] ?? [-BIG, BIG]);
   const x = clamp(INT_CONFIG_KEYS.has(key) ? Math.round(v) : v, lo, hi);
   if (x !== v) r.fix(field);
   return x;
@@ -1220,6 +1227,10 @@ function sanitizeTribe(t: Obj, refs: Refs, r: Repairs): void {
   t.roles = roleRecord(r, 'tribe.roles', t.roles);
   t.meanGenes = Array.isArray(t.meanGenes) && t.meanGenes.length === 0 ? [] : fixedNumArray(r, 'tribe.meanGenes', t.meanGenes, GENE_COUNT, 0.5, 0, 1);
   t.parentTribeId = tribeRef(r, 'tribe.parentTribeId', refs, t.parentTribeId ?? NONE);
+  if (t.books !== undefined) {
+    t.books = readBooks(t.books, refs.tick, refs.nextTribeId, () => r.fix('tribe.books'));
+    if (t.books === undefined) delete t.books;
+  }
 }
 
 /** Cap lineage like Simulation.pruneLineage: drop the oldest *dead* records first, never a favorite's. */
@@ -1564,6 +1575,10 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     if (e.message.length > 500) e.message = e.message.slice(0, 500);
     for (const k of ['x', 'y']) if (e[k] !== undefined && !isFiniteNum(e[k])) (r.fix('events'), delete e[k]);
     for (const k of ['agentId', 'tribeId']) if (e[k] !== undefined && !isInt(e[k])) (r.fix('events'), delete e[k]);
+    for (const k of ['agents', 'tribes']) {
+      const ids = e[k];
+      if (ids !== undefined && !(Array.isArray(ids) && ids.length <= MAX_EVENT_NAMES && ids.every(isInt))) (r.fix('events'), delete e[k]);
+    }
     checkExtras(r, 'events', e, KNOWN.event);
     return e;
   });
@@ -1587,6 +1602,19 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     d.duration = num(r, 'disasters', d.duration, 0, 0, BIG);
     d.intensity = num(r, 'disasters', d.intensity, 0.5, 0, 1);
     d.active = bool(r, 'disasters', d.active, true);
+    // optional, for the end entry in the log: who started it, who was there, deaths counted with a stronger disaster
+    const drop = (k: string): void => {
+      r.fix(`disasters.${k}`);
+      delete d[k];
+    };
+    if (d.origin !== undefined && d.origin !== 'user') drop('origin');
+    if (d.there !== undefined && !(Array.isArray(d.there) && d.there.length <= 100_000 && d.there.every(isInt))) drop('there');
+    if (d.before !== undefined && !(isInt(d.before) && d.before >= 0)) drop('before');
+    if (d.shared !== undefined) {
+      const sh = d.shared;
+      if (isObj(sh) && isInt(sh.n) && sh.n > 0 && (sh.kind === null || (typeof sh.kind === 'string' && DISASTER_SET.has(sh.kind)))) d.shared = { n: sh.n, kind: sh.kind };
+      else drop('shared');
+    }
     return d;
   });
   if (maxDisasterId > MAX_ID) {
@@ -1691,7 +1719,14 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
         peak: int(r, 'epidemic.peak', e.peak, 0, 0, Number.MAX_SAFE_INTEGER),
         ...(e.cases === undefined ? {} : { cases: int(r, 'epidemic.cases', e.cases, 0, 0, Number.MAX_SAFE_INTEGER) }),
         ...(e.recovered === undefined ? {} : { recovered: int(r, 'epidemic.recovered', e.recovered, 0, 0, Number.MAX_SAFE_INTEGER) }),
+        ...(e.told === undefined ? {} : { told: int(r, 'epidemic.told', e.told, 0, 0, Number.MAX_SAFE_INTEGER) }),
       };
+      // a save made before `told` existed had already logged that the epidemic spreads
+      if (e.spread !== undefined ? flag('spread') : e.told === undefined && state.epidemic.active) state.epidemic.spread = true;
+      const o = e.outbreak;
+      if (isObj(o) && isInt(o.n) && o.n > 0 && typeof o.user === 'boolean' && isFiniteNum(o.x) && isFiniteNum(o.y) && isFiniteNum(o.radius)) {
+        state.epidemic.outbreak = { n: o.n, user: o.user, x: o.x, y: o.y, radius: o.radius };
+      } else if (o !== undefined) r.fix('epidemic.outbreak');
     } else r.fix('epidemic');
   }
   if (raw.pendingQueue !== undefined) {
@@ -1704,5 +1739,6 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
     const favorites = list(r, 'favorites', raw.favorites, LIMITS.favorites, false, (id) => (known.delete(id) ? (id as number) : null));
     if (favorites.length) state.favorites = favorites;
   }
+  openMissingBooks(state); // saves made before tribes had books
   return state;
 }
