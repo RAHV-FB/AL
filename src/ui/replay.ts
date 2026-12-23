@@ -1,4 +1,4 @@
-// OWNER: saving and replay. What "Replay my interventions" repeats, how many actions that is for the user, and why
+// OWNER: saving and replay. What "Replay my actions" repeats, how many actions that is for the user, and why
 // a replay may not give the same run again. No DOM in here, so it is tested in Node.
 import type { InterventionRecord, SimState } from '../sim/types';
 
@@ -52,12 +52,12 @@ export function highestStroke(s: SimState): number {
 
 /** Changes with everything the user does or marks in a world: all of it can also happen while the clock stands still. */
 export function userKey(s: SimState): string {
-  return `${replayKey(s)}/${s.favorites?.join() ?? ''}/${s.myTribe ?? ''}`;
+  return `${replayKey(s)}/${s.favorites?.join() ?? ''}/${s.myTribe ?? ''}/${s.goal?.id ?? ''}`;
 }
 
 /** A world to come back to: the user did something in it, or it is about to be done again. */
 export function touched(s: SimState): boolean {
-  return Boolean(s.interventionLog.length || s.interventionLogDropped || s.pendingReplay?.length || s.pendingQueue?.length || s.favorites?.length || s.myTribe !== undefined);
+  return Boolean(s.interventionLog.length || s.interventionLogDropped || s.pendingReplay?.length || s.pendingQueue?.length || s.favorites?.length || s.myTribe !== undefined || s.goal);
 }
 
 /** Said when a run is started again that an older version began: even with the same seed it takes another course. */

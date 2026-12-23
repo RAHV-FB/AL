@@ -1,0 +1,115 @@
+// OWNER: story page. "The life of <name>": one creature, alive or dead, as a sheet to read, print, save or send.
+// What happened to it comes from story.ts; here it is only set, with who it is on top and its family below.
+import type { Simulation } from '../sim/simulation';
+import { theTribe } from '../sim/social';
+import { NONE, type AgentId } from '../sim/types';
+import { clockOfTick } from './analytics';
+import { fmtInt, h, plural } from './dom';
+import { exportFileName } from './export';
+import { plainLink } from './link';
+import { childrenOf, creatureStory, deathPhrase, storyPerson, type CreatureStory, type StoryPerson } from './story';
+import { listOf } from './story-base';
+import { scenarioName } from './story-data';
+import { mapPicture, PAPER, tallPicture } from './story-draw';
+import { bareAddress, closing, entry, heading, openPaper, small, TYPE, type Doc, type Host } from './story-page';
+
+/** Who it is, in a few plain sentences. */
+export function lifeLead(st: CreatureStory): string {
+  const has = st.alive ? 'has' : 'had';
+  const said = [st.alive ? `${st.name} is ${st.age} and ${st.tribe ? `lives with ${theTribe(st.tribe)}` : 'belongs to no tribe'}.` : `${st.name} ${deathPhrase(st.cause)} on day ${fmtInt(st.diedOnDay ?? 0)}, ${st.age}.${st.tribe ? ` It belonged to ${theTribe(st.tribe)}.` : ''}`];
+  const { total, living } = st.descendants;
+  if (!st.childCount) said.push(`It ${has} no children.`);
+  else if (total <= st.childCount) said.push(`It ${has} ${plural(st.childCount, 'child', 'children')}, ${st.childCount === 1 ? (living ? 'who is alive' : 'who has died') : living === st.childCount ? 'all alive' : `${living ? fmtInt(living) : 'none'} of them alive`}.`);
+  else if (living === total) said.push(`It ${has} ${plural(st.childCount, 'child', 'children')}. All ${fmtInt(total)} of its descendants are alive.`);
+  else said.push(`It ${has} ${plural(st.childCount, 'child', 'children')}. ${living ? `Of its ${fmtInt(total)} descendants, ${fmtInt(living)} ${living === 1 ? 'is' : 'are'}` : `None of its ${fmtInt(total)} descendants is`} alive.`);
+  return said.join(' ');
+}
+
+/** Its family, nearest first: [who, their names and what became of them]. */
+export function lifeFamily(sim: Simulation, st: CreatureStory): [string, string][] {
+  const some = (people: StoryPerson[], fate = true): string => {
+    const shown = people.slice(0, 12).map((p) => (fate && p.fate ? `${p.name} (${p.fate})` : p.name));
+    return `${people.length > 12 ? `${shown.join(', ')} and ${fmtInt(people.length - 12)} more` : listOf(shown)}.`;
+  };
+  const partners = [...new Set(childrenOf(sim, st.id).flatMap((c) => c.parents))].filter((p) => p !== NONE && p !== st.id).map((p) => storyPerson(sim, p));
+  const grown = st.grandchildren.filter((g) => g.alive);
+  const rows: [string, StoryPerson[], boolean][] = [
+    [st.parents.length === 1 ? 'Parent' : 'Parents', st.parents, true],
+    ['Had children with', partners, true],
+    [st.children.length === 1 ? 'Child' : 'Children', st.children, true],
+    [grown.length === 1 ? 'Living grandchild' : 'Living grandchildren', grown, false],
+  ];
+  return rows.filter(([, people]) => people.length).map(([title, people, fate]) => [title, some(people, fate)]);
+}
+
+const TITLES = { days: 'Its days', family: 'Its family' };
+const GAP = 'Only births, deaths and family are on record for this creature. Its own days were not kept.';
+
+/** Lay the life of one creature over the app. Nothing happens when nothing is known of it any more. */
+export function openLife(app: Host, id: AgentId): void {
+  const { sim } = app;
+  const st = creatureStory(sim, id);
+  if (!st) return;
+  const title = `The life of ${st.name}`;
+  const lead = lifeLead(st);
+  const family = lifeFamily(sim, st);
+  const clock = clockOfTick(sim, sim.tick);
+  const link = plainLink(sim, location.href);
+  const told = `${st.name} ${st.alive ? 'lives' : 'lived'} in a world of Artificial Life, a simulation of evolution. Experiment: ${scenarioName(sim)}. Seed: ${sim.config.seed}. Told on ${clock.replace(/^Day/, 'day')}.`;
+  // days told once: the first line of a day carries it
+  const days = st.entries.map((e, i) => ({ day: i && st.entries[i - 1].day === e.day ? '' : `Day ${fmtInt(e.day)}`, text: e.then ? `${e.text} ${e.then}` : e.text, you: e.byYou }));
+  const a = sim.getAgent(id);
+  const caption = a ? `${st.name} on ${clock.replace(/^Day/, 'day')}.` : null;
+  const wide = Math.min(860, Math.max(300, window.innerWidth));
+  // as on the map, from close by
+  const portrait = (width: number, css: number): HTMLCanvasElement | null => (a ? mapPicture(sim, width, css, { showCamps: false }, { who: a, zoom: css / 46, ratio: 0.36 }) : null);
+  const picture = portrait(wide * 2, wide);
+  picture?.setAttribute('role', 'img');
+  picture?.setAttribute('aria-label', caption ?? '');
+  if (picture) picture.className = 'paper-map';
+
+  const doc: Doc = {
+    name: title,
+    windowTitle: `${title}. ${scenarioName(sim)}, ${clock.replace(/,.*/, '').toLowerCase()}`,
+    file: exportFileName(sim, `life-of-${st.name.replace(/[^A-Za-z0-9]+/g, '-')}`, 'png'),
+    body: h(
+      'article',
+      { class: 'paper' },
+      h('header', null, h('p', { class: 'paper-top' }, h('span', null, scenarioName(sim)), h('span', null, clock)), h('h2', { id: 'story-title' }, title), h('p', { class: 'paper-lead' }, lead)),
+      picture ? h('figure', { class: 'paper-figure' }, picture, h('figcaption', null, caption!)) : null,
+      h('section', null, h('h3', null, TITLES.days), h('ol', { class: 'paper-days' }, ...days.map((d) => h('li', { class: d.you ? 'by-you' : '' }, h('b', null, d.day), h('span', null, d.text)))), st.complete ? null : h('p', { class: 'paper-note' }, GAP)),
+      family.length ? h('section', null, h('h3', null, TITLES.family), h('dl', { class: 'paper-people' }, ...family.map(([who, names]) => h('div', null, h('dt', null, who), h('dd', null, names))))) : null,
+      h('footer', null, h('p', null, told), h('p', { class: 'paper-link' }, h('a', { href: link, target: '_blank', rel: 'noopener' }, bareAddress(link)))),
+    ),
+    text: async () => [title, '', lead, '', TITLES.days, ...st.entries.map((e, i) => `Day ${fmtInt(e.day)}: ${days[i].text}`), ...(st.complete ? [] : [GAP]), ...(family.length ? ['', TITLES.family, ...family.map(([who, names]) => `${who}: ${names}`)] : []), '', told, link].join('\n'),
+    picture: () => {
+      const W = 1240;
+      const M = 72;
+      const map = portrait(W, 620);
+      return tallPicture(W, M, (p) => {
+        p.y = 64;
+        const y = p.y;
+        p.text(scenarioName(sim), 30, { color: PAPER.soft });
+        p.y = y;
+        p.text(clock, 30, { color: PAPER.soft, align: 'right', after: 14 });
+        p.text([{ text: title, bold: true }], 74, { lead: 1.12, after: 22 });
+        p.text(lead, 38, { lead: 1.4, after: 40 });
+        if (map) p.block(map.height, (ctx, at) => ctx.drawImage(map, 0, at), 30);
+        heading(p, TITLES.days);
+        for (const [i, d] of days.entries()) entry(p, [...(d.day ? [{ text: `${d.day}. `, bold: true }] : []), { text: d.text, bold: d.you }], i && !d.day ? () => undefined : (ctx, x, at) => {
+          ctx.fillStyle = PAPER.green;
+          ctx.beginPath();
+          ctx.arc(x, at, 9, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        if (!st.complete) small(p, GAP);
+        if (family.length) heading(p, TITLES.family);
+        for (const [who, names] of family) p.text([{ text: `${who}: `, color: PAPER.soft }, { text: names }], TYPE, { after: 16 });
+        closing(p, told, link);
+      });
+    },
+    next: null,
+    layout: () => undefined,
+  };
+  openPaper(app, sim, doc);
+}

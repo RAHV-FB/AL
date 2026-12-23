@@ -1,7 +1,6 @@
 // OWNER: UI shell. Gestures on the map in numbers: what counts as a drag, a double-tap or a press that
 // was meant for the map, where a brush stroke leaves the map, how far a wheel step zooms and how the map
 // glides on after a flick. No DOM here, so it can be tested without a browser; app.ts feeds it events.
-import './gesture.css';
 import type { Pt } from './pinch';
 
 /** A finger picks a creature up to this far (px) from its edge: a fingertip covers what it points at. */

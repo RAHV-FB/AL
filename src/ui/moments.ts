@@ -1,11 +1,13 @@
 // OWNER: timeline. When time stops by itself (Settings, Notices): the big moments of a world, told on the very tick
 // they happen. Everything here only reads the world: a stop is a pause and changes nothing. No DOM, so it is tested
-// in Node. News about the user's own tribe comes from mytribe.ts (stopsFor); this file watches the rest.
+// in Node. News about the user's own tribe comes from mytribe.ts (stopsFor), and the death of a favorite from
+// favnews.ts (died); this file watches the rest.
 import type { Simulation } from '../sim/simulation';
 import { SOCIAL_TUNING, theTribe } from '../sim/social';
 import { CAUSE_WORDS } from '../sim/words';
 import { NONE, type Agent, type AgentId, type Tribe, type TribeId } from '../sim/types';
 import { favoritesOf } from './favorites';
+import { hungerOf } from './kindness';
 import { endCause, isMine, myTribe, type TribeNews } from './mytribe';
 import { recordOf } from '../sim/lifelog';
 
@@ -50,22 +52,22 @@ function byHand(t: Tribe | undefined): boolean {
 
 /** "is starving", "is ill", "is old", "is badly hurt": what brings a creature down. */
 function plight(a: Agent): string {
-  if (a.food <= 0) return 'is starving';
+  if (hungerOf(a) > 0.95) return 'is starving';
   if (a.infection > 0) return 'is ill';
   if (a.age >= a.traits.longevity * OLD) return 'is very old';
   return 'is badly hurt';
 }
 
 /**
- * Watches everybody's favorites, and with 'all' every tribe, epidemics and the last death. Call step() after every
- * tick. A world just opened or gone back to starts with everything already known, so nothing old stops time.
+ * Watches the favorites, and with 'all' every tribe, epidemics and the last death. Call step() after every tick. A world just opened or gone back to starts with everything already known, so nothing old stops time.
  */
 export class MomentWatch {
   private sim: Simulation | null = null;
   private scope: StopScope = 'never';
   private tick = 0;
-  /** The favorites and how they were when last looked at. */
-  private readonly known = new Map<AgentId, 'well' | 'low' | 'dead'>();
+  /** The favorites and how they were when last looked at; and when time stopped for one that was close to death. */
+  private readonly known = new Map<AgentId, 'well' | 'low'>();
+  private readonly warned = new Map<AgentId, number>();
   private readonly gone = new Set<TribeId>();
   private readonly few = new Set<TribeId>();
   private ill = false;
@@ -89,10 +91,18 @@ export class MomentWatch {
     return out;
   }
 
+  /** A favorite has just died: does time stop? Not when it stopped a moment ago because of its danger; then a notice is enough. */
+  died(sim: Simulation, id: AgentId, scope: StopScope): Moment | null {
+    const r = recordOf(sim, id);
+    if (scope === 'never' || !r?.deathCause || sim.tick - (this.warned.get(id) ?? -Infinity) < sim.config.dayLength) return null;
+    return { text: `${r.name}, your favorite, ${CAUSE_WORDS[r.deathCause].one}.`, x: r.story?.x, y: r.story?.y, agentId: id };
+  }
+
   private start(sim: Simulation, scope: StopScope): void {
     this.sim = sim;
     this.scope = scope;
     this.known.clear();
+    this.warned.clear();
     this.gone.clear();
     this.few.clear();
     for (const t of sim.state.tribes) if (t.extinctTick !== -1) this.gone.add(t.id);
@@ -103,22 +113,16 @@ export class MomentWatch {
 
   private favorites(sim: Simulation, out: Moment[]): void {
     for (const id of favoritesOf(sim)) {
-      const was = this.known.get(id);
-      if (was === 'dead') continue;
       const a = sim.getAgent(id);
-      if (a?.alive) {
-        const part = a.health / Math.max(1e-6, a.traits.maxHealth);
-        const now = part < LOW ? 'low' : part > SAFE || !was ? 'well' : was;
-        this.known.set(id, now);
-        if (was === 'well' && now === 'low') out.push({ text: `${a.name}, your favorite, ${plight(a)} and close to death.`, x: a.x, y: a.y, agentId: id });
-        continue;
-      }
-      this.known.set(id, 'dead');
-      const r = recordOf(sim, id);
-      const how = r?.deathCause;
-      // marked when it was dead already, or by the user's own hand: nothing new
-      if (!was || !r || !how || how === 'removed' || how === 'smitten') continue;
-      out.push({ text: `${r.name}, your favorite, ${CAUSE_WORDS[how].one}.`, x: r.story?.x, y: r.story?.y, agentId: id });
+      if (!a) continue;
+      const was = this.known.get(id);
+      const part = a.health / Math.max(1e-6, a.traits.maxHealth);
+      const now = part < LOW ? 'low' : part > SAFE || !was ? 'well' : was;
+      if (now === was) continue;
+      this.known.set(id, now);
+      if (was !== 'well') continue; // recovered, or marked when it was in danger already
+      this.warned.set(id, sim.tick);
+      out.push({ text: `${a.name}, your favorite, ${plight(a)} and close to death.`, x: a.x, y: a.y, agentId: id });
     }
   }
 

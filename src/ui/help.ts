@@ -75,8 +75,8 @@ function keyList(lines: KeyEntry[][], more: boolean): HTMLElement {
   );
 }
 
-/** Help sections shown above the list of controls. */
-export function helpGuide(): HTMLElement {
+/** Help sections shown above the list of controls. `onFour`: show the four first things to try again (welcome.ts). */
+export function helpGuide(onFour: () => void): HTMLElement {
   const p = (...c: (string | HTMLElement)[]) => h('p', { class: 'help-p' }, ...c);
   const li = (b: string, text: string) => h('li', null, h('b', null, b), forPointer(text));
   const b = (t: string) => h('b', null, t);
@@ -110,6 +110,7 @@ export function helpGuide(): HTMLElement {
       h(
         'ul',
         { class: 'help-list' },
+        h('li', null, b('Start small: '), h('button', { type: 'button', class: 'link help-four', onclick: onFour }, 'Show the four things to try'), ' at the bottom of the map. You meet someone, help someone, drop a meteor and build a wall.'),
         li('Meet a creature: ', 'click a dot to see what it is doing and why, and who its family is. Double-click it to follow it around.'),
         li('Speed up time: ', 'press the speed at the top (1x) to choose a faster one, then watch the Population chart in the Overview tab.'),
         li('Watch evolution: ', 'in Overview, open More charts, then Genes, to see traits change from one generation to the next.'),
@@ -166,6 +167,8 @@ export interface MapKey {
   panel: HTMLElement;
   set(open: boolean): void;
   readonly isOpen: boolean;
+  /** Close it to make room, which is not the user's choice: nothing is remembered. */
+  hide(): void;
   /** Until the user opens or closes the key: open on large screens where it hides nothing that matters. */
   settle(hides: (panel: DOMRect) => boolean): void;
   /** Whether the map is close enough for the marks on creatures: the key explains what is on the map now. */
@@ -175,6 +178,8 @@ export interface MapKey {
 /** Small "Map key" button for the top right of the map, and its panel. The user's choice (open or closed) is remembered. */
 export function buildMapKey(onHelp: () => void): MapKey {
   let open = false;
+  /** Opened or closed by hand since the page was loaded (on a phone that is not kept for the next visit). */
+  let touched = false;
   const show = (v: boolean): void => {
     open = v;
     panel.classList.toggle('show', v);
@@ -183,8 +188,9 @@ export function buildMapKey(onHelp: () => void): MapKey {
     if (!v && !usingPointer() && panel.contains(document.activeElement)) button.focus({ preventScroll: true });
   };
   const set = (v: boolean): void => {
+    touched = true;
     show(v);
-    store.set('mapkey', v ? '1' : '0');
+    if (!mediaMatches(COMPACT_QUERY)) store.set('mapkey', v ? '1' : '0');
   };
   const panel = h(
     'div',
@@ -208,9 +214,12 @@ export function buildMapKey(onHelp: () => void): MapKey {
     get isOpen() {
       return open;
     },
+    hide: () => show(false),
     settle(hides) {
       const chosen = store.get('mapkey');
-      show(chosen !== null ? chosen !== '0' : !mediaMatches(COMPACT_QUERY));
+      if (touched) return;
+      // on a phone it would cover a third of the map: there it opens only when asked for
+      show(chosen !== '0' && !mediaMatches(COMPACT_QUERY));
       if (chosen === null && open && hides(panel.getBoundingClientRect())) show(false);
     },
     closeUp: (v) => void panel.classList.toggle('near', v),

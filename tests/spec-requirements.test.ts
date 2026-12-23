@@ -230,7 +230,7 @@ describe('README matches the code', () => {
     const handler = APP_SRC.slice(start, APP_SRC.indexOf('\n  }\n', start)); // this one method
     const doc: Record<string, string> = {
       ' ': '`Space`', '.': '`.`', '<': '`<` `>`', '>': '`<` `>`', f: '`F`', n: '`N`, `Shift`+`N`', Enter: '`Enter` (Inspect)', Escape: '`Esc`', h: '`H` or `?`', '?': '`H` or `?`',
-      o: '`O`, `Shift`+`O`', '[': '`[` `]`', ']': '`[` `]`', '+': '`+` `-`', '=': '`+` `-`', '-': '`+` `-`', _: '`+` `-`', '0': '`0`',
+      v: '`V`, `C`, `E`', c: '`V`, `C`, `E`', e: '`V`, `C`, `E`', m: '`M`', o: '`O`, `Shift`+`O`', '[': '`[` `]`', ']': '`[` `]`', '+': '`+` `-`', '=': '`+` `-`', '-': '`+` `-`', _: '`+` `-`', '0': '`0`',
     };
     const handled = new Set([...handler.matchAll(/^\s+case '(.+?)':/gm)].map((m) => (m[1].length === 1 ? m[1].toLowerCase() : m[1])));
     expect([...handled].sort()).toEqual(Object.keys(doc).sort());
