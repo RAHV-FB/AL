@@ -291,7 +291,8 @@ export class Toaster {
     return this.cur !== null;
   }
 
-  show(message: string, opts: ToastOpts = {}): void {
+  /** Show a notice in place of the one there is. Returns how to close it again (nothing happens once it is gone). */
+  show(message: string, opts: ToastOpts = {}): () => void {
     const kind = opts.kind ?? 'info';
     this.clear();
     const close = h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss' }, icon('x', 14));
@@ -364,10 +365,11 @@ export class Toaster {
     this.el.append(el);
     this.cur = el;
     // Undo has its key; any other button is worth a mention
-    const button = opts.action && opts.action.label !== 'Undo' ? `Button: ${opts.action.label}.` : '';
+    const button = opts.action && opts.action.label !== 'Undo' ? `Button${opts.other ? 's' : ''}: ${opts.action.label}${opts.other ? `, ${opts.other.label}` : ''}.` : '';
     this.say([opts.title, message, button].filter(Boolean).join(' '), kind === 'error');
     this.lastShown = performance.now();
     this.timer = window.setTimeout(dismiss, ms);
+    return dismiss;
   }
 
   clear(): void {

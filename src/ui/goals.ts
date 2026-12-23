@@ -135,14 +135,17 @@ const plague: Goal = {
   id: 'plague',
   scenario: 'plague-island',
   title: 'Save the island people from the plague',
-  rules: `It breaks out on day 4. No more than ${PLAGUE.dead} may have died of it when day ${PLAGUE.day} begins.`,
+  rules: `It breaks out on day 4. No more than ${PLAGUE.dead} may have died of it when day ${PLAGUE.day} begins. Creatures you kill or remove count as well.`,
   look(sim) {
-    const dead = deathsBy(sim, 'disease');
+    const ill = deathsBy(sim, 'disease');
+    const yours = deathsBy(sim, 'smitten') + deathsBy(sim, 'removed');
+    const dead = ill + yours;
     const day = dayOfTick(sim, sim.tick);
-    if (dead > PLAGUE.dead) return { text: '', end: { won: false, why: `${dead} have died of the plague, on day ${day}. ${PLAGUE.dead} was the most.` } };
+    const count = `${dead ? fmtInt(ill) : 'nobody'} ${ill === 1 || !dead ? 'has' : 'have'} died of the plague${yours ? ` and ${fmtInt(yours)} by your hand` : ''}`;
+    if (dead > PLAGUE.dead) return { text: '', end: { won: false, why: `${cap(count)}, on day ${day}. ${PLAGUE.dead} was the most.` } };
     if (!sim.state.agents.length) return { text: '', end: { won: false, why: `Nobody is left. ${balance(sim)}` } };
-    if (day >= PLAGUE.day) return { text: '', end: { won: true, why: `Day ${PLAGUE.day} begins and ${dead ? `${dead} have` : 'nobody has'} died of the plague. At most ${PLAGUE.dead} was the goal.` } };
-    return { text: `${dead} of at most ${PLAGUE.dead} dead of the plague so far, ${toGo(sim, PLAGUE.day)}.` };
+    if (day >= PLAGUE.day) return { text: '', end: { won: true, why: `Day ${PLAGUE.day} begins, and ${count}. ${PLAGUE.dead} was the most.` } };
+    return { text: `${count}. At most ${PLAGUE.dead} may, ${toGo(sim, PLAGUE.day)}.` };
   },
 };
 
@@ -221,6 +224,6 @@ export function judge(sim: Simulation): GoalState['end'] {
  */
 export function carryGoal(from: Simulation, to: Simulation, returning: boolean): void {
   const g = from.state.goal;
-  if (g) to.state.goal ??= { id: g.id, first: g.first };
+  if (g) to.state.goal ??= { id: g.id, first: g.first, ...(g.tribe !== undefined && to.getTribe(g.tribe) ? { tribe: g.tribe } : {}) };
   else if (!returning) delete to.state.goal;
 }

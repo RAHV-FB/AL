@@ -376,7 +376,7 @@ export class App {
       goOn: () => this.setPaused(false),
       again: () => this.restart(),
       changed: () => this.markChanged(),
-      say: (m, o) => this.confirm(m, o),
+      say: (m, o) => this.toaster.show(m, o),
     });
 
     // ---------------------------------------------------------- layout

@@ -17,7 +17,8 @@ export interface GoalHost {
   again(): void;
   /** The run is no longer played for a goal, or it is again: draw the panel and keep the world as it is now. */
   changed(): void;
-  say(message: string, opts: ToastOpts): void;
+  /** Show a notice; returns how to close it. */
+  say(message: string, opts: ToastOpts): () => void;
 }
 
 /** "With a goal": the switch in an experiment's description, with what the goal asks for. */
@@ -60,6 +61,8 @@ export class Goals {
   private readonly retry: HTMLButtonElement;
   private readonly leave: HTMLButtonElement;
   private drawn = '';
+  /** Closes the notice about the end. */
+  private hush: () => void = () => {};
 
   constructor(private readonly host: GoalHost) {
     this.retry = h('button', { type: 'button', class: 'btn gl-again', onclick: () => host.again() }, 'Try again');
@@ -91,12 +94,14 @@ export class Goals {
     this.leave.dataset.tip = name;
   }
 
-  /** After every tick: once the goal is decided, time stops and the notice says why. */
+  /** After every tick: once the goal is decided, time stops and the notice says why. It goes when time goes on. */
   tick(sim: Simulation): void {
+    this.hush();
+    this.hush = () => {};
     const end = judge(sim);
     if (!end) return;
     this.host.stop(end.won ? 'the goal is reached' : 'the goal is missed');
-    this.host.say(end.why, {
+    this.hush = this.host.say(end.why, {
       kind: end.won ? 'good' : 'bad',
       title: end.won ? 'Goal reached.' : 'Goal missed.',
       timeout: 10 * 60_000, // time stands still: it stays until it is answered
@@ -112,6 +117,7 @@ export class Goals {
     if (!g) return;
     this.line.closest<HTMLElement>('.pane')?.focus(); // the line goes away with its button
     delete sim.state.goal;
+    this.hush();
     this.host.changed();
     if (g.end) return;
     this.host.say('You left the goal. The world goes on.', {
