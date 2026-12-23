@@ -71,6 +71,13 @@ describe('the world goes its own way', () => {
     applyIntervention(sim, { kind: 'disaster', disaster: 'meteor', x: 240, y: 240, radius: 40, intensity: 0.7, duration: 60 });
     expect(last(sim).message).toBe('You dropped a meteor in the center (10 tiles wide): nobody was hit.');
   });
+
+  it('a plague says how many caught it, in plain words', () => {
+    const sim = makeSim();
+    add(sim, 20, 240, 240, 10);
+    applyIntervention(sim, { kind: 'disaster', disaster: 'plague', x: 240, y: 240, radius: 40, intensity: 1, duration: 600 });
+    expect(last(sim).message).toMatch(/^You started a plague in the center \(10 tiles wide, for 1 day\): \d+ infected\.$/);
+  });
 });
 
 describe('changed settings', () => {
