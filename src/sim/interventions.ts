@@ -281,7 +281,7 @@ export function applyIntervention(sim: Simulation, raw: Intervention): void {
       a.food = num(a.traits.maxFood, a.food);
       a.energy = 1;
       if (a.sinceMeal !== undefined) a.sinceMeal = 0;
-      addHistory(sim, a, 'Healed and fed by the experimenter');
+      addHistory(sim, a, 'Healed and fed by you');
       sim.log('intervention', 'good', `${a.name} was healed and fed.`, { x: a.x, y: a.y, agentId: a.id });
       break;
     }

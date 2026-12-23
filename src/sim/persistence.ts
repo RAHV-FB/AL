@@ -45,7 +45,7 @@ import { LIMITS, MAX_ID, MAX_TICK, MAX_TRIBE_ID, SAVE_VERSION, TERRAIN_INFO } fr
 import { findPassableInWorld } from './world';
 import { expressTraits } from './genetics';
 import { DAY_START, initEnvironment } from './ecology';
-import { createStatsState } from './stats';
+import { createStatsState, deriveAdded } from './stats';
 import { normalizeIntervention } from './interventions';
 import { NAV } from './pathfinding';
 import { ROUTE } from './steering';
@@ -1090,12 +1090,7 @@ function sanitizeAgent(a: Obj, refs: Refs, r: Repairs): void {
   mem.food = list(r, 'agent.memory', mem.food ?? [], AGENT_CAPS.foodMemory, false, (e) => memorySpot(r, 'agent.memory', e));
   mem.danger = list(r, 'agent.memory', mem.danger ?? [], AGENT_CAPS.dangerMemory, false, (e) => memorySpot(r, 'agent.memory', e));
   a.memory = mem;
-  a.history = list(r, 'agent.history', a.history ?? [], AGENT_CAPS.history, true, (e) => {
-    if (!isObj(e) || typeof e.text !== 'string') return null;
-    e.tick = num(r, 'agent.history', e.tick, 0);
-    if (e.text.length > 300) e.text = e.text.slice(0, 300);
-    return e;
-  });
+  a.history = lifeLog(r, 'agent.history', a.history ?? []);
   const st = isObj(a.stats) ? a.stats : (r.fix('agent.stats'), {} as Obj);
   for (const k of ['foodEaten', 'distance', 'kills', 'shared', 'received', 'fights']) st[k] = num(r, 'agent.stats', st[k] ?? 0, 0, 0, BIG);
   a.stats = st;
@@ -1224,17 +1219,52 @@ function sanitizeTribe(t: Obj, refs: Refs, r: Repairs): void {
   t.parentTribeId = tribeRef(r, 'tribe.parentTribeId', refs, t.parentTribeId ?? NONE);
 }
 
-/** Cap lineage like Simulation.pruneLineage: drop the oldest *dead* records first. */
-function capLineage(lineage: Obj[], r: Repairs): Obj[] {
+/** Cap lineage like Simulation.pruneLineage: drop the oldest *dead* records first, never a favorite's. */
+function capLineage(lineage: Obj[], favorites: unknown, r: Repairs): Obj[] {
   if (lineage.length <= LIMITS.lineage) return lineage;
   let excess = lineage.length - LIMITS.lineage;
   r.note(`Lineage registry trimmed to ${LIMITS.lineage} records.`);
+  const spared = new Set<unknown>(Array.isArray(favorites) ? favorites.slice(0, LIMITS.favorites) : []);
   const keep: Obj[] = [];
   for (const rec of lineage) {
-    if (excess > 0 && rec.deathTick !== -1) excess--;
+    if (excess > 0 && rec.deathTick !== -1 && !spared.has(rec.id)) excess--;
     else keep.push(rec);
   }
   return excess > 0 ? keep.slice(excess) : keep;
+}
+
+/** A personal life log (of a living creature, or in the kept story of a dead one). */
+function lifeLog(r: Repairs, field: string, v: unknown): Obj[] {
+  return list(r, field, v, AGENT_CAPS.history, true, (e) => {
+    if (!isObj(e) || typeof e.text !== 'string') return null;
+    e.tick = num(r, field, e.tick, 0);
+    if (e.text.length > 300) e.text = e.text.slice(0, 300);
+    return e;
+  });
+}
+
+/** The kept story of a dead creature (lifelog.keepStory); undefined when there is none or it is unusable. */
+function keptStory(v: unknown, dead: boolean, refs: Refs, r: Repairs): Obj | undefined {
+  if (v === undefined) return undefined;
+  if (!isObj(v) || !dead) {
+    r.fix('lineage.story');
+    return undefined;
+  }
+  const f = 'lineage.story';
+  const ids = (x: unknown) => list(r, f, x ?? [], 3, false, (id) => (isInt(id) && id >= 1 && id < refs.nextAgentId ? id : null));
+  const stats = isObj(v.stats) ? v.stats : (r.fix(f), {} as Obj);
+  const skills = isObj(v.skills) ? v.skills : (r.fix(f), {} as Obj);
+  return {
+    role: typeof v.role === 'string' && ROLE_SET.has(v.role) ? v.role : (r.fix(f), 'none'),
+    genes: fixedNumArray(r, f, v.genes, GENE_COUNT, 0.5, 0, 1),
+    history: lifeLog(r, f, v.history ?? []),
+    stats: Object.fromEntries(['foodEaten', 'distance', 'kills', 'shared', 'received', 'fights'].map((k) => [k, num(r, f, stats[k] ?? 0, 0, 0, BIG)])),
+    skills: Object.fromEntries(['forage', 'combat', 'social'].map((k) => [k, num(r, f, skills[k] ?? 0, 0, 0, 1)])),
+    friends: ids(v.friends),
+    enemies: ids(v.enemies),
+    x: num(r, f, v.x, 0, 0, refs.W),
+    y: num(r, f, v.y, 0, 0, refs.H),
+  };
 }
 
 function sanitizeLineage(l: Obj, refs: Refs, r: Repairs): void {
@@ -1251,6 +1281,7 @@ function sanitizeLineage(l: Obj, refs: Refs, r: Repairs): void {
   l.hue = num(r, 'lineage.hue', l.hue, 0, 0, 360);
   l.tribeId = tribeRef(r, 'lineage.tribeId', refs, l.tribeId ?? NONE);
   l.offspring = num(r, 'lineage.offspring', l.offspring, 0, 0, BIG);
+  l.story = keptStory(l.story, l.deathTick !== -1, refs, r);
 }
 
 // ---------------------------------------------------------------- interventions
@@ -1283,17 +1314,29 @@ const SAMPLE_NUM_KEYS = [
   'tick', 'population', 'births', 'deaths', 'avgHealth', 'avgEnergy', 'avgHunger', 'avgAge', 'totalFood',
   'avgFertility', 'infected', 'tribeCount', 'meanGeneration', 'maxGeneration', 'fights', 'shares',
 ] as const;
+/** Averages over the living creatures: missing (NaN) in a sample with nobody alive; older saves stored 0. */
+const SAMPLE_AVERAGES = new Set<string>(['avgHealth', 'avgEnergy', 'avgHunger', 'avgAge', 'meanGeneration']);
+/** Counts that older saves do not have (absent stays absent). */
+const SAMPLE_NEW_COUNTS = ['added', 'infections', 'recoveries', 'immune'] as const;
 
 function sanitizeSample(e: unknown, r: Repairs): Obj | null {
   if (!isObj(e)) return null;
-  for (const k of SAMPLE_NUM_KEYS) e[k] = num(r, 'stats.samples', e[k] ?? 0, 0, -1e15, 1e15);
+  const missing = (v: unknown) => e.population === 0 && (v === 0 || v === undefined || Number.isNaN(v));
+  for (const k of SAMPLE_NUM_KEYS) e[k] = SAMPLE_AVERAGES.has(k) && missing(e[k]) ? NaN : num(r, 'stats.samples', e[k] ?? 0, 0, -1e15, 1e15);
+  for (const k of SAMPLE_NEW_COUNTS) if (e[k] !== undefined) e[k] = num(r, 'stats.samples', e[k], 0, 0, BIG);
   e.deathsByCause = causeRecord(r, 'stats.samples', e.deathsByCause);
-  e.geneMeans = fixedNumArray(r, 'stats.samples', e.geneMeans, GENE_COUNT, 0, -1e15, 1e15);
-  e.geneStd = fixedNumArray(r, 'stats.samples', e.geneStd, GENE_COUNT, 0, -1e15, 1e15);
+  const perGene = (v: unknown) =>
+    Array.isArray(v) && v.length === GENE_COUNT && v.every(missing) ? new Array<number>(GENE_COUNT).fill(NaN) : fixedNumArray(r, 'stats.samples', v, GENE_COUNT, 0, -1e15, 1e15);
+  e.geneMeans = perGene(e.geneMeans);
+  e.geneStd = perGene(e.geneStd);
   e.geneHist = fixedNumArray(r, 'stats.samples', e.geneHist, GENE_COUNT * HIST_BINS, 0, -1e15, 1e15);
   e.tribePops = list(r, 'stats.samples', e.tribePops ?? [], 10_000, false, (p) =>
     Array.isArray(p) && p.length === 2 && isInt(p[0]) && isFiniteNum(p[1]) ? p : null,
   );
+  if (e.byTribe !== undefined)
+    e.byTribe = list(r, 'stats.samples', e.byTribe, 10_000, false, (g) =>
+      Array.isArray(g) && g.length === 3 && isInt(g[0]) && isFiniteNum(g[1]) && Array.isArray(g[2]) && g[2].length === GENE_COUNT && g[2].every(isFiniteNum) ? g : null,
+    );
   e.roles = roleRecord(r, 'stats.samples', e.roles ?? {});
   e.actions = actionRecord(r, 'stats.samples', e.actions ?? {});
   return e;
@@ -1355,8 +1398,9 @@ function sanitizeStats(raw: unknown, tick: number, r: Repairs): StatsState {
   raw.samples = samplesInOrder(raw.samples, tick, r);
   raw.sampleInterval = int(r, 'stats.sampleInterval', raw.sampleInterval, def.sampleInterval, 1, 1_000_000);
   raw.samples = list(r, 'stats.samples', raw.samples, LIMITS.statSamples, true, (e) => sanitizeSample(e, r));
+  deriveAdded(raw.samples as StatsState['samples'], raw.sampleInterval as number);
   const c = isObj(raw.counters) ? raw.counters : (r.fix('stats.counters'), { ...def.counters } as unknown as Obj);
-  for (const k of ['births', 'deaths', 'fights', 'shares']) c[k] = num(r, 'stats.counters', c[k] ?? 0, 0, 0, BIG);
+  for (const k of ['births', 'deaths', 'added', 'infections', 'recoveries', 'fights', 'shares']) c[k] = num(r, 'stats.counters', c[k] ?? 0, 0, 0, BIG);
   c.deathsByCause = causeRecord(r, 'stats.counters', c.deathsByCause);
   raw.counters = c;
   const t = isObj(raw.totals) ? raw.totals : (r.fix('stats.totals'), { ...def.totals } as unknown as Obj);
@@ -1378,7 +1422,7 @@ const STATE_KEYS = new Set([
   'openStroke', 'startVersion',
   'version', 'scenarioId', 'config', 'tick', 'rngState', 'disasterRngState', 'nextAgentId', 'nextTribeId', 'nextEventId', 'nextDisasterId',
   'world', 'env', 'agents', 'tribes', 'lineage', 'events', 'disasters', 'scheduled', 'interventionLog', 'stats',
-  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'startConfig',
+  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'startConfig', 'favorites',
 ]);
 
 /** Optional fields that have no check yet, on the state and on the two records it rebuilds. */
@@ -1465,7 +1509,7 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
 
   // --- pass 1: identities, then id counters (references are validated against them)
   const agents = collectAgents(raw.agents, r, config.maxAgents);
-  const lineage = capLineage(collectById(raw.lineage, 'lineage', Number.MAX_SAFE_INTEGER, r), r);
+  const lineage = capLineage(collectById(raw.lineage, 'lineage', Number.MAX_SAFE_INTEGER, r), raw.favorites, r);
   const tribes = collectById(raw.tribes, 'tribe', MAX_TRIBES_HARD, r);
   let maxAgentId = 0;
   for (const a of agents) maxAgentId = Math.max(maxAgentId, a.id as number);
@@ -1641,12 +1685,20 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
         pandemic: flag('pandemic'),
         deaths: int(r, 'epidemic.deaths', e.deaths, 0, 0, Number.MAX_SAFE_INTEGER),
         peak: int(r, 'epidemic.peak', e.peak, 0, 0, Number.MAX_SAFE_INTEGER),
+        ...(e.cases === undefined ? {} : { cases: int(r, 'epidemic.cases', e.cases, 0, 0, Number.MAX_SAFE_INTEGER) }),
+        ...(e.recovered === undefined ? {} : { recovered: int(r, 'epidemic.recovered', e.recovered, 0, 0, Number.MAX_SAFE_INTEGER) }),
       };
     } else r.fix('epidemic');
   }
   if (raw.pendingQueue !== undefined) {
     const pq = list(r, 'pendingQueue', raw.pendingQueue, MAX_PENDING, true, (e) => sanitizeIntervention(e, refs, r)) as unknown as Intervention[];
     if (pq.length) state.pendingQueue = pq;
+  }
+  // optional: the user's favorites, each once and still known (living, or in the lineage registry)
+  if (raw.favorites !== undefined) {
+    const known = new Set(lineage.map((l) => l.id));
+    const favorites = list(r, 'favorites', raw.favorites, LIMITS.favorites, false, (id) => (known.delete(id) ? (id as number) : null));
+    if (favorites.length) state.favorites = favorites;
   }
   return state;
 }
