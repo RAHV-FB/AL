@@ -103,15 +103,9 @@ export const OPTION_LABELS: Record<ActionKind, string> = {
   withdraw: 'Take food from camp',
 };
 
-export const CAUSE_LABELS: Record<DeathCause, string> = {
-  starvation: 'Starvation',
-  old_age: 'Old age',
-  combat: 'Combat',
-  disease: 'Disease',
-  disaster: 'Disaster',
-  removed: 'Removed by you',
-  smitten: 'Smitten by you',
-};
+/** The one name of each cause of death and of each gene, shared with the event log (src/sim/words.ts). */
+const names = <K extends string>(words: Record<K, { name: string }>) => Object.fromEntries((Object.keys(words) as K[]).map((k) => [k, words[k].name])) as Record<K, string>;
+export const CAUSE_LABELS: Record<DeathCause, string> = names(CAUSE_WORDS);
 export const CAUSE_COLORS: Record<DeathCause, string> = {
   starvation: COLORS.ochre,
   old_age: COLORS.slate,
@@ -124,34 +118,7 @@ export const CAUSE_COLORS: Record<DeathCause, string> = {
 export const ROLE_LABELS: Record<Role, string> = { none: 'Unassigned', forager: 'Forager', warrior: 'Warrior', caretaker: 'Caretaker', explorer: 'Explorer' };
 export const ROLE_COLORS: Record<Role, string> = { none: NEUTRAL, forager: COLORS.sage, warrior: COLORS.rust, caretaker: COLORS.sand, explorer: COLORS.water };
 
-export const GENE_LABELS: Record<GeneName, string> = {
-  speed: 'Speed',
-  size: 'Size',
-  perception: 'Perception',
-  metabolism: 'Metabolism',
-  aggression: 'Aggression',
-  sociability: 'Sociability',
-  altruism: 'Altruism',
-  fertility: 'Fertility',
-  longevity: 'Longevity',
-  immunity: 'Immunity',
-  efficiency: 'Efficiency',
-  hue: 'Hue',
-};
-export const GENE_DESCRIPTIONS: Record<GeneName, string> = {
-  speed: 'Movement speed. A fast creature reaches food first but burns more energy.',
-  size: 'Body size. More strength and health, but more food to stay alive.',
-  perception: 'How far it sees food and danger.',
-  metabolism: 'Metabolic rate. It heals faster but gets hungry sooner.',
-  aggression: 'How readily it fights and steals.',
-  sociability: 'How much it seeks company. It holds tribes together.',
-  altruism: 'How readily it shares food and helps others.',
-  fertility: 'Reproductive drive: many cheap offspring or a few well-fed ones.',
-  longevity: 'Maximum lifespan. It costs extra food to sustain.',
-  immunity: 'Resistance to disease. It costs extra food to sustain.',
-  efficiency: 'Food gained per bite.',
-  hue: 'Color only. It drifts at random, so it traces family lines.',
-};
+export const GENE_LABELS: Record<GeneName, string> = names(GENE_WORDS);
 
 /** Tribe colour used everywhere (map bodies, territory, charts, swatches). */
 export function tribeColor(hue: number): string {
@@ -1003,7 +970,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   ]);
 
   // vitals
-  const secVit = section('Health, energy and hunger', 'Averages over the living creatures, from 0 to 100%. Hunger rises before starvation deaths do.');
+  const secVit = section('Health, energy and hunger', 'Averages over the living creatures, from 0 to 100%. Hunger rises before creatures die of it.');
   const vitLegend = h('div', 'an-legend');
   secVit.append(vitLegend);
   renderLegend(vitLegend, [
@@ -1049,7 +1016,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   GENES.forEach((g, i) => {
     const b = h('button', 'an-chip', GENE_LABELS[g]);
     b.type = 'button';
-    b.dataset.tip = GENE_DESCRIPTIONS[g];
+    b.dataset.tip = GENE_WORDS[g].about;
     b.setAttribute('aria-pressed', String(i === gene));
     b.addEventListener('click', () => selectGene(i));
     chipEls.push(b);
@@ -1080,7 +1047,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const multis = GENES.map((g, i) => {
     const cell = h('button', 'an-multi-cell');
     cell.type = 'button';
-    cell.dataset.tip = GENE_DESCRIPTIONS[g];
+    cell.dataset.tip = GENE_WORDS[g].about;
     const head = h('div', 'an-multi-head');
     const name = h('span', 'an-multi-name', GENE_LABELS[g]);
     const val = h('span', 'an-multi-val', '');
@@ -1266,7 +1233,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const n = samples.length;
     const g = gene;
     const gname = GENES[g];
-    setText(geneDesc, `${GENE_LABELS[gname]}: ${GENE_DESCRIPTIONS[gname]}`);
+    setText(geneDesc, `${GENE_LABELS[gname]}: ${GENE_WORDS[gname].about}`);
     const gkey = `${key}|${g}`;
     const mean = new Float64Array(n);
     const lo = new Float64Array(n);
@@ -1495,7 +1462,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       const d = cur - first;
       setText(m.val, Number.isFinite(cur) ? cur.toFixed(2) : '');
       const change = !Number.isFinite(d) || Math.abs(d) < 0.02 ? 'about the same as at the start' : `${d > 0 ? 'up' : 'down'} ${Math.abs(d).toFixed(2)} since the start`;
-      m.cell.dataset.tip = `${GENE_DESCRIPTIONS[GENES[g]]} Average now ${Number.isFinite(cur) ? cur.toFixed(2) : 'unknown'}, ${change}.`;
+      m.cell.dataset.tip = `${GENE_WORDS[GENES[g]].about} Average now ${Number.isFinite(cur) ? cur.toFixed(2) : 'unknown'}, ${change}.`;
       m.cell.setAttribute('aria-label', `${GENE_LABELS[GENES[g]]}: average ${Number.isFinite(cur) ? cur.toFixed(2) : 'unknown'}, ${change}`);
     }
 
