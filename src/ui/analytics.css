@@ -706,15 +706,6 @@ details[open] > .insp-sec-title::before {
   display: flex;
   flex-direction: column;
 }
-.insp-empty {
-  color: var(--_muted);
-  padding: 20px 4px;
-}
-.insp-empty p {
-  margin: 0;
-  max-width: 30ch;
-}
-.insp-empty[hidden],
 .insp-body[hidden],
 .insp-block[hidden],
 .insp-sec[hidden],
