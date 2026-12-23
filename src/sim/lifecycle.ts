@@ -60,9 +60,10 @@ export const VITALS = {
   senescenceStart: 0.8,
   /** Fraction of maxHealth lost per tick at full senescence (scales with progress²). */
   senescenceDamage: 0.006,
-  /** Stamina: awake drain, movement drain at full stride, recovery rates (a blow in a fight costs SOCIAL_TUNING.blowEnergy). */
+  /** Stamina: awake drain, movement drain at full stride, fighting drain, recovery rates. */
   energyBase: 0.0003,
   energyMove: 0.0028,
+  energyFight: 0.004,
   energyRest: 0.0045,
   energyIdle: 0.0006,
   /** Daylight below which it counts as night (resting recovers 25 % faster). */
@@ -234,6 +235,7 @@ export function updateVitals(sim: Simulation, a: Agent): void {
   const effort = Math.sqrt(v2) / Math.max(0.25, t.speed); // fraction of full stride
   let dE = -VITALS.energyBase - VITALS.energyMove * effort * effort * (0.8 + 0.2 * t.size) * (1.25 - 0.25 * t.metabolism);
   const fighting = a.action === 'attack';
+  if (fighting) dE -= VITALS.energyFight;
   let rec = resting ? VITALS.energyRest : v2 < 0.01 && !fighting ? VITALS.energyIdle : 0;
   if (rec > 0) {
     rec *= t.metabolism * (1 - 0.5 * sen);
