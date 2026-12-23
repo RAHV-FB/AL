@@ -1315,6 +1315,29 @@ function hasPendingMember(sim: Simulation, tribeId: TribeId): boolean {
   return false;
 }
 
+/**
+ * Count the members of every tribe and their roles anew, and let a tribe that has none left die out: after edits, so
+ * that what the panels say about a tribe is true at once and not only after the next tribe pass (while paused: never).
+ */
+export function recountMembers(sim: Simulation): void {
+  const had = new Map<Tribe, number>();
+  for (const t of sim.state.tribes) {
+    if (t.extinctTick !== -1) continue;
+    had.set(t, t.members);
+    t.members = 0;
+    for (const r of ROLES) t.roles[r] = 0;
+  }
+  for (const a of sim.state.agents) {
+    const t = a.alive && a.tribeId !== NONE ? liveTribe(sim, a.tribeId) : undefined;
+    if (!t) continue;
+    t.members++;
+    t.roles[a.role] = (t.roles[a.role] ?? 0) + 1;
+  }
+  const gone: Ended[] = [];
+  for (const [t, n] of had) if (t.members === 0 && n > 0) gone.push({ t, enemies: markExtinct(sim, t, cacheOf(sim)) });
+  tellEnds(sim, gone);
+}
+
 /** Returns the tribes it was at war with. */
 function markExtinct(sim: Simulation, t: Tribe, c: SocialCache): Tribe[] {
   const s = sim.state;

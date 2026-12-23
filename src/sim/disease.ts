@@ -21,6 +21,7 @@
 import type { Simulation } from './simulation';
 import { logLife } from './lifelog';
 import { placeName } from './logtext';
+import { inTouch } from './steering';
 import type { Agent, Disaster, SimState } from './types';
 
 /** Tunable disease constants. */
@@ -271,7 +272,8 @@ function spread(sim: Simulation, src: Agent, cfgV: number): number {
     const dy = t.y - src.y;
     const closeness = 1 - (0.5 * Math.sqrt(dx * dx + dy * dy)) / R;
     const p = base * (1 - DISEASE.immunityResistance * immunityOf(t)) * closeness;
-    if (rng.next() < p) {
+    // (the wall is looked for last: it is there for very few of those who would catch it)
+    if (rng.next() < p && inTouch(sim, src.x, src.y, t.x, t.y)) {
       const strain = src.virulence + (rng.next() * 2 - 1) * DISEASE.mutation;
       if (infect(sim, t, clampVirulence(strain))) n++;
     }
@@ -285,12 +287,12 @@ export function recover(sim: Simulation, a: Agent): void {
   endInfection(sim, a, DISEASE.immuneMin + sim.rng.next() * (DISEASE.immuneMax - DISEASE.immuneMin));
 }
 
-function endInfection(sim: Simulation, a: Agent, immuneTicks: number): void {
+function endInfection(sim: Simulation, a: Agent, immuneTicks: number, byItself = true): void {
   a.infection = 0;
   a.virulence = 0;
   a.diseaseHp = undefined;
   a.immuneTicks = Math.round(immuneTicks);
-  pushHistory(sim, a, 'Recovered from illness (immune for a while)');
+  if (byItself) pushHistory(sim, a, 'Recovered from illness (immune for a while)');
   const c = sim.state.stats.counters;
   c.recoveries = (c.recoveries ?? 0) + 1;
   const ep = epidemicState(sim);
@@ -303,7 +305,7 @@ function endInfection(sim: Simulation, a: Agent, immuneTicks: number): void {
  */
 export function cure(sim: Simulation, a: Agent): boolean {
   if (!(a.infection > 0)) return false;
-  endInfection(sim, a, (DISEASE.immuneMin + DISEASE.immuneMax) / 2);
+  endInfection(sim, a, (DISEASE.immuneMin + DISEASE.immuneMax) / 2, false); // the life log says it with the healing
   return true;
 }
 
