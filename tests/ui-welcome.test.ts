@@ -178,7 +178,7 @@ describe('help someone', () => {
   it('looks after the one that was helped, dead or alive', () => {
     const a = all(sim)[5];
     const n = needsOf(a);
-    expect(laterText(sim, a.id, a.name, 300)).toBe(`Half a day later, ${a.name} is ${n.hunger}% hungry and has ${n.health}% of its health.`);
+    expect(laterText(sim, a.id, a.name, 300)).toBe(`Half a day later, ${a.name} was ${n.hunger}% hungry and had ${n.health}% of its health.`);
     now(sim, { kind: 'killAgent', id: a.id });
     const words = laterText(sim, a.id, a.name, 600);
     expect(words.startsWith(`${a.name} `)).toBe(true);
