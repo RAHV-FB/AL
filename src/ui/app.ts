@@ -232,14 +232,16 @@ export class App {
   /** On the way to another moment of this run (the world on screen stands still meanwhile). */
   trip: Trip | null = null;
   private tripMark: ChartMark | null = null;
+  /** When to tell screen readers that it takes a while. */
+  private tripSaid = Infinity;
   /** The event the user went back to watch, until it has happened. */
   private toWatch: ChartMark | null = null;
   /** Time stops at the start of this day (0: on none). */
   stopDay = 0;
   /** The day of the last tick, as the clock counts it. */
   private today = 1;
-  /** Why time stands still, when it stopped by itself (null: the user paused it). */
-  private stopped: { why: string; go?: () => void } | null = null;
+  /** What the "Paused" label on the map says when it was not the user who paused (null), and its button. */
+  private stopped: { text: string; go?: { label: string; run: () => void } } | null = null;
   /** This run's slot among the worlds kept on this device, the tick it was last kept at, and when. */
   private runId = newRunId();
   private keptTick = -1;
@@ -600,7 +602,9 @@ export class App {
     el.pausedWhy = h('span', { class: 'pill-name' }, 'Paused');
     el.paused = h('button', { type: 'button', class: 'pill', onclick: () => this.togglePause(), tip: 'Click or press Space to continue' }, icon('pause', 13), el.pausedWhy);
     el.follow = h('button', { type: 'button', class: 'pill', onclick: () => this.stopFollow(), tip: 'Stop following (F, or move the map)' });
-    el.pills = h('div', { class: 'pills' }, el.paused, el.follow);
+    el.pausedGo = h('button', { type: 'button', class: 'pill-go', onclick: () => this.stopped?.go?.run() });
+    el.stop = h('div', { class: 'stop-box' }, el.paused, el.pausedGo);
+    el.pills = h('div', { class: 'pills' }, el.stop, el.follow);
     // layers (top right)
     const mapKey = buildMapKey();
     const layersWrap = h('div', { class: 'map-tr' }, mapKey.button, this.layers.button, this.layers.menu, mapKey.panel);
@@ -1134,6 +1138,7 @@ export class App {
     try {
       this.trip = new Trip(route);
       this.tripMark = mark;
+      this.tripSaid = performance.now() + 1000;
     } catch (err) {
       this.onSimError(err);
     }
@@ -1160,6 +1165,10 @@ export class App {
     try {
       if (!trip.run(TRIP_BUDGET_MS)) {
         this.timePanel.update();
+        if (performance.now() > this.tripSaid) {
+          this.tripSaid = Infinity;
+          this.speaker.say(`On the way to ${this.clockWords(trip.route.tick)}.`);
+        }
         return;
       }
     } catch (err) {
@@ -1177,14 +1186,12 @@ export class App {
     }
     const end = this.history.end;
     if (!end) return;
-    if (mediaMatches(COMPACT_QUERY)) {
-      // the panel would hide the map: it closes, and what is possible now is said in a notice
-      this.toggleBackMenu(false);
-      this.confirm(againText(this.sim, end, mark, true), { timeout: 14000, action: { label: 'Back to my run', run: () => this.goBackTo(end.id) } });
-    } else {
-      this.timePanel.open();
-      this.speaker.say(againText(this.sim, end, mark));
-    }
+    // the "Paused" label says what is possible now; to look for a moment, the panel stays, unless it hides the map
+    this.stopped = { text: againText(this.sim, end, mark, true), go: { label: 'Back to my run', run: () => this.goBackTo(end.id) } };
+    this.updateTransport();
+    if (mark || mediaMatches(COMPACT_QUERY)) this.toggleBackMenu(false);
+    else this.timePanel.open();
+    this.speaker.say(againText(this.sim, end, mark));
   }
 
   /** "day 6, 14:20" */
@@ -1201,6 +1208,7 @@ export class App {
     const selected = this.view.selectedId;
     const followed = this.followId;
     const unknown = this.unknownScenario;
+    this.toaster.clear(); // it is about the moment that is left
     carryFavorites(this.sim, back, p.kind === 'left');
     carryMyTribe(this.sim, back, p.kind === 'left');
     this.setSim(back, this.scenario, true);
@@ -1220,7 +1228,8 @@ export class App {
 
   /** The user did something new at an earlier moment: from here on it is a run of its own, kept in its own slot. */
   private branched(): void {
-    this.toWatch = null;
+    this.toWatch = this.stopped = null;
+    this.updateTransport();
     this.runId = this.history.slot = `${this.runId.replace(/\+$/, '')}+`;
   }
 
@@ -1268,7 +1277,7 @@ export class App {
     const show = v ?? !m.classList.contains('show');
     if (show === m.classList.contains('show')) return;
     m.classList.toggle('show', show);
-    m.closest('.topbar')?.classList.toggle('time-open', show);
+    this.root.classList.toggle('time-open', show);
     if (show) this.timePanel.open();
     else this.trip = null; // closed on the way: stay here
     this.el.backBtn.setAttribute('aria-expanded', String(show));
@@ -1608,6 +1617,7 @@ export class App {
   // ============================================================== transport
   togglePause(): void {
     if (this.startOpen && !this.running) return; // nothing runs behind the start screen
+    if (this.trip) this.cancelTrip(); // it is about the world on screen
     this.running = !this.running;
     this.stopped = null;
     if (this.running) this.simError = false;
@@ -1625,6 +1635,7 @@ export class App {
 
   stepOnce(): void {
     if (this.startOpen) return;
+    if (this.trip) this.cancelTrip();
     if (this.running) this.running = false;
     this.simError = false;
     this.safeStep(1);
@@ -1647,17 +1658,17 @@ export class App {
     this.today = day;
     if (this.stopDay && day >= this.stopDay) {
       this.stopDay = 0;
-      this.halt(`day ${fmtInt(day)} begins`);
+      this.halt(`Paused: day ${fmtInt(day)} begins.`);
     }
   }
 
-  /** Time stops by itself: only a pause, the world is not touched. `go` shows the reason on the map. */
-  private halt(why: string, go?: () => void): void {
+  /** Time stops by itself: only a pause, the world is not touched. `go` shows what happened on the map. */
+  private halt(text: string, go?: () => void): void {
     this.running = false;
     this.perfDirty = true;
-    this.stopped = { why, go };
+    this.stopped = { text, go: go && { label: 'Take me there', run: go } };
     this.updateTransport();
-    this.speaker.say(`Paused: ${why}. Space goes on.`);
+    this.speaker.say(`${text} Space goes on.`);
   }
 
   setSpeed(i: number): void {
@@ -1683,8 +1694,12 @@ export class App {
     this.el.play.replaceChildren(icon(this.running ? 'pause' : 'play', 17));
     this.el.play.setAttribute('aria-label', this.running ? 'Pause' : 'Play');
     this.el.play.classList.toggle('is-paused', !this.running);
-    this.el.paused.style.display = this.running || this.startOpen ? 'none' : '';
-    this.el.pausedWhy.textContent = this.stopped ? `Paused: ${this.stopped.why}` : 'Paused';
+    const s = this.stopped;
+    this.el.stop.style.display = this.running || this.startOpen ? 'none' : '';
+    this.el.stop.classList.toggle('why', Boolean(s));
+    this.el.pausedWhy.textContent = s?.text ?? 'Paused';
+    this.el.pausedGo.textContent = s?.go?.label ?? '';
+    this.el.pausedGo.style.display = s?.go ? '' : 'none';
   }
 
   private safeStep(n: number): number {
@@ -2289,7 +2304,8 @@ export class App {
         break;
       case 'Escape':
         // close the topmost thing; otherwise deselect and go back to Inspect
-        if (this.layers.isOpen || this.el.speedMenu.classList.contains('show') || this.el.backMenu.classList.contains('show')) this.closeMenus();
+        if (this.trip) this.cancelTrip();
+        else if (this.layers.isOpen || this.el.speedMenu.classList.contains('show') || this.el.backMenu.classList.contains('show')) this.closeMenus();
         else if (this.drawer.isOpen) this.showSettings(false);
         else {
           this.stopFollow();
@@ -2967,16 +2983,20 @@ export class App {
     if (upright || !shown.length || !tr) return;
     const w = shown.reduce((sum, p) => sum + p.offsetWidth + 8, -8);
     const x0 = this.toolsRight() + 8;
-    const x1 = tr.offsetLeft - 8;
+    // a label that says why time stopped is taller than the buttons: it stays clear of the map key too, and
+    // wraps rather than moving down a row
+    const why = this.el.stop.classList.contains('why') && this.el.stop.offsetWidth > 0;
+    const mapKey = why ? tr.querySelector<HTMLElement>('.map-key.show') : null;
+    const x1 = tr.offsetLeft + Math.min(0, mapKey?.offsetLeft ?? 0) - 8;
     const right = tr.offsetLeft + tr.offsetWidth;
-    const fits = x1 - x0 >= w;
+    const fits = x1 - x0 >= (why ? Math.min(w, 250) : w);
     const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}`;
     if (key === this.pillsKey) return;
     this.pillsKey = key;
     const st = this.stage.style;
     st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, this.camera.viewW / 2)) : right - Math.min(w, right - x0) / 2)}px`);
     st.setProperty('--pills-y', fits ? '10px' : `${tr.offsetTop + tr.offsetHeight + 6}px`);
-    st.setProperty('--pills-w', `${Math.max(100, right - x0)}px`);
+    st.setProperty('--pills-w', `${fits && why ? x1 - x0 : Math.max(100, right - x0)}px`);
   }
   private pillsKey = '';
 

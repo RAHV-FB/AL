@@ -498,6 +498,13 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .pill svg:first-child { color: var(--ochre); }
 .pill-x { color: var(--muted); }
 .pill-name { overflow: hidden; text-overflow: ellipsis; }
+/* time stopped by itself: the label says why, and a button leads there */
+.stop-box { display: flex; min-width: 0; max-width: 500px; }
+.stop-box.why .pill { align-items: flex-start; height: auto; min-height: 30px; padding-top: 6px; padding-bottom: 6px; line-height: 1.4; text-align: left; white-space: normal; }
+.stop-box.why .pill svg { flex: none; margin-top: 0.2em; }
+.stop-box.why .pill-name { text-wrap: pretty; }
+.pill-go { appearance: none; flex: none; margin-left: -1px; padding: 0 12px; border: 1px solid var(--border-2); border-radius: 0 var(--r) var(--r) 0; background: var(--panel); color: var(--accent); font-size: 0.8125rem; white-space: nowrap; cursor: pointer; }
+.pill-go:hover { background: var(--raised); }
 
 .map-tr { position: absolute; top: 10px; right: 10px; z-index: 5; }
 .map-btn { background: var(--panel); }
@@ -860,6 +867,9 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
   .tool-panel .rows.two { grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); }
   .pills { left: var(--rail-r, 62px); right: 60px; top: auto; bottom: 14px; justify-content: flex-start; gap: 6px; width: auto; max-width: none; transform: none; }
   .pill { min-width: 0; max-width: 100%; padding: 0 8px; }
+  .stop-box.why { flex-direction: column; max-width: 100%; }
+  .stop-box.why .pill { padding: 8px; }
+  .pill-go { min-height: 44px; margin: -1px 0 0; border-radius: 0 0 var(--r) var(--r); }
   .tool-panel.show ~ .hint-box, .tool-panel.show:not(.folded) ~ .pills, .tool-panel.show:not(.folded) ~ .zoom { display: none; }
   .tool-panel.show.folded ~ .pills, .tool-panel.show.folded ~ .zoom { bottom: calc(16px + var(--strip-h)); }
   .stage.hint-on:not(.tool-open) .pills { bottom: 72px; }
@@ -943,7 +953,7 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
 /* the map and text boxes show the same keyboard focus ring as buttons */
 canvas.world:focus-visible { outline: 2px solid var(--ochre); outline-offset: -2px; }
 .text:focus-visible, .select:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
-.pill:focus-visible, .toast-x:focus-visible, .toast-body[role='button']:focus-visible, .map-btn:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
+.pill:focus-visible, .pill-go:focus-visible, .toast-x:focus-visible, .toast-body[role='button']:focus-visible, .map-btn:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
 .pane:focus { outline: none; }
 .pane:focus-visible { outline: 2px solid var(--ochre); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {

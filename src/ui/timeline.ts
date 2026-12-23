@@ -6,7 +6,7 @@ import './timeline.css';
 import type { Simulation } from '../sim/simulation';
 import type { SimEvent, SimState, StatsSample, Tribe } from '../sim/types';
 import { clockOfTick, dayOfTick, dayPosOfTick, dayTickLabel, dayTicks, plainText } from './analytics';
-import { fill, fmtInt, h, icon, isCoarsePointer, plural } from './dom';
+import { fill, fmtInt, fold, h, icon, isCoarsePointer, plural } from './dom';
 import type { History, RestorePoint, Trip } from './history';
 import { collectMarks, groupMarks, MARK_KINDS, MARK_LABELS, MARK_SHAPES, markWeight, shortText, type ChartMark, type MarkKind } from './marks';
 
@@ -132,7 +132,8 @@ export function createTimePanel(host: TimeHost): TimePanel {
 
   const bar = h('div', { class: 'tl-prog', role: 'progressbar', 'aria-label': 'On the way', 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('span'));
   const tripText = h('span');
-  const trip = h('div', { class: 'tl-trip' }, h('div', { class: 'tl-trip-row' }, tripText, h('button', { type: 'button', class: 'btn', onclick: () => host.cancelTrip() }, 'Cancel')), bar);
+  const cancel = h('button', { type: 'button', class: 'btn', onclick: () => host.cancelTrip() }, 'Cancel');
+  const trip = h('div', { class: 'tl-trip' }, h('div', { class: 'tl-trip-row' }, tripText, cancel), bar);
 
   const key = h('p', { class: 'tl-key', 'aria-hidden': 'true' });
   const empty = h('p', { class: 'back-note' }, 'This world has only just begun. Let time run, then come back here to go to any moment of it.');
@@ -159,7 +160,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
   });
 
   const runs = h('div', { class: 'tl-list' });
-  const undo = h('div', { class: 'tl-list' });
+  const undo = fold('Take back what you did');
   fill(
     el,
     h('div', { class: 'menu-title tl-head' }, h('span', null, 'Go back in time'), h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Close', onclick: () => host.close() }, icon('x', 15))),
@@ -168,7 +169,8 @@ export function createTimePanel(host: TimeHost): TimePanel {
     line,
     h('div', { class: 'tl-foot' }, read, steps, trip),
     key,
-    h('div', { class: 'tl-more' }, h('div', { class: 'tl-stops' }, stopForm, stopSet, dayNote), runs, undo),
+    runs,
+    h('div', { class: 'tl-more' }, h('div', { class: 'tl-stops' }, stopForm, stopSet, dayNote), undo.el),
   );
 
   // ---------------------------------------------------------------- state
@@ -230,7 +232,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
     const told = m ? `${plainText(shortText(m.text, 140))}.` : '';
     if (m) fill(what, markIcon(m.kind), h('span', null, picked ? 'Shortly before: ' : `${clockOfTick(host.sim, m.tick)}: `, told));
     else fill(what, h('span', { class: 'tl-quiet' }, now ? 'Drag the line, or pick an event on it, to go to that moment.' : 'Nothing special happened just then.'));
-    range.setAttribute('aria-valuetext', [now ? `Now, ${at}` : text, count.textContent, m ? `${picked ? 'Shortly before' : MARK_LABELS[m.kind]}: ${told}` : ''].filter(Boolean).join('. '));
+    range.setAttribute('aria-valuetext', [now ? `Now, ${at}` : text, count.textContent, picked ? `Shortly before: ${told}` : told].filter(Boolean).join('. '));
     go.textContent = now ? 'You are here' : `Go to ${at}`;
     go.toggleAttribute('disabled', now);
     evBack.toggleAttribute('disabled', !nextEvent(-1));
@@ -317,7 +319,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
       const m = marks[g.lead];
       const more = g.all.length - 1;
       const name = `${clockOfTick(host.sim, m.tick)}. ${plainText(shortText(m.text, 110))}.${more ? ` And ${plural(more, 'other event')} close by.` : ''}`;
-      const b = h('button', { type: 'button', class: 'tl-mark', tabindex: '-1', 'aria-label': `${MARK_LABELS[m.kind]}: ${name} Go to shortly before it.`, tip: name, onclick: () => jump(lead(m), m) }, markIcon(m.kind));
+      const b = h('button', { type: 'button', class: 'tl-mark', tabindex: '-1', 'aria-label': `${name} Go to shortly before it.`, tip: name, onclick: () => jump(lead(m), m) }, markIcon(m.kind));
       return { b, tick: m.tick };
     });
     fill(shapes, ...buttons.map((x) => x.b));
@@ -358,11 +360,11 @@ export function createTimePanel(host: TimeHost): TimePanel {
       left.length ? h('div', { class: 'menu-title' }, left.length > 1 ? 'Runs you left' : 'The run you left') : null,
       ...left.map((p, i) => row(p, i ? 'Back to another run' : 'Back to my run', `${momentWords(sim, p.tick)}, ${plural(p.population, 'creature')}`, 'back-left')),
     );
+    undo.el.style.display = acts.length ? '' : 'none';
     fill(
-      undo,
-      acts.length ? h('div', { class: 'menu-title' }, 'Take back what you did') : null,
+      undo.body,
       ...acts.map((p) => row(p, `Before: ${p.label}`, momentWords(sim, p.tick), 'back-action')),
-      acts.length ? h('p', { class: 'back-note' }, 'The world returns to just before it. It does not happen again, nor does what you did after it.') : null,
+      h('p', { class: 'back-note' }, 'The world returns to just before it. It does not happen again, nor does what you did after it.'),
     );
     const end = history.end;
     again.style.display = end ? '' : 'none';
@@ -378,7 +380,13 @@ export function createTimePanel(host: TimeHost): TimePanel {
 
   const paintTrip = () => {
     const t = host.trip;
-    el.classList.toggle('traveling', Boolean(t));
+    if (el.classList.contains('traveling') !== Boolean(t)) {
+      // the buttons make way for the progress and come back: keyboard focus goes along
+      const from = t ? steps : trip;
+      const held = from.contains(document.activeElement);
+      el.classList.toggle('traveling', Boolean(t));
+      if (held) (t ? cancel : range).focus({ preventScroll: true });
+    }
     if (!t) return;
     const n = Math.round(t.part * 100);
     tripText.textContent = `On the way to ${momentWords(host.sim, t.route.tick)}: ${n}%`;
