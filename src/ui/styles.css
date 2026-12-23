@@ -12,10 +12,10 @@
   --border-2: #3e3b34;
   /* the outline of a control that has nothing else to be seen by: 3:1 or more on every surface above */
   --outline: #7a7467;
-  /* text (each >= 4.5:1 on every surface above) */
+  /* text (each >= 6:1 on both panels, >= 4.5:1 on every surface above): explanations are read, not only seen */
   --text: #e8e3d8;
-  --muted: #aba596;
-  --faint: #938d7f;
+  --muted: #b8b2a3;
+  --faint: #a8a293;
   /* accents */
   --accent: #8fb573;
   --accent-hover: #9fc285;
@@ -399,6 +399,7 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
 .drawer-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .dsec { padding: 14px 18px 16px; border-bottom: 1px solid var(--border); }
 .dsec h3 { font-size: 0.84375rem; }
+.letters { margin: 0; padding: 12px 18px 0; }
 .seed-row { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
 .seed-row .ctl-label { flex: none; color: var(--muted); }
 .seed-input { flex: 1 1 auto; width: 0; font-variant-numeric: tabular-nums; }
@@ -452,12 +453,12 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 .tool-panel {
   position: absolute;
   left: 62px;
-  top: 10px;
+  top: var(--tool-y, 10px);
   z-index: 4;
   display: none;
   flex-direction: column;
   width: 296px;
-  max-height: calc(100% - 20px);
+  max-height: calc(100% - 10px - var(--tool-y, 10px));
   border: 1px solid var(--border-2);
   background: var(--panel);
   box-shadow: var(--pop-shadow);
@@ -790,6 +791,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
   .pill-go { min-height: 44px; margin: -1px 0 0; border-radius: 0 0 var(--r) var(--r); }
   .tool-panel.show:not(.folded) ~ .pills, .tool-panel.show:not(.folded) ~ .zoom { display: none; }
   .tool-panel.show.folded ~ .pills, .tool-panel.show.folded ~ .zoom { bottom: calc(16px + var(--strip-h)); }
+  .zoom { bottom: calc(16px + var(--strip-h)); } /* above that line also without a tool: a button must not move away under a finger */
 }
 /* touch screens: every control at least 44 px (Apple's minimum touch target) */
 @media (pointer: coarse) {
@@ -832,7 +834,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
   .speed > .btn.icon, .step-btn { display: none; }
 }
 @media (pointer: coarse) and (max-width: 43.75em) {
-  :root { --strip-h: max(48px, 3rem); }
+  :root { --strip-h: max(56px, 3.5rem); }
 }
 @media (pointer: coarse) and (max-width: 43.75em) and (min-height: 31.3125em), (pointer: coarse) and (max-width: 35em) {
   :root { --top-h: max(98px, 6.125rem); }

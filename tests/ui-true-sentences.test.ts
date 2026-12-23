@@ -131,7 +131,7 @@ describe('sentences with a number', () => {
     expect(text).toContain(`There were ${before} creatures just before, and ${later} a day later.`);
     expect(text).toContain(`${start} at the most, on day 1`);
     const m = new RegExp(`you killed ${victim.name}, who was ([\\d.]+) days old`).exec(text);
-    expect(Math.abs(Number(m?.[1]) - age), text).toBeLessThan(0.06);
+    expect(Number(m?.[1]), text).toBe(Math.floor(age * 10) / 10); // an age is rounded down, never up
   });
 
   it('the Overview: wars are counted by pairs', () => {

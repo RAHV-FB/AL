@@ -10,9 +10,9 @@ import { plainLink } from './link';
 import { linkNames, type Line } from './namelinks';
 import { childrenOf, creatureStory, storyPerson, type CreatureStory, type StoryEntry, type StoryPerson } from './story';
 import { listOf } from './story-base';
-import { scenarioName } from './story-data';
-import { mapPicture, PAPER, tallPicture } from './story-draw';
-import { bareAddress, closing, entry, heading, openerOn, openPaper, sentence, small, TYPE, type Doc, type Host } from './story-page';
+import { madeWith, scenarioName } from './story-data';
+import { mapPicture, PAPER, tallPicture, type Sheet } from './story-draw';
+import { bareAddress, closing, entry, heading, openerOn, openPaper, sentence, small, TYPE, widthFor, type Doc, type Host } from './story-page';
 
 /** Who it is, in a few plain sentences. */
 export function lifeLead(st: CreatureStory): string {
@@ -60,7 +60,7 @@ export function openLife(app: Host, id: AgentId): void {
   const family = lifeFamily(sim, st);
   const clock = clockOfTick(sim, sim.tick);
   const link = plainLink(sim, location.href);
-  const told = `${st.name} ${st.alive ? 'lives' : 'lived'} in a world of Artificial Life, a simulation of evolution. Experiment: ${scenarioName(sim)}. Seed: ${sim.config.seed}. Told on ${clock.replace(/^Day/, 'day')}.`;
+  const told = `${madeWith(scenarioName(sim), sim.config.seed)} The same world from its first day: `;
   // days told once: the first line of a day carries it
   const line = (e: StoryEntry): Line => [...e.parts.flatMap((p): Line => (p.who?.known ? [{ text: p.text, agent: p.who.id }] : linkNames(sim, p.text, [], [], e.tick))), ...(e.then ? [{ text: ` ${e.then}` }] : [])];
   const days = st.entries.map((e, i) => ({ day: i && st.entries[i - 1].day === e.day ? '' : `Day ${fmtInt(e.day)}`, text: e.then ? `${e.text} ${e.then}` : e.text, line: line(e), you: e.byYou }));
@@ -86,14 +86,12 @@ export function openLife(app: Host, id: AgentId): void {
       picture ? h('figure', { class: 'paper-figure' }, picture, h('figcaption', null, caption!)) : null,
       h('section', null, h('h3', null, TITLES.days), h('ol', { class: 'paper-days' }, ...days.map((d) => h('li', { class: d.you ? 'by-you' : '' }, h('b', null, d.day), sentence(h('span', null), d.line, open)))), st.complete ? null : h('p', { class: 'paper-note' }, GAP)),
       family.length ? h('section', null, h('h3', null, TITLES.family), h('dl', { class: 'paper-people' }, ...family.map(([who, names, ids]) => h('div', null, h('dt', null, who), sentence(h('dd', null), linkNames(sim, names, ids, []), open))))) : null,
-      h('footer', null, h('p', null, told), h('p', { class: 'paper-link' }, h('a', { href: link, target: '_blank', rel: 'noopener' }, bareAddress(link)))),
+      h('footer', null, h('p', { class: 'paper-link' }, told, h('a', { href: link, target: '_blank', rel: 'noopener' }, bareAddress(link)))),
     ),
-    text: async () => [title, '', lead, '', TITLES.days, ...st.entries.map((e, i) => `Day ${fmtInt(e.day)}: ${days[i].text}`), ...(st.complete ? [] : [GAP]), ...(family.length ? ['', TITLES.family, ...family.map(([who, names]) => `${who}: ${names}`)] : []), '', told, link].join('\n'),
+    text: async () => [title, '', lead, '', TITLES.days, ...st.entries.map((e, i) => `Day ${fmtInt(e.day)}: ${days[i].text}`), ...(st.complete ? [] : [GAP]), ...(family.length ? ['', TITLES.family, ...family.map(([who, names]) => `${who}: ${names}`)] : []), '', told.trimEnd(), link].join('\n'),
     picture: () => {
-      const W = 1240;
       const M = 72;
-      const map = portrait(W, 620);
-      return tallPicture(W, M, (p) => {
+      const write = (p: Sheet, map: HTMLCanvasElement | { height: number } | null): void => {
         p.y = 64;
         const y = p.y;
         p.text(scenarioName(sim), 30, { color: PAPER.soft });
@@ -101,7 +99,7 @@ export function openLife(app: Host, id: AgentId): void {
         p.text(clock, 30, { color: PAPER.soft, align: 'right', after: 14 });
         p.text([{ text: title, bold: true }], 74, { lead: 1.12, after: 22 });
         p.text(lead, 38, { lead: 1.4, after: 40 });
-        if (map) p.block(map.height, (ctx, at) => ctx.drawImage(map, 0, at), 30);
+        if (map) p.block(map.height, (ctx, at) => ctx.drawImage(map as HTMLCanvasElement, 0, at), 30);
         heading(p, TITLES.days);
         for (const [i, d] of days.entries()) entry(p, [...(d.day ? [{ text: `${d.day}. `, bold: true }] : []), { text: d.text, bold: d.you }], i && !d.day ? () => undefined : (ctx, x, at) => {
           ctx.fillStyle = PAPER.green;
@@ -113,7 +111,10 @@ export function openLife(app: Host, id: AgentId): void {
         if (family.length) heading(p, TITLES.family);
         for (const [who, names] of family) p.text([{ text: `${who}: `, color: PAPER.soft }, { text: names }], TYPE, { after: 16 });
         closing(p, told, link);
-      });
+      };
+      const W = widthFor(1240, M, (p) => write(p, a ? { height: Math.round(p.w * 0.36) } : null));
+      const map = portrait(W, W / 2);
+      return tallPicture(W, M, (p) => write(p, map));
     },
     next: null,
     layout: () => undefined,

@@ -74,6 +74,17 @@ button.tri-row {
   text-align: left;
   cursor: pointer;
 }
+/* in the list of all tribes the place stands in front */
+.tri-row.ranked {
+  grid-template-columns: 1.125rem 10px minmax(0, 1fr);
+}
+.tri-row.ranked .tri-row-text {
+  grid-column: 3;
+}
+.tri-row .an-place {
+  margin: 0;
+  font-size: 0.8125rem;
+}
 button.tri-row:hover {
   background: var(--_panel2);
 }

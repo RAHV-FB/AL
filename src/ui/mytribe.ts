@@ -108,16 +108,16 @@ export function ordinal(n: number): string {
 
 const members = (n: number): string => `${n} ${n === 1 ? 'member' : 'members'}`;
 
-/** "31 members, 2nd of 6, growing", or how it ended: "gone since day 7: 61 of 62 died in fights". */
+/** "31 members, 2nd of 6 tribes, growing", or how it ended: "gone since day 7: 61 of 62 died in fights". */
 export function standingText(sim: Simulation, s: Standing): string {
   if (!s.members && s.tribe.extinctTick !== -1) {
     const why = endCause(s.tribe);
     return `gone since day ${dayOfTick(sim, s.tribe.extinctTick)}${why ? `: ${why}` : ''}`;
   }
-  return [members(s.members), s.of > 1 ? `${ordinal(s.rank)} of ${s.of}` : 'the only tribe', s.trend].filter(Boolean).join(', ');
+  return [members(s.members), s.of > 1 ? `${ordinal(s.rank)} of ${s.of} tribes` : 'the only tribe', s.trend].filter(Boolean).join(', ');
 }
 
-/** The same in the shortest form, for the top bar: "31, 2nd of 6". */
+/** The same in the shortest form, for the top bar: "31, 2nd of 6". The tip there has the whole sentence. */
 export function standingShort(s: Standing): string {
   if (!s.members && s.tribe.extinctTick !== -1) return 'gone';
   return s.of > 1 ? `${s.members}, ${ordinal(s.rank)} of ${s.of}` : String(s.members);
@@ -532,6 +532,21 @@ function warCause(sim: Simulation, t: Tribe, o: Tribe): string {
   }
   return '';
 }
+
+/**
+ * What the user did, said with what it cost their own tribe: "Meteor: 50 killed (41 Sherkin and 9 of your Broumbumari), 117
+ * injured.", or where the sentence does not name them "Removed 12 creatures. 9 of your Broumbumari were among them."
+ */
+export function withOwnLoss(text: string, t: Tribe | undefined, lost: number): string {
+  if (!t || lost <= 0) return text;
+  const name = t.name.replace(/^the\s/i, '');
+  const here = [`${lost} of the ${name}`, `${lost} ${name}`, `all from the ${name}`, `from the ${name}`].find((s) => text.includes(s));
+  if (here) return text.replace(here, here.endsWith(`from the ${name}`) ? here.replace('from the', 'from your') : `${lost} of your ${name}`);
+  return `${text} ${lost} of your ${name} ${/ killed\b| died\b/.test(text) ? 'died' : lost === 1 ? 'was among them' : 'were among them'}.`;
+}
+
+/** Living members of the user's own tribe (0 without one). */
+export const ownCount = (sim: Simulation): number => headcount(sim).get(sim.state.myTribe ?? NONE) ?? 0;
 
 // ------------------------------------------------------------------ telling it, one piece at a time
 
