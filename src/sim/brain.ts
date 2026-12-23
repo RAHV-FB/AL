@@ -2142,7 +2142,7 @@ function begin(sim: Simulation, a: Agent, t: Thought, choice: Choice): void {
           ratio > 1.5 ? ' (much stronger)' : ''
         }${P.threat.id === a.lastAttackerId ? ', who attacked me' : ''}`;
       } else {
-        thought = zoneKind === 'plague' ? 'Fleeing the plague zone' : zoneKind === 'meteor' ? 'Fleeing the meteor strike' : 'Fleeing danger';
+        thought = zoneKind === 'plague' ? 'Fleeing the plague' : zoneKind === 'meteor' ? 'Fleeing the meteor' : 'Fleeing danger';
       }
       break;
     }

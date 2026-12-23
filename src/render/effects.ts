@@ -89,7 +89,7 @@ export const DISASTER_LABEL: Record<DisasterKind, string> = {
   blight: 'Blight',
   bloom: 'Abundance',
   plague: 'Plague',
-  meteor: 'Meteor strike',
+  meteor: 'Meteor',
   coldsnap: 'Cold snap',
 };
 
@@ -167,7 +167,7 @@ export function disasterToll(d: Disaster, sick = 0): string {
 export function disasterText(d: Disaster, ended: boolean, global = false, sick = 0): string {
   const name = DISASTER_LABEL[d.kind] ?? d.kind;
   const toll = disasterToll(d, sick);
-  // a meteor strike is over the moment it lands: no "over" for it
+  // a meteor is over the moment it lands: no "over" for it
   const done = ended && d.kind !== 'meteor';
   const head = global ? (done ? `${name} is over` : `${name} across the whole map`) : done ? `${name} over` : name;
   return toll ? `${head}: ${toll}` : head;
@@ -804,7 +804,7 @@ export class DisasterFx {
   }
 }
 
-/** A note in its dark box (font set by the caller): the triangle of a disaster, or a leaf for a time of plenty (as in ui/marks.ts), then the words. */
+/** A note in its dark box (font set by the caller): the triangle of a disaster, or a leaf for abundance (as in ui/marks.ts), then the words. */
 function drawNote(ctx: CanvasRenderingContext2D, kind: DisasterKind, text: string, x: number, y: number, w: number): void {
   flatPanel(ctx, x, y, w, NOTE_H);
   const mx = x + 10;

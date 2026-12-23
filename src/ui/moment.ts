@@ -20,7 +20,7 @@ const PIXELS_MAX = 16e6;
  * What the map shows now, `width` pixels wide: no pointer, brush or minimap, and cut to the world where the view goes
  * beyond it. Drawn by the map's own renderer, since only that one knows the marks that are fading at this moment.
  */
-function takeMap(sim: Simulation, canvas: HTMLCanvasElement, renderer: Renderer, view: ViewOptions, width: number): HTMLCanvasElement {
+export function takeMap(sim: Simulation, canvas: HTMLCanvasElement, renderer: Renderer, view: ViewOptions, width: number): HTMLCanvasElement {
   const cam: Camera = renderer.camera;
   const left = Math.max(0, cam.viewW / 2 - cam.x * cam.zoom);
   const right = Math.min(cam.viewW, cam.viewW / 2 + (sim.worldW - cam.x) * cam.zoom);
@@ -31,18 +31,21 @@ function takeMap(sim: Simulation, canvas: HTMLCanvasElement, renderer: Renderer,
   const k = Math.min(scale, Math.sqrt(PIXELS_MAX / Math.max(1, cam.viewW * cam.viewH)));
   const was = { w: canvas.width, h: canvas.height };
   const now = performance.now();
+  const { env } = sim.state;
+  const { daylight } = env;
   const out = document.createElement('canvas');
   out.width = width;
   out.height = Math.round((bottom - top) * scale);
   try {
     canvas.width = Math.round(cam.viewW * k);
     canvas.height = Math.round(cam.viewH * k);
-    // with the sun up: a night is nearly black on a picture
-    const { state } = sim;
-    const lit = Object.create(sim, { state: { value: { ...state, env: { ...state.env, daylight: 1 } } } }) as Simulation;
-    renderer.render(lit, { ...view, hoverId: -1, brush: null, showMinimap: false, tiesLegend: false, insets: undefined, covers: undefined }, now);
+    // with the sun up (a night is nearly black on a picture) for this one drawing. Not a copy of the world: for the
+    // renderer that is another one, and it forgets the droughts, meteors and marks it is showing
+    env.daylight = 1;
+    renderer.render(sim, { ...view, hoverId: -1, brush: null, showMinimap: false, tiesLegend: false, insets: undefined, covers: undefined }, now);
     out.getContext('2d')!.drawImage(canvas, Math.round(left * k), Math.round(top * k), Math.round((right - left) * k), Math.round((bottom - top) * k), 0, 0, out.width, out.height);
   } finally {
+    env.daylight = daylight;
     canvas.width = was.w;
     canvas.height = was.h;
     renderer.render(sim, view, now); // before the browser shows anything: on screen nothing happens

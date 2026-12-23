@@ -46,9 +46,13 @@ const thread = vi.hoisted(() => {
   return t;
 });
 vi.mock('../src/ui/twin.worker?worker&inline', () => ({ default: thread.Thread }));
+const drawn = vi.hoisted(() => [] as { whole?: boolean }[]);
 vi.mock('../src/ui/charts', async (original) => ({
   ...(await original<object>()),
   LineChart: class {
+    constructor(_: unknown, opts: { whole?: boolean }) {
+      drawn.push(opts);
+    }
     setData(): void {}
     destroy(): void {}
   },
@@ -200,5 +204,27 @@ describe('worlds that did not happen', () => {
     expect(said).toContain(`fewer creatures alive on day 1 in ${fewer === 6 ? 'all 6' : `${fewer} of 6`} other worlds`);
     expect(said).toContain(`typically ${Math.abs(Math.round((mid[0] + mid[1]) / 2))} fewer`);
     c.reset();
+  });
+
+  it('"now" includes what was changed a moment ago, and a change made during the test is not passed over in silence', async () => {
+    const { mine } = run();
+    mine.act(third(mine.sim)); // at 331, after the last point (300)
+    const c = createLabCard(fail);
+    c.update(mine.sim, SCENARIO);
+    card(c).press('Repeat it in other worlds');
+    await until(() => thread.sent.length === 3);
+    const jobs = thread.sent as LabJob[];
+    expect(jobs.map((j) => [j.seed, j.until])).toEqual([[SEED + 1, 450], [SEED + 1, 450], [SEED + 2, 450]]);
+    expect(jobs.map((j) => j.replay)).toEqual([[], mine.sim.state.interventionLog, []]);
+    const note = () => card(c).all().filter((e) => e.className === 'lab-line').map((e) => e.textContent).join(' ');
+    mine.to(400);
+    expect(note()).not.toContain('since the test began');
+    mine.act(first(mine.sim));
+    mine.to(451);
+    c.update(mine.sim, SCENARIO);
+    expect(note()).toContain('You have changed something in this world since the test began');
+    c.reset();
+    expect(drawn.length).toBeGreaterThan(1);
+    expect(drawn.every((o) => o.whole), 'half creatures or tribes on the axis of one of the two cards').toBe(true);
   });
 });

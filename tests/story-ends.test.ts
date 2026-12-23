@@ -150,12 +150,12 @@ describe('the end of a plague', () => {
     for (let k = 0; k < 3000 && !log(sim, /is over/).length; k++) sim.step();
     const end = log(sim, /is over/);
     expect(end).toHaveLength(1);
-    const m = /^The epidemic that broke out in the center is over\. There were (\d+) cases: (.*?)\./.exec(end[0])!;
+    const m = /^The plague that broke out in the center is over\. There were (\d+) cases: (.*?)\./.exec(end[0])!;
     const dead = sim.state.lineage.filter((l) => l.deathCause === 'disease').length;
     expect(Number(m[1])).toBeGreaterThanOrEqual(first);
     if (dead > 0 && dead < Number(m[1])) expect(m[2]).toContain(`${dead} died`);
-    // the outbreak entry gave the number of sick: "Epidemic spreading" with the same number would say it twice
-    expect(log(sim, /^Epidemic spreading/).every((t) => Number(/\d+/.exec(t)![0]) >= 2 * first)).toBe(true);
+    // the first entry gave the number of sick: "The plague spreads" with the same number would say it twice
+    expect(log(sim, /^The plague spreads/).every((t) => Number(/\d+/.exec(t)![0]) >= 2 * first)).toBe(true);
   });
 
   it('a small plague of the user\'s gets its answer too, and one that nobody caught', () => {
@@ -186,15 +186,15 @@ describe('the end of a plague', () => {
     for (const s of [sim, loaded, older]) s.run(1500);
     const text = (s: Simulation) => s.state.events.filter((ev) => ev.category === 'disease').map((ev) => ev.message);
     expect(text(loaded)).toEqual(text(sim));
-    expect(text(older).at(-1)).toMatch(/^The epidemic is over\. (No one|\d+) died; at its peak \d+ were infected\.$/);
-    expect(text(older).filter((t) => t.startsWith('Epidemic spreading'))).toEqual([]);
+    expect(text(older).at(-1)).toMatch(/^The plague is over\. (No one|\d+) died; at its peak \d+ were infected\.$/);
+    expect(text(older).filter((t) => t.startsWith('The plague spreads'))).toEqual([]);
   });
 
   it('an infection without an outbreak (a creature carried it in) is summed up as well', () => {
     const { sim } = world(12);
     for (const a of sim.state.agents) infect(sim, a, 0.05);
     for (let k = 0; k < 1500 && !log(sim, /is over/).length; k++) sim.step();
-    expect(log(sim, /is over/)[0]).toMatch(/^The epidemic is over\. There were 12 cases: /);
+    expect(log(sim, /is over/)[0]).toMatch(/^The plague is over\. There were 12 cases: /);
   });
 });
 
