@@ -220,7 +220,7 @@ export function updateChronicle(sim: Simulation, cur: StatsSample): void {
     const diff = pop - c.dayStartPop;
     const added = Math.max(0, diff - c.dayBirths + c.dayDeaths);
     if (!c.dayBirths && !c.dayDeaths && !added) return;
-    const full = pop >= sim.state.config.maxAgents ? ': that is the limit' : '';
+    const full = pop >= sim.config.maxAgents ? ': that is the limit' : '';
     const change = (diff === 0 ? `still ${pop}` : `from ${c.dayStartPop} to ${pop} (${diff > 0 ? '+' : ''}${diff})`) + full;
     sim.log('population', 'info', `${head}: ${c.dayBirths} born, ${added ? `${added} added, ` : ''}${deathsText(c.dayCauses)}. Population ${change}.`);
   };
