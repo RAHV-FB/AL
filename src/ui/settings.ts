@@ -93,7 +93,8 @@ export function buildSettings(app: App): SettingsDrawer {
   );
 
   // ---------------------------------------------------------------- this run
-  const seedInput = h('input', { type: 'text', inputmode: 'numeric', class: 'text seed-input', 'aria-label': 'Seed', maxlength: 10, tip: "The seed is the world's recipe number: the same number always gives the same world, and without interventions the same history." });
+  // no maxlength: a seed that is too long must be refused, not cut to another one
+  const seedInput = h('input', { type: 'text', inputmode: 'numeric', class: 'text seed-input', 'aria-label': 'Seed', tip: "The seed is the world's recipe number: the same number always gives the same world, and if you change nothing the same history." });
   const seedNote = h('p', { class: 'note warn', style: 'display:none' }, SEED_RULE);
   /** The seed in the box (empty: the current one), or undefined when the box holds no valid seed. */
   const readSeed = (): number | undefined => (seedInput.value.trim() === '' ? app.sim.config.seed : parseSeed(seedInput.value));
@@ -127,7 +128,7 @@ export function buildSettings(app: App): SettingsDrawer {
     {
       type: 'button',
       class: 'btn wide',
-      tip: 'Start again from the beginning with this seed and redo everything you did, each at its moment. With the same seed you get your run again; with another seed you see the same interventions in a different world.',
+      tip: 'Start again from the beginning with this seed and redo everything you did, each at its moment. With the same seed you get your run again; with another seed you do the same things in a different world.',
       onclick: withSeed((s) => app.replay(s)),
     },
     icon('replay', 15),
@@ -173,7 +174,7 @@ export function buildSettings(app: App): SettingsDrawer {
     h(
       'div',
       { class: 'drawer-body' },
-      h('section', { class: 'dsec' }, h('h3', null, 'World rules'), h('p', { class: 'note' }, 'Changes apply at once and are recorded as interventions, so a replay repeats them.'), rules, more.el),
+      h('section', { class: 'dsec' }, h('h3', null, 'World rules'), h('p', { class: 'note' }, 'Changes apply at once and count as something you did, so a replay repeats them.'), rules, more.el),
       h(
         'section',
         { class: 'dsec' },
@@ -183,7 +184,7 @@ export function buildSettings(app: App): SettingsDrawer {
         h(
           'div',
           { class: 'row gap6 mt10' },
-          h('button', { type: 'button', class: 'btn grow', onclick: restartTyped, tip: 'Start this experiment again from the beginning with the seed in the box. Your interventions are not repeated.' }, icon('restart', 15), 'Restart'),
+          h('button', { type: 'button', class: 'btn grow', onclick: restartTyped, tip: 'Start this experiment again from the beginning with the seed in the box. What you did is not repeated.' }, icon('restart', 15), 'Restart'),
           h('button', { type: 'button', class: 'btn grow', onclick: () => app.restart(Math.floor(Math.random() * 1e9)), tip: 'Start this experiment again in a new world.' }, icon('dice', 15), 'New seed'),
         ),
         replayBtn,
@@ -193,7 +194,7 @@ export function buildSettings(app: App): SettingsDrawer {
         'section',
         { class: 'dsec' },
         h('h3', null, 'Save and load'),
-        h('button', { type: 'button', class: 'btn wide', onclick: () => app.save(), tip: 'Download this world as a file: the land, every creature, the tribes, the history, the charts and your interventions (Ctrl+S).' }, icon('save', 15), 'Save this world'),
+        h('button', { type: 'button', class: 'btn wide', onclick: () => app.save(), tip: 'Download this world as a file: the land, every creature, the tribes, the history, the charts and what you did (Ctrl+S).' }, icon('save', 15), 'Save this world'),
         h('button', { type: 'button', class: 'btn wide mt6', onclick: () => app.openLoadDialog(), tip: 'Open a saved world and carry on where it left off (Ctrl+O).' }, icon('load', 15), 'Load a saved world'),
         h('p', { class: 'note' }, 'You can also drop a save file onto the window.'),
         h('button', { type: 'button', class: 'btn wide mt10', onclick: () => app.openStory(), tip: 'One page about this world: what happened, who mattered and what you did. Read it, print it, save it as a picture or send it to someone.' }, icon('book', 15), 'The story of this world'),
