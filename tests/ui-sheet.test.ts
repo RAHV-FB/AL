@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { restingHeight } from '../src/ui/sheet';
 import { lastDay } from '../src/ui/extinct';
+import { SCENARIOS } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 
 describe('the sheet of a phone', () => {
@@ -25,12 +26,13 @@ describe('the sheet of a phone', () => {
 
 describe('a world where everyone has died', () => {
   it('names the day on which the last creature died, counted from 1', () => {
-    const sim = new Simulation({ seed: 5 });
+    const sim = Simulation.create({ scenario: SCENARIOS[0], seed: 5 });
     expect(lastDay(sim)).toBe(-1);
-    while (sim.day < 2) sim.step();
     sim.enqueue({ kind: 'remove', x: sim.worldW / 2, y: sim.worldH / 2, radius: 4000 });
     sim.step();
     expect(sim.state.agents.filter((a) => a.alive).length).toBe(0);
+    expect(lastDay(sim)).toBe(1);
+    [...sim.lineageById.values()][3].deathTick = 2 * sim.config.dayLength;
     expect(lastDay(sim)).toBe(3);
   });
 });
