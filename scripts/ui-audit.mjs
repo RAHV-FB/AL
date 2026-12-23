@@ -1781,7 +1781,7 @@ try {
         for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - p[i]) + Math.abs(d[i + 1] - p[i + 1]) + Math.abs(d[i + 2] - p[i + 2]) > 24) n++;
         return n;
       }, keepMinimap);
-    await fresh('eden', 12345, 900);
+    await fresh('eden', 12345, 620); // the second morning: at dusk everybody goes to bed and leaves no trail
     await page.mouse.move(700, 20); // park the pointer on the top bar: no hover, no brush
     // a selected agent with visible relationships that walks for a while, so it leaves a trail
     let selA = -1;
