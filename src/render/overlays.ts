@@ -10,20 +10,25 @@
  * zoom. Rebuilt at a low cadence (and only when the sim tick advanced); drawing is a single blit.
  */
 import type { Simulation } from '../sim/simulation';
-import { TERRAIN, type Tribe } from '../sim/types';
+import { GENES, TERRAIN, type Tribe } from '../sim/types';
+import { GENE_WORDS } from '../sim/words';
 import type { TribeSpot } from './campLabels';
-import { makeRamp, type Ramp, drawTribeMark, tribeColor, tribeRgb } from './colors';
-import { clip } from './geneLayer';
+import { MARKER_FILL, makeRamp, type Ramp, drawTribeMark, tribeColor, tribeRgb } from './colors';
+import { GENE_RAMP, MARKER_NAME, clip, isColorMarker } from './geneLayer';
 import type { OverlayKind } from './renderer';
 
 /** Width of the overlay legend panel (CSS px). */
 export const LEGEND_WIDTH = 184;
+/** Height of a legend of one line, for a small map (see OverlayLayer.line). */
+export const LEGEND_LINE = 26;
 /** Inner margin of the panel, height of a row of the territory legend, and the most rows it shows. */
 const LEGEND_PAD = 10;
 const ROW_H = 18;
 const MAX_ROWS = 6;
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const LINE_STRONG = `600 12px ${FONT}`;
+const LINE_PLAIN = `12px ${FONT}`;
 const C_PANEL = '#1c1b18';
 const C_BORDER = '#3e3b34';
 const C_TEXT = '#e8e3d8';
@@ -101,6 +106,8 @@ function canvas(w: number, h: number): HTMLCanvasElement {
 
 interface LegendSpec {
   title: string;
+  /** The title in a legend of one line, before the two ends of the scale. */
+  short?: string;
   ramp: Ramp | null;
   lo: string;
   hi: string;
@@ -109,21 +116,38 @@ interface LegendSpec {
 
 const LEGENDS: Record<Exclude<OverlayKind, 'none' | 'territory' | 'gene'>, LegendSpec> = {
   food: { title: 'Food', ramp: RAMP.food, lo: 'bare', hi: 'plenty' },
-  fertility: { title: 'Soil fertility', ramp: RAMP.fertility, lo: 'degraded', hi: 'fertile' },
-  density: { title: 'Population density', ramp: RAMP.density, lo: 'empty', hi: 'crowded' },
+  fertility: { title: 'Soil fertility', short: 'Soil', ramp: RAMP.fertility, lo: 'degraded', hi: 'fertile' },
+  density: { title: 'Population density', short: 'Density', ramp: RAMP.density, lo: 'empty', hi: 'crowded' },
   disease: { title: 'Disease', ramp: RAMP.disease, lo: 'healthy', hi: 'many sick', note: 'A cross marks the sick' },
-  climate: { title: 'Climate effect on regrowth', ramp: null, lo: 'slower', hi: 'faster' },
+  climate: { title: 'Climate effect on regrowth', short: 'Plants grow', ramp: null, lo: 'slower', hi: 'faster' },
 };
 
-/** A data layer in the words and colors of its legend, for the map key (null: it has no scale of its own). */
-export function layerScale(kind: OverlayKind): { title: string; lo: string; hi: string; colors: string[] } | null {
-  if (kind === 'none' || kind === 'gene' || kind === 'territory') return null;
-  const { title, ramp, lo, hi } = LEGENDS[kind];
-  const at = (r: Ramp, v: number): string => {
-    const i = classOfs(v);
-    return `rgb(${r[i]} ${r[i + 1]} ${r[i + 2]})`;
-  };
-  return { title, lo, hi, colors: ramp ? [0.1, 0.3, 0.5, 0.7, 0.9].map((v) => at(ramp, v)) : [at(RAMP.climateDown, 0.9), at(RAMP.climateDown, 0.4), at(RAMP.climateUp, 0.4), at(RAMP.climateUp, 0.9)] };
+/** The scale of a layer: its title (and a short one), the words at both ends, and its colors from low to high. */
+export interface LayerScale {
+  title: string;
+  short: string;
+  lo: string;
+  hi: string;
+  colors: readonly string[];
+}
+
+/** The scale of the layer that is on, in the words and colors of its legend: for the map key, a small map and a picture (null: it has none). */
+export function layerScale(kind: OverlayKind, gene: number): LayerScale | null {
+  if (kind === 'none' || kind === 'territory' || (kind === 'gene' && isColorMarker(gene))) return null;
+  if (kind === 'gene') {
+    const { name, lo, hi } = GENE_WORDS[GENES[gene]];
+    return { title: name, short: name, lo, hi, colors: GENE_RAMP };
+  }
+  const { title, short, lo, hi } = LEGENDS[kind];
+  return { title, short: short ?? title, lo, hi, colors: legendSteps(kind).filter((c) => c !== null) };
+}
+
+/** A legend of one line, and where on it (px from its left end) each part begins. */
+export interface LegendLine {
+  w: number;
+  words: { at: number; text: string; strong: boolean }[];
+  scale: { at: number; w: number; colors: readonly string[] } | null;
+  tribe: { at: number; who: Tribe } | null;
 }
 
 export class OverlayLayer {
@@ -458,9 +482,79 @@ export class OverlayLayer {
   legendHeight(sim: Simulation, kind: OverlayKind): number {
     if (kind === 'none' || kind === 'gene') return 0; // the gene layer draws its own legend (geneLayer.ts)
     if (kind !== 'territory') return LEGENDS[kind].note ? 74 : 58;
-    this.listed = sim.state.tribes.filter((t) => t.extinctTick === -1 || (this.tribeTiles.get(t.id) ?? 0) > 0).sort((a, b) => this.tilesOf(b) - this.tilesOf(a));
+    this.list(sim);
     const n = this.listed.length;
     return LEGEND_PAD * 2 + 16 + Math.max(1, Math.min(MAX_ROWS, n)) * ROW_H + (n > MAX_ROWS ? 16 : 0);
+  }
+
+  /** The tribes that live or still hold land, the one with the most land first. */
+  private list(sim: Simulation): void {
+    this.listed = sim.state.tribes.filter((t) => t.extinctTick === -1 || (this.tribeTiles.get(t.id) ?? 0) > 0).sort((a, b) => this.tilesOf(b) - this.tilesOf(a));
+  }
+
+  /**
+   * The legend as one line, at most `room` px wide, for a map so small that a list would hide what it explains:
+   * the ends of the scale with its colors between them, or the tribe with the most land.
+   */
+  line(ctx: CanvasRenderingContext2D, sim: Simulation, kind: OverlayKind, gene: number, room: number): LegendLine {
+    const out: LegendLine = { w: 0, words: [], scale: null, tribe: null };
+    let x = LEGEND_PAD;
+    const wide = (text: string, strong: boolean): number => ((ctx.font = strong ? LINE_STRONG : LINE_PLAIN), ctx.measureText(text).width);
+    const say = (text: string, strong = false, gap = 7): void => {
+      out.words.push({ at: x, text, strong });
+      x += wide(text, strong) + gap;
+    };
+    if (kind === 'territory') {
+      this.list(sim);
+      const who = this.listed[0];
+      if (!who) say('No tribes yet', false, 0);
+      else {
+        const tiles = `${this.tilesOf(who).toLocaleString('en-US')} tiles`;
+        say('Most land', false, 9);
+        out.tribe = { at: x + 5, who };
+        x += 15;
+        const left = room - x - 7 - wide(tiles, false) - LEGEND_PAD;
+        ctx.font = LINE_STRONG;
+        say(clip(ctx, who.name, left), true);
+        say(tiles, false, 0);
+      }
+    } else {
+      const s = layerScale(kind, gene);
+      const [title, lo, hi, colors] = s ? [s.short, s.lo, s.hi, s.colors] : [MARKER_NAME, '', 'inherited', MARKER_FILL];
+      const text = wide(title, true) + wide(lo, false) + wide(hi, false) + 2 * LEGEND_PAD + (lo ? 21 : 14);
+      say(title, true);
+      if (lo) say(lo);
+      out.scale = { at: x, w: Math.max(24, Math.min(56, Math.floor(room - text))), colors };
+      x += out.scale.w + 7;
+      say(hi, false, 0);
+    }
+    out.w = Math.ceil(x + LEGEND_PAD);
+    return out;
+  }
+
+  /** Draw a legend of one line with its top left corner at (x, y) in CSS px. */
+  drawLine(ctx: CanvasRenderingContext2D, line: LegendLine, x: number, y: number): void {
+    legendPanel(ctx, x, y, line.w, LEGEND_LINE);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    for (const p of line.words) {
+      ctx.font = p.strong ? LINE_STRONG : LINE_PLAIN;
+      ctx.fillStyle = p.strong ? C_TEXT : C_MUTED;
+      ctx.fillText(p.text, x + p.at, y + 17);
+    }
+    const s = line.scale;
+    if (s) {
+      const n = s.colors.length;
+      const at = (i: number): number => Math.round(x + s.at + (i * s.w) / n);
+      s.colors.forEach((c, i) => {
+        ctx.fillStyle = c;
+        ctx.fillRect(at(i), y + 8, at(i + 1) - at(i), 10);
+      });
+    }
+    const t = line.tribe;
+    if (!t) return;
+    drawTribeMark(ctx, t.who.hue, x + t.at, y + 13, 5.5);
+    this.rows.push({ id: t.who.id, x0: x, y0: y, x1: x + line.w, y1: y + LEGEND_LINE });
   }
 
   /**

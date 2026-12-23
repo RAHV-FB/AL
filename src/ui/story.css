@@ -67,6 +67,8 @@
 .paper-figure { margin: 30px -76px 0 !important; }
 .paper-figure figcaption { padding: 10px 76px 0; }
 .paper-map { display: block; width: 100%; height: auto; }
+.paper-scale { margin: 0 0.5em; }
+.paper-scale svg { display: inline-block; vertical-align: -0.05em; }
 .paper-map.on-paper { display: none; }
 .paper-facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 20px; margin-top: 26px !important; padding: 16px 0 14px !important; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); color: var(--soft); }
 .paper-facts li { line-height: 1.35; }

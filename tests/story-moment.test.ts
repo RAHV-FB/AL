@@ -33,6 +33,17 @@ describe('one moment, told twice', () => {
     expect(s.headline).toMatch(new RegExp(`It killed \\d+ of ${alive} creatures\\.`));
   });
 
+  it('of two meteors in one moment the second finds those whom the first left alive, in the headline too', () => {
+    const sim = start();
+    sim.run(200);
+    meteor(sim, 0);
+    meteor(sim, 1);
+    sim.run(125);
+    const s = buildStory(sim);
+    const [, killed, of] = /It killed (\d+) of (\d+) creatures\./.exec(s.headline)!;
+    expect(s.you.find((l) => l.includes(`It killed ${killed} creatures`))).toContain(`There were ${of} creatures just before`);
+  });
+
   it('in a world that came as a link the picture does not say "I" of what its sender did', () => {
     const sim = start();
     sim.run(60);
@@ -73,15 +84,15 @@ describe('one moment, told twice', () => {
     renderer.render(sim, view, 1);
     expect(seen()).toEqual([1]);
     const hash = sim.hash();
-    const light: number[] = [];
+    const drawn: [boolean, number][] = []; // as a picture (which has no night), and the daylight of the world
     const draw = renderer.render.bind(renderer);
     renderer.render = (s, v, t) => {
-      light.push(s.state.env.daylight);
+      drawn.push([Boolean(v.picture), s.state.env.daylight]);
       draw(s, v, t);
       expect(seen()).toEqual([1]); // it does not fade in anew
     };
     takeMap(sim, canvas as unknown as HTMLCanvasElement, renderer, view, 400);
-    expect(light).toEqual([1, 0.1]);
+    expect(drawn).toEqual([[true, 0.1], [false, 0.1]]);
     expect(sim.hash()).toBe(hash);
   });
 });
