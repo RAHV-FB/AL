@@ -40,7 +40,7 @@ import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc,
 import { GENE_WORDS, describeEvolution, type EvolutionRow, type EvolutionSummary } from './evolution';
 import { lastDeaths } from '../sim/chronicle';
 import { CAUSE_WORDS } from '../sim/words';
-import { store } from './dom';
+import { linkWords, store } from './dom';
 import { buildDownload, downloadBlob, exportFileName, runInWords } from './export';
 import { createChoice, createFigures } from './figures';
 import { createMarkList, renderMarkKey, type EventMark } from './marklist';
@@ -850,8 +850,9 @@ function createEvolutionView(body: HTMLElement, genBody: HTMLElement, onGene: (g
           continue;
         }
         const gi = GENES.indexOf(p.gene);
-        const b = h('button', 'an-link an-evo-link', p.text);
+        const b = h('button', 'an-link an-evo-link');
         b.type = 'button';
+        b.append(linkWords(p.text));
         b.dataset.tip = `${GENE_WORDS[p.gene].name}: open its chart under More charts, Genes.`;
         b.addEventListener('click', () => onGene(gi));
         head.append(b);

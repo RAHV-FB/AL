@@ -4,7 +4,7 @@ import './people.css';
 import { weakness } from '../sim/brain';
 import type { Simulation } from '../sim/simulation';
 import type { Agent, AgentId } from '../sim/types';
-import { fmtInt, h } from './dom';
+import { fmtInt, h, linkWords } from './dom';
 import { STARVING, hungerOf } from './kindness';
 
 export const NEEDS = ['starving', 'ill', 'badly hurt'] as const;
@@ -59,7 +59,7 @@ export function createNeedsCard(go: (id: AgentId) => void): NeedsCard {
         el.replaceChildren(found.length ? 'Who needs help: ' : 'Nobody is starving, ill or badly hurt.');
         found.forEach(({ need }, i) => {
           if (i) el.append(i === found.length - 1 ? ' and ' : ', ');
-          el.append(h('button', { type: 'button', class: 'needs-go', 'data-need': need, onclick: () => { const id = target.get(need); if (id !== undefined) go(id); } }));
+          el.append(h('button', { type: 'button', class: 'needs-go', 'data-need': need, onclick: () => { const id = target.get(need); if (id !== undefined) go(id); } }, linkWords('')));
         });
         if (found.length) el.append('.');
         if (held) (el.querySelector<HTMLElement>(`[data-need="${held}"]`) ?? el.querySelector<HTMLElement>('.needs-go'))?.focus();
@@ -71,7 +71,7 @@ export function createNeedsCard(go: (id: AgentId) => void): NeedsCard {
         const n = who.length;
         const text = `${fmtInt(n)} ${i ? '' : n === 1 ? 'creature ' : 'creatures '}${n === 1 ? 'is' : 'are'} ${need}`;
         const b = el.querySelectorAll<HTMLButtonElement>('.needs-go')[i];
-        if (b.textContent !== text) b.textContent = text;
+        if (b.textContent !== text) b.firstChild!.textContent = text;
         b.dataset.tip = `Go to ${next.name}, who is ${next === who[0] ? 'worst off' : 'the next worst off'} (health ${Math.round(healthOf(next) * 100)}%, hunger ${Math.round(hungerOf(next) * 100)}%)`;
       });
     },
