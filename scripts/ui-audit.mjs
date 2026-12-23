@@ -1454,6 +1454,7 @@ try {
       return G.map((g) => `${g} ${r.mean[g].toFixed(2)}`).join(' ');
     });
     await check('add agents: the trait preview and colour swatch follow the genes', async () => {
+      await openTool();
       await page.locator(`${designer} select`).selectOption('none'); // a tribe has one color for all, creatures without a tribe show their own
       const a = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.background }));
       await setRange(slider(designer, 'Speed'), 0.95);
