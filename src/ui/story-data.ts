@@ -20,6 +20,7 @@ import { changesMade, plainLink, type RunLink } from './link';
 import { myTribe, ordinal, standing } from './mytribe';
 import { linkNames, type Line } from './namelinks';
 import { samplesNow } from './samples';
+import { bySender, whoDid } from './sender';
 import { aliveOf, cap, count, dayLength, deathsBy, deepestFall, DIED, DIED_MANY, firstSentence, flowsOf, lastOnes, listOf, livingDescendants, members, numberIn, populationAt, readWorld, spanText, timesAsMany, tribeEnd, type Point, type Reading } from './story-base';
 import { chooseBeats, disasterBeats, epidemicBeats, tollWeight, worldBeats, type Beat } from './story-events';
 
@@ -491,7 +492,8 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
   // one blow: a disaster or a plague that killed many
   for (const b of beats) {
     if (!b.kind || !b.dead || b.dead < 5) continue;
-    const pop = populationAt(n.series, b.tick - 1) ?? populationAt(n.series, b.tick) ?? n.peak;
+    // (of a meteor the same number as under "What you did")
+    const pop = (b.kind === 'meteor' ? aliveJustBefore(r, b, beats) : populationAt(n.series, b.tick - 1)) ?? populationAt(n.series, b.tick) ?? n.peak;
     const share = Math.min(1, b.dead / Math.max(1, pop, n.now));
     const great = share >= 0.25;
     const title =
@@ -623,7 +625,7 @@ export function headlineNow(sim: Simulation): string {
   const past = (b: Beat): boolean => b.group === 'start' || b.group === 'peak' || (!b.news && (b.group === 'fall' || b.group === 'recovery' || b.group === 'tribes'));
   const beats = worldBeats(sim, r);
   // a meteor of the user's own is the news, also when the log has said since what became of those it hit
-  const blows = beats.filter((b) => b.you && b.kind === 'meteor' && (b.dead ?? 0) > 0 && b.tick >= sim.state.tick - day / 2);
+  const blows = beats.filter((b) => b.you && !bySender(sim, b.tick) && b.kind === 'meteor' && (b.dead ?? 0) > 0 && b.tick >= sim.state.tick - day / 2);
   const last = blows[blows.length - 1];
   const over = r.n.now === 0;
   // unless the others died of something else, or the user did something greater since
@@ -631,7 +633,7 @@ export function headlineNow(sim: Simulation): string {
   const news = beats
     .filter((b) => !past(b) && b.tick >= sim.state.tick - (/^The first child\b/.test(b.text) ? 0.5 : b.weight >= 40 ? 3 : 1) * day && (b.you || b.weight >= 24))
     .sort((a, b) => b.tick - a.tick || b.weight - a.weight)[0];
-  if (news) return firstPerson(sim, news.news ?? news.text);
+  if (news) return firstPerson(sim, whoDid(sim, news, news.news ?? news.text));
   if (r.n.now === 0) return 'Nobody is alive here.';
   const sizes = sim.state.tribes.map((t) => (t.extinctTick === -1 ? r.members(t.id) : 0)).filter((k) => k > 0);
   const members = sizes.reduce((a, k) => a + k, 0);

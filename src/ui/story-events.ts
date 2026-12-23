@@ -445,7 +445,7 @@ export function disasterBeats(r: Reading): DisasterBeat[] {
     let text: string;
     if (kind === 'meteor') {
       const hurt = d?.injured ?? numberIn(/(\d[\d,]*) injured/i.exec(e.message)?.[1]);
-      const whom = /\bkilled \(([^)]+)\)/i.exec(e.message)?.[1];
+      const whom = /\bkilled \((.+)\), \d/i.exec(e.message)?.[1];
       const cost = dead === null ? '' : dead > 0 ? ` It killed ${plural(dead, 'creature')}${whom ? ` (${whom})` : ''}${hurt > 0 ? ` and injured ${fmtInt(hurt)}` : ''}.` : hurt > 0 ? ` It killed nobody, but it injured ${fmtInt(hurt)}.` : ' It hurt nobody.';
       text = `${you ? 'You dropped a meteor in' : 'A meteor struck'} ${place}.${cost}`;
     } else {
