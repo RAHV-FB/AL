@@ -48,6 +48,8 @@ describe('hostile values load, run and save again', () => {
     'chronicle: a clock in the future': [(s) => (s.stats.chronicle.lastHalfTick = 1e11), /stats\.chronicle/],
     'chronicle: causes of death nobody knows': [(s) => (s.stats.chronicle.dayCauses = { starvation: 1e308, '<img src=x>': 5 }), /stats\.chronicle/],
     'chronicle: not a record at all': [(s) => (s.stats.chronicle = 'x'), /stats\.chronicle/],
+    'chronicle: genes told that are no numbers': [(s) => Object.assign(s.stats.chronicle, { geneSteps: ['x', null, {}], geneSince: 1e300, sizeSaid: 'many' }), /stats\.chronicle/],
+    'what the log has told: nothing of it is what it should be': [(s) => (s.told = { kids: 'x', kills: -5, blood: 7, age: 1e300, line: {}, met: 'y', high: { 1: ['a'], x: 3 }, starved: -1, famine: 3 }), /told/],
     'event numbers of 2^53': [(s) => (s.events[s.events.length - 1].id = 2 ** 53), /events \(numbers\)/],
     'event numbers of 1e300': [(s) => (s.events[s.events.length - 1].id = 1e300), /events \(numbers\)/],
     'disaster numbers of 2^53': [(s) => (s.disasters[0].id = 2 ** 53), /disasters \(numbers\)/],

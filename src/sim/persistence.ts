@@ -299,7 +299,7 @@ const KNOWN = {
   stats: new Set(['sampleInterval', 'samples', 'counters', 'totals', 'chronicle']),
   counters: new Set(['births', 'deaths', 'added', 'infections', 'recoveries', 'fights', 'shares', 'deathsByCause']),
   totals: new Set(['births', 'deaths', 'peakPopulation', 'peakTick']),
-  chronicle: new Set(['startPop', 'doubled', 'firsts', 'day', 'dayStartPop', 'dayBirths', 'dayDeaths', 'dayCauses', 'halfRef', 'lastHalfTick']),
+  chronicle: new Set(['startPop', 'doubled', 'firsts', 'day', 'dayStartPop', 'dayBirths', 'dayDeaths', 'dayCauses', 'halfRef', 'lastHalfTick', 'sizeSaid', 'geneSince', 'geneSteps']),
   record: new Set(['tick', 'intervention', 'note', 'repeat']),
   diplomacy: new Set(['wars', 'alliances', 'feuds', 'rivals']),
   epidemic: new Set(['fresh', 'active', 'pandemic', 'deaths', 'peak', 'cases', 'recovered', 'told', 'spread', 'outbreak']),
@@ -1403,6 +1403,13 @@ function sanitizeChronicle(c: unknown, tick: number, r: Repairs): ChronicleState
     delete causes[k];
     r.fix('stats.chronicle');
   }
+  // sizes and genes told so far: chronicle.ts works them out again when they are missing
+  const told: [string, boolean][] = [
+    ['sizeSaid', within(c.sizeSaid, 0, BIG)],
+    ['geneSince', within(c.geneSince, 0, tick)],
+    ['geneSteps', Array.isArray(c.geneSteps) && c.geneSteps.length === GENE_COUNT && c.geneSteps.every((v) => isInt(v) && within(v, -1000, 1000))],
+  ];
+  for (const [k, sound] of told) if (c[k] !== undefined && !sound) (r.fix('stats.chronicle'), delete c[k]);
   checkExtras(r, 'stats.chronicle', c, KNOWN.chronicle);
   return c as unknown as ChronicleState;
 }

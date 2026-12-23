@@ -4,25 +4,44 @@
  * Called by stats.updateStats with every new sample. It logs, rate-limited:
  *   - firsts: the first child born, the first grandchildren (generation 2), the first death from
  *     starvation, from a fight and from disease;
- *   - population milestones: doubled / quadrupled / … since the start (each once), and halved from a
- *     high (at most once per CHRONICLE.halveGapDays, and not right after a crash entry);
- *   - one short summary per in-game day: births, deaths (main cause) and the population change, plus
- *     one after the first quarter of the first day, so a new run's log shows its early growth.
+ *   - population milestones: sizes reached for the first time, doubled / quadrupled / … since the start
+ *     (each once; one entry when both come together), and a fall to half of a high or less (not within
+ *     CHRONICLE.dropGapDays of a crash entry, and plain halvings at least CHRONICLE.halveGapDays apart);
+ *   - evolution: the average of a gene has moved another CHRONICLE.geneStep away from the start, by more
+ *     than chance explains (change.ts, the same rules and words as the headline of the Overview);
+ *   - one short summary per in-game day: births, creatures added, deaths by cause and the population
+ *     change, which always add up; one after the first quarter of the first day, so a new run's log shows
+ *     its early growth; and after two weeks one per CHRONICLE.summaryDays, unless much changes in a day.
  *
  * Simulation code: deterministic, reads only the state, never touches sim.rng. Its bookkeeping
  * (state.stats.chronicle) is saved with the statistics, so a loaded run logs exactly what an unsaved
  * one would; a save without it (older format) starts the chronicle with everything already announced.
  */
 import type { Simulation } from './simulation';
-import { DEATH_CAUSES, NONE, type Agent, type ChronicleState, type DeathCause, type StatsSample } from './types';
+import { baselineIndex, changeContext, changeParts, geneChanges, mixReason, sinceText, type GeneChange } from './change';
+import { DEATH_CAUSES, GENE_COUNT, NONE, type Agent, type ChronicleState, type DeathCause, type LineageRecord, type StatsSample } from './types';
+import { deathsText } from './words';
 
 export const CHRONICLE = {
   /** Milestone entries per sample at most (the daily summary is extra); the rest wait for the next sample. */
   perSample: 2,
   /** A halving is only announced from a high of at least this many agents. */
   halveMinPop: 20,
-  /** Least time between two halving entries (days). */
+  /** Least time between a halving entry and the entry about the fall before it (days). */
   halveGapDays: 2,
+  /** ... and between any other two entries about a fall of the population (days). */
+  dropGapDays: 1,
+  /** Population sizes announced the first time they are reached. */
+  sizes: [100, 250, 500, 750, 1000, 1500, 2000],
+  /** The average of a gene is announced once per step of this size away from the start (genes run from 0 to 1). */
+  geneStep: 0.08,
+  /** Traits named in one evolution entry at most (the rest follow the next day). */
+  genesPerEntry: 3,
+  /** Every one of the first days gets its summary; later one covers this many days, unless much changes. */
+  dailyDays: 14,
+  summaryDays: 5,
+  /** Much changes when the population moves by more than this share since the last summary. */
+  bigChange: 0.1,
 };
 
 const F_BIRTH = 1;
@@ -33,16 +52,6 @@ const F_GEN2 = 16;
 const F_EARLY = 32;
 const F_ALL = F_BIRTH | F_STARVE | F_COMBAT | F_DISEASE | F_GEN2 | F_EARLY;
 
-/** Plain names of death causes for the daily summary. */
-const CAUSE_TEXT: Record<string, string> = {
-  starvation: 'hunger',
-  old_age: 'old age',
-  combat: 'fights',
-  disease: 'disease',
-  disaster: 'disasters',
-  removed: 'removal by you',
-};
-
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 function dayLen(sim: Simulation): number {
@@ -52,9 +61,9 @@ function dayLen(sim: Simulation): number {
 /** A fresh chronicle: at the first sample everything is still to come; later (an older save) nothing is. */
 function createChronicle(sim: Simulation, cur: StatsSample, fresh: boolean): ChronicleState {
   const st = sim.state.stats;
-  // a new run starts from its founders: the first sample's own births and deaths are counted as the first day's
-  const founders = Math.max(0, cur.population - cur.births + cur.deaths);
-  const startPop = fresh ? founders : st.samples.length === 0 ? cur.population : st.samples[0].population;
+  // the population before this sample's own births, additions and deaths, which are counted as the first day's
+  const before = Math.max(0, cur.population - cur.births - (cur.added ?? 0) + cur.deaths);
+  const startPop = fresh ? before : st.samples.length === 0 ? cur.population : st.samples[0].population;
   let doubled = 0;
   if (!fresh && startPop >= 2) while (startPop * 2 ** (doubled + 1) <= st.totals.peakPopulation) doubled++;
   return {
@@ -62,7 +71,7 @@ function createChronicle(sim: Simulation, cur: StatsSample, fresh: boolean): Chr
     doubled,
     firsts: fresh ? 0 : F_ALL,
     day: Math.floor(sim.state.tick / dayLen(sim)),
-    dayStartPop: fresh ? founders : cur.population,
+    dayStartPop: before,
     dayBirths: 0,
     dayDeaths: 0,
     dayCauses: {},
@@ -106,29 +115,55 @@ function firstChild(sim: Simulation): Agent | undefined {
   return best;
 }
 
-/** Name of the most recent agent that died of `cause` (from the lineage records), or ''. */
-function lastDeadOf(sim: Simulation, cause: DeathCause): string {
-  const lin = sim.state.lineage;
-  let best = -1;
-  let name = '';
-  for (let i = lin.length - 1; i >= 0; i--) {
-    const r = lin[i];
-    if (r.deathCause === cause && r.deathTick > best) {
-      best = r.deathTick;
-      name = r.name;
-    }
-  }
-  return name;
+/** Name of the creature that died of `cause` first (from the lineage records), or ''. */
+function firstDeadOf(sim: Simulation, cause: DeathCause): string {
+  let first: LineageRecord | undefined;
+  for (const r of sim.state.lineage) if (r.deathCause === cause && (!first || r.deathTick < first.deathTick)) first = r;
+  return first?.name ?? '';
 }
 
-/** True when a population crash was logged within the last `ticks` ticks (a halving would repeat it). */
-function recentCrash(sim: Simulation, ticks: number): boolean {
+/** Everybody who died in the very last tick that anybody died in (from the lineage records). */
+export function lastDeaths(sim: Simulation): LineageRecord[] {
+  let out: LineageRecord[] = [];
+  let tick = 0;
+  for (const r of sim.state.lineage) {
+    if (r.deathTick < tick || r.deathTick < 0) continue;
+    if (r.deathTick > tick) out = [];
+    tick = r.deathTick;
+    out.push(r);
+  }
+  return out;
+}
+
+/** True when the log already told of this death since the last sample ("First blood: ..."). */
+function alreadyTold(sim: Simulation, name: string): boolean {
   const evs = sim.state.events;
-  const since = sim.state.tick - ticks;
-  for (let i = evs.length - 1; i >= 0 && evs[i].tick >= since; i--) {
-    if (evs[i].category === 'population' && evs[i].message.startsWith('Population crashed')) return true;
+  const samples = sim.state.stats.samples;
+  const since = samples.length ? samples[samples.length - 1].tick : -1;
+  for (let i = evs.length - 1; i >= 0 && evs[i].tick > since; i--) {
+    if ((evs[i].category === 'conflict' || evs[i].message.startsWith('Extinction:')) && name !== '' && evs[i].message.includes(name)) return true;
   }
   return false;
+}
+
+/** A fall in percent; never "100%" while somebody is alive. */
+export function fallText(from: number, to: number): string {
+  const pct = (1 - to / from) * 100;
+  return to > 0 && pct > 99 ? 'over 99%' : `${Math.round(pct)}%`;
+}
+
+/** True when a fall of the population was logged within the last day (another entry would repeat it). */
+export function recentDrop(sim: Simulation): boolean {
+  const c = sim.state.stats.chronicle;
+  return !!c && isNum(c.lastHalfTick) && sim.state.tick - c.lastHalfTick < CHRONICLE.dropGapDays * dayLen(sim);
+}
+
+/** Remember that a fall to `pop` creatures was logged: the next one counts from here. */
+export function noteDrop(sim: Simulation, pop: number): void {
+  const c = sim.state.stats.chronicle;
+  if (!c) return;
+  c.halfRef = pop;
+  c.lastHalfTick = sim.state.tick;
 }
 
 function grownText(k: number): string {
@@ -141,6 +176,7 @@ export function updateChronicle(sim: Simulation, cur: StatsSample): void {
   const tick = sim.state.tick;
   const dl = dayLen(sim);
   const pop = cur.population;
+  const totals = sim.state.stats.totals;
   let budget = CHRONICLE.perSample;
 
   // today's flows
@@ -181,58 +217,109 @@ export function updateChronicle(sim: Simulation, cur: StatsSample): void {
   for (const [flag, cause, text] of firstDeaths) {
     if (c.firsts & flag || budget <= 0 || !((cur.deathsByCause[cause] ?? 0) > 0)) continue;
     c.firsts |= flag;
+    const name = firstDeadOf(sim, cause);
+    if (alreadyTold(sim, name)) continue;
     budget--;
-    sim.log('population', 'info', text(lastDeadOf(sim, cause)));
+    sim.log('population', 'info', text(name));
   }
 
-  // doubling since the start (each step once; a new all-time high by definition)
-  if (c.startPop >= 2 && budget > 0 && pop >= c.startPop * 2 ** (c.doubled + 1)) {
-    let k = c.doubled + 1;
-    while (pop >= c.startPop * 2 ** (k + 1)) k++;
-    c.doubled = k;
+  // a size reached for the first time, doubling since the start: each once, and one entry when both come together
+  const sizeOf = (n: number) => CHRONICLE.sizes.reduce((best, m) => (n >= m ? m : best), 0);
+  if (!isNum(c.sizeSaid)) c.sizeSaid = sizeOf(sim.state.stats.samples.length === 0 ? c.startPop : totals.peakPopulation);
+  const size = sizeOf(totals.peakPopulation);
+  const doubled = c.startPop >= 2 && pop >= c.startPop * 2 ** (c.doubled + 1);
+  if (budget > 0 && (size > c.sizeSaid || doubled)) {
     budget--;
-    sim.log('population', 'good', `Population has ${grownText(k)} since the start: from ${c.startPop} to ${pop} creatures.`);
+    if (doubled) while (pop >= c.startPop * 2 ** (c.doubled + 1)) c.doubled++;
+    const added = Math.round(pop - c.startPop - totals.births + totals.deaths);
+    const how = added > 0 ? ` (${added} of them added, not born here)` : '';
+    const grown = `has ${grownText(c.doubled)} since the start`;
+    if (size > c.sizeSaid) sim.log('population', 'good', `Population reached ${size} for the first time${doubled ? `: it ${grown}, from ${c.startPop} to ${pop} creatures` : ''}${doubled ? how : ''}.`);
+    else sim.log('population', 'good', `Population ${grown}: from ${c.startPop} to ${pop} creatures${how}.`);
+    c.sizeSaid = Math.max(c.sizeSaid, size);
   }
 
-  // halving from a high (slow declines; fast ones are reported as crashes by stats)
-  if (pop > c.halfRef) c.halfRef = pop;
-  if (pop > 0 && c.halfRef >= CHRONICLE.halveMinPop && pop * 2 <= c.halfRef && tick - c.lastHalfTick >= CHRONICLE.halveGapDays * dl) {
-    if (budget > 0 && !recentCrash(sim, dl)) {
+  // a fall to half of a high or less (slow declines; fast ones are reported as crashes by stats)
+  if (pop > c.halfRef || pop === 0) c.halfRef = pop;
+  if (budget > 0 && c.halfRef >= CHRONICLE.halveMinPop && pop * 2 <= c.halfRef && !recentDrop(sim)) {
+    const half = pop / c.halfRef >= 0.45;
+    if (!half || tick - c.lastHalfTick >= CHRONICLE.halveGapDays * dl) {
       budget--;
-      sim.log('population', 'bad', `Population has halved: down from ${c.halfRef} to ${pop} creatures.`);
+      const fell = half ? 'has halved' : `has fallen by ${fallText(c.halfRef, pop)}`;
+      sim.log('population', 'bad', `Population ${fell}: from ${c.halfRef} to ${pop} creatures.`);
+      noteDrop(sim, pop);
     }
-    c.halfRef = pop;
-    c.lastHalfTick = tick;
   }
 
   // one summary per day (and an early one in the first day)
-  const summary = (head: string): string => {
-    let top = '';
-    let topN = 0;
-    for (const k of DEATH_CAUSES) {
-      const n = isNum(c.dayCauses[k]) ? c.dayCauses[k] : 0;
-      if (n > topN) {
-        top = k;
-        topN = n;
-      }
-    }
-    const why = top && c.dayDeaths > 0 ? `, mostly from ${CAUSE_TEXT[top] ?? top}` : '';
+  const summary = (head: string): void => {
     const diff = pop - c.dayStartPop;
+    const added = Math.max(0, diff - c.dayBirths + c.dayDeaths);
+    if (!c.dayBirths && !c.dayDeaths && !added) return;
     const change = diff === 0 ? `steady at ${pop}` : `from ${c.dayStartPop} to ${pop} (${diff > 0 ? '+' : ''}${diff})`;
-    return `${head}: ${c.dayBirths} born, ${c.dayDeaths} died${why}. Population ${change}.`;
+    sim.log('population', 'info', `${head}: ${c.dayBirths} born, ${added ? `${added} added, ` : ''}${deathsText(c.dayCauses)}. Population ${change}.`);
   };
   const day = Math.floor(tick / dl);
   if (!(c.firsts & F_EARLY) && day === 0 && tick >= dl / 4) {
     c.firsts |= F_EARLY;
-    if (c.dayBirths > 0 || c.dayDeaths > 0) sim.log('population', 'info', summary('The first hours'));
+    summary('The first hours');
   }
-  if (day > c.day) {
+  if (day > c.day && startsDay(sim, tick)) {
     c.firsts |= F_EARLY;
-    if (c.dayBirths > 0 || c.dayDeaths > 0) sim.log('population', 'info', summary('The past day'));
-    c.day = day;
-    c.dayStartPop = pop;
-    c.dayBirths = 0;
-    c.dayDeaths = 0;
-    c.dayCauses = {};
+    const days = day - c.day;
+    const much = Math.abs(pop - c.dayStartPop) > CHRONICLE.bigChange * c.dayStartPop;
+    if (day <= CHRONICLE.dailyDays || days >= CHRONICLE.summaryDays || much) {
+      summary(days === 1 ? 'The past day' : `The past ${days} days`);
+      c.day = day;
+      c.dayStartPop = pop;
+      c.dayBirths = 0;
+      c.dayDeaths = 0;
+      c.dayCauses = {};
+    }
+  }
+}
+
+/** True for the first sample of a day (`tick` is the sample being taken, not yet stored). */
+function startsDay(sim: Simulation, tick: number): boolean {
+  const samples = sim.state.stats.samples;
+  const dl = dayLen(sim);
+  return samples.length > 0 && Math.floor(samples[samples.length - 1].tick / dl) < Math.floor(tick / dl);
+}
+
+/**
+ * Once a day: say which traits have moved another step away from the start of the comparison, when chance does not
+ * explain it. `cur` is the sample just taken, not yet stored.
+ */
+export function logEvolution(sim: Simulation, cur: StatsSample): void {
+  const c = sim.state.stats.chronicle;
+  if (!c || !startsDay(sim, cur.tick)) return;
+  const samples = [...sim.state.stats.samples, cur];
+  const from = baselineIndex(samples);
+  const first = samples[from];
+  // steps count from this start; after another large addition of creatures they begin anew
+  const before = from > 0 ? samples[from - 1].tick : -1;
+  if (!isNum(c.geneSince) || c.geneSince <= before || c.geneSince > first.tick || !Array.isArray(c.geneSteps) || c.geneSteps.length !== GENE_COUNT) {
+    c.geneSince = first.tick;
+    c.geneSteps = new Array<number>(GENE_COUNT).fill(0);
+  }
+  const news: GeneChange[] = [];
+  const context = changeContext(sim, samples, from, cur);
+  for (const g of geneChanges(first, cur, context)) {
+    const step = Math.sign(g.delta) * Math.floor(Math.abs(g.delta) / CHRONICLE.geneStep + 1e-9);
+    const said = c.geneSteps[g.index];
+    if (step === 0 || (step * said > 0 && Math.abs(step) <= Math.abs(said)) || news.length >= CHRONICLE.genesPerEntry) continue;
+    c.geneSteps[g.index] = step;
+    news.push(g);
+  }
+  // one entry for what happened inside the tribes, and one per reason for what only a changed mix of tribes explains
+  const entries = new Map<string, GeneChange[]>();
+  for (const g of news) {
+    const why = mixReason(sim, context.mix(g.index)) ?? '';
+    entries.set(why, [...(entries.get(why) ?? []), g]);
+  }
+  for (const [why, list] of entries) {
+    const what = changeParts(list, true).map((p) => p.text).join('');
+    const where = list[0].source === 'tribes' ? ', mostly inside the tribes' : '';
+    sim.log('evolution', 'info', `Evolution since ${sinceText(sim, samples, from)}${where}: creatures ${what}${why && `, mostly because ${why}`}.`);
   }
 }

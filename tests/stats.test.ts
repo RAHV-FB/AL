@@ -135,14 +135,15 @@ describe('stats', () => {
     expect(crashes).toBe(1); // debounced
   });
 
-  it('logs an evolution event when a gene mean drifts', () => {
+  it('logs an evolution event when a gene mean has moved further than chance', () => {
     const sim = newSim();
-    sim.run(20 * 30 + 1);
+    const dl = sim.config.dayLength;
+    sim.run(dl + 1);
     for (const a of sim.state.agents) a.genes[0] = Math.min(1, a.genes[0] + 0.35);
-    sim.run(31);
-    const evo = sim.state.events.filter((e) => e.category === 'evolution' && /speed/.test(e.message));
+    sim.run(dl); // told at the next daily look, in the words of the Overview's headline
+    const evo = sim.state.events.filter((e) => e.category === 'evolution' && /faster/.test(e.message));
     expect(evo.length).toBe(1);
-    expect(evo[0].message).toMatch(/is up/);
+    expect(evo[0].message).toMatch(/^Evolution since day 1(, mostly inside the tribes)?: creatures .*\d+% faster/);
   });
 
   it('summarises live numbers', () => {
