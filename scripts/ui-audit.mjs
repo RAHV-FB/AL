@@ -7285,14 +7285,15 @@ try {
             const name = (el.getAttribute('aria-label') || el.textContent).trim().slice(0, 24);
             const r = el.getClientRects()[0];
             for (const [dx, dy] of [[0, 1], [1, 0]]) {
-              // from its middle both ways: how far it goes, and whether it ends where another control is nearer
-              const ends = [-1, 1].map((way) => {
+              // how many px from its middle one way still press it, up to `most`, and whether another control takes the next one
+              const reach = (way, most) => {
                 let k = 0;
-                while (k < need && press(r.left + r.width / 2 + dx * way * (k + 1), r.top + r.height / 2 + dy * way * (k + 1)) === el) k++;
+                while (k < most && press(r.left + r.width / 2 + dx * way * (k + 1), r.top + r.height / 2 + dy * way * (k + 1)) === el) k++;
                 return { k, other: !!window.__links.got };
-              });
-              const size = ends[0].k + ends[1].k + 1;
-              if (size < need - 1 && ends.some((e) => e.k < need / 2 - 1 && !e.other)) bad.push(`"${name}" is ${size} px ${dx ? 'wide' : 'high'}`);
+              };
+              if ([-1, 1].every((way) => ((e) => e.k >= need / 2 - 1 || e.other)(reach(way, need / 2)))) continue;
+              const size = reach(-1, need).k + reach(1, need).k + 1; // (its area may lie to one side)
+              if (size < need - 1) bad.push(`"${name}" is ${size} px ${dx ? 'wide' : 'high'}`);
             }
             const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
             const range = document.createRange();
