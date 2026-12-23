@@ -101,6 +101,7 @@ describe('the life of one creature on a page', () => {
     expect(died).toBeGreaterThan(2);
     expect(small).toBeGreaterThan(0);
     const dead = world.state.lineage.find((l) => l.deathTick !== -1 && l.story)!;
+    world.state.favorites = [dead.id]; // its star and its name are kept clear on the map, also on this one
     const before = world.hash();
     fakeDom();
     const picture = portraitOf(world, dead.id, 200, 100, 0.36, 46)!;
