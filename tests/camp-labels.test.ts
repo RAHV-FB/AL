@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CampLabels, LABEL_PLACES, labelPlace, spotAt } from '../src/render/campLabels';
+import { OverlayLayer } from '../src/render/overlays';
 import type { Simulation } from '../src/sim/simulation';
 import type { Tribe } from '../src/sim/types';
 
@@ -92,5 +93,32 @@ describe('tribe names on the map', () => {
     expect(spotAt(labels.spots, 10, 320)).toBe(-1);
     expect(spotAt(labels.spots, name.x1 + 5, name.y0 + 2)).toBe(-1);
     expect(spotAt(labels.spots, name.x1 + 5, name.y0 + 2, 8)).toBe(2);
+  });
+});
+
+describe('the legend of the territory layer', () => {
+  it('keeps names and tile counts apart, writes thousands with a comma, and knows whose row a point is on', () => {
+    const { ctx } = fakeCanvas();
+    const written: { s: string; x: number }[] = [];
+    const g = new Proxy(ctx as unknown as Record<string, unknown>, {
+      get: (o, k: string) => (k === 'fillText' ? (s: string, x: number) => written.push({ s, x }) : o[k]),
+      set: (o, k: string, v) => ((o[k] = v), true),
+    }) as unknown as CanvasRenderingContext2D;
+    const names = ['Verdant Foragers', 'Crimson Raiders', 'The wanderers of the northern hills'];
+    const tribes = names.map((name, i) => ({ ...tribe(i + 1, 0, 0, 10, name), territory: [1433, 2102, 7][i] }) as Tribe);
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({}) }) });
+    const o = new OverlayLayer();
+    vi.unstubAllGlobals();
+    o.drawLegend(g, world(tribes), 'territory', 300, 200);
+    const text = written.map((w) => w.s);
+    expect(text.slice(0, 2)).toEqual(['Tribal territory', 'tiles']);
+    expect(text.filter((_, i) => i > 1 && i % 2 === 1)).toEqual(['2,102', '1,433', '7']); // the largest first
+    for (let i = 2; i < written.length; i += 2) expect(written[i].x + written[i].s.length * 6, written[i].s).toBeLessThan(written[i + 1].x);
+    expect(text[2]).toBe('Crimson Raiders');
+    expect(text[6]).toMatch(/^The wanderers.*…$/);
+    expect(o.rows.map((r) => r.id)).toEqual([2, 1, 3]);
+    for (const r of o.rows) expect(spotAt(o.rows, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)).toBe(r.id);
+    o.drawLegend(g, world(tribes), 'food', 300, 200);
+    expect(o.rows).toEqual([]);
   });
 });
