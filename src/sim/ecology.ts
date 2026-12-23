@@ -272,6 +272,10 @@ export function updateResources(sim: Simulation): void {
       const i = row + x;
       const t = terr[i];
       const maxFood = MAX_FOOD[t];
+      if (!(maxFood > 0)) {
+        food[i] = 0; // deep water and walls hold nothing
+        continue;
+      }
       let f = food[i];
       if (!(f > 0)) f = 0; // NaN / negative repair
       let fe = fert[i];
@@ -279,7 +283,6 @@ export function updateResources(sim: Simulation): void {
       else if (fe > FERTILITY_MAX) fe = FERTILITY_MAX;
       const cap = maxFood * fe * fc;
       if (!(cap > 0)) {
-        // barren terrain (deep water, walls) holds nothing
         food[i] = 0;
         continue;
       }
@@ -294,27 +297,27 @@ export function updateResources(sim: Simulation): void {
         if (x < W - 1) nb += food[i + 1];
         if (y > 0) nb += food[i - W];
         if (y < H - 1) nb += food[i + W];
-        let nr = nb / nbrFull;
-        if (!(nr > 0)) nr = 0;
-        else if (nr > 1) nr = 1;
+        const nr = nb >= nbrFull ? 1 : nb > 0 ? nb / nbrFull : 0;
         f += dt * mod * (REGROWTH_RATE * (f + ROOT_RESERVE * cap) + SEED_RAIN * fe * (1 + SEED_SPREAD * nr)) * (1 - f / cap);
         if (f > cap) f = cap;
       } else if (f > cap) {
         f = cap + (f - cap) * OVERFILL_KEEP;
       }
 
-      // soil: erosion when grazed bare, recovery under lush cover
-      const q = f / cap;
-      if (q < BARE_FRACTION) {
-        if (overgrazing) {
-          const bare = q <= BARE_FULL ? 1 : (BARE_FRACTION - q) / bareSpan;
-          fe -= (fe - FERTILITY_MIN) * FERTILITY_DECAY * dt * bare;
+      // soil: erosion when grazed bare, recovery under lush cover (neither for most tiles: soil at its best and at least half full)
+      if (f < cap * LUSH_FRACTION || (base && fe !== base[i])) {
+        const q = f / cap;
+        if (q < BARE_FRACTION) {
+          if (overgrazing) {
+            const bare = q <= BARE_FULL ? 1 : (BARE_FRACTION - q) / bareSpan;
+            fe -= (fe - FERTILITY_MIN) * FERTILITY_DECAY * dt * bare;
+          }
+        } else if (q > LUSH_FRACTION) {
+          const lush = q >= LUSH_FULL ? 1 : (q - LUSH_FRACTION) / lushSpan;
+          const target = base ? num(base[i], FERTILITY_MIN, FERTILITY_MAX, fe) : fe;
+          const rate = mod < 2 ? mod : 2;
+          fe += (target - fe) * FERTILITY_RECOVERY * dt * lush * rate;
         }
-      } else if (q > LUSH_FRACTION) {
-        const lush = q >= LUSH_FULL ? 1 : (q - LUSH_FRACTION) / lushSpan;
-        const target = base ? num(base[i], FERTILITY_MIN, FERTILITY_MAX, fe) : fe;
-        const rate = mod < 2 ? mod : 2;
-        fe += (target - fe) * FERTILITY_RECOVERY * dt * lush * rate;
       }
       if (fe < FERTILITY_MIN) fe = FERTILITY_MIN;
       else if (fe > FERTILITY_MAX) fe = FERTILITY_MAX;
