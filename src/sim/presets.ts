@@ -68,14 +68,14 @@ const ISLANDERS = (x: number, y: number, hue: number, tribeName: string, id: num
 const BUILD = (hue: number, build: GenomeTemplate): GenomeTemplate => ({ ...wild(0.1), ...build, hue });
 
 const PREY = (hue: number): GenomeTemplate => ({
-  speed: 0.55, size: 0.4, perception: 0.6, metabolism: 0.45, aggression: 0.08, sociability: 0.8,
+  speed: 0.45, size: 0.4, perception: 0.6, metabolism: 0.45, aggression: 0.08, sociability: 0.8,
   altruism: 0.6, fertility: 0.65, longevity: 0.5, immunity: 0.5, efficiency: 0.65, hue, spread: 0.07,
 });
 
 /** Giant, fast, aggressive — and poor plant foragers, so hunger drives them to hunt. */
 const PREDATOR: GenomeTemplate = {
-  speed: 0.8, size: 0.95, perception: 0.8, metabolism: 0.75, aggression: 0.95, sociability: 0.45,
-  altruism: 0.15, fertility: 0.35, longevity: 0.55, immunity: 0.6, efficiency: 0.15, hue: 0.0, spread: 0.04,
+  speed: 0.95, size: 0.95, perception: 0.8, metabolism: 0.75, aggression: 0.95, sociability: 0.45,
+  altruism: 0.4, fertility: 0.8, longevity: 0.55, immunity: 0.6, efficiency: 0.15, hue: 0.0, spread: 0.04,
 };
 
 export const SCENARIOS: ScenarioDef[] = [
