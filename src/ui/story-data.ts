@@ -713,7 +713,7 @@ export function linkNote(s: WorldStory, link: RunLink | null): string {
   const did = s.you.some((t) => !/^(You changed nothing|Your goal was to)\b/.test(t));
   const own = s.startedWith !== null;
   if (link && !link.short) {
-    const what = [...(own ? ['its settings'] : []), ...(link.changes ? [`your ${plural(link.changes, 'change')}`] : [])];
+    const what = [...(own ? ['its settings'] : []), ...(link.changes ? [link.changes === 1 ? 'your change' : `your ${fmtInt(link.changes)} changes`] : [])];
     return what.length ? `, with ${listOf(what)}` : '';
   }
   const without = [...(own ? ['its settings'] : []), ...(did ? ['what you did'] : [])];
