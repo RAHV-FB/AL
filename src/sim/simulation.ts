@@ -52,6 +52,7 @@ import { declareRivalry, updateSocial } from './social';
 import { createStatsState, updateStats } from './stats';
 import { applyIntervention, normalizeIntervention } from './interventions';
 import { resetNavBudget } from './pathfinding';
+import { noteArrival, noteDeath, openBooks } from './tribeBooks';
 
 export interface CreateOptions {
   scenario: ScenarioDef;
@@ -435,6 +436,7 @@ export class Simulation {
     };
     this.state.lineage.push(rec);
     this.lineageById.set(rec.id, rec);
+    noteArrival(this, agent);
     if (agent.parents[0] !== NONE) {
       this.state.stats.counters.births++;
       this.state.stats.totals.births++;
@@ -467,6 +469,7 @@ export class Simulation {
     c.deathsByCause[cause] = (c.deathsByCause[cause] ?? 0) + 1;
     this.state.stats.totals.deaths++;
     noteDisasterDeath(this, agent, cause);
+    noteDeath(this, agent, cause);
     const rec = this.lineageById.get(agent.id);
     if (rec) {
       rec.deathTick = this.state.tick;
@@ -530,6 +533,7 @@ export class Simulation {
     };
     s.tribes.push(t);
     this.tribeById.set(t.id, t);
+    openBooks(this, t, founder);
     // cap stored tribes: drop oldest extinct ones
     if (s.tribes.length > LIMITS.tribesKept) {
       const idx = s.tribes.findIndex((tr) => tr.extinctTick !== -1);
@@ -562,7 +566,7 @@ export class Simulation {
     category: EventCategory,
     severity: SimEvent['severity'],
     message: string,
-    extra?: { x?: number; y?: number; agentId?: AgentId; tribeId?: TribeId },
+    extra?: Pick<SimEvent, 'x' | 'y' | 'agentId' | 'tribeId' | 'agents' | 'tribes'>,
   ): void {
     const s = this.state;
     if (category === 'intervention' && this.scripted) category = 'scenario';
