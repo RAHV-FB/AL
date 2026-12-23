@@ -176,8 +176,6 @@ export const SOCIAL_TUNING = {
 } as const;
 
 const K = SOCIAL_TUNING;
-/** Max distance from a tribe's camp for depositFood / withdrawFood (world units). */
-export const CAMP_RADIUS = K.campRadius;
 
 /** Food an agent can carry per unit of body size (gathering, loot, gifts that overflow the stomach). */
 export const CARRY_PER_SIZE = 25;
@@ -467,30 +465,34 @@ export function adjustRelationship(sim: Simulation, a: Agent, b: Agent, delta: n
 }
 
 /** True when a would treat b as an enemy (tribal war, grudges, low affinity). r: a's entry about b, if the caller has it (null: none). */
-export function isHostile(sim: Simulation, a: Agent, b: Agent, r: Relationship | null | undefined = getRelationship(a, b.id)): boolean {
+export function isHostile(
+  sim: Simulation,
+  a: Agent,
+  b: Agent,
+  r: Relationship | null | undefined = getRelationship(a, b.id),
+  tribes = tribeRelation(sim, a.tribeId, b.tribeId),
+): boolean {
   if (a === b) return false;
   if (r) {
     if (r.affinity < K.grudge) return true;
     if (r.kin > 0 || r.affinity > K.friend) return false;
   }
-  if (a.tribeId !== NONE && b.tribeId !== NONE && a.tribeId !== b.tribeId) {
-    const ta = sim.getTribe(a.tribeId);
-    if (ta && (ta.relations[b.tribeId] ?? 0) < K.warHostile) return true;
-  }
-  return false;
+  return tribes < K.warHostile;
 }
 
 /** True when a considers b friend/kin/tribe-mate. r: a's entry about b, if the caller has it (null: none). */
-export function isFriendly(sim: Simulation, a: Agent, b: Agent, r: Relationship | null | undefined = getRelationship(a, b.id)): boolean {
+export function isFriendly(
+  sim: Simulation,
+  a: Agent,
+  b: Agent,
+  r: Relationship | null | undefined = getRelationship(a, b.id),
+  tribes = tribeRelation(sim, a.tribeId, b.tribeId),
+): boolean {
   if (a === b) return true;
   if (r && r.affinity < K.grudge) return false; // a personal grudge overrides everything
   if (a.tribeId !== NONE && a.tribeId === b.tribeId) return true;
   if (r && (r.kin > 0 || r.affinity > K.friend)) return true;
-  if (a.tribeId !== NONE && b.tribeId !== NONE) {
-    const ta = sim.getTribe(a.tribeId);
-    if (ta && (ta.relations[b.tribeId] ?? 0) > K.allyFriendly) return true;
-  }
-  return false;
+  return tribes > K.allyFriendly;
 }
 
 /** Inter-tribe attitude (-1 war .. +1 allied); 1 for the same tribe, 0 when either is unaffiliated. */
@@ -977,6 +979,7 @@ export function updateSocial(sim: Simulation): void {
   let sc = 0;
   let ss = 0;
   let sm = 0;
+  let known: TribeId = NONE; // the last living tribe met: neighbors in the list are often of one people
   for (let i = 0; i < agents.length; i++) {
     const a = agents[i];
     if (!a.alive) {
@@ -984,7 +987,10 @@ export function updateSocial(sim: Simulation): void {
       tellDeath(sim, a);
       continue;
     }
-    if (a.tribeId !== NONE && !liveTribe(sim, a.tribeId)) a.tribeId = NONE; // never point at a dead tribe
+    if (a.tribeId !== known && a.tribeId !== NONE) {
+      if (liveTribe(sim, a.tribeId)) known = a.tribeId;
+      else a.tribeId = NONE; // never point at a dead tribe
+    }
     if (a.age >= a.traits.maturityAge) {
       n++;
       sf += clamp01(a.skills.forage);

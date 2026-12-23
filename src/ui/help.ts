@@ -51,7 +51,7 @@ const KEY_CLOSE: KeyEntry[][] = [
   ],
   [
     [mark('M4 12Q4.8 3.4 14 4Q13.2 12.6 4 12L10 7.4', PAL.sage), 'Eating'],
-    [mark('M11.2 2.9A5.4 5.4 0 1 0 11.2 13.1A6.2 6.2 0 0 1 11.2 2.9Z', PAL.text), 'Resting', 'Shown by day only. At night nearly everyone sleeps.'],
+    [mark('M11.2 2.9A5.4 5.4 0 1 0 11.2 13.1A6.2 6.2 0 0 1 11.2 2.9Z', PAL.text), 'Resting', 'Shown while the map is light, up to 8x speed. At night nearly everyone sleeps.'],
   ],
   [
     [mark('M3 5H12M6 11H15', PAL.text), 'Fleeing', 'Two lines trail behind it.'],

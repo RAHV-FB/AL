@@ -193,16 +193,23 @@ const DAY_STEPS = [HOUR, 2 * HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, 1, 2, 5, 10, 2
  * Tick positions for a chart x axis in calendar positions (dayPosOfTick): on the clock's hours when the range
  * is short, otherwise on whole days (midnight), so the labels read "Day 3" or "12:00", never "Day 1.32". The left
  * end stands for the first day, and the right end for the last day unless its midnight is on the axis, so every
- * chart says from when to when it runs; with room for three labels there are at least three.
+ * chart says from when to when it runs; with room for three labels there are at least three. No label stands there
+ * twice: where an hour would come on two days there are whole days only, or, with too few of them, the later hour.
  */
 export function dayTicks(x0: number, x1: number, target: number): number[] {
   if (!(x1 > x0) || !Number.isFinite(x0) || !Number.isFinite(x1)) return Number.isFinite(x0) ? [x0] : [];
   const want = (x1 - x0) / Math.max(1, target);
   let k = DAY_STEPS.findIndex((st) => st >= want * 0.75);
   if (k < 0) k = DAY_STEPS.length - 1;
+  const few = Math.min(3, target);
   let out = ticksEvery(DAY_STEPS[k], x0, x1, target);
-  while (out.length < Math.min(3, target) && k > 0) out = ticksEvery(DAY_STEPS[--k], x0, x1, target);
-  return out;
+  while (out.length < few && k > 0) out = ticksEvery(DAY_STEPS[--k], x0, x1, target);
+  if (DAY_STEPS[k] >= 1) return out;
+  const label = (v: number) => dayTickLabel(v, v === x0 || v === x1);
+  const once = out.filter((v, i) => !out.slice(i + 1).some((w) => label(w) === label(v)));
+  if (once.length === out.length) return out;
+  const days = ticksEvery(1, x0, x1, target);
+  return days.length >= few ? days : once;
 }
 
 function ticksEvery(step: number, x0: number, x1: number, target: number): number[] {
@@ -212,9 +219,10 @@ function ticksEvery(step: number, x0: number, x1: number, target: number): numbe
   // whole-day steps start on Day 1 + k * step, so a step of 5 reads Day 1, 6, 11 ... like a calendar
   const base = step >= 1 ? 1 : 0;
   for (let k = Math.ceil((x0 - base) / step - 1e-9); out.length < 60; k++) {
-    const v = Number((base + k * step).toFixed(6));
+    const v = Number((base + k * step).toFixed(9)); // no coarser, or 08:00 reads 07:50
     if (v > x1 + 1e-9) break;
-    if (v - x0 >= near) out.push(v);
+    // an hour at the very end would be written there as its day, which already stands on the axis
+    if (v - x0 >= near && (step >= 1 || x1 - v > 1e-9 || Number.isInteger(v))) out.push(v);
   }
   const lastDay = Math.floor(x1 + 1e-9);
   if (Math.floor(x0 + 1e-9) !== lastDay && !out.some((v) => same(v, lastDay))) {

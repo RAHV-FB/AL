@@ -13,14 +13,12 @@ import {
   MAX_OVERFILL,
   SEASON_GROWTH,
   SEASON_TEMPERATURE,
-  averageFertility,
   consumeFood,
   daylightAt,
   estimateCarryingCapacity,
   findFood,
   foodAt,
   initEnvironment,
-  seasonName,
   tileCapacity,
   totalFood,
   updateEnvironment,
@@ -81,6 +79,13 @@ function makeSim(opts: { w?: number; h?: number; config?: Partial<SimConfig>; fi
 }
 
 /** Mimic the ecology part of Simulation.step(): environment → resources → tick++. */
+/** Mean fertility of the soil on which something can grow. */
+function averageFertility(sim: Simulation): number {
+  const { terrain, fertility } = sim.state.world;
+  const soil = Array.from(fertility).filter((_, i) => TERRAIN_INFO[terrain[i] as TerrainType].maxFood > 0);
+  return soil.reduce((sum, v) => sum + v, 0) / soil.length;
+}
+
 function advance(sim: Simulation, ticks: number, each?: (t: number) => void): void {
   for (let k = 0; k < ticks; k++) {
     updateEnvironment(sim);
@@ -118,7 +123,7 @@ describe('ecology: environment clock', () => {
     expect(msgs.filter((m) => m.startsWith('Winter: plants grow slowly until spring'))).toHaveLength(2);
     expect(msgs.some((m) => m.startsWith('Year 2 begins'))).toBe(true);
     expect(msgs.some((m) => m.startsWith('Year 3 begins'))).toBe(true);
-    expect(seasonName(sim.state.env)).toBe('Spring');
+    expect(sim.state.env.season).toBe(0); // spring again
   });
 
   it('timeOfDay repeats every dayLength ticks; night is dark, midday is bright', () => {
@@ -489,7 +494,7 @@ describe('ecology: robustness & aggregates', () => {
     expect(same).toBe(true);
   });
 
-  it('aggregates: totalFood, averageFertility, estimateCarryingCapacity', () => {
+  it('aggregates: totalFood, estimateCarryingCapacity', () => {
     const sim = makeSim({ fill: 0.5, config: { seasons: false }, terrain: (x) => (x < 10 ? TERRAIN.DeepWater : TERRAIN.Grass) });
     const w = sim.state.world;
     let sum = 0;
@@ -497,7 +502,6 @@ describe('ecology: robustness & aggregates', () => {
     expect(totalFood(sim)).toBeCloseTo(sum, 6);
     w.fertility.fill(0.5);
     for (let y = 0; y < 30; y++) for (let x = 0; x < 10; x++) w.fertility[y * 40 + x] = 0; // ocean tiles excluded
-    expect(averageFertility(sim)).toBeCloseTo(0.5, 6);
     // 900 grass tiles × MSY (REGROWTH_RATE × MSY_FACTOR × cap 10 × 0.5) / 0.09 per agent
     const k = estimateCarryingCapacity(sim);
     expect(MSY_FACTOR).toBeCloseTo(((1 + ROOT_RESERVE) * (1 + ROOT_RESERVE)) / 4, 12);
