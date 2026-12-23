@@ -9,6 +9,7 @@ import { fill, h, icon, isCoarsePointer, mediaMatches, plural, toggle } from './
 import { plainText } from './analytics';
 import { rovingIndex } from './a11y';
 import { agoText, type KeptMeta } from './keep';
+import './start.css';
 
 export interface StartHandlers {
   /** The selection or seed changed: regenerate the preview (seed undefined = experiment default). */
