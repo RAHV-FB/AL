@@ -79,7 +79,10 @@ export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onCl
   let back: HTMLElement | null = null;
   let restore: (() => void) | null = null;
 
-  /** Every key on its way into the page while the view is open, wherever the focus is. */
+  /**
+   * Every key on its way into the page while the view is open, wherever the focus is. It listens on the document,
+   * after the one that notes that the keyboard is in use, so that Escape gives the focus back after a click, too.
+   */
   const onKey = (e: KeyboardEvent): void => {
     if (!back) return;
     back.classList.remove('an-quiet');
@@ -94,7 +97,7 @@ export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onCl
 
   const close = (): void => {
     if (!back) return;
-    window.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('keydown', onKey, true);
     restore?.();
     restore = null;
     o.onClose?.();
@@ -142,7 +145,7 @@ export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onCl
     back.addEventListener('keydown', (e) => {
       if (!TIME_KEYS.has(e.key)) e.stopPropagation(); // the chart has had it: the app's shortcuts do not get it
     });
-    window.addEventListener('keydown', onKey, true);
+    document.addEventListener('keydown', onKey, true);
     document.body.append(back);
     from.focus({ preventScroll: true }); // where the focus goes back to, after a click as well
     focus.opened(chart.el);
