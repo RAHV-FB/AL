@@ -12,7 +12,7 @@ import type { SimConfig } from '../sim/types';
 import { clockOfTick, dayOfTick, dayPosOfTick } from './analytics';
 import { toCsv } from './export';
 import { actionLabel } from './history';
-import { changesMade } from './link';
+import { changesMade, type RunLink } from './link';
 
 type Setting = Exclude<keyof SimConfig, 'seed'>;
 
@@ -96,7 +96,7 @@ export const RUN_FILE_HEADER = ['row', 'tick', 'day', 'calendar_day', 'time_of_d
  * got, as JSON: started with the settings at the start and given the actions at their ticks, the experiment with
  * this seed runs the same way again. `link` does it in a browser.
  */
-export function runCsv(sim: Simulation, link: { url: string; note?: string } | null): string {
+export function runCsv(sim: Simulation, link: Pick<RunLink, 'url' | 'short'> | null): string {
   const when = (tick: number): unknown[] => [tick, dayPosOfTick(sim, tick), dayOfTick(sim, tick), clockOfTick(sim, tick).split(', ')[1] ?? ''];
   const none = ['', '', '', ''];
   const start: SimConfig = { ...ownSettings(sim), ...sim.state.startConfig };
@@ -107,9 +107,15 @@ export function runCsv(sim: Simulation, link: { url: string; note?: string } | n
     ['run', ...when(sim.tick), 'this file was saved', '', '', '', '', ''],
   ];
   if (link) rows.push(['run', ...none, 'link that starts it', link.url, '', '', '', '']);
-  if (link?.note) rows.push(['run', ...none, 'note', link.note, '', '', '', '']);
-  if (sim.state.interventionLogDropped) rows.push(['run', ...none, 'note', `The ${sim.state.interventionLogDropped} oldest actions are no longer on record.`, '', '', '', '']);
-  for (const k of keys) rows.push(['setting at the start', ...when(0), nameOf(k), start[k], '', '', '', JSON.stringify({ [k]: start[k] })]);
+  const gone = sim.state.interventionLogDropped ?? 0;
+  const notes: string[] = [];
+  if (link?.short) notes.push(`This link starts the run without your actions.${link.short === 'too-long' ? ' They do not fit into a link.' : ''}${gone ? '' : ' The rows below hold all of them.'}`);
+  if (gone) notes.push(`The ${gone === 1 ? 'oldest entry' : `${gone} oldest entries`} of what you did ${gone === 1 ? 'is' : 'are'} no longer on record, so this run cannot be made again from this file.`);
+  for (const note of notes) rows.push(['run', ...none, 'note', note, '', '', '', '']);
+  for (const k of keys) {
+    const v = start[k];
+    rows.push(['setting at the start', ...when(0), nameOf(k), typeof v === 'boolean' ? valueText(v) : v, '', '', '', JSON.stringify({ [k]: v })]);
+  }
   for (const { tick, intervention: iv } of sim.state.interventionLog) {
     const v = iv.kind === 'setConfig' ? Object.values(iv.patch).map((x) => (typeof x === 'boolean' ? valueText(x) : x)) : 'amount' in iv ? [iv.amount] : 'count' in iv ? [iv.count] : 'intensity' in iv ? [iv.intensity] : [''];
     const at = iv as { x?: number; y?: number; radius?: number };

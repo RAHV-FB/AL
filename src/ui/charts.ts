@@ -373,9 +373,14 @@ abstract class CanvasChart<D, O extends BaseOptions> {
     const base = this.opts.ariaLabel;
     if (!base || this.data === null || (!now && document.activeElement === this.el)) return;
     const o = this.opts as BaseOptions & { yFormat?: (v: number) => string; valueFormat?: (v: number) => string; xFormat?: (v: number) => string; xHoverFormat?: (v: number) => string };
-    const text = this.isEmpty(this.data) ? this.opts.emptyText ?? 'No data yet' : chartSummary(this.data, o.yFormat ?? o.valueFormat ?? formatValue, o.xHoverFormat ?? o.xFormat);
+    const text = this.isEmpty(this.data) ? this.opts.emptyText ?? 'No data yet' : chartSummary(this.spoken(this.data), o.yFormat ?? o.valueFormat ?? formatValue, o.xHoverFormat ?? o.xFormat);
     const label = `${base}. ${text}${this.describeMore()}`;
     if (this.el.getAttribute('aria-label') !== label) this.el.setAttribute('aria-label', label);
+  }
+
+  /** The data as the text alternative names it. */
+  protected spoken(data: D): unknown {
+    return data;
   }
 
   /** Added to the text alternative. */
@@ -419,17 +424,20 @@ abstract class CanvasChart<D, O extends BaseOptions> {
     return [];
   }
 
-  /** Draw the chart into another image, at this place and size and in this theme. False: it has nothing to show. */
+  /** Draw the chart into another image, at this place and size and in this theme. False: it only says that it has nothing to show. */
   drawInto(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, th: ChartTheme): boolean {
-    if (this.data === null || this.isEmpty(this.data)) return false;
     ctx.save();
     ctx.translate(x, y);
     ctx.font = th.font;
+    if (this.data === null || this.isEmpty(this.data)) {
+      this.drawEmpty(ctx, w, h, th);
+      ctx.restore();
+      return false;
+    }
     this.u = th.scale;
     this.drawBase(ctx, w, h, th, this.data);
     ctx.restore();
     this.invalidate(); // its lines and marks are where they are on the screen again
-    this.paint();
     return true;
   }
 
@@ -444,15 +452,17 @@ abstract class CanvasChart<D, O extends BaseOptions> {
       this.u = th.scale;
       ctx.font = th.font;
       if (this.data !== null && !this.isEmpty(this.data)) this.drawBase(ctx, this.cw, this.ch, th, this.data);
-      else {
-        ctx.fillStyle = th.muted;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(this.opts.emptyText ?? 'No data yet', this.cw / 2, this.ch / 2);
-      }
+      else this.drawEmpty(ctx, this.cw, this.ch, th);
       this.dirty = false;
     }
     this.drawOverlay();
+  }
+
+  private drawEmpty(ctx: CanvasRenderingContext2D, w: number, h: number, th: ChartTheme): void {
+    ctx.fillStyle = th.muted;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(this.opts.emptyText ?? 'No data yet', w / 2, h / 2);
   }
 
   protected drawOverlay(): void {
@@ -1264,6 +1274,12 @@ export class BarChart extends CanvasChart<BarData, BarOptions> {
 
   protected override isEmpty(d: BarData): boolean {
     return d.bars.length === 0;
+  }
+
+  /** "Gene value 0.7 to 0.8: 21", not "0.7 21". */
+  protected override spoken(d: BarData): unknown {
+    const { tipHeader } = this.opts;
+    return tipHeader ? { bars: d.bars.map((b, i) => ({ label: `${tipHeader(b, i)}:`, value: b.value })) } : d;
   }
 
   protected override keyPoint(key: string, from: Point | null): Point | null {
