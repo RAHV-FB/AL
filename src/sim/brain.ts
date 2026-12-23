@@ -32,7 +32,7 @@
  *   explore / raid (plunder on arrival), wander (juveniles stay near their mother), rest/idle.
  */
 import type { Simulation } from './simulation';
-import { ACTIONS, NONE, TERRAIN, type ActionKind, type Agent, type TerrainType, type Tribe } from './types';
+import { ACTIONS, NONE, TERRAIN, type ActionKind, type Agent, type Relationship, type TerrainType, type Tribe } from './types';
 import { LIMITS, TERRAIN_INFO } from './constants';
 import { consumeFood, findFood, foodAt, tileCapacity } from './ecology';
 import {
@@ -220,9 +220,7 @@ function resetPercept(): void {
   P.allyPow = 0;
   P.allyN = 0;
   P.localN = 0;
-  cands.length = 0;
-  engagedN = 0;
-  tallyLen = 0;
+  clearLists();
   P.threat = null;
   P.threatW = 0;
   P.threatLevel = 0;
@@ -244,8 +242,15 @@ function resetPercept(): void {
   P.cohX = 0;
   P.cohY = 0;
   P.cohN = 0;
-  aggressors.length = 0;
-  kids.length = 0;
+}
+
+/** Empty the lists of a think (setting the length of an array is a slow call, even when it is empty already). */
+function clearLists(): void {
+  if (aggressors.length) aggressors.length = 0;
+  if (kids.length) kids.length = 0;
+  if (cands.length) cands.length = 0;
+  engagedN = 0;
+  tallyLen = 0;
 }
 
 // food candidates, best first (think only); the chosen one is copied to fX/fY/...
@@ -269,7 +274,6 @@ let fFromMemory = false;
 let exX = NaN;
 let exY = NaN;
 // relationship lookup result
-let relAff = 0;
 let relKin: 0 | 1 | 2 = 0;
 
 // ------------------------------------------------------------------ small helpers
@@ -279,6 +283,11 @@ function clamp01(v: number): number {
 
 function clamp(v: number, lo: number, hi: number): number {
   return v > lo ? (v < hi ? v : hi) : lo;
+}
+
+/** Rounded to 3 decimals. */
+function r3(v: number): number {
+  return Math.round(v * 1000) / 1000;
 }
 
 function pct(v: number): number {
@@ -362,19 +371,19 @@ function kinFlag(a: Agent, b: Agent): 0 | 1 | 2 {
   return 0;
 }
 
-/** Sets relAff / relKin for a → b (allocation-free scan of a's relationships). */
-function relationTo(a: Agent, b: Agent): void {
-  relAff = 0;
+/** a's entry about b (null: none). Also sets relKin. */
+function relationTo(a: Agent, b: Agent): Relationship | null {
   relKin = kinFlag(a, b);
+  const id = b.id;
   const rs = a.relationships;
   for (let i = 0; i < rs.length; i++) {
     const r = rs[i];
-    if (r.id === b.id) {
-      relAff = Number.isFinite(r.affinity) ? r.affinity : 0;
+    if (r.id === id) {
       if (relKin === 0 && (r.kin === 1 || r.kin === 2)) relKin = r.kin;
-      break;
+      return r;
     }
   }
+  return null;
 }
 
 // ------------------------------------------------------------------ memory
@@ -472,7 +481,7 @@ function pruneMemory(a: Agent, tick: number): void {
     if (!Number.isFinite(m.x) || !Number.isFinite(m.y) || !(m.value >= 0.5) || tick - m.tick > FOOD_MEMORY_TTL) continue;
     food[w++] = m;
   }
-  food.length = w;
+  if (w < food.length) food.length = w;
   const dng = a.memory.danger;
   w = 0;
   for (let i = 0; i < dng.length; i++) {
@@ -480,7 +489,7 @@ function pruneMemory(a: Agent, tick: number): void {
     if (!Number.isFinite(m.x) || !Number.isFinite(m.y) || !(m.value > 0) || tick - m.tick > DANGER_MEMORY_TTL) continue;
     dng[w++] = m;
   }
-  dng.length = w;
+  if (w < dng.length) dng.length = w;
 }
 
 /** Remembered danger at (x,y): 0 (safe) .. 1. */
@@ -526,6 +535,20 @@ function weighFood(sim: Simulation, a: Agent, hunger: number, hp: number): numbe
 /** Ground covered per tick (world units) at a brisk walk over mixed ground, a little more tired than now. */
 function pace(a: Agent): number {
   return 0.65 * a.traits.speed * growthFactor(a) * (0.35 + 0.65 * clamp01(a.energy - 0.1));
+}
+
+/**
+ * How likely a catches b, `d` away, once b runs for it (0..1): a must be the faster one right now, and close the gap
+ * before it is out of breath. Whoever sleeps or eats starts to run late.
+ */
+function canCatch(a: Agent, b: Agent, d: number): number {
+  const gap = d - 8; // an arm's reach
+  if (!(gap > 0)) return 1;
+  const late = b.action === 'rest' ? 0.4 : b.action === 'eat' ? 0.8 : 1;
+  const closing = a.traits.speed * growthFactor(a) * (0.35 + 0.65 * clamp01(a.energy)) - late * b.traits.speed * growthFactor(b) * (0.35 + 0.65 * clamp01(b.energy));
+  if (!(closing > 0)) return 0;
+  const breath = Math.max(1, (a.energy - 0.15) / (VITALS.energyBase + VITALS.energyMove)); // ticks at full stride
+  return clamp01(1.25 - gap / closing / breath);
 }
 
 /** Offer a food target; the FOOD_CANDS best (food / distance, minus remembered danger) are kept, best first. */
@@ -614,6 +637,8 @@ function scanLocalFood(sim: Simulation, a: Agent, tick: number): void {
   const tx0 = Math.floor(a.x / ts);
   const ty0 = Math.floor(a.y / ts);
   const R = LOCAL_SCAN_TILES;
+  const meal = fcMeal;
+  let sum = 0;
   for (let oy = -R; oy <= R; oy++) {
     const ty = ty0 + oy;
     if (ty < 0 || ty >= w.height) continue;
@@ -624,11 +649,13 @@ function scanLocalFood(sim: Simulation, a: Agent, tick: number): void {
       const f = w.food[idx];
       if (!(f > 0)) continue;
       if (!TERRAIN_INFO[w.terrain[idx] as TerrainType].passable) continue;
-      localFood += f;
+      sum += f;
       if (ox === 0 && oy === 0) continue;
-      if (f >= 0.75) considerFood(a, (tx + 0.5) * ts, (ty + 0.5) * ts, f, 1, false, tick);
+      // distance and danger only lower the score: most tiles hold too little to beat the list from any distance
+      if (f >= 0.75 && (fcLen < FOOD_CANDS || (f < meal ? f : meal) > fcScore[FOOD_CANDS - 1])) considerFood(a, (tx + 0.5) * ts, (ty + 0.5) * ts, f, 1, false, tick);
     }
   }
+  localFood = sum;
 }
 
 /** Best adjacent (3×3) tile with food, written to fX/fY; false when none. */
@@ -680,9 +707,9 @@ function perceive(sim: Simulation, a: Agent, b: Agent, pw: number): void {
   const dy = b.y - a.y;
   const d = Math.sqrt(dx * dx + dy * dy);
   const prox = clamp01(1 - d / P.r);
-  relationTo(a, b);
+  const bond = relationTo(a, b);
   const kin = relKin;
-  const aff = relAff;
+  const aff = bond && Number.isFinite(bond.affinity) ? bond.affinity : 0;
   const attackingMe = b.action === 'attack' && b.targetId === a.id;
   // My last attacker stays an enemy while it keeps attacking me or while the wound still rankles
   // (personal affinity, which decays). lastAttackerId itself is never cleared, so on its own it would
@@ -690,13 +717,13 @@ function perceive(sim: Simulation, a: Agent, b: Agent, pw: number): void {
   if (b.id === a.lastAttackerId) P.sawLast = true;
   const grudge = b.id === a.lastAttackerId && (attackingMe || aff < -0.1);
   if (grudge) P.sawAttacker = true;
-  const friendly = !attackingMe && (kin > 0 || aff > 0.3 || isFriendly(sim, a, b));
+  const friendly = !attackingMe && (kin > 0 || aff > 0.3 || isFriendly(sim, a, b, bond));
   const bAdult = isAdult(b);
 
   if (!friendly || grudge) {
     const powB = pw > 0 ? pw : combatPower(b);
     const ratio = powB / P.myPow;
-    const hostile = attackingMe || grudge || isHostile(sim, a, b);
+    const hostile = attackingMe || grudge || isHostile(sim, a, b, bond);
     if ((hostile || (b.action === 'attack' && b.targetId !== NONE)) && aggressors.length < 8) aggressors.push(b);
     // ratio below which I stand my ground when attacked. Whoever has gone into a fight stays in it: the one it is
     // fighting does not scare it off again unless its own wounds do
@@ -792,7 +819,7 @@ function perceive(sim: Simulation, a: Agent, b: Agent, pw: number): void {
   // potential mate (mutual compatibility)
   if (P.matingReady && P.mateChecks < MAX_MATE_CHECKS && bAdult && kin === 0 && !attackingMe && !grudge && b.reproCooldown <= 0 && !onRaid(b)) {
     P.mateChecks++;
-    if (canMate(sim, a, b) && canMate(sim, b, a)) {
+    if (canMate(sim, a, b)) { // the answer is the same both ways
       const sc =
         0.5 + 0.5 * prox + 0.3 * aff + (a.tribeId !== NONE && a.tribeId === b.tribeId ? 0.2 : 0) + (b.action === 'mate' && b.targetId === a.id ? 0.5 : 0);
       if (sc > P.mateScore) {
@@ -826,8 +853,10 @@ let wfCost = new Float32Array(0);
 let wfCostOf: object | null = null;
 let wfCostVer = -1;
 let wfDist = new Float64Array(0);
-let wfHeapNode = new Int32Array(0);
-let wfHeapKey = new Float64Array(0);
+/** Tiles still to be walked on from, in one chain per tile of distance (band): its first entry; and of each entry the tile and the entry after it. */
+let wfFirst = new Int32Array(0);
+let wfTile = new Int32Array(0);
+let wfNext = new Int32Array(0);
 const WF_DX = [1, -1, 0, 0, 1, 1, -1, -1];
 const WF_DY = [0, 0, 1, -1, 1, -1, 1, -1];
 const WF_LEN = [1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2];
@@ -857,68 +886,50 @@ function computeWalkField(sim: Simulation, src: number, out: Float32Array): void
   dist.fill(Infinity);
   out.fill(Infinity);
   if (src < 0 || src >= N || cost[src] === 0) return;
-  const capacity = 8 * N + 16;
-  if (wfHeapNode.length < capacity) {
-    wfHeapNode = new Int32Array(capacity);
-    wfHeapKey = new Float64Array(capacity);
-  }
-  const hn = wfHeapNode;
-  const hk = wfHeapKey;
-  let len = 0;
   const limit = WALK_FIELD_MAX / ts; // tile units
+  const capacity = 8 * N + 16;
+  if (wfTile.length < capacity) {
+    wfTile = new Int32Array(capacity);
+    wfNext = new Int32Array(capacity);
+  }
+  if (wfFirst.length !== Math.floor(limit) + 1) wfFirst = new Int32Array(Math.floor(limit) + 1);
+  const first = wfFirst;
+  const tiles = wfTile;
+  const next = wfNext;
+  // The tiles are taken band by band. Within a band their order does not matter, because no step is shorter than
+  // 1 (open grass): the distances are exactly those of a search that always takes the nearest tile, without the
+  // cost of keeping all of them sorted.
+  first.fill(-1);
   dist[src] = 0;
-  hn[0] = src;
-  hk[0] = 0;
-  len = 1;
-  while (len > 0) {
-    // pop the minimum
-    const node = hn[0];
-    const key = hk[0];
-    len--;
-    if (len > 0) {
-      const ln = hn[len];
-      const lk = hk[len];
-      let i = 0;
-      for (;;) {
-        const l = 2 * i + 1;
-        if (l >= len) break;
-        const r = l + 1;
-        const c = r < len && hk[r] < hk[l] ? r : l;
-        if (!(hk[c] < lk)) break;
-        hn[i] = hn[c];
-        hk[i] = hk[c];
-        i = c;
+  tiles[0] = src;
+  next[0] = -1;
+  first[0] = 0;
+  let len = 1;
+  for (let band = 0; band < first.length; band++) {
+    for (let e = first[band]; e >= 0; e = first[band]) {
+      first[band] = next[e];
+      const node = tiles[e];
+      const key = dist[node];
+      if (key < band) continue; // a shorter way was found in the meantime, and it was walked on from there
+      const cx = node % W;
+      const cy = (node - cx) / W;
+      const cc = cost[node];
+      for (let k = 0; k < 8; k++) {
+        const nx = cx + WF_DX[k];
+        const ny = cy + WF_DY[k];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const nb = ny * W + nx;
+        const nc = cost[nb];
+        if (nc === 0) continue;
+        const nd = key + WF_LEN[k] * 0.5 * (cc + nc);
+        if (!(nd < dist[nb]) || nd > limit) continue;
+        if (k >= 4 && (cost[cy * W + nx] === 0 || cost[ny * W + cx] === 0)) continue; // no corner cutting
+        dist[nb] = nd;
+        const at = Math.floor(nd);
+        tiles[len] = nb;
+        next[len] = first[at];
+        first[at] = len++;
       }
-      hn[i] = ln;
-      hk[i] = lk;
-    }
-    if (key > dist[node]) continue; // stale entry
-    if (key > limit) break;
-    const cx = node % W;
-    const cy = (node - cx) / W;
-    const cc = cost[node];
-    for (let k = 0; k < 8; k++) {
-      const nx = cx + WF_DX[k];
-      const ny = cy + WF_DY[k];
-      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-      const nb = ny * W + nx;
-      const nc = cost[nb];
-      if (nc === 0) continue;
-      if (k >= 4 && (cost[cy * W + nx] === 0 || cost[ny * W + cx] === 0)) continue; // no corner cutting
-      const nd = key + WF_LEN[k] * 0.5 * (cc + nc);
-      if (!(nd < dist[nb])) continue;
-      dist[nb] = nd;
-      // push
-      let i = len++;
-      while (i > 0) {
-        const p = (i - 1) >> 1;
-        if (!(nd < hk[p])) break;
-        hn[i] = hn[p];
-        hk[i] = hk[p];
-        i = p;
-      }
-      hn[i] = nb;
-      hk[i] = nd;
     }
   }
   for (let i = 0; i < N; i++) {
@@ -1158,6 +1169,72 @@ function continuingRaid(
 }
 
 // ------------------------------------------------------------------ think
+/**
+ * think() has three parts: it looks around, weigh() values every action and picks the best, begin() starts it.
+ * They hand over what they found out in the two records below. They are not one function because a browser compiles
+ * a function as a whole: every time a creature did something for the first time, all 900 lines ran uncompiled
+ * until they were compiled again, and a young world spent more processor time on that than on its creatures.
+ */
+interface Thought {
+  maxFood: number;
+  hunger: number;
+  fatigue: number;
+  hp: number;
+  sick: number;
+  daylight: number;
+  night: number;
+  chill: number;
+  adult: boolean;
+  aggEff: number;
+  altEff: number;
+  fertEff: number;
+  soc: number;
+  skForage: number;
+  skCombat: number;
+  skSocial: number;
+  tribe: Tribe | undefined;
+  cap: number;
+  fit: boolean;
+  defend: Agent | null;
+  defended: Agent | null;
+  defendChild: boolean;
+  zoneDanger: number;
+  zEscX: number;
+  zEscY: number;
+  zoneKind: string;
+  threatNow: number;
+  fear: number;
+  dangerHere: number;
+  hereFood: number;
+  stockLow: boolean;
+  storeRoom: number;
+  gatherDrive: number;
+  wantFood: boolean;
+  urgency: number;
+  haveFoodTarget: boolean;
+  scarcity: number;
+  campDist: number;
+  mother: Agent | undefined;
+  motherDist: number;
+  trekking: boolean;
+  sleepy: number;
+  homeForNight: boolean;
+}
+
+/** What weigh() decided: the best action (its index in ACTIONS), and what that choice rests on. */
+interface Choice {
+  best: number;
+  foodDrive: number;
+  migrateDrive: number;
+  prowl: number;
+  trek: Agent['trek'];
+  raidTrek: Tribe | null;
+  homeward: boolean;
+  raidTarget: Tribe | null;
+  attackTarget: Agent | null;
+  attackWhy: number;
+}
+
 /** Perceive + choose an action (utility AI). Sets action/target/utilities/thought/decisionCooldown. */
 export function think(sim: Simulation, a: Agent): void {
   if (!a.alive) return;
@@ -1393,10 +1470,9 @@ export function think(sim: Simulation, a: Agent): void {
       }
       mem[w++] = m;
     }
-    mem.length = w;
+    if (w < mem.length) mem.length = w;
   }
   const haveFoodTarget = chooseFood(sim, a);
-  let migrateDrive = 0;
   // scarcity: food within the local scan per head of everyone around (0 plenty .. 1 nothing to go round)
   const scarcity = clamp01(1 - localFood / (1 + P.localN) / SCARCE_PER_HEAD);
 
@@ -1442,6 +1518,26 @@ export function think(sim: Simulation, a: Agent): void {
       }
     }
   }
+
+  const t: Thought = {
+    maxFood, hunger, fatigue, hp, sick, daylight, night, chill, adult, aggEff, altEff, fertEff, soc, skForage, skCombat, skSocial, tribe, cap, fit,
+    defend, defended, defendChild, zoneDanger, zEscX, zEscY, zoneKind, threatNow, fear, dangerHere, hereFood, stockLow, storeRoom, gatherDrive,
+    wantFood, urgency, haveFoodTarget, scarcity, campDist, mother, motherDist, trekking, sleepy, homeForNight,
+  };
+  begin(sim, a, t, weigh(sim, a, t));
+}
+
+/** The second part of think(): what every action is worth to the creature right now (U), and which one wins. */
+function weigh(sim: Simulation, a: Agent, t: Thought): Choice {
+  const { maxFood, hunger, fatigue, hp, sick, daylight, night, chill, adult, aggEff, altEff, fertEff, soc, skForage, skCombat, skSocial, tribe, cap, fit } = t;
+  const { defend, defendChild, zoneDanger, threatNow, fear, hereFood, stockLow, storeRoom, gatherDrive, wantFood, urgency, haveFoodTarget, scarcity } = t;
+  const { campDist, mother, motherDist, sleepy, homeForNight } = t;
+  const s = sim.state;
+  const tick = s.tick;
+  const tr = a.traits;
+  const role = a.role;
+  const rng = sim.rng;
+  let migrateDrive = 0;
 
   // ================================================================ utilities
   const hungerDrive = Math.pow(hunger, 1.4) * 1.25 + (hunger > 0.75 ? (hunger - 0.75) * 2 : 0);
@@ -1493,7 +1589,8 @@ export function think(sim: Simulation, a: Agent): void {
       let foodWhy = 4;
       if (hunger > 0.2) {
         const stealable = Math.max(0, b.carried) + (odds < decisive ? 0.45 * b.food : 0);
-        const lootQ = clamp01(Math.min(stealable, room) / 15) * (bAdult ? 1 : 0.5);
+        // nobody runs after a meal that gets away
+        const lootQ = clamp01(Math.min(stealable, room) / 15) * (bAdult ? 1 : 0.5) * canCatch(a, b, (1 - candProx[k]) * P.r);
         let patchQ = 0;
         if (scarcity > 0.05 && (b.action === 'eat' || b.action === 'forage')) patchQ = clamp01(foodAt(sim, b.x, b.y) / 6) * scarcity;
         food = foodDrive * Math.max(lootQ, patchQ) * relF;
@@ -1826,6 +1923,18 @@ export function think(sim: Simulation, a: Agent): void {
     } else U[pick] = 0;
   }
 
+  return { best, foodDrive, migrateDrive, prowl, trek, raidTrek, homeward, raidTarget, attackTarget, attackWhy };
+}
+
+/** The last part of think(): start the chosen action. Its target, the thought in words, and when to think again. */
+function begin(sim: Simulation, a: Agent, t: Thought, choice: Choice): void {
+  const { hunger, fatigue, hp, sick, night, chill, soc, tribe, cap, defended, defendChild, zoneDanger, zEscX, zEscY, zoneKind, fear, dangerHere } = t;
+  const { hereFood, gatherDrive, haveFoodTarget, campDist, mother, motherDist, trekking, sleepy, homeForNight } = t;
+  const { best, foodDrive, migrateDrive, prowl, trek, raidTrek, homeward, raidTarget, attackTarget, attackWhy } = choice;
+  const env = sim.state.env;
+  const tick = sim.state.tick;
+  const rng = sim.rng;
+
   // ================================================================ commit
   const prevAction = a.action;
   const prevTargetId = a.targetId;
@@ -2131,17 +2240,27 @@ export function think(sim: Simulation, a: Agent): void {
   // a planned route only serves a move toward a goal; drop it once the agent eats, rests, flees or wanders
   if (a.route && (action === 'eat' || action === 'rest' || action === 'idle' || action === 'flee' || (action === 'wander' && a.targetId === NONE))) a.route = undefined;
 
+  // field by field, in the order of ACTIONS (writing them by a computed name is many times slower)
   const ut = a.utilities;
-  for (let k = 0; k < N_ACTIONS; k++) ut[ACTIONS[k]] = Math.round(U[k] * 1000) / 1000;
+  ut.idle = r3(U[I_IDLE]);
+  ut.wander = r3(U[I_WANDER]);
+  ut.explore = r3(U[I_EXPLORE]);
+  ut.forage = r3(U[I_FORAGE]);
+  ut.eat = r3(U[I_EAT]);
+  ut.rest = r3(U[I_REST]);
+  ut.flee = r3(U[I_FLEE]);
+  ut.attack = r3(U[I_ATTACK]);
+  ut.share = r3(U[I_SHARE]);
+  ut.mate = r3(U[I_MATE]);
+  ut.socialize = r3(U[I_SOCIAL]);
+  ut.gohome = r3(U[I_HOME]);
+  ut.deposit = r3(U[I_DEPOSIT]);
+  ut.withdraw = r3(U[I_WITHDRAW]);
 
   const threatened = P.threat !== null || P.attacked || zoneDanger > 0.05 || action === 'attack';
   a.decisionCooldown = threatened ? 3 + rng.int(3) : 6 + rng.int(9);
 
-  aggressors.length = 0;
-  kids.length = 0;
-  cands.length = 0;
-  engagedN = 0;
-  tallyLen = 0;
+  clearLists();
   P.threat = P.avenge = P.mate = P.needy = P.friend = null;
 }
 

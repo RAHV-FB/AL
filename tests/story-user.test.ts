@@ -71,6 +71,13 @@ describe('the world goes its own way', () => {
     applyIntervention(sim, { kind: 'disaster', disaster: 'meteor', x: 240, y: 240, radius: 40, intensity: 0.7, duration: 60 });
     expect(last(sim).message).toBe('You dropped a meteor in the center (10 tiles wide): nobody was hit.');
   });
+
+  it('a plague says how many caught it, in plain words', () => {
+    const sim = makeSim();
+    add(sim, 20, 240, 240, 10);
+    applyIntervention(sim, { kind: 'disaster', disaster: 'plague', x: 240, y: 240, radius: 40, intensity: 1, duration: 600 });
+    expect(last(sim).message).toMatch(/^You started a plague in the center \(10 tiles wide, for 1 day\): \d+ infected\.$/);
+  });
 });
 
 describe('changed settings', () => {
@@ -85,13 +92,13 @@ describe('changed settings', () => {
     expect(said()).toEqual(['Settings changed: Plant regrowth from 1 to 1.4.']);
     set({ foodRegen: 1 }); // and back to where it was
     expect(said()).toEqual(['Settings changed: Plant regrowth is 1 again.']);
-    set({ foodRegen: 2 });
+    set({ foodRegen: 2 }); // the same drag goes on
     set({ difficulty: 1.5 }); // another setting is another change
     set({ foodRegen: 2.5 });
-    sim.run(60);
+    sim.run(sim.config.dayLength / 2);
     set({ foodRegen: 3 }); // and so is the same one hours later
     set({ foodRegen: 1, tribesEnabled: false });
-    expect(said().slice(1)).toEqual([
+    expect(said()).toEqual([
       'Settings changed: Plant regrowth from 1 to 2.',
       'Settings changed: Environmental harshness from 1 to 1.5.',
       'Settings changed: Plant regrowth from 2 to 2.5.',
@@ -99,7 +106,7 @@ describe('changed settings', () => {
       'Settings changed: Plant regrowth from 3 to 1, Tribes off.',
     ]);
     set({ foodRegen: 1 });
-    expect(said()).toHaveLength(6);
+    expect(said()).toHaveLength(5);
   });
 });
 

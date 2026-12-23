@@ -68,14 +68,14 @@ const ISLANDERS = (x: number, y: number, hue: number, tribeName: string, id: num
 const BUILD = (hue: number, build: GenomeTemplate): GenomeTemplate => ({ ...wild(0.1), ...build, hue });
 
 const PREY = (hue: number): GenomeTemplate => ({
-  speed: 0.55, size: 0.4, perception: 0.6, metabolism: 0.45, aggression: 0.08, sociability: 0.8,
+  speed: 0.45, size: 0.4, perception: 0.6, metabolism: 0.45, aggression: 0.08, sociability: 0.8,
   altruism: 0.6, fertility: 0.65, longevity: 0.5, immunity: 0.5, efficiency: 0.65, hue, spread: 0.07,
 });
 
 /** Giant, fast, aggressive — and poor plant foragers, so hunger drives them to hunt. */
 const PREDATOR: GenomeTemplate = {
-  speed: 0.8, size: 0.95, perception: 0.8, metabolism: 0.75, aggression: 0.95, sociability: 0.45,
-  altruism: 0.15, fertility: 0.35, longevity: 0.55, immunity: 0.6, efficiency: 0.15, hue: 0.0, spread: 0.04,
+  speed: 0.95, size: 0.95, perception: 0.8, metabolism: 0.75, aggression: 0.95, sociability: 0.45,
+  altruism: 0.4, fertility: 0.8, longevity: 0.55, immunity: 0.6, efficiency: 0.15, hue: 0.0, spread: 0.04,
 };
 
 export const SCENARIOS: ScenarioDef[] = [
@@ -85,15 +85,14 @@ export const SCENARIOS: ScenarioDef[] = [
     name: 'Garden of Eden',
     tagline: 'Plenty of food for everyone until a dry season comes',
     description:
-      'Plants regrow twice as fast as normal, each tile holds 50% more food, staying alive costs less and no disaster comes by chance. ' +
-      'Three small, gentle tribes start far apart. On day 5 a season of abundance (the large green circle) fills the middle of the island with even more food. ' +
-      'The land could feed many more than 1,000 creatures, the most that can live here at once, so soon every birth has to wait for a death. ' +
-      'On day 9 a dry season of five days begins, and another follows every twelve days. The run shows how a population grows when life is easy, and what a few lean days do to a crowd.',
+      'Three small, gentle tribes start far apart on a green island with more food than they can eat. Nothing bad happens by chance. ' +
+      'On day 5 the middle of the island blooms (the large green circle). At most 1,000 creatures can live here at once, so soon every birth has to wait for a death. ' +
+      'On day 9 a dry season of five days begins, and another follows every twelve days. See how a crowd grows when life is easy, and what a few lean days do to it.',
     lookFor: [
-      'The population rising steeply and then standing still at the cap of 1,000 from day 5 or 6 on, where each birth replaces a death',
-      'Tribes spreading out until their territories meet, almost always in peace',
-      'Nobody dying in the first few days. Then the oldest founders die of old age, and old age stays the main cause of death',
-      'The dry seasons: hardly anyone is born and the crowd shrinks, then a baby boom follows the rain',
+      'The number of creatures climbs steeply, then stands still at 1,000 from day 5 or 6 until the dry season',
+      'The tribes spread out until their lands meet, almost always in peace',
+      'Nobody dies in the first few days. Later most creatures die of old age',
+      'In a dry season hardly any babies are born and the crowd shrinks. When the rain returns, a baby boom follows',
     ],
     config: {
       foodRegen: 2,
@@ -133,14 +132,14 @@ export const SCENARIOS: ScenarioDef[] = [
     name: 'Survival of the Fittest',
     tagline: 'Little food, much desert and hard weather',
     description:
-      'Food is scarce and slow to regrow, deserts are widespread, staying alive costs 60% more food and creatures fight readily. ' +
-      'Four groups of loners start with widely varied genes and a raised mutation rate. A dry season comes on day 4, a frost on day 8 and a plague on day 11. ' +
-      'The run shows which genes come through such a life, and whether the loners still band together.',
+      'Food is scarce, much of the land is desert, staying alive takes more food than usual, and creatures are quick to fight. ' +
+      'Four groups of loners start here, all very different from each other, and children differ more from their parents than usual. ' +
+      'A dry season comes on day 4, a frost on day 8 and a plague on day 11. See who gets through such a life, and whether the loners still band together.',
     lookFor: [
-      'A short boom, then a crash: the founders grow old together, and hungry creatures have too few children to replace them',
-      'Genes shifting fast: within two weeks the survivors are clearly faster and more fertile than the founders were',
+      'A short boom, then a crash: the first creatures grow old together, and hungry ones have too few children to replace them',
+      'Evolution at work: within two weeks the survivors are clearly faster and more fertile than the first creatures were',
       'Fights over food on every day of the first week',
-      'Loners founding tribes after all: the first ones usually appear within five days',
+      'Loners founding tribes after all, the first ones usually within five days',
     ],
     config: {
       foodRegen: 0.55,
@@ -187,12 +186,12 @@ export const SCENARIOS: ScenarioDef[] = [
     name: 'Two Civilizations',
     tagline: 'Peaceful foragers against raiders across a river',
     description:
-      'A river with three fords splits the island. The Verdant Foragers in the west are gentle and gather food well; the Crimson Raiders in the east are big and aggressive. ' +
-      'The two peoples start at war. Raiding parties cross the fords, sleep out on the march, plunder the foragers\' stockpile and carry the loot home. ' +
-      'A harvest ripens in the west on day 6 and a drought hits the east on day 10.',
+      'A river with three crossings splits the island. The Verdant Foragers in the west are gentle and good at gathering food. The Crimson Raiders in the east are big and aggressive. ' +
+      'They are at war from the start: raiding parties cross the river, sleep out on the way, plunder the foragers\' stores and carry the loot home. ' +
+      'On day 6 a harvest ripens in the west, and on day 10 a drought hits the east.',
     lookFor: [
-      'Raiding parties crossing the fords to the foragers\' camps and carrying the loot home',
-      'Fights where the raiders reach the foragers. The war may deepen with the raids or cool down between them',
+      'Raiding parties crossing the river to the foragers\' camps and carrying the loot home',
+      'Fights where the raiders reach the foragers. The war may get worse with the raids or cool down between them',
       'The foragers\' stores: a raid can empty them, and quiet days may fill them again',
       'The drought on day 10 emptying the raiders\' land, and which people is larger at the end',
     ],
@@ -233,12 +232,12 @@ export const SCENARIOS: ScenarioDef[] = [
     name: 'Evolution Laboratory',
     tagline: 'Four kinds of creatures and a shifting climate',
     description:
-      'Four tribes start in the four corners, each with a build of its own: the small, lean Pebblefolk in the north-west, the big, slow Boulderkin in the north-east, the fertile but short-lived Mayflies in the south-west and the fast Swiftfeet in the south-east. ' +
-      'Mutations are about three times as frequent as normal and larger, and only creatures with similar genes can have children together, so the four lines can drift further apart. A mountain range with passes divides east from west. ' +
-      'Every two days the climate shifts in another corner, in an 8-day cycle: drought in the north-west, cold in the north-east, a bloom in the south-west, then drought in the south-east.',
+      'Four tribes start in the four corners, each built in its own way: the small, lean Pebblefolk in the north-west, the big, slow Boulderkin in the north-east, the Mayflies with many children and short lives in the south-west, and the fast Swiftfeet in the south-east. ' +
+      'Children differ much more from their parents than usual, and only creatures that are alike can have children together, so the four can grow further apart. Mountains with a few passes divide east from west. ' +
+      'Every two days the weather turns in another corner: drought in the north-west, cold in the north-east, abundance in the south-west, drought in the south-east, and so on.',
     lookFor: [
-      'Four peoples that hardly ever mix: few creatures cross the mountains, and unlike ones have no children together',
-      'More than one peak in the chart "Who has which value" for body size, and whether one build crowds out the others',
+      'Four peoples that hardly ever mix: few cross the mountains, and creatures that are too different have no children together',
+      'Body sizes: more than one peak in the chart "Who has which value", and whether one kind crowds out the others',
       'Droughts and cold snaps striking one corner at a time: hardly anyone is born there while they last, and some creatures leave',
     ],
     config: {
@@ -294,14 +293,14 @@ export const SCENARIOS: ScenarioDef[] = [
     name: 'Civilization Collapse',
     tagline: 'One big, thriving tribe, then a long drought',
     description:
-      'One large, fast-breeding tribe starts on lush land. The land is full of food but regrows only half as fast as normal, so the growing tribe eats it faster than it comes back, and land grazed bare loses fertility. ' +
-      'On day 9 a long drought starts across the whole island and blight hits the heartland. A cold snap follows on day 11. On day 15 the rain returns, but at first only in the far north-east. ' +
-      'The run shows how a people outgrows its land, what a famine does to it, and whether the survivors recover.',
+      'One large tribe with many children starts on lush land. The land is full of food, but plants grow back only half as fast as normal and ground that is eaten bare gets poorer, so the growing tribe eats more than comes back. ' +
+      'On day 9 a long drought starts on the whole island and a blight kills plants in the heartland. A cold snap follows on day 11. On day 15 the rain returns, at first only in the far north-east. ' +
+      'See how a people outgrows its land, what hunger does to it, and whether the survivors recover.',
     lookFor: [
-      'Rapid growth to about a thousand creatures while the world\'s food falls day after day: the tribe lives off its stored-up plants and splits again and again',
-      'Mass starvation from about day 11, when the last plants run out: most of the creatures die within a few days, and many of the daughter tribes die out',
-      'Survivors gathering in the green north-east after day 15, and the population growing again',
-      'Which genes come through the famine (compare the gene charts before and after)',
+      'The tribe growing to about a thousand creatures and splitting again and again, while the food on the island shrinks day after day',
+      'Mass starvation from about day 11, when the last plants run out: most creatures die within a few days, and many of the new tribes die out',
+      'Survivors gathering in the green north-east after day 15, and their number growing again',
+      'Which kind of creature comes through the famine: compare the gene charts before and after',
     ],
     config: {
       foodRegen: 0.5,
@@ -348,13 +347,13 @@ export const SCENARIOS: ScenarioDef[] = [
     tagline: 'Five crowded islands, one plague after another',
     description:
       'Five sociable tribes live crowded on five small islands, joined only by narrow crossings of shallow water. In every tribe half are born with a weak immune system and half with a strong one. ' +
-      'On day 4 plague breaks out in the central harbor, and every three days it comes to another island: north-west, south-east, north-east, south-west, and then to all of them again. ' +
-      'Some die, most recover and stay immune for about five days. The run shows how a crowd spreads a disease, what water does to stop it, and how fast a population becomes resistant.',
+      'On day 4 a plague breaks out in the central harbor. Every three days it comes to another island: north-west, south-east, north-east, south-west, and then to all of them again. ' +
+      'Some die, most recover and cannot catch it again for about five days. See how a crowd spreads a disease, how water stops it, and how a people becomes resistant.',
     lookFor: [
-      'Each outbreak racing through one crowded camp, while the islands next door stay healthy: few creatures wade across while they are ill',
-      'Who dies: about one in four of the ill, mostly creatures with a weak immune system',
+      'Each outbreak racing through one crowded camp while the islands next door stay healthy, because few creatures wade across while they are ill',
+      'Who dies: about one in four of the sick, mostly creatures with a weak immune system',
       'Immunity rising in the gene charts from outbreak to outbreak, because the survivors are the parents of the next generation',
-      'The population growing back within days, until winter (days 10 to 12) or the next outbreak cuts it down again',
+      'The number of creatures recovering within days, until winter (days 10 to 12) or the next outbreak cuts it down again',
     ],
     config: {
       diseaseVirulence: 0.5,
@@ -398,15 +397,16 @@ export const SCENARIOS: ScenarioDef[] = [
   {
     id: 'predators',
     name: 'Wolves Among Sheep',
-    tagline: 'Twelve giant raiders among 200 small foragers',
+    tagline: 'Twelve giant raiders hunt 200 small foragers',
     description:
-      'Two hundred small, peaceful foragers share the land with a pack of twelve giant, aggressive raiders who are poor at gathering plants. A second pack of ten appears on day 7. ' +
-      'Once food runs short, hungry raiders hunt the foragers, and the run shows whether numbers and speed keep the foragers alive.',
+      'Two hundred small, gentle foragers share the land with a pack of twelve giant raiders, who are fast and strong but poor at gathering plants. ' +
+      'A kill is a meal: whoever kills another creature eats it, so hungry raiders hunt, and they leave alone whoever would get away. A second pack of ten appears on day 7. ' +
+      'The run shows how many hunters the foragers can feed, and what the hunt does to the genes of the foragers.',
     lookFor: [
-      'Attacks starting as plant food grows scarce, from around day 5',
-      'Raider numbers rising and falling behind forager numbers, as in predator and prey cycles',
-      'Foragers evolving higher speed and perception, or banding tightly together for safety',
-      'Raiders starving when prey is scarce or well defended',
+      'The first kills, usually between day 3 and day 5: raiders run down foragers who are too slow to get away, and eat them',
+      'The pack growing to twice its size within about four days, because well-fed raiders raise many young',
+      'Whether the foragers go on growing in number once the second pack hunts, too, or start to shrink',
+      'Foragers may become faster from generation to generation, because the slow ones are eaten (see "speed" in the gene charts)',
     ],
     config: {
       aggressionBias: 1.8,

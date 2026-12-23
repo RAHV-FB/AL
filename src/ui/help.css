@@ -5,7 +5,7 @@
 /* room for the status pills: the key button shrinks to its icon when a tool's options are open or the window is narrow */
 .stage.tool-open .mk-btn > span { display: none; }
 @media (max-width: 1100px) { .mk-btn > span { display: none; } }
-.map-key { position: absolute; top: 46px; right: 10px; z-index: 4; display: none; width: 14.5rem; max-height: calc(100% - 56px); overflow-y: auto; padding: 5px 10px 8px; border: 1px solid var(--border-2); border-radius: var(--r); background: var(--panel); font-size: 0.78125rem; }
+.map-key { position: absolute; top: 46px; right: 10px; z-index: 4; display: none; width: 14.5rem; max-height: min(var(--map-menu-h, 460px), calc(100% - 56px)); overflow-y: auto; overscroll-behavior: contain; padding: 5px 10px 8px; border: 1px solid var(--border-2); border-radius: var(--r); background: var(--panel); font-size: 0.78125rem; }
 .map-key.show { display: block; }
 .al.start-open .map-key { display: none; }
 .mk-head { display: flex; align-items: center; justify-content: space-between; margin: 0 -5px 2px 0; font-weight: 600; }
@@ -51,7 +51,7 @@
 }
 /* touch screens: text to read at arm's length */
 @media (pointer: coarse) {
-  .map-key { top: calc(16px + max(44px, 2.75rem)); width: 16.5rem; max-height: calc(100% - 26px - max(44px, 2.75rem)); font-size: 0.875rem; }
+  .map-key { top: calc(16px + max(44px, 2.75rem)); width: 16.5rem; font-size: 0.875rem; }
   .mk-x { height: max(44px, 2.75rem); margin: -6px -8px -6px 0; }
   .mk-row { min-height: 1.625rem; }
   .mk-near .mk-item:first-child:nth-last-child(2) { width: 6.75rem; }

@@ -468,11 +468,12 @@ export class Renderer {
 
   /**
    * Tribe whose row in the territory legend, camp or name on the map is within `reach` px of a point (CSS
-   * px), or -1. For clicks and hints: a creature under the pointer should win over a camp and a name.
+   * px), or -1. For clicks and hints: a creature under the pointer should win over a camp, but not over what is
+   * drawn on top of the creatures (`over`: names and legend rows only).
    */
-  tribeAt(sx: number, sy: number, reach = 0): number {
+  tribeAt(sx: number, sy: number, reach = 0, over = false): number {
     const row = this.legendRect.visible ? spotAt(this.overlays.rows, sx, sy) : -1;
-    return row >= 0 ? row : spotAt(this.campLabels.spots, sx, sy, reach);
+    return row >= 0 ? row : spotAt(this.campLabels.spots, sx, sy, reach, over);
   }
 
   // ------------------------------------------------------------ lighting
