@@ -1035,8 +1035,3 @@ export function activeDisasterAt(sim: Simulation, x: number, y: number): Disaste
   return best;
 }
 
-/** Fraction 0..1 of the disaster's lifetime elapsed (≥ 1 once finished) — handy for rendering. */
-export function disasterProgress(sim: Simulation, d: Disaster): number {
-  return d.duration > 0 ? Math.max(0, (sim.state.tick - d.startTick) / d.duration) : 1;
-}
-
