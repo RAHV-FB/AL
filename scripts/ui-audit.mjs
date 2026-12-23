@@ -3472,6 +3472,30 @@ try {
       assert(await btn.evaluate((b) => document.activeElement === b), 'the focus does not go back to Enlarge');
       return `${Math.round(small.width)}x${Math.round(small.height)} to ${Math.round(large.width)}x${Math.round(large.height)}, "${tip.replace(/\s+/g, ' ')}"`;
     });
+    await check('the files: a picture of one chart and of all, large and on white, and the settings and actions', async () => {
+      const save = async (b) => {
+        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), b.click()]);
+        return { name: dl.suggestedFilename(), data: readFileSync(await dl.path()) };
+      };
+      /** Width, height, and whether the corner is white. */
+      const png = (buf) =>
+        ev(async (b64) => {
+          const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+          const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+          c.drawImage(img, 0, 0);
+          return { w: img.width, h: img.height, corner: [...c.getImageData(3, 3, 1, 1).data].join() };
+        }, buf.toString('base64'));
+      const pane = page.locator('.pane-stats');
+      const one = await save(pane.getByRole('button', { name: 'Save as a picture: Births and deaths' }));
+      const all = await save(pane.getByRole('button', { name: 'Charts PNG' }));
+      const [a, b] = [await png(one.data), await png(all.data)];
+      assert(/_births-and-deaths\.png$/.test(one.name) && a.w >= 1200 && a.h > 700 && a.corner === '255,255,255,255', `${one.name}: ${JSON.stringify(a)}`);
+      assert(/_charts\.png$/.test(all.name) && b.w >= 1200 && b.h > a.h * 2 && b.corner === '255,255,255,255', `${all.name}: ${JSON.stringify(b)}`);
+      const run = await save(pane.getByRole('button', { name: 'Settings and actions CSV' }));
+      const text = run.data.toString('utf8');
+      assert(/^row,tick,day,/.test(text) && text.includes('Two Civilizations') && text.includes('link that starts it') && text.includes('"{""foodRegen"":'), `${run.name}: ${text.slice(0, 200)}`);
+      return `${one.name} ${a.w}x${a.h}, ${all.name} ${b.w}x${b.h}, ${run.name}`;
+    });
     await check('every gene chip and gene cell selects its gene', async () => {
       const names = await page.locator('.pane-stats .an-chips .an-chip').allTextContents();
       assert(names.length === 12, `${names.length} gene chips`);

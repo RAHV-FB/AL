@@ -1,0 +1,115 @@
+/**
+ * What was set and done in a run, for its files (OWNER: Charts).
+ *
+ * Two runs of one experiment differ only by their seed, their settings and what the user did. Every exported file
+ * says so in its name and in columns, and the "Settings and actions" file holds all of it in full: from it the same
+ * run can be made again. No DOM in here, so it is tested in Node.
+ */
+import { DEFAULT_CONFIG, PARAM_SPECS } from '../sim/config';
+import { findScenario } from '../sim/presets';
+import type { Simulation } from '../sim/simulation';
+import type { SimConfig } from '../sim/types';
+import { clockOfTick, dayOfTick, dayPosOfTick } from './analytics';
+import { toCsv } from './export';
+import { actionLabel } from './history';
+import { changesMade } from './link';
+
+type Setting = Exclude<keyof SimConfig, 'seed'>;
+
+/** The rules of the world that are not a slider in Settings, in the words of the files. */
+const OTHER_NAMES: Partial<Record<Setting, string>> = {
+  overgrazing: 'Overgrazing',
+  dayNight: 'Day and night',
+  seasons: 'Seasons',
+  tribesEnabled: 'Tribes',
+  dayLength: 'Ticks per day',
+  daysPerSeason: 'Days per season',
+  worldWidth: 'Map width',
+  worldHeight: 'Map height',
+};
+const nameOf = (k: Setting): string => PARAM_SPECS.find((p) => p.key === k)?.label ?? OTHER_NAMES[k] ?? k;
+const slug = (s: string, by: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, by);
+
+export function experimentName(sim: Simulation): string {
+  return findScenario(sim.state.scenarioId)?.name ?? sim.state.scenarioId;
+}
+
+/** The experiment's own settings. */
+const ownSettings = (sim: Simulation): SimConfig => ({ ...DEFAULT_CONFIG, ...findScenario(sim.state.scenarioId)?.config });
+
+/** Settings that now differ from the experiment's own. */
+export function changedSettings(sim: Simulation): { key: Setting; name: string; value: number | boolean }[] {
+  const own = ownSettings(sim);
+  const keys = (Object.keys(DEFAULT_CONFIG) as (keyof SimConfig)[]).filter((k): k is Setting => k !== 'seed');
+  return keys.filter((k) => sim.config[k] !== own[k]).map((key) => ({ key, name: nameOf(key), value: sim.config[key] as number | boolean }));
+}
+
+const valueText = (v: number | boolean): string => (typeof v === 'boolean' ? (v ? 'on' : 'off') : Number.isInteger(v) ? String(v) : v.toFixed(2));
+
+/** What sets this run apart from the untouched experiment, in words: ["plant regrowth 0.30", "2 actions"]. */
+export function changesInWords(sim: Simulation): string[] {
+  const out = changedSettings(sim).map((c) => `${c.name.toLowerCase()} ${valueText(c.value)}`);
+  const acts = changesMade(sim.state.interventionLog).filter((r) => r.intervention.kind !== 'setConfig').length;
+  if (acts) out.push(`${acts} ${acts === 1 ? 'action' : 'actions'}`);
+  return out;
+}
+
+/** The same for a file name: "plant-regrowth-0.30_2-actions" (empty for an untouched run). */
+export function changesInName(sim: Simulation): string {
+  const words = changesInWords(sim).map((w) => w.replace(/[^A-Za-z0-9.]+/g, '-'));
+  const settings = changedSettings(sim).length;
+  return (settings > 3 ? [`${settings}-settings-changed`, ...words.slice(settings)] : words).join('_');
+}
+
+/** Columns that say which run a row belongs to and what had been set and done by then. */
+export function runHeader(): string[] {
+  return ['experiment', 'seed', 'your_actions_so_far', ...PARAM_SPECS.map((p) => `setting_${slug(p.label, '_')}`)];
+}
+
+/** The values of those columns at each of these ticks (rising). */
+export function runColumns(sim: Simulation, ticks: readonly number[]): unknown[][] {
+  const log = sim.state.interventionLog;
+  const acts = changesMade(log);
+  const changed = new Set(log.flatMap((r) => (r.intervention.kind === 'setConfig' ? Object.keys(r.intervention.patch) : [])));
+  const start: SimConfig = { ...ownSettings(sim), ...sim.state.startConfig };
+  const at = Object.fromEntries(PARAM_SPECS.map((p) => [p.key, changed.has(p.key) ? start[p.key] : sim.config[p.key]]));
+  let i = 0;
+  let n = 0;
+  return ticks.map((tick) => {
+    for (; i < log.length && log[i].tick <= tick; i++) {
+      const iv = log[i].intervention;
+      if (iv.kind === 'setConfig') Object.assign(at, iv.patch);
+    }
+    while (n < acts.length && acts[n].tick <= tick) n++;
+    return [sim.state.scenarioId, sim.config.seed, n + (sim.state.interventionLogDropped ?? 0), ...PARAM_SPECS.map((p) => at[p.key])];
+  });
+}
+
+export const RUN_FILE_HEADER = ['row', 'tick', 'day', 'calendar_day', 'time_of_day', 'name', 'value', 'x_units', 'y_units', 'radius_units', 'exact'];
+
+/**
+ * The run's settings and everything the user did, one row each, in order of time. `exact` is what the simulation
+ * got, as JSON: started with the settings at the start and given the actions at their ticks, the experiment with
+ * this seed runs the same way again. `link` does it in a browser.
+ */
+export function runCsv(sim: Simulation, link: { url: string; note?: string } | null): string {
+  const when = (tick: number): unknown[] => [tick, dayPosOfTick(sim, tick), dayOfTick(sim, tick), clockOfTick(sim, tick).split(', ')[1] ?? ''];
+  const none = ['', '', '', ''];
+  const start: SimConfig = { ...ownSettings(sim), ...sim.state.startConfig };
+  const keys = (Object.keys(DEFAULT_CONFIG) as (keyof SimConfig)[]).filter((k): k is Setting => k !== 'seed');
+  const rows: unknown[][] = [
+    ['run', ...none, 'experiment', experimentName(sim), '', '', '', sim.state.scenarioId],
+    ['run', ...none, 'seed', sim.config.seed, '', '', '', sim.config.seed],
+    ['run', ...when(sim.tick), 'this file was saved', '', '', '', '', ''],
+  ];
+  if (link) rows.push(['run', ...none, 'link that starts it', link.url, '', '', '', '']);
+  if (link?.note) rows.push(['run', ...none, 'note', link.note, '', '', '', '']);
+  if (sim.state.interventionLogDropped) rows.push(['run', ...none, 'note', `The ${sim.state.interventionLogDropped} oldest actions are no longer on record.`, '', '', '', '']);
+  for (const k of keys) rows.push(['setting at the start', ...when(0), nameOf(k), start[k], '', '', '', JSON.stringify({ [k]: start[k] })]);
+  for (const { tick, intervention: iv } of sim.state.interventionLog) {
+    const v = iv.kind === 'setConfig' ? Object.values(iv.patch).map((x) => (typeof x === 'boolean' ? valueText(x) : x)) : 'amount' in iv ? [iv.amount] : 'count' in iv ? [iv.count] : 'intensity' in iv ? [iv.intensity] : [''];
+    const at = iv as { x?: number; y?: number; radius?: number };
+    rows.push(['your action', ...when(tick), actionLabel(iv, sim), v.length === 1 ? v[0] : v.join(' '), at.x, at.y, at.radius, JSON.stringify(iv)]);
+  }
+  return toCsv(RUN_FILE_HEADER, rows);
+}

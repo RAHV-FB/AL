@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEATH_CAUSES, NONE } from '../src/sim/types';
 import { creaturesCsv, csvField, timeSeriesCsv } from '../src/ui/export';
+import { samplesNow } from '../src/ui/samples';
 import { busy, smallWorld } from './small-world';
 
 /** The rows of a CSV by column name (none of these files has a line break inside a field). */
@@ -21,7 +22,7 @@ sim.run(900);
 
 describe('time-series CSV, by column name', () => {
   const rows = table(timeSeriesCsv(sim));
-  const samples = sim.state.stats.samples;
+  const samples = samplesNow(sim); // the samples, and a last row for this very moment
 
   it('births, deaths and every cause of death are in their own columns', () => {
     expect(samples.some((s) => s.births > 0 && s.births !== s.deaths)).toBe(true);
@@ -32,11 +33,10 @@ describe('time-series CSV, by column name', () => {
       expect(r.births_since_last_row).toBe(csvField(s.births));
       expect(r.deaths_since_last_row).toBe(csvField(s.deaths));
       for (const c of DEATH_CAUSES) expect(r[`deaths_${name[c] ?? c}_since_last_row`], c).toBe(csvField(s.deathsByCause[c]));
-      const days = (s.tick - (samples[i - 1]?.tick ?? 0)) / sim.config.dayLength;
-      if (days > 0) {
-        expect(Number(r.births_per_day)).toBeCloseTo(s.births / days, 3);
-        expect(Number(r.deaths_per_day)).toBeCloseTo(s.deaths / days, 3);
-      }
+      // counted over the last day, as in the charts and Key numbers (it was one row's count times 20)
+      const day = samples.filter((x) => x.tick > s.tick - sim.config.dayLength && x.tick <= s.tick);
+      expect(Number(r.births_last_day)).toBeCloseTo(day.reduce((k, x) => k + x.births, 0), 3);
+      expect(Number(r.deaths_last_day)).toBeCloseTo(day.reduce((k, x) => k + x.deaths, 0), 3);
     });
   });
 
