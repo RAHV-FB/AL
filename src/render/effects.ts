@@ -77,7 +77,7 @@ function h(id: number, i: number, k: number): number {
 export const DISASTER_LABEL: Record<DisasterKind, string> = {
   drought: 'Drought',
   blight: 'Blight',
-  bloom: 'Bloom',
+  bloom: 'Abundance',
   plague: 'Plague',
   meteor: 'Meteor strike',
   coldsnap: 'Cold snap',

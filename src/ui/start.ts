@@ -5,7 +5,7 @@
 import { DEFAULT_CONFIG } from '../sim/config';
 import { SCENARIOS } from '../sim/presets';
 import type { DisasterKind, ScenarioDef } from '../sim/types';
-import { fill, h, icon, isCoarsePointer, mediaMatches, plural, toggle } from './dom';
+import { fill, h, icon, isCoarsePointer, mediaMatches, plural, store, toggle } from './dom';
 import { plainText } from './analytics';
 import { rovingIndex } from './a11y';
 import { agoText, type KeptMeta } from './keep';
@@ -43,6 +43,8 @@ export interface StartScreen {
   focusSeed(): void;
   /** The experiment's own seed (used when the box is empty). */
   defaultSeed(sc: ScenarioDef): number;
+  /** The "Start paused" switch: a run then waits at its first moment (kept on this device). */
+  readonly startPaused: boolean;
   /** Random-disaster rate chosen with the "Random disasters" switch for the selected experiment. */
   readonly disasterRate: number;
   /** Worlds kept on this device that can be continued, newest first (none: the section is hidden). */
@@ -91,7 +93,9 @@ export function scheduledText(sc: ScenarioDef): string {
   if (evs.every((e) => e.repeat > 0 && e.repeat === evs[0].repeat)) return `${listed(kinds, 'or')} every ${plural(Math.round(evs[0].repeat / len / evs.length), 'day')} from day ${Math.min(...evs.map((e) => e.day))} on`;
   return listed(
     kinds.map((k) => {
-      const days = evs.filter((e) => e.what === k).map((e) => String(e.day));
+      const of = evs.filter((e) => e.what === k);
+      if (of.every((e) => e.repeat > 0 && e.repeat === of[0].repeat)) return `${k} every ${plural(Math.round(of[0].repeat / len / of.length), 'day')} from day ${Math.min(...of.map((e) => e.day))} on`;
+      const days = of.map((e) => String(e.day));
       return `${k} on ${days.length > 1 ? 'days' : 'day'} ${listed(days)}`;
     }),
   );
@@ -151,8 +155,19 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     help: 'Droughts, blights, plagues, cold snaps, meteors and times of abundance that come on their own. Each seed has its own fixed timetable of them, whatever you do. Switch them off for an experiment without surprises.',
     onChange: () => paintDisasterNote(),
   });
+  const paused = toggle({
+    label: 'Start paused',
+    value: store.get('startPaused') === '1',
+    help: 'The world waits early on day 1. Look around or change something before anything happens, then press Play.',
+    onChange: (v) => store.set('startPaused', v ? '1' : '0'),
+  });
   /** Settings of the experiment you are about to start: one row each, a switch with its sentence. */
-  const options = h('div', { class: 'st-options', role: 'group', 'aria-label': 'Options' }, h('div', { class: 'st-disasters' }, disasters.el, disasterNote));
+  const options = h(
+    'div',
+    { class: 'st-options', role: 'group', 'aria-label': 'Options' },
+    h('div', { class: 'st-disasters' }, disasters.el, disasterNote),
+    h('div', { class: 'st-disasters' }, paused.el, h('p', { class: 'st-note st-dis-note' }, 'The world waits at its first moment until you press Play.')),
+  );
   const paintDisasterNote = () => (disasterNote.textContent = disasterNoteText(selected, disasters.input.checked));
   const backBtn = h('button', { type: 'button', class: 'btn st-back', onclick: () => leave(handlers.onBack) }, 'Back to current run');
 
@@ -451,6 +466,9 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       seedInput.select();
     },
     defaultSeed: defaultSeedOf,
+    get startPaused() {
+      return paused.input.checked;
+    },
     get disasterRate() {
       return disasterRateFor(selected, disasters.input.checked);
     },
