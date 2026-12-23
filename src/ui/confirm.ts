@@ -19,12 +19,14 @@ export interface ConfirmOpts {
 
 export type ConfirmChoice = 'ok' | 'alt' | 'cancel';
 
-let open = false;
+/** Answers the question on screen with "cancel" (null: there is none). */
+let cancelIt: (() => void) | null = null;
 
 /** True while a confirmation is on screen. */
 export function confirmOpen(): boolean {
-  return open;
+  return cancelIt !== null;
 }
+export const cancelConfirm = (): void => cancelIt?.();
 
 /**
  * Ask a question in a modal dialog and resolve with the choice. Focus starts on the safe button (see `focus`), Tab
@@ -74,13 +76,13 @@ export function askConfirm(o: ConfirmOpts): Promise<ConfirmChoice> {
     function done(choice: ConfirmChoice): void {
       if (settled) return;
       settled = true;
-      open = false;
+      cancelIt = null;
       window.removeEventListener('keydown', onKey, true);
       back.remove();
       if (before && before.isConnected) before.focus();
       resolve(choice);
     }
-    open = true;
+    cancelIt = () => done('cancel');
     window.addEventListener('keydown', onKey, true);
     document.body.append(back);
     (o.focus === 'ok' ? ok : cancel).focus();
