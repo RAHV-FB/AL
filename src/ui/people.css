@@ -250,6 +250,12 @@
   background: var(--border-2);
   overflow: hidden;
 }
+/* "Undo" and the way on stay side by side while there is room */
+.stop-act {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 1px;
+}
 .stop-ways button {
   appearance: none;
   flex: 1 0 auto;
@@ -271,11 +277,26 @@
   outline: 2px solid var(--ochre);
   outline-offset: -3px;
 }
+/* a map without room for both side by side (the app says when): the buttons stand under the words */
+.stop-box.stacked {
+  flex-direction: column;
+  max-width: 100%;
+}
+.stop-box.stacked .stop-ways {
+  margin: -1px 0 0;
+  border-radius: 0 0 var(--r) var(--r);
+}
+.stop-box.stacked .stop-act {
+  flex-wrap: wrap;
+}
 /* (the same phones as in styles.css: there the label stands above its buttons) */
 @media (max-width: 43.75em) and (min-height: 31.3125em), (max-width: 35em) {
   .stop-ways {
     margin: -1px 0 0;
     border-radius: 0 0 var(--r) var(--r);
+  }
+  .stop-act {
+    flex-wrap: wrap;
   }
   .stop-ways button {
     min-height: 44px;
@@ -305,4 +326,13 @@
   .ev-names .link {
     min-height: 44px;
   }
+}
+
+/* in "Go back in time": the world that this one replaced, and the way back to it */
+.tl-before {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-variant-numeric: tabular-nums;
 }

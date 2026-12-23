@@ -490,7 +490,7 @@ const holdNotice = (button) =>
     const t = window.app.toaster;
     const { show } = Object.getPrototypeOf(t);
     t.show = (message, opts) => {
-      const it = opts?.action?.label.startsWith(button);
+      const it = (opts?.ways?.() ?? [opts?.action]).some((w) => w?.label.startsWith(button));
       if (it) delete t.show;
       return show.call(t, message, it ? { ...opts, timeout: 600_000 } : opts);
     };

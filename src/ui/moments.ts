@@ -4,11 +4,11 @@
 // favnews.ts (died); this file watches the rest.
 import type { Simulation } from '../sim/simulation';
 import { SOCIAL_TUNING, theTribe } from '../sim/social';
-import { CAUSE_WORDS } from '../sim/words';
 import { NONE, type Agent, type AgentId, type Tribe, type TribeId } from '../sim/types';
 import { favoritesOf } from './favorites';
 import { hungerOf } from './kindness';
 import { endCause, isMine, myTribe, type TribeNews } from './mytribe';
+import { creatureStory } from './story';
 import { recordOf } from '../sim/lifelog';
 
 /** Whose big moments stop time. */
@@ -70,9 +70,8 @@ export class MomentWatch {
   private sim: Simulation | null = null;
   private scope: StopScope = 'never';
   private tick = 0;
-  /** The favorites and how they were when last looked at; and when time stopped for one that was close to death. */
+  /** The favorites and how they were when last looked at. */
   private readonly known = new Map<AgentId, 'well' | 'low'>();
-  private readonly warned = new Map<AgentId, number>();
   private readonly gone = new Set<TribeId>();
   private readonly few = new Set<TribeId>();
   private ill = false;
@@ -96,18 +95,17 @@ export class MomentWatch {
     return out;
   }
 
-  /** A favorite has just died: does time stop? Not when it stopped a moment ago because of its danger; then a notice is enough. */
+  /** A favorite has just died: time stops for it, also when it stopped a moment ago because the end was near. */
   died(sim: Simulation, id: AgentId, scope: StopScope): Moment | null {
     const r = recordOf(sim, id);
-    if (scope === 'never' || !r?.deathCause || sim.tick - (this.warned.get(id) ?? -Infinity) < sim.config.dayLength) return null;
-    return { text: `${r.name}, your favorite, ${CAUSE_WORDS[r.deathCause].one}.`, x: r.story?.x, y: r.story?.y, agentId: id };
+    if (scope === 'never' || !r?.deathCause) return null;
+    return { text: `${r.name}, your favorite, ${creatureStory(sim, id)!.how}.`, x: r.story?.x, y: r.story?.y, agentId: id };
   }
 
   private start(sim: Simulation, scope: StopScope): void {
     this.sim = sim;
     this.scope = scope;
     this.known.clear();
-    this.warned.clear();
     this.gone.clear();
     this.few.clear();
     for (const t of sim.state.tribes) if (t.extinctTick !== -1) this.gone.add(t.id);
@@ -126,7 +124,6 @@ export class MomentWatch {
       if (now === was) continue;
       this.known.set(id, now);
       if (was !== 'well') continue; // recovered, or marked when it was in danger already
-      this.warned.set(id, sim.tick);
       out.push({ text: `${a.name}, your favorite, ${plight(a)} and close to death.`, x: a.x, y: a.y, agentId: id });
     }
   }

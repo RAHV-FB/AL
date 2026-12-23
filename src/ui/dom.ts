@@ -289,6 +289,10 @@ export function installTooltips(): void {
 
 // ------------------------------------------------------------------ toasts
 export type ToastKind = 'info' | 'good' | 'bad' | 'major' | 'error';
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
 export interface ToastOpts {
   kind?: ToastKind;
   title?: string;
@@ -298,9 +302,16 @@ export interface ToastOpts {
   timeout?: number;
   onClick?: () => void;
   /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. */
-  action?: { label: string; run: () => void };
+  action?: ToastAction;
   /** A second button beside it. */
-  also?: { label: string; run: () => void };
+  also?: ToastAction;
+  /** The buttons, in place of these two, where the world decides what they can offer: asked again while the notice shows. */
+  ways?: () => ToastAction[];
+  /**
+   * For a notice that the world can make untrue while it shows (somebody dies): null while it is true, then what is
+   * true instead, or '' for nothing. The notice then goes; to somebody who is just reading it it says this.
+   */
+  over?: () => string | null;
   /** Screen readers have heard it already: it is only shown. */
   quiet?: boolean;
 }
@@ -310,6 +321,8 @@ export class Toaster {
   readonly el: HTMLElement;
   private cur: HTMLElement | null = null;
   private timer = 0;
+  /** Looks at the notice on screen again. */
+  private again: (() => void) | null = null;
   /** performance.now() of the last show(). */
   lastShown = -Infinity;
 
@@ -331,33 +344,43 @@ export class Toaster {
     const kind = opts.kind ?? 'info';
     this.clear();
     const close = h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss' }, icon('x', 14));
-    const el = h(
-      'div',
-      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}${opts.action && (opts.also || message.length > 90) ? ' toast-long' : ''}`, role: 'group', 'aria-label': 'Notice' },
-      h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
-      ...[opts.action, opts.also].map((act) =>
-        act
-          ? h(
-              'button',
-              {
-                type: 'button',
-                class: 'btn toast-act',
-                onclick: (e: Event) => {
-                  e.stopPropagation();
-                  dismiss();
-                  act.run();
-                },
-              },
-              act.label,
-            )
-          : null,
-      ),
-      close,
-    );
+    const text = h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null);
+    const el = h('div', { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}`, role: 'group', 'aria-label': 'Notice' }, text, close);
     const dismiss = () => {
       if (this.cur !== el) return;
       this.clear();
     };
+    let ways: readonly ToastAction[] = [];
+    let buttons: HTMLElement[] = [];
+    /** Its buttons: drawn anew only when they say something else, so that none moves under the pointer for nothing. */
+    const offer = (next: readonly ToastAction[]) => {
+      if (buttons.some((b) => b.matches(':active'))) return; // one is just being pressed
+      const same = next.length === ways.length && next.every((w, i) => w.label === ways[i].label);
+      ways = next;
+      if (same) return;
+      const inside = buttons.some((b) => b === document.activeElement);
+      for (const b of buttons) b.remove();
+      buttons = next.map(({ label }, i) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn toast-act',
+            onclick: (e: Event) => {
+              e.stopPropagation();
+              const { run } = ways[i];
+              dismiss();
+              run();
+            },
+          },
+          label,
+        ),
+      );
+      close.before(...buttons);
+      el.classList.toggle('toast-long', next.length > 1 || (next.length === 1 && message.length > 90));
+      if (inside) (buttons[0] ?? close).focus();
+    };
+    offer(opts.ways?.() ?? [opts.action, opts.also].filter((w) => w !== undefined));
     close.addEventListener('click', (e) => {
       e.stopPropagation();
       dismiss();
@@ -368,10 +391,9 @@ export class Toaster {
     });
     if (opts.onClick) {
       // keyboard path: the message itself is a button (Enter or Space runs its action)
-      const body = el.querySelector('.toast-body') as HTMLElement;
-      body.setAttribute('role', 'button');
-      body.tabIndex = 0;
-      body.addEventListener('keydown', (e) => {
+      text.setAttribute('role', 'button');
+      text.tabIndex = 0;
+      text.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
         e.preventDefault();
         e.stopPropagation();
@@ -381,9 +403,10 @@ export class Toaster {
     }
     // a notice being read (pointer over it or keyboard focus inside) does not time out under the reader
     const ms = opts.timeout ?? (kind === 'error' ? 8000 : 4000);
+    const read = () => el.matches(':hover, :active') || el.contains(document.activeElement);
     const hold = () => window.clearTimeout(this.timer);
     const resume = () => {
-      if (ms === Infinity || this.cur !== el || el.matches(':hover') || el.contains(document.activeElement)) return;
+      if (ms === Infinity || this.cur !== el || read()) return;
       window.clearTimeout(this.timer);
       this.timer = window.setTimeout(dismiss, Math.min(ms, 2500));
     };
@@ -399,18 +422,36 @@ export class Toaster {
     });
     this.el.append(el);
     this.cur = el;
+    let said = '';
+    this.again = () => {
+      const now = opts.over?.() ?? null;
+      if (now !== null) {
+        if (!read()) return dismiss();
+        if (now && now !== said) {
+          said = now;
+          fill(text, h('span', { class: 'toast-msg' }, now));
+          this.say(now, false);
+        }
+      }
+      if (opts.ways) offer(opts.ways());
+    };
     // Undo has its key; any other button is worth a mention
-    const button = opts.action && opts.action.label !== 'Undo' ? `Button${opts.also ? 's' : ''}: ${opts.action.label}${opts.also ? `, ${opts.also.label}` : ''}.` : '';
+    const button = ways.some((w) => w.label !== 'Undo') ? `Button${ways.length > 1 ? 's' : ''}: ${ways.map((w) => w.label).join(', ')}.` : '';
     if (!opts.quiet) this.say([opts.title, message, button].filter(Boolean).join(' '), kind === 'error');
     this.lastShown = performance.now();
     if (ms < Infinity) this.timer = window.setTimeout(dismiss, ms); // (a timer takes Infinity for 0)
     return dismiss;
   }
 
+  /** Call now and then while the world goes on: a notice that is no longer true goes, and its buttons offer what is possible now. */
+  refresh(): void {
+    this.again?.();
+  }
+
   clear(): void {
     window.clearTimeout(this.timer);
     if (this.cur) this.cur.remove();
-    this.cur = null;
+    this.cur = this.again = null;
   }
 }
 

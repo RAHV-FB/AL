@@ -20,7 +20,7 @@ import { createInspector, describeAction, nowLines, type Inspector, type Inspect
 import type { NameOpener } from './namelinks';
 import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
-import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
+import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastAction, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
 import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, isTapBeside, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type FingerAt, type TapAt } from './gesture';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
@@ -352,8 +352,8 @@ export class App {
   stopDay = 0;
   /** The day of the last tick, as the clock counts it. */
   private today = 1;
-  /** What the "Paused" label on the map says when it was not the user who paused (null), and its button. `at`: the events of this tick are told by it. */
-  private stopped: { text: string; go?: { label: string; run: () => void }; at?: number; why?: readonly Moment[]; untouched?: boolean } | null = null;
+  /** What the "Paused" label on the map says when it was not the user who paused (null), and its buttons: `undo`, then `go`. `at`: the events of this tick are told by it. */
+  private stopped: { text: string; undo?: ToastAction; go?: ToastAction; at?: number; why?: readonly Moment[]; untouched?: boolean } | null = null;
   /** Whose big moments stop time (Settings, Notices). */
   stopScope: StopScope = STOP_SCOPES.find((s) => s === store.get('stops')) ?? 'mine';
   private readonly moments = new MomentWatch();
@@ -367,8 +367,8 @@ export class App {
   private keptKey = '';
   private lastKept = 0;
   private keeping: Promise<boolean> = Promise.resolve(true);
-  /** The run that the current one replaced (null: nothing was left behind): its slot, and the world itself, since not every browser keeps worlds. */
-  private leftRun: { id: string; world: () => Simulation } | null = null;
+  /** The run that the current one replaced (null: nothing was left behind): its slot, and the world itself, since not every browser keeps worlds. The panel behind the clock names its day and size. */
+  leftRun: { id: string; world: () => Simulation; day: number; creatures: number } | null = null;
   /** One waiting notice about a simulation event (newest wins). */
   private pendingEvent: { ev: SimEvent; at: number } | null = null;
   private lastEventToast = -Infinity;
@@ -502,8 +502,13 @@ export class App {
       onContinue: (id) => void this.continueKept(id),
       onForget: async (id) => {
         const back = await forgetKept(id);
+        const left = back && this.leftRun?.id === id ? this.leftRun : null;
+        if (left) this.leftRun = null; // the clock no longer leads there either
         await this.refreshKept();
-        return back && (() => back().then(() => this.refreshKept()));
+        return back && (() => back().then(() => {
+          this.leftRun ??= left;
+          return this.refreshKept();
+        }));
       },
       onResize: () => this.startOpen && this.fitStart(this.shownSim),
     });
@@ -915,9 +920,11 @@ export class App {
     el.pausedWhy = h('span', { class: 'pill-name' }, 'Paused');
     el.paused = h('button', { type: 'button', class: 'pill', onclick: () => { this.playPause(); this.toMap(); }, tip: 'Click or press Space to continue' }, icon('pause', 13), el.pausedWhy);
     el.follow = h('button', { type: 'button', class: 'pill follow-pill', onclick: () => { this.stopFollow(); this.toMap(); }, tip: 'Stop following (F, or move the map)' });
+    el.pausedUndo = h('button', { type: 'button', class: 'pill-undo', onclick: () => { this.stopped?.undo?.run(); this.toMap(); } });
     el.pausedGo = h('button', { type: 'button', class: 'pill-go', onclick: () => (this.trip ? this.cancelTrip() : this.stopped?.go?.run()) });
     el.pausedOn = h('button', { type: 'button', class: 'pill-on', onclick: () => { this.setPaused(false); this.toMap(); } });
-    el.stopWays = h('div', { class: 'stop-ways' }, el.pausedGo, el.pausedOn);
+    el.stopAct = h('div', { class: 'stop-act' }, el.pausedUndo, el.pausedGo);
+    el.stopWays = h('div', { class: 'stop-ways' }, el.stopAct, el.pausedOn);
     el.stop = h('div', { class: 'stop-box' }, el.paused, el.stopWays);
     el.pills = h('div', { class: 'pills' }, el.stop, el.follow);
     // layers (top right)
@@ -1285,7 +1292,8 @@ export class App {
         void this.keepNow();
         const was = this.sim;
         const { end } = this.history; // an earlier moment is on screen: the run goes on to its end
-        if (end || this.keptTick !== -1) this.leftRun = { id: this.runId, world: () => (end ? simFromClone(end.state) : was) };
+        const { env } = (end ?? was).state;
+        if (end || this.keptTick !== -1) this.leftRun = { id: this.runId, world: () => (end ? simFromClone(end.state) : was), day: Math.floor(env.day) + 1, creatures: (end ?? was).population };
       }
       this.history.start(sim);
       this.speaker.clear();
@@ -1299,7 +1307,8 @@ export class App {
     const open = this.sim?.getTribe(this.tribeId);
     const same = open && sameRun ? sim.getTribe(open.id) : undefined;
     if (!open || same?.foundedTick !== open.foundedTick) this.tribeId = NONE;
-    this.trip = this.halted = null;
+    this.trip = this.halted = this.outcome = null;
+    this.toaster.clear(); // it is about the world or the moment that is left
     this.rushTo = this.waitUntil = 0;
     this.show?.goTo(sim);
     this.toWatch = null;
@@ -1324,6 +1333,8 @@ export class App {
     this.pendingEvent = null;
     this.mine.otherWorld();
     this.favNews.clear(sameRun); // what waited to be told happened in the world that is left
+    this.favNews.tick(sim, false, 0); // the favorites are watched from this very moment, not only from the next tick on
+    this.moments.step(sim, this.stopScope);
     this.el.expName.textContent = sc.name;
     document.title = `Artificial Life: ${sc.name}`;
     this.openView();
@@ -1635,7 +1646,6 @@ export class App {
     const selected = this.view.selectedId;
     const followed = this.followId;
     const unknown = this.unknownScenario;
-    this.toaster.clear(); // it is about the moment that is left
     carryFavorites(this.sim, back, p.kind === 'left');
     carryMyTribe(this.sim, back, p.kind === 'left');
     carryGoal(this.sim, back, p.kind === 'left');
@@ -1692,7 +1702,12 @@ export class App {
     // long enough to be read. Undo must still be there when somebody reaches for it: a finger needs longer, a life taken by mistake longest
     const touch = isCoarsePointer();
     const stay = !o.changed ? 0 : o.killed ? (touch ? 30000 : 15000) : touch ? 12000 : 0;
-    this.toaster.show(text, { kind: o.short ? 'bad' : 'info', timeout: Math.max(3600, text.length * 85, stay), action: o.changed ? { label: 'Undo', run: () => this.undo() } : undefined });
+    const { about } = o;
+    const over = () => {
+      const end = about === null ? '' : this.fate(about);
+      return end ? `${end}${o.changed ? ' Undo goes back to before you helped it.' : ''}` : null;
+    };
+    this.toaster.show(text, { kind: o.short ? 'bad' : 'info', timeout: Math.max(3600, text.length * 85, stay), action: o.changed ? { label: 'Undo', run: () => this.undo() } : undefined, over });
     this.doneToast = this.toaster.el.lastElementChild;
   }
   /** The restore points (their ids) before actions that touched creatures or what they live on: only those are worth comparing. */
@@ -1733,7 +1748,7 @@ export class App {
     this.el.backBtn.classList.toggle('on', show);
     if (show && !usingPointer()) {
       this.timePanel.first.focus();
-      if (m.classList.contains('no-line')) this.speaker.say(m.querySelector('.back-note')?.textContent ?? '', 'back'); // nothing to go back to yet
+      if (m.classList.contains('no-line')) this.speaker.say(['.back-note', '.tl-before'].map((q) => m.querySelector(q)?.textContent ?? '').join(' '), 'back'); // nothing to go back to yet
     } else if (!show && m.contains(document.activeElement)) this.el.backBtn.focus();
   }
 
@@ -1774,6 +1789,12 @@ export class App {
   private backToLeftRun(): ToastOpts['action'] {
     const left = this.leftRun;
     return left ? { label: 'Back to my world', run: () => void this.continueKept(left.id, left.world) } : undefined;
+  }
+
+  /** The same from the panel behind the clock (TimeHost). */
+  backToLeft(): void {
+    this.toggleBackMenu(false);
+    this.backToLeftRun()?.run();
   }
 
   /** The other button of that notice: read what happened in the run that was left. */
@@ -1936,15 +1957,14 @@ export class App {
     if (this.toaster.visible || now - this.toaster.lastShown < 1500 || (!dead && now - this.lastEventToast < EVENT_TOAST_GAP)) return true;
     this.favNews.take(n, now);
     this.lastEventToast = now;
-    const read = () => this.showAgent(n.id, true);
-    const { heir } = n;
     this.toaster.show(afterName(n.text), {
       kind: n.good ? 'good' : 'major',
       title: n.bond ? `${n.name}, ${n.bond},` : n.name, // "Tho, whom you met on day 1, died of old age"
       mark: n.bond ? undefined : h('i', { class: 'fav-mark', 'aria-hidden': 'true' }, icon('star', 15)),
       timeout: n.bond ? 12000 : dead ? 20000 : 9000,
-      action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(n.id, heir.id) } : { label: dead ? 'Read its story' : `Go to ${n.name}`, run: read },
-      onClick: heir ? read : undefined,
+      ways: () => (this.sim.getAgent(n.id) ? [{ label: `Go to ${n.name}`, run: () => this.showAgent(n.id, true) }] : this.afterDeath(n.id)),
+      over: dead ? undefined : () => (this.favNews.holds(this.sim, n) ? null : this.fate(n.id)),
+      onClick: n.heir ? () => this.readStory(n.id) : undefined,
     });
     return true;
   }
@@ -1963,7 +1983,8 @@ export class App {
       title: 'My tribe',
       mark: t && tribeMarkEl(t),
       timeout: n.kind === 'gone' ? 20000 : 9000,
-      ...(this.sim.population === 0 ? this.afterTheEnd() : { action: this.mine.offer(n) ?? { label: 'Take me there', run: () => this.goTo(n.x, n.y) } }),
+      ...(this.sim.population === 0 ? this.afterTheEnd() : { ways: () => [this.mine.offer(n) ?? { label: 'Take me there', run: () => this.goTo(n.x, n.y) }] }),
+      over: () => (this.mine.news.holds(this.sim, n) ? null : ''),
     });
     return true;
   }
@@ -2064,7 +2085,7 @@ export class App {
       if (on && a && !store.get('favorite')) {
         // said once on this device: what a favorite is good for
         store.set('favorite', '1');
-        this.confirm(`${a.name} is one of your favorites now. It has a star on the map${this.notices ? ', and you are told what happens to it' : ''}.`, { timeout: 7000 });
+        this.confirm(`${a.name} is one of your favorites now. It has a star on the map${this.notices ? ', and you are told what happens to it' : ''}.`, { timeout: 7000, over: () => (isFavorite(this.sim, id) ? this.fate(id) || null : '') });
       }
     } else if (on) this.confirm(`You can have ${LIMITS.favorites} favorites at most. Take the star off another creature first.`, { timeout: 5000 });
     this.updatePanel('inspector', true);
@@ -2269,6 +2290,7 @@ export class App {
   private halt(why: Moment[]): void {
     this.running = false;
     this.perfDirty = true;
+    this.toaster.refresh(); // a notice that this makes untrue does not stand beside the label
     this.stopFor(why);
     this.speaker.say(`${this.stopped!.text}${isCoarsePointer() ? '' : ' Space goes on.'}`);
     if (!this.sim.population) this.extinct.told = true;
@@ -2277,26 +2299,52 @@ export class App {
   /** What the label says and offers while time stands still for these moments. */
   private stopFor(why: readonly Moment[], at = this.sim.tick - 1): void {
     const where = why.find((m) => m.agentId !== undefined || m.x !== undefined);
-    const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : where && this.wayOn(where);
-    this.stopped = { text: why.length ? `Paused. ${why.slice(0, 2).map((m) => m.text).join(' ')}` : 'Paused', go, at, why };
+    const ways = this.sim.population === 0 ? [{ label: 'Go back in time', run: () => this.toggleBackMenu(true) }] : where ? this.waysOn(where) : [];
+    this.stopped = { text: why.length ? `Paused. ${why.slice(0, 2).map((m) => m.text).join(' ')}` : 'Paused', undo: ways.length > 1 ? ways[0] : undefined, go: ways.at(-1), at, why };
     this.updateTransport();
   }
 
-  /** After something was done while time stood still: somebody the label calls close to death may be well now, or gone. */
+  /**
+   * After something was done while time stood still: somebody the label calls close to death may be well now, or gone,
+   * and so may the child that its button names.
+   */
   private recheckStop(): void {
     const { why, at } = this.stopped ?? {};
+    if (!why) return;
     const near = (m: Moment): boolean => m.agentId !== undefined && / close to death\.$/.test(m.text);
-    const still = why?.filter((m) => !near(m) || nearDeath(this.sim.getAgent(m.agentId!)));
-    if (still && still.length < why!.length) this.stopFor(still, at);
+    this.stopFor(why.filter((m) => !near(m) || nearDeath(this.sim.getAgent(m.agentId!))), at);
   }
 
-  /** The button on that label: to the place or the creature; after the death of a favorite on to a living child, as its notice offers. */
-  private wayOn(m: Moment): { label: string; run: () => void } {
+  /** What that label offers besides "Go on": to the place or the creature, or after a death what its notice offers. */
+  private waysOn(m: Moment): ToastAction[] {
     const id = m.agentId;
-    if (id === undefined || this.sim.getAgent(id)) return { label: 'Take me there', run: () => this.showMoment(m) };
+    if (id === undefined || this.sim.getAgent(id)) return [{ label: 'Take me there', run: () => this.showMoment(m) }];
+    return this.afterDeath(id, m);
+  }
+
+  /**
+   * After a death: to take it back when the user's latest action killed it, then the way on with a living child (or
+   * a later descendant), or else its story. `m`: offered by the "Paused" label, where the way on lets time run too.
+   */
+  private afterDeath(id: number, m?: Moment): ToastAction[] {
     const heir = creatureStory(this.sim, id)?.heir;
-    if (heir) return { label: `Go on with ${heir.name}`, run: () => { this.goOnWith(id, heir.id); this.setPaused(false); } };
-    return { label: 'Read its story', run: () => { this.revealSide(); this.showMoment(m); } };
+    return [
+      ...(this.outcome?.victims.has(id) && this.history.undoPoint ? [{ label: 'Undo', run: () => this.undo() }] : []),
+      heir
+        ? { label: `Go on with ${heir.name}`, run: () => { this.goOnWith(id, heir.id); if (m) this.setPaused(false); } }
+        : { label: 'Read its story', run: () => { this.readStory(id); if (m) this.showMoment(m); } },
+    ];
+  }
+
+  private readStory(id: number): void {
+    this.revealSide();
+    this.select(id);
+  }
+
+  /** What is true of a creature that has died: "Thel was killed in a fight, 3.6 days old." ('' while it lives) */
+  private fate(id: number): string {
+    const s = this.sim.getAgent(id) ? null : creatureStory(this.sim, id);
+    return s ? `${s.name} ${s.how}, ${s.age}.` : '';
   }
 
   private showMoment(m: Moment): void {
@@ -2344,12 +2392,14 @@ export class App {
     this.el.play.setAttribute('aria-label', this.running ? 'Pause' : 'Play');
     this.el.play.classList.toggle('is-paused', !this.running);
     const way = this.el.backMenu.classList.contains('show') ? null : this.tripWords();
-    const s = way ? { text: way, go: { label: 'Cancel' } } : this.stopped;
+    const s = way ? { text: way, go: { label: 'Cancel' }, undo: undefined } : this.stopped;
     this.el.stop.style.display = (this.running && !way) || this.startOpen ? 'none' : '';
     this.el.stop.classList.toggle('why', Boolean(s));
     this.el.pausedWhy.textContent = s?.text ?? 'Paused';
+    this.el.pausedUndo.textContent = s?.undo?.label ?? '';
+    this.el.pausedUndo.style.display = s?.undo ? '' : 'none';
     this.el.pausedGo.textContent = s?.go?.label ?? '';
-    this.el.pausedGo.style.display = s?.go ? '' : 'none';
+    this.el.stopAct.style.display = s?.go ? '' : 'none';
     const itself = !way && this.stopped?.at !== undefined; // time stopped by itself: the way on is right there
     this.el.pausedOn.textContent = itself ? 'Go on' : '';
     this.el.pausedOn.style.display = itself ? '' : 'none';
@@ -3974,12 +4024,11 @@ export class App {
       } else {
         const id = this.followId;
         const story = creatureStory(this.sim, id);
-        const heir = story?.heir;
         // the user did it: the notice about that is on screen, and its Undo must not be pushed away
         const own = Boolean(this.doneToast?.isConnected && story?.how.endsWith(' by you'));
         // (of a favorite its own notice says it, or the label when time stopped for it)
         if (story && !own && !(this.notices && isFavorite(this.sim, id)) && !this.stopped?.text.includes(story.name)) {
-          this.confirm(`${story.name} ${story.how}, ${story.age}. The camera stopped following.`, { timeout: 9000, action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) } : undefined });
+          this.confirm(`${this.fate(id)} The camera stopped following.`, { timeout: 9000, ways: () => this.afterDeath(id) });
           this.favNews.said(id);
         }
         this.followId = -1;
@@ -4369,7 +4418,8 @@ export class App {
 
   /**
    * The status pills stand at the top in the middle of the map, or as near to it as the tools on the left (with
-   * their options) and the buttons on the right allow; where they do not fit between those, one row lower. On an
+   * their options) and the buttons on the right allow; where they do not fit between those, one row lower. There a
+   * label that says why time stopped also has the room under the options of a tool, while those are one line. On an
    * upright phone they are at the bottom (style sheet).
    */
   private placePills(upright: boolean): void {
@@ -4384,15 +4434,23 @@ export class App {
     const mapKey = why ? this.stage.querySelector<HTMLElement>('.map-key.show') : null;
     const x1 = Math.min(tr.offsetLeft, mapKey?.offsetLeft ?? tr.offsetLeft) - 8;
     const right = tr.offsetLeft + tr.offsetWidth;
-    const fits = x1 - x0 >= (why ? Math.min(w, 250) : w);
-    const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}|${this.goalFoot}`;
+    const options = this.toolPanel.el;
+    const low = this.optionsLow && options.offsetWidth > 0; // they stand below the buttons, where they would lie over it
+    const fits = !(why && low) && x1 - x0 >= (why ? Math.min(w, 250) : w);
+    const under = !fits && why && this.toolPanel.folded && options.offsetWidth > 0;
+    const left = under ? options.offsetLeft : x0;
+    const room = fits && why ? x1 - x0 : Math.max(100, right - left);
+    // too narrow for words and buttons side by side (Undo takes room as well): the buttons go under the words, as on a phone
+    const stacked = why && room < (this.stopped?.undo ? 360 : 290);
+    const key = `${w}|${left}|${x1}|${right}|${this.camera.viewW}|${this.goalFoot}|${under}|${stacked}`;
     if (key === this.pillsKey) return;
     this.pillsKey = key;
+    this.el.stop.classList.toggle('stacked', stacked);
     const st = this.stage.style;
-    st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, this.camera.viewW / 2)) : right - Math.min(w, right - x0) / 2)}px`);
-    const above = this.optionsLow && this.toolPanel.el.offsetWidth ? this.toolPanel.el : tr;
+    st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, this.camera.viewW / 2)) : right - Math.min(w, right - left) / 2)}px`);
+    const above = under || low ? options : tr;
     st.setProperty('--pills-y', `${Math.max(this.goalFoot, fits ? 10 : above.offsetTop + above.offsetHeight + 6)}px`);
-    st.setProperty('--pills-w', `${fits && why ? x1 - x0 : Math.max(100, right - x0)}px`);
+    st.setProperty('--pills-w', `${room}px`);
   }
   private pillsKey = '';
 
@@ -4520,6 +4578,7 @@ export class App {
     this.goals.refresh(this.sim);
     if (force) for (const t of this.panes.keys()) this.updatePanel(t, true);
     else if (!this.startOpen && !this.root.classList.contains('no-side')) this.updatePanel(this.tab, false);
+    this.toaster.refresh();
     this.checkEvents();
     this.backButton.sync();
     if (this.drawer.isOpen) this.drawer.sync();

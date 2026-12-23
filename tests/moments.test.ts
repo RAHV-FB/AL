@@ -29,18 +29,24 @@ const until = (sim: Simulation, w: MomentWatch, scope: StopScope, max: number) =
 const someone = (sim: Simulation): Agent => sim.state.agents.find((a) => a.alive && a.health > a.traits.maxHealth * 0.9 && a.food > a.traits.maxFood * 0.4 && a.age < a.traits.longevity / 2)!;
 
 describe('favorites', () => {
-  it('stops when a favorite is close to death and says why; its death soon after only needs a notice', () => {
+  it('stops when a favorite is close to death and says why, and once more when it dies, however soon that is', () => {
     const sim = make('eden', 5, 60);
     const a = someone(sim);
     setFavorite(sim, a.id, true);
     const w = new MomentWatch();
+    const desk = new FavoriteDesk();
+    const ends: string[] = [];
+    desk.onNews = (n) => n.kind === 'death' && ends.push(w.died(sim, n.id, 'mine')!.text) > 0;
+    desk.tick(sim, true, 0);
     expect(until(sim, w, 'mine', 5)).toBeNull();
     Object.assign(a, { health: a.traits.maxHealth * 0.2, infection: 400, virulence: 0.1 });
     const low = until(sim, w, 'mine', 1)!;
     expect(low).toEqual([{ text: `${a.name}, your favorite, is ill and close to death.`, x: a.x, y: a.y, agentId: a.id }]);
     expect(until(sim, w, 'mine', 3)).toBeNull();
     sim.killAgent(a, 'disease');
-    expect(w.died(sim, a.id, 'mine')).toBeNull();
+    for (let i = 0; i < 3; i++) desk.tick(sim, true, 0);
+    expect(ends).toEqual([`${a.name}, your favorite, died of disease.`]);
+    expect(desk.peek(sim, 1e6)).toBeNull(); // the label has said it
     expect(until(sim, w, 'mine', 3)).toBeNull();
   });
 
@@ -53,6 +59,15 @@ describe('favorites', () => {
     sim.killAgent(a, 'combat');
     expect(w.died(sim, a.id, 'mine')).toEqual({ text: `${a.name}, your favorite, was killed in a fight.`, x: Math.round(a.x), y: Math.round(a.y), agentId: a.id });
     expect(w.died(sim, a.id, 'never')).toBeNull();
+  });
+
+  it('calls the meteor of the user theirs', () => {
+    const sim = make('eden', 5, 60);
+    const a = someone(sim);
+    setFavorite(sim, a.id, true);
+    sim.enqueue({ kind: 'disaster', disaster: 'meteor', x: a.x, y: a.y, radius: 40, intensity: 1, duration: 1 });
+    sim.applyPending();
+    expect(new MomentWatch().died(sim, a.id, 'mine')!.text).toBe(`${a.name}, your favorite, was killed by your meteor.`);
   });
 
   it('a favorite that recovers can be in danger again; what the user does to it is no news', () => {

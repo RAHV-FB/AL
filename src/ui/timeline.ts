@@ -27,6 +27,9 @@ export interface TimeHost {
   sayMoment(text: string): void;
   /** Go to a kept point at once (an action to take back, the end of a run). */
   goBackTo(id: number): void;
+  /** The world that this one replaced (Restart, another experiment), while there is a way back to it: its last day and its creatures then. */
+  readonly leftRun: { readonly day: number; readonly creatures: number } | null;
+  backToLeft(): void;
   /** Time stops at the start of this day (0: on none). */
   readonly stopDay: number;
   setStopDay(day: number): void;
@@ -409,13 +412,16 @@ export function createTimePanel(host: TimeHost): TimePanel {
     const { history, sim } = host;
     const left = history.left;
     const acts = history.points.filter((p) => p.kind === 'action').slice(0, 6);
-    const id = `${[...left, ...acts].map((p) => p.id).join()}|${history.end?.id ?? 0}|${history.end ? momentWords(sim, sim.tick) : ''}`;
+    const before = host.leftRun;
+    const id = `${[...left, ...acts].map((p) => p.id).join()}|${history.end?.id ?? 0}|${history.end ? momentWords(sim, sim.tick) : ''}|${before?.day}|${before?.creatures}`;
     if (id === listed) return;
     listed = id;
     fill(
       runs,
       left.length ? h('div', { class: 'menu-title' }, left.length > 1 ? 'Worlds you left' : 'The world you left') : null,
       ...left.map((p, i) => row(p, i ? 'Back to another world' : 'Back to my world', `${momentWords(sim, p.tick)}, ${plural(p.population, 'creature')}`, 'back-left')),
+      // (the ends of this world's own branches stand above it)
+      before && h('div', { class: 'tl-before' }, h('span', { id: 'tl-before' }, `The world ${left.length ? 'before this one' : 'you left'}: day ${fmtInt(before.day)}, ${plural(before.creatures, 'creature')}. `), h('button', { type: 'button', class: 'btn', 'aria-describedby': 'tl-before', onclick: () => host.backToLeft() }, 'Back to it')),
     );
     undo.el.style.display = acts.length ? '' : 'none';
     fill(
