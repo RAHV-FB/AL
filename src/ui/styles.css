@@ -277,7 +277,7 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 280px;
+  max-width: 320px;
   height: 30px;
   padding: 0 8px 0 10px;
   border: 1px solid var(--border-2);
@@ -293,7 +293,6 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
 .exp-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .exp-btn .exp-ic { color: var(--accent); flex: none; }
 .exp-kicker { flex: none; color: var(--muted); font-weight: 500; padding-right: 6px; border-right: 1px solid var(--border-2); }
-@media (max-width: 900px) { .exp-kicker { display: none; } }
 .tb-gap { flex: 1 1 0; min-width: 6px; }
 .transport { display: flex; align-items: center; gap: 4px; flex: none; }
 .play-btn { width: 34px; color: var(--text); }
@@ -302,6 +301,7 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
 .speed-label { min-width: 52px; padding: 0 6px; border-color: transparent; background: transparent; font-weight: 500; }
 .speed-label:hover { border-color: var(--border-2); }
 .speed-label.limited { color: var(--warn); }
+.status { display: contents; }
 .clock { display: flex; align-items: center; gap: 8px; flex: none; margin-left: 14px; }
 .day-ic { color: var(--ochre); display: grid; place-items: center; }
 .day-ic.night { color: var(--muted); }
@@ -319,10 +319,12 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
   box-shadow: var(--pop-shadow);
 }
 .menu.show { display: block; }
-.speed-menu { top: 36px; left: 0; min-width: 210px; }
+/* as tall as fits under the top bar (--menu-h is measured by the app), else they scroll inside */
+.speed-menu, .back-menu { top: calc(100% + 6px); left: 0; max-height: var(--menu-h, 460px); overflow-y: auto; overscroll-behavior: contain; }
+.speed-menu { min-width: 210px; }
 /* undo and the "go back in time" list */
 .time-travel { position: relative; display: flex; align-items: center; margin-left: 2px; }
-.back-menu { top: 36px; left: 0; width: 290px; max-height: min(460px, calc(100vh - 70px)); overflow-y: auto; }
+.back-menu { width: 290px; max-height: min(460px, var(--menu-h, 460px)); }
 .back-menu .menu-item > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .back-menu .menu-sub { flex: none; }
 .back-left > span:first-child { color: var(--accent); }
@@ -515,16 +517,15 @@ html, body { overscroll-behavior: none; }
 .map-btn { background: var(--panel); }
 .map-btn:hover { background: var(--raised); }
 .layers-btn.on { border-color: var(--accent); }
-.layers-menu { top: 36px; right: 0; width: 248px; padding: 6px 8px 8px; }
+.layers-menu, .map-key { top: calc(100% + 6px); max-height: var(--map-menu-h, 460px); overflow-y: auto; overscroll-behavior: contain; }
+.layers-menu { right: 0; width: 248px; padding: 6px 8px 8px; }
 .layers-menu .rows .chip { height: 28px; }
-/* long with the Color by gene traits: scrolls on short screens */
-.layers-menu { max-height: calc(100vh - 110px); overflow-y: auto; }
 .map-tr { display: flex; gap: 6px; align-items: flex-start; }
 .mk-btn.on { border-color: var(--border-2); color: var(--accent); }
 /* room for the status pills: the key button shrinks to its icon when a tool's options are open or the window is narrow */
 .stage.tool-open .mk-btn > span { display: none; }
 @media (max-width: 1100px) { .mk-btn > span { display: none; } }
-.map-key { position: absolute; top: 36px; right: 0; z-index: -1; display: none; width: 196px; padding: 6px 8px 7px; border: 1px solid var(--border-2); border-radius: var(--r); background: rgba(28, 27, 24, 0.9); font-size: 0.75rem; }
+.map-key { position: absolute; right: 0; z-index: -1; display: none; width: 196px; padding: 6px 8px 7px; border: 1px solid var(--border-2); border-radius: var(--r); background: rgba(28, 27, 24, 0.9); font-size: 0.75rem; }
 .map-key.show { display: block; }
 .mk-head { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-weight: 500; margin: 0 0 2px; }
 .mk-x { width: 22px; height: 22px; }
@@ -810,12 +811,30 @@ html, body { overscroll-behavior: none; }
 
 /* narrow windows */
 @media (max-width: 73.75em) {
-  .brand-name, .topbar .btn.ghost > span { display: none; }
+  .brand-name, .exp-kicker, .topbar .btn.ghost > span { display: none; }
   .topbar .btn.ghost { width: 30px; padding: 0; }
   .clock, .pop-text { margin-left: 6px; }
 }
-@media (max-width: 56.25em) {
-  .pop-text { display: none; }
+/* the number of creatures stands under the date; where the line is still too long, its last parts (the year, then the
+   season) wrap out of sight */
+@media (max-width: 62.5em), (pointer: coarse) and (max-width: 75em) {
+  .status { position: relative; align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; flex: 0 4 auto; min-width: min-content; margin-left: 4px; font-size: 0.75rem; line-height: 1.3; }
+  .clock { flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 0; max-width: 100%; height: 1.3em; margin: 0; overflow: hidden; }
+  .clock-text { display: contents; font-size: inherit; }
+  /* the sun or moon stands in the padding of the day, so that the two stay together */
+  .day-ic { height: 1.3em; margin-right: -14px; }
+  .day-ic svg { width: 14px; height: 14px; }
+  .clock-text > span:first-child { padding-left: 19px; }
+  .pop-text { margin: 0; }
+  .back-menu { left: auto; right: 0; }
+}
+/* one row in a short narrow window: what only decorates makes way */
+@media (max-width: 43.75em) {
+  .topbar { gap: 6px; padding: 0 8px; }
+  .topbar .brand { display: none; }
+}
+@media (max-width: 40em) {
+  .exp-btn .exp-ic { display: none; }
 }
 
 /* ================================================================ phones, tablets and small windows */
@@ -835,31 +854,48 @@ html, body { overscroll-behavior: none; }
 .hint-box.show.squeezed { display: none; }
 
 /* narrow (a phone held upright, a desktop window at 200% zoom): the top bar takes two rows and
-   the side panel becomes a sheet under the map, closed at first */
-@media (max-width: 43.75em) {
-  :root { --top-h: max(80px, 5rem); }
+   the side panel becomes a sheet under the map, closed at first. SHEET_QUERY */
+@media (max-width: 43.75em) and (min-height: 31.3125em), (max-width: 35em) {
+  :root { --top-h: max(74px, 4.625rem); }
   .al { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--top-h) minmax(0, 1fr) minmax(0, 48%); grid-template-areas: 'top' 'stage' 'side'; }
   .al.no-side { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--top-h) minmax(0, 1fr) 0; }
   .al.start-open { grid-template-columns: minmax(0, 1fr); grid-template-rows: 0 minmax(0, 1fr) 0; }
   .side { border-left: 0; border-top: 1px solid var(--border-2); }
   .side .tabs { padding-right: 44px; }
   .side-x { display: inline-flex; position: absolute; top: 4px; right: 4px; z-index: 1; }
-  .topbar { flex-wrap: wrap; align-content: center; column-gap: 6px; row-gap: 6px; padding: 6px 8px; }
-  .brand { order: 0; }
-  .exp-btn { order: 1; flex: 1 1 auto; min-width: 96px; max-width: none; }
+  .topbar { flex-wrap: wrap; align-content: center; row-gap: 3px; }
+  .topbar .brand { display: flex; order: 0; }
+  .exp-btn .exp-ic { display: block; }
+  /* no wider than its share, however long the name: it can never push the buttons to another row */
+  .exp-btn { order: 1; flex: 1 1 96px; min-width: 0; max-width: none; }
   .exp-btn .exp-name { flex: 1 1 auto; text-align: left; }
-  .topbar > .btn { order: 2; flex: none; }
+  .topbar > .btn { order: 2; }
   /* the gap after the experiment name breaks the line; the second one is not needed */
   .exp-btn + .tb-gap { order: 3; flex: 0 0 100%; min-width: 0; height: 0; }
-  .pop-text + .tb-gap { display: none; }
+  .status + .tb-gap { display: none; }
   .transport { order: 4; }
-  .clock { order: 5; margin-left: auto; min-width: 0; }
-  .clock-text { overflow: hidden; text-overflow: ellipsis; }
-  .pop-text { order: 6; }
-  /* the speed label opens every speed; the slower and faster arrows and the single step make way for the
-     clock, Undo and "go back in time" */
+  .status { order: 5; flex: 1 1 0; }
+  /* the menus open under the bar, at its left end */
+  .speed, .time-travel { position: static; }
+  .speed-menu, .back-menu { top: 100%; left: 8px; right: auto; max-width: calc(100% - 16px); }
+}
+/* the speed label opens every speed; the slower and faster arrows and the single step make way for the date,
+   Undo and "go back in time" */
+@media (max-width: 43.75em) {
   .speed > .btn.icon, .step-btn { display: none; }
-  .back-menu { left: auto; right: -120px; width: min(290px, calc(100vw - 20px)); }
+}
+/* with the panel open the map is small too: the tools make way until the panel is closed */
+@media (max-width: 43.75em) {
+  .al:not(.no-side) .rail { display: none; }
+}
+/* a window both short and narrow (400% zoom) has no room for a map and a panel at once: the panel covers the map */
+@media (max-width: 35em) and (max-height: 31.25em) {
+  .al { grid-template-rows: var(--top-h) minmax(0, 1fr) 0; }
+  .side { grid-area: stage; z-index: 5; border-top: 0; }
+}
+/* short windows: two columns of speeds */
+@media (max-height: 31.25em) and (min-width: 35.0625em) {
+  .speed-menu.show { display: grid; grid-template-columns: repeat(2, auto); column-gap: 10px; white-space: nowrap; }
 }
 
 /* a phone held upright: the options of a tool are a strip along the bottom of the map, beside the tools. In full
@@ -900,6 +936,7 @@ html, body { overscroll-behavior: none; }
 
 /* touch screens: every control at least 44 px (Apple's minimum touch target) */
 @media (pointer: coarse) {
+  :root { --top-h: max(56px, 3.5rem); }
   .btn, .select, .text, .exp-btn, .pill { height: max(44px, 2.75rem); }
   .btn.icon, .topbar .btn.ghost, .zoom .btn { width: 44px; }
   .zoom .btn { height: 44px; }
@@ -930,12 +967,22 @@ html, body { overscroll-behavior: none; }
   .toast-body { padding-top: 0; }
   .hint-box { padding-top: 0; padding-bottom: 0; }
 }
+@media (pointer: coarse) and (max-width: 80em) {
+  .exp-kicker { display: none; }
+}
+@media (pointer: coarse) and (max-width: 62.5em) {
+  .speed > .btn.icon, .step-btn { display: none; }
+}
 @media (pointer: coarse) and (max-width: 43.75em) {
-  :root { --top-h: max(106px, 6.625rem); --strip-h: max(48px, 3rem); }
+  :root { --strip-h: max(48px, 3rem); }
   .st-foot .seed-row .btn { width: 44px; }
+}
+@media (pointer: coarse) and (max-width: 43.75em) and (min-height: 31.3125em), (pointer: coarse) and (max-width: 35em) {
+  :root { --top-h: max(98px, 6.125rem); }
 }
 /* the narrowest phones */
 @media (max-width: 22.5em) {
+  .topbar .brand { display: none; }
   .tool-panel.folded .tp-title svg { display: none; }
   .tool-panel.folded .tp-title { grid-template-columns: minmax(0, 1fr); }
   .tool-panel.folded .tp-fold { padding: 0 8px; }
@@ -943,9 +990,6 @@ html, body { overscroll-behavior: none; }
   /* a long notice takes the full width, with its button under it */
   .toast { position: relative; flex-wrap: wrap; gap: 4px 10px; padding-right: 46px; }
   .toast-x { position: absolute; top: 0; right: 0; }
-}
-@media (pointer: coarse) and (min-width: 43.8125em) {
-  :root { --top-h: max(56px, 3.5rem); }
 }
 /* ---------------------------------------------------------------- accessibility: focus and motion */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }

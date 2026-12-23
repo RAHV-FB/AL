@@ -19,7 +19,7 @@ import { LEGEND_WIDTH, OverlayLayer } from './overlays';
 import { DisasterFx } from './effects';
 import { AgentPainter, DETAIL_ZOOM, MIN_DOT_PX, agentRadius, type AgentColorMode } from './agents';
 import { CampLabels, spotAt } from './campLabels';
-import { Minimap } from './minimap';
+import { Minimap, minimapFits } from './minimap';
 import { Motion } from './motion';
 import { GENE_LEGEND_WIDTH, drawGeneLegend, drawGeneWash, geneLayerIndex, geneScale } from './geneLayer';
 import { GENE_WORDS } from '../ui/evolution';
@@ -357,7 +357,7 @@ export class Renderer {
       lr.y = bottom - lr.h;
       lr.visible = lr.h > 0;
     }
-    if (view.showMinimap !== false && vw > 480 && vh > 320) {
+    if (view.showMinimap !== false && minimapFits(vw, vh)) {
       const mw = Math.round(Math.max(130, Math.min(220, vw * 0.15)));
       const mh = Math.round((mw * WH) / WW);
       this.minimap.update(sim, this.terrain, this.fx, this.frame, time, mw, mh, dpr);

@@ -4488,6 +4488,28 @@ try {
       assert(put.tool === 'inspect' && put.h === 0, `put away ${JSON.stringify(put)}`);
       return `free above the options: ${Math.round(open.top * 100)}% of the map, folded ${used.h} px`;
     });
+    await check('phone: the top bar never breaks, and the day and the number of creatures always show', async () => {
+      await ev(() => window.app.setPaused(true));
+      const seen = [];
+      for (const [w, h, rows] of [[320, 568, 2], [390, 664, 2], [430, 740, 2], [667, 331, 1], [844, 390, 1]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await sleep(350);
+        const r = await ev(() => {
+          const bar = document.querySelector('.topbar');
+          const b = bar.getBoundingClientRect();
+          document.querySelector('.exp-name').textContent = 'Survival of the Fittest';
+          const parts = [...bar.querySelectorAll('button, .clock-text > span:first-child, .pop-text')].filter((e) => e.offsetWidth && !e.closest('.menu'));
+          const at = parts.map((e) => ({ what: (e.getAttribute('aria-label') || e.textContent).trim(), r: e.getBoundingClientRect(), button: e.matches('button') }));
+          const cut = at.filter(({ r: q }) => q.left < b.left - 0.5 || q.right > b.right + 0.5 || q.top < b.top - 0.5 || q.bottom > b.bottom + 0.5).map((q) => q.what);
+          const over = at.flatMap((p, i) => at.slice(i + 1).filter((q) => Math.min(p.r.right, q.r.right) - Math.max(p.r.left, q.r.left) > 1 && Math.min(p.r.bottom, q.r.bottom) - Math.max(p.r.top, q.r.top) > 1).map((q) => `${p.what} over ${q.what}`));
+          return { rows: new Set(at.filter((q) => q.button).map((q) => Math.round((q.r.top + q.r.bottom) / 40))).size, cut, over, says: at.filter((q) => !q.button).map((q) => q.what).join(' '), wide: document.documentElement.scrollWidth - innerWidth };
+        });
+        const pop = await ev(() => window.app.sim.state.agents.length);
+        assert(r.rows === rows && !r.cut.length && !r.over.length && r.wide <= 0 && new RegExp(`^Day \\d+ ${pop} creatures$`).test(r.says), `${w}x${h}: ${JSON.stringify(r)}, ${pop} alive`);
+        seen.push(`${w}x${h} ${r.rows}`);
+      }
+      return `rows: ${seen.join(', ')}`;
+    });
     await ctx.close();
   });
 

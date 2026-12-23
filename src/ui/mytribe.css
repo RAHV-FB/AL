@@ -102,12 +102,6 @@
   .mt-chip { flex-shrink: 0; }
   .mt-chip-name { display: none; }
 }
-@media (max-width: 62em) {
-  .with-mine .pop-text { display: none; }
-}
-@media (max-width: 54em) {
-  .with-mine .speed > .btn.icon { display: none; } /* the speed between them opens every speed */
-}
 @media (pointer: coarse) {
   .mt-go { min-height: 44px; align-items: center; }
   .mt-x, .mt-flag { width: 44px; min-height: 44px; }
@@ -115,17 +109,17 @@
   .mt-flag.mt-words { min-height: 44px; padding: 0 12px; }
   .mt-chip { height: max(44px, 2.75rem); }
 }
-/* two rows (a phone held upright): it stands at the end of the second one, after the clock */
-@media (max-width: 43.75em) {
-  .mt-chip { order: 6; margin-left: 0; }
-}
-/* no room beside the clock: it stands under it, and the button covers both lines, so that it is tall enough to tap */
-@media (max-width: 30em) {
-  .mt-chip { position: absolute; right: 8px; bottom: 6px; align-items: flex-end; max-width: calc(100% - 222px); height: calc(var(--top-h) / 2 - 9px); padding: 0 0 1px; border: 0; background: none; font-size: 0.75rem; line-height: 1.25; }
+/* where the number of creatures stands under the date (.status), it takes the place of that number; the button covers
+   both lines, so that it is tall enough to tap. The name gets the room that is left, and shows where that is enough to
+   recognize it */
+@media (max-width: 62.5em), (pointer: coarse) and (max-width: 75em) {
+  .with-mine .pop-text { display: none; }
+  .topbar.with-mine .clock { margin: 0; }
+  .mt-chip { contain: inline-size; align-self: stretch; justify-content: flex-end; min-width: 8.2em; height: 1.3em; gap: 5px; margin: 0; padding: 0; border: 0; font-size: inherit; line-height: inherit; }
   .mt-chip:hover { background: none; }
-  .mt-chip .mt-mark { margin-bottom: 2px; }
-  .mt-chip-name { display: inline; }
+  .mt-chip::before { content: ''; position: absolute; inset: 0; border-radius: var(--r); }
+  .mt-chip:focus-visible { outline: none; }
+  .mt-chip:focus-visible::before { outline: 2px solid var(--ochre); outline-offset: 1px; }
+  .mt-chip-name { display: block; max-width: calc((100% - 11em) * 999); }
   .mt-chip-n { min-width: 0; }
-  .topbar.with-mine .clock { align-self: flex-start; font-size: 0.75rem; line-height: 1.25; }
-  .topbar.with-mine .clock-text { font-size: inherit; }
 }

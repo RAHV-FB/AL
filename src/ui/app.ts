@@ -613,9 +613,7 @@ export class App {
         speed,
         h('div', { class: 'time-travel' }, el.undo, el.backBtn, el.backMenu),
       ),
-      h('div', { class: 'clock', tip: '' }, el.dayIcon, el.clock),
-      el.pop,
-      this.mine.chip,
+      h('div', { class: 'status' }, h('div', { class: 'clock', tip: '' }, el.dayIcon, el.clock), el.pop, this.mine.chip),
       h('div', { class: 'tb-gap' }),
       el.settingsBtn,
       h('button', { type: 'button', class: 'btn ghost', 'aria-label': 'Help', tip: 'What you are looking at, things to try, and the controls (H)', onclick: () => this.showHelp(true) }, icon('help', 17), h('span', null, 'Help')),
@@ -3099,6 +3097,7 @@ export class App {
     const leg = r.connectionsLegendRect;
     // on a phone the legends drawn on the map stay above the folded options of a tool and the status pills
     const upright = mediaMatches(UPRIGHT_QUERY);
+    this.sizeMenus();
     const strip = upright ? this.bottomStack() : 0;
     this.view.insets!.bottom = strip;
     this.placePills(upright);
@@ -3150,6 +3149,20 @@ export class App {
       panel.style.maxHeight = room >= 300 ? `${room}px` : '';
     } else panel.style.maxHeight = '';
   }
+
+  /** The menus end above the bottom edge of what they lie on (the window, the map) and scroll inside when they are longer. */
+  private sizeMenus(): void {
+    const top = this.stage.offsetTop;
+    const tr = this.stage.querySelector<HTMLElement>('.map-tr');
+    const menu = Math.max(120, this.root.clientHeight - top - 12);
+    const map = Math.max(120, this.stage.clientHeight - (tr ? tr.offsetTop + tr.offsetHeight : 0) - 14);
+    const key = `${menu}|${map}`;
+    if (key === this.menusKey) return;
+    this.menusKey = key;
+    this.root.style.setProperty('--menu-h', `${menu}px`);
+    this.root.style.setProperty('--map-menu-h', `${map}px`);
+  }
+  private menusKey = '';
 
   /**
    * The status pills stand at the top in the middle of the map, or as near to it as the tools on the left (with
@@ -3232,7 +3245,12 @@ export class App {
     const sim = this.sim;
     const env = sim.state.env;
     const season = sim.config.seasons ? `, ${(SEASON_NAMES[env.season] ?? '').toLowerCase()}` : '';
-    this.setText('clock', `Day ${fmtInt(Math.floor(env.day) + 1)}${season}, year ${env.year + 1}`);
+    // in parts: where the bar is short of room the year makes way first, then the season
+    const clock = [`Day ${fmtInt(Math.floor(env.day) + 1)}`, season, `, year ${env.year + 1}`];
+    if (this.text.clock !== clock.join('')) {
+      this.text.clock = clock.join('');
+      this.el.clock.replaceChildren(...clock.filter(Boolean).map((t) => h('span', null, t)));
+    }
     const night = sim.config.dayNight && env.daylight < 0.4;
     const dayKey = night ? 'moon' : 'sun';
     if (this.text.dayIcon !== dayKey) {

@@ -576,8 +576,8 @@ export function isCoarsePointer(): boolean {
 
 /** Phones and small windows (also a desktop at 200% zoom or large text): the side panel starts closed. In em, so the breakpoints follow the browser text size (700 and 500 px at 16 px). */
 export const COMPACT_QUERY = '(max-width: 43.75em), (max-height: 31.25em)';
-/** Narrow windows, where the side panel is a sheet under the map instead of a column beside it. */
-export const SHEET_QUERY = '(max-width: 43.75em)';
+/** Narrow windows, where the side panel is a sheet under the map (or over it, where the window is short too) instead of a column beside it. */
+export const SHEET_QUERY = '(max-width: 43.75em) and (min-height: 31.3125em), (max-width: 35em)';
 /** A phone held upright (narrow and not short): the options of a tool are a strip along the bottom of the map. */
 export const UPRIGHT_QUERY = '(max-width: 43.75em) and (min-height: 31.3125em)';
 
