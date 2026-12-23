@@ -5641,6 +5641,7 @@ try {
         const room = (q) => Math.min(...all.map((o) => (o === q ? Infinity : Math.hypot(o.x - q.x, o.y - q.y))));
         const g = all.filter((q) => q.x > 130 && q.y > 130 && q.x < a.sim.worldW - 130 && q.y < a.sim.worldH - 130).sort((u, v) => room(v) - room(u))[0];
         const r = a.canvas.getBoundingClientRect();
+        a.flight = null; // the map may still be on its way to the creature tapped before, and would carry this one off
         a.camera.x = g.x - (x - r.left - r.width / 2) / 4;
         a.camera.y = g.y - (y - r.top - r.height / 2) / 4;
         await window.__ui.frames(2);
