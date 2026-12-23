@@ -4740,7 +4740,7 @@ try {
       // the run that was on screen is kept on the device, so there is nothing to ask
       assert(!asked, 'a question before the load, although the replaced run is kept');
       await waitFor((t) => window.app.sim.tick === t, saved.tick);
-      assert((await page.locator('.toasts .toast-act').textContent()) === 'Back to my run', 'the notice offers no way back to the run that was replaced');
+      assert((await page.locator('.toasts .toast-act').first().textContent()) === 'Back to my run', 'the notice offers no way back to the run that was replaced');
       const st = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash() }));
       assert(st.tick === saved.tick && st.hash === saved.hash, `loaded tick ${st.tick} hash ${st.hash}, saved ${saved.tick} ${saved.hash}`);
       const after = await stepN(40);
