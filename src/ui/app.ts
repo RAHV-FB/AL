@@ -3850,7 +3850,10 @@ export class App {
     const lost = !rect?.visible && !this.startOpen;
     this.el.zoom.classList.toggle('locate', lost);
     if (lost) this.where.update(this.camera, this.sim.worldW, this.sim.worldH);
-    this.extinct.update(this.sim, this.tool.id === 'inspect' && !this.startOpen);
+    // beside an open panel on a small screen there is no room for the card, and the Overview says the same
+    const cramped = mediaMatches(COMPACT_QUERY) && !this.root.classList.contains('no-side');
+    this.extinct.update(this.sim, this.tool.id === 'inspect' && !this.startOpen && !cramped);
+    this.stage.classList.toggle('shallow', upright && vh < 246); // no room for four buttons under those at the top (phone.css)
     const strip = upright ? this.bottomStack() : 0;
     this.view.insets!.bottom = strip;
     this.view.insets!.right = this.rightInset();
