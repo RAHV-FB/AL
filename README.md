@@ -59,7 +59,7 @@ Wording: the app calls the simulated individuals **creatures** and their groups 
 | `Ctrl`+`Z` (`⌘` on macOS) | Undo what you did last |
 | `Ctrl`+`S`, `Ctrl`+`O` (`⌘` on macOS) | Save the world, or load a saved one |
 
-Everything works from the keyboard. Choosing a tool with its number key (or its button) puts keyboard focus on the map with the tool's circle in the middle; the arrow keys move the map under it, a tap a little and a held key faster. The circle goes back to the mouse as soon as the mouse moves over the map. Every use of a tool says what it did ("Meteor: 26 killed, 64 injured."), in a notice with an Undo button and to screen readers. `Tab` moves between controls, and `Space` or `Enter` presses the one with keyboard focus; on the map, or after a mouse click, `Space` pauses as usual. The other shortcuts work everywhere except in text boxes. The arrow keys move between the side panel tabs, the options of a choice and the experiments on the start screen, where `Enter` starts the highlighted experiment. The start screen and the list of controls keep focus inside them until closed, and focus goes back to where it was. Screen readers hear a short summary of new events at most every 10 seconds, the charts describe their latest values and trend, and with the system's reduce-motion setting the camera jumps instead of gliding and animations stop.
+Everything works from the keyboard. Choosing a tool with its number key (or its button) puts keyboard focus on the map with the tool's circle in the middle; the arrow keys move the map under it, a tap a little and a held key faster. The circle goes back to the mouse as soon as the mouse moves over the map. Every use of a tool says what it did ("Meteor: 26 killed, 64 injured."), in a notice with an Undo button and to screen readers. `Tab` moves between controls, and `Space` or `Enter` presses the one with keyboard focus; on the map, or after a mouse click, `Space` pauses as usual. The other shortcuts work everywhere except in text boxes. The arrow keys move between the side panel tabs, the options of a choice and the experiments on the start screen, where `Enter` starts the highlighted experiment. On a chart, the left and right arrows read one sample after the other, `Home` and `End` go to its ends, the up and down arrows go from one marked event to the next, `Enter` shows that event on the map and `Escape` closes the readout. The start screen and the list of controls keep focus inside them until closed, and focus goes back to where it was. Screen readers hear a short summary of new events at most every 10 seconds, the charts describe their latest values and trend, and with the system's reduce-motion setting the camera jumps instead of gliding and animations stop.
 
 ### Mouse
 
@@ -81,7 +81,7 @@ On a phone or tablet, tap does what a click does and one finger drags the map. P
 
 ### Tools
 
-The tools sit on a rail at the left edge of the map, and keys `1` to `9` select them. The options of the selected tool open in a panel next to the rail.
+The tools sit on a rail at the left edge of the map, and keys `1` to `9` select them. The options of the selected tool open next to the rail, or as a strip along the bottom of the map on a phone held upright. They fold to one line (the tool, what it will do, an Options button and a cross) as soon as you turn to the map: when the mouse has been on it for a moment, or with the first tap. The tool stays active, so nothing hides what you aim at. Resting the mouse on that line, pressing Options or tabbing into it opens the options again; the cross puts the tool away. While you change the brush size, its circle shows on the free part of the map.
 
 - `1` Inspect: select a creature to see what it is doing and why, or double-click it to follow it. The creature a click would select has a light ring under the pointer.
 - `2` Add creatures: place a group of adult creatures inside the circle. The options set the group size, the tribe (found a new one, join a living one or none; with 64 living tribes no new one is founded and the group joins the nearest tribe), and the genes, from a few ready-made types or gene by gene with an amount of variation.
@@ -95,9 +95,17 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 
 Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.
 
+### My tribe
+
+One tribe can be yours. Click the flag beside it in the list of tribes, or "Make this my tribe" in the Creature tab, where it means the selected creature's tribe. A new tribe you place with Add creatures becomes yours by itself, unless you already have a living one; one you gave a name also takes over from that. A notice says so, and one click takes it back.
+
+- The Overview then begins with it: "My tribe: Wolf Pack, 31 members, 2nd of 6, growing". The place counts living members, the direction compares with a day ago. The top bar shows the same in short, also when the side panel is closed. A click on either shows the tribe's camp on the map.
+- You are told when it goes to war or makes peace, splits, loses a third of its members within a day, becomes the largest tribe, is down to fewer than five, dies out, or is the last tribe left, each time with the cause: "The Wolf Pack are gone: 61 of 62 died in fights". Settings, Pop-up notices turns this off. When your tribe splits, the larger part stays yours.
+- The choice belongs to the world: it is saved with it and survives Undo and going back in time. It never affects the simulation, and another world starts without one.
+
 ### Undo, going back and continuing
 
-- **Undo** (the curved arrow in the top bar, `Ctrl`+`Z`, or the button in the notice) takes back the last thing you did to the world: a disaster, a kill, a brush stroke, a changed setting. The world returns to the moment just before it, creatures and random numbers included, and goes on as if you had never done it.
+- **Undo** (the curved arrow in the top bar, `Ctrl`+`Z`, or the button in a notice) takes back the last thing you did to the world: a disaster, a kill, a brush stroke, a changed setting. The world returns to the moment just before it, creatures and random numbers included, and goes on as if you had never done it. Where the map itself shows what you did (a meteor, new creatures, painted land), the arrow lights up for a moment instead of a notice that would cover the place.
 - **Go back in time** (the clock next to it) lists the start of each of the last days and each of your last actions. Pick one to continue from there. The world you left is in the list too, so going back loses nothing.
 - **Compare with a world without it** (in the Overview, after you did something) runs a second copy of the world, from the moment before your action, in the background. A card then shows both side by side: a plain sentence, a chart, and the creatures, births, deaths, tribes and genes that differ.
 - **Would it happen again?** (a fold in the Overview) repeats the experiment in 6, 10 or 20 other worlds in the background, each once untouched and once with your changes, until now or until a later day. You choose beforehand what to compare: creatures alive, births, deaths, their causes or tribes. The answer leads with the size ("fewer creatures alive in 9 of 10 other worlds, typically 54 fewer") and says whether luck alone could explain it (a sign test over the pairs of worlds, clear at p = 0.05 or less). A table lists the genes that moved the same way in nearly every world, corrected for looking at all of them at once and measured against the neutral color gene. "Numbers (CSV)" saves one row per world, group and day.
@@ -107,7 +115,9 @@ How far back you can go depends on the device: up to 12 actions and 10 days on a
 
 ### Screen
 
-The top bar shows the Experiments button with the experiment name, play/pause, single step, the speed control (¼× to 64×, and Max), Undo and Go back in time, then the calendar and the population. Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
+The top bar shows the Experiments button with the experiment name, play/pause, single step, the speed control (¼× to 64×, and Max), Undo and Go back in time, then the calendar, the population and, if you have one, [your tribe](#my-tribe). Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
+
+Creatures move in steps, one per tick, and the map draws them gliding from each step to the next, at every speed except Max. Clicks, the rings and the follow view go by the place where a creature is drawn.
 
 On a phone or a small window (narrower than 700 px or shorter than 500 px at the default text size, which includes a desktop at 200% zoom), the side panel starts closed so the map gets the screen. On a narrow screen the top bar takes two rows and the side panel opens as a sheet under the map, with its own close button; picking a tool closes the sheet. Hiding or showing the panel, or turning the phone, keeps a whole-map view showing the whole map. When the map is too short for every tool, the tool rail wraps into more columns. Text, controls and these breakpoints follow the browser's text-size setting, so large text gets the same small-screen layout instead of an overflowing top bar.
 
@@ -115,7 +125,7 @@ On the map, Layers (top right) picks the data shown over the terrain (food, fert
 
 The side panel has three tabs:
 
-- Overview: a few sentences about what is happening now; "How they're changing", a plain sentence comparing the creatures alive now with the founders (for example "Since day 1, creatures are 11% faster and more peaceful, and breed more often"), which names only changes clearly larger than chance, links each trait to its Genes chart and can color the map by it; key numbers with trend lines, the population chart with export buttons under it, and the list of tribes. More charts open below it: births and deaths, health, energy and hunger, food and soil, tribe sizes, causes of death, gene distributions over time and behavior, over all days or the last 20, 5 or 1.
+- Overview: a few sentences about what is happening now; "How they're changing", a plain sentence comparing the creatures alive now with the founders (for example "Since day 1, creatures are 11% faster and more peaceful, and breed more often"), which names only changes clearly larger than chance, links each trait to its Genes chart and can color the map by it; key numbers with trend lines, the population chart with export buttons under it, and the list of tribes. Small marks on the time axis of every chart show when something happened: your own actions (gold, with a dashed line), disasters, wars, illness, and tribes that split or died out. The readout names what happened near the pointer; a click or a tap on a mark lists the events and shows the place on the map. More charts open below it: births and deaths, health, energy and hunger, food and soil, tribe sizes, causes of death, gene distributions over time and behavior, over all days or the last 20, 5 or 1.
 - Creature: the selected creature's current action and needs, the options it weighed (as bars, with words from strongest to faint), the creatures it knows, its family, genes (each raw value from 0 to 1 next to the trait it gives), skills and life story, with buttons to follow, heal or kill it.
 - Events: a chronicle, newest first, of the latest 400 events. Click a kind (Fights, Tribes, Births and deaths, Disasters, Disease, Evolution, World, You) to see only that kind, and click it again to see all; the number on a kind is the number of events it shows. The search box finds a name or a word. Click an event to see where it happened. Everything you did is under You, and a disaster you started is under Disasters as well. The seasons and the experiment's own setup and scheduled events are under World. A brush drag is one entry with its totals, and actions with no effect (such as removing food from bare ground) are not logged. Each disaster has one entry when it starts, with its place and width, and one when it ends, with the deaths of its kind in its area. A death inside several disasters is counted once, for the strongest of them. The entry says so when another disaster of the same kind goes on there. After a disaster you started, it says what came of it: who starved, how many of the creatures there moved away, or that everyone got through it. A plague ends in the log when nobody is ill any more, with the number of cases, recoveries and deaths. From the first minute the log also notes firsts (the first birth, the first grandchildren, the first deaths from hunger, fights and disease), population doublings and halvings, and a short summary of each day.
 
@@ -124,7 +134,7 @@ The Settings drawer holds:
 - World rules: toggles for overgrazing, seasons, day/night and tribes, and under More settings the 12 sliders defined by `PARAM_SPECS` in `src/sim/config.ts` (mutation rate, mutation size, reproduction rate, plant regrowth, food capacity, environmental harshness, random disasters, disease virulence, aggression bias, cooperation bias, mate compatibility and population cap), with a button that resets them to the experiment's values. Each change is recorded as an intervention, so it replays deterministically.
 - This run: the seed box, Restart (from the beginning with that seed, without your interventions), New seed, and Replay my interventions (restart and re-apply them at the ticks you made them).
 - Save and load: save the world as a JSON file, or load one, and export the time series or the creatures as CSV (see [Exporting data](#exporting-data)).
-- Notices: pop-up notices for wars, tribes dying out, epidemics, big disasters and population crashes.
+- Notices: pop-up notices for wars, tribes dying out, epidemics, big disasters and population crashes, and for what happens to [your tribe](#my-tribe).
 - Performance: ticks and frames per second.
 
 ### Exporting data
@@ -156,6 +166,8 @@ Each preset is a declarative `ScenarioDef` in `src/sim/presets.ts`. It sets the 
 Each agent has a stomach (hunger = 1 − food/maxFood), health, energy (stamina, restored by resting) and the food it carries, which it can share or deposit at camp.
 
 Every few ticks, and sooner when threatened, a utility-AI brain scores 14 actions and picks the best one: idle, wander, explore, forage, eat, rest, flee, attack, share, mate, socialize, go home, deposit and withdraw. The Creature tab shows the options it weighed and a plain-language "thought".
+
+The stronger a need, the less an agent will put off or put up with. A hungry agent walks past scraps to a rich patch; a starving one takes the nearest meal it can reach alive. An exhausted agent rests before it starts a fight. Fear rises at once and wears off over 2 to 3 seconds at normal speed, and whoever is in a fight stays in it until it is hurt or the odds turn against it, so agents do not flicker between fighting and running.
 
 Agents also have:
 
@@ -229,7 +241,7 @@ There are 8 terrain types, each with its own food capacity, regrowth rate and mo
 
 Plant food grows on tiles. Regrowth scales with terrain × soil fertility × season × active disasters × `foodRegen`. With `overgrazing` on, a tile stripped bare loses fertility, which slowly recovers toward its natural level.
 
-A day lasts `dayLength` ticks (default 600) and a season lasts `daysPerSeason` days (default 3), so the default year is 12 days, or 7,200 ticks. Night shortens vision, and agents tend to sleep. Spring, summer, autumn and winter change the temperature and plant growth. Cold raises metabolic cost; size and metabolism help resist it.
+A day lasts `dayLength` ticks (default 600) and a season lasts `daysPerSeason` days (default 3), so the default year is 12 days, or 7,200 ticks. Night shortens vision, and most agents sleep from dusk to dawn. Members of a tribe first walk to their place at camp if they can be there in good time, children go to their mother, and whoever is too far out sleeps where it is. Danger and real hunger keep agents up. Spring, summer, autumn and winter change the temperature and plant growth. Cold raises metabolic cost; size and metabolism help resist it.
 
 ### Disasters and disease
 
@@ -268,6 +280,7 @@ src/
     lifecycle.ts     vitals, growth, aging and death
     genetics.ts      genes → traits, upkeep, crossover, mutation, mating
     social.ts        relationships, combat, sharing, stockpiles, tribes, territory, roles
+    tribeBooks.ts    the books of each tribe: births, deaths by cause, who killed whom, joining, splits, wars
     disasters.ts     droughts, blights, blooms, plagues, meteors, cold snaps
     disease.ts       infection, transmission, recovery and immunity
     interventions.ts every user or scenario action: validated, logged, explained
@@ -275,7 +288,7 @@ src/
     presets.ts       the seven experiments
     persistence.ts   save files: serialize, validate, repair
     spatial.ts       uniform-grid spatial hash; names.ts generates names
-  render/          Canvas 2D: camera, cached terrain and vegetation layer, overlays, agents, disaster effects, minimap
+  render/          Canvas 2D: camera, cached terrain and vegetation layer, overlays, agents and their motion between ticks, disaster effects, minimap
   ui/              app shell and frame loop, start screen, top bar, tools and their options, Layers menu, Settings, side panel (Overview, Creature, Events), population designer, charts;
                    history.ts (undo and restore points), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker), lab.ts, lab-data.ts and lab-run.ts (the experiment repeated in other worlds, run in workers)
 tests/             vitest (node): a unit test per module plus smoke, determinism, invariants, long-run, perf, balance and spec tests
@@ -337,11 +350,13 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | `tests/spec-doc-refs.test.ts` | `docs/REQUIREMENTS.md` cites code as a file plus symbol names, never line numbers, and every cited file and symbol still exists |
 | `tests/core-*.test.ts` | core audit regressions: population accounting at the cap, exact replay (also through a save file), hostile interventions and save files, full-state hash, world generation per preset |
 | `tests/behavior-*.test.ts` | behavior audit regressions: emergent conflict motives, raids, timid avoidance, reachability, deposit loops, grudges, diplomacy saturation, tribe sizes |
+| `tests/creature-sense.test.ts` | what people notice first: newborns stay linked to their parents, the starving take the food next to them, the exhausted do not start fights, a battle has no flicker between fighting and fleeing, and in every experiment most creatures sleep until morning |
 | `tests/eco-*.test.ts` | ecology audit regressions: spatial cold snaps, regrowth from grazed land, the breeding range gate, seasonal stability, stats records |
-| `tests/ui-*.test.ts` | UI logic: brush previews match applied radii, day labels match the clock, contrast tokens, the Overview tab's sentences match the simulation state, and the accessibility helpers (roving focus keys, throttled event announcements, chart text alternatives) |
+| `tests/ui-*.test.ts` | UI logic: which tribe is yours, its place and the causes in the news about it, brush previews match applied radii, day labels match the clock, contrast tokens, the Overview tab's sentences match the simulation state, the marks on the charts match what happened, and the accessibility helpers (roving focus keys, throttled event announcements, chart text alternatives) |
 | `tests/lead-*.test.ts` | save/load continuity: mid-replay saves, pending interventions, diplomacy and epidemic event logs |
 | `tests/sim-robustness.test.ts` | edge cases: a scheduled event's repeat must be a whole number of ticks (as in save files), at most 64 living tribes, territory for tribe ids past 32,767 (and older saves with 16-bit territory still load), random disasters never centred on an agent that died this tick |
 | `tests/agent-shape.test.ts` | performance guard: live, routed, migrating and loaded agents all share createAgent's fast V8 hidden class (needs `--allow-natives-syntax`, set in `vitest.config.ts`) |
+| `tests/tribe-books.test.ts` | the books of each tribe against recounts of the world in a small warlike run, how a tribe ended, old and damaged saves, and that a run without the books is the same run |
 | `tests/raid-*.test.ts` | raids and old rivalries: raid treks hold through the night and turn for home when the raid is over, raids are valued by walking distance, children stay home and raiders do not court, old rivalries cool slowly and pass to daughter tribes, raiders neither drag their camp nor split off, and raid treks and rivalries are saved, repaired on load and covered by `hash()`. In Two Civilizations with seed 42 the peoples start at war, raiders cross the river at least 10 times within 12 days (the first within 3 days), plunder the foragers at least 3 times and both peoples survive, and a save taken mid-raid continues identically |
 | `tests/route-planning.test.ts` | route planning: regions, A* through the only ford (every leg walkable), unreachable goals, the per-tick budget, crossing to the far bank, re-planning after a ford is painted over, thin walls near the goal, diagonal walls, a maze crossed with partial routes, starving migrants trekking to a lush far bank on 3 seeds (12 of 12 cross on each, 0 without routing), routes kept through land-to-land repaints, one agent shape, routes in saves, Plague Island routing |
 | `scripts/ui-audit.mjs` | Playwright: drives the built app like a user, from the start screen through the top bar, every tool and its options, whole-map disasters, Layers, zoom, the hover card, the keyboard, the Overview, Agent and Events tabs, Settings, save and load, and notices, and asserts a real effect for each control. It also checks the layout at 1280×720, 1440×900 and 1920×1080, text contrast, the design rules (no gradients, glass, blur, glows or all-caps text, on the page or on the map) and the frame rate with about 1000 agents |

@@ -5,10 +5,12 @@
  * between the pointer and a dot is the distance to that drawn edge (0 when the pointer is on the dot).
  * An agent is pickable when the gap is at most `maxPx` (default PICK_PX). Candidates are ordered by gap,
  * then by distance to the centre, so the dot actually under the pointer wins over a bigger neighbour.
+ * `at` holds the places the agents are drawn at (between two ticks, see motion.ts); without it, where they are.
  */
 import type { Agent } from '../sim/types';
 import type { Camera } from './camera';
 import { MIN_DOT_PX, agentRadius } from './agents';
+import type { Motion } from './motion';
 
 /** Reach of a click or hover beyond a dot's drawn edge, in CSS pixels (independent of zoom). */
 export const PICK_PX = 12;
@@ -20,18 +22,18 @@ export function dotRadiusPx(cam: Camera, a: Agent): number {
 }
 
 /** Screen distance (CSS px) from (sx,sy) to the drawn edge of an agent's dot; 0 when on the dot. */
-export function screenGapPx(cam: Camera, a: Agent, sx: number, sy: number): number {
-  const dx = (a.x - cam.x) * cam.zoom + cam.viewW / 2 - sx;
-  const dy = (a.y - cam.y) * cam.zoom + cam.viewH / 2 - sy;
+export function screenGapPx(cam: Camera, a: Agent, sx: number, sy: number, at?: Motion): number {
+  const dx = ((at ? at.x(a) : a.x) - cam.x) * cam.zoom + cam.viewW / 2 - sx;
+  const dy = ((at ? at.y(a) : a.y) - cam.y) * cam.zoom + cam.viewH / 2 - sy;
   const g = Math.sqrt(dx * dx + dy * dy) - dotRadiusPx(cam, a);
   return g > 0 ? g : 0;
 }
 
 /**
  * Living agents within `maxPx` of a screen point, nearest first (at most `limit`). Pure: reads the
- * camera and the agents only, so it gives the same answer wherever it is called from.
+ * camera, the agents and their drawn places only, so it gives the same answer wherever it is called from.
  */
-export function pickAgents(cam: Camera, agents: readonly Agent[], sx: number, sy: number, maxPx = PICK_PX, limit = 8): Agent[] {
+export function pickAgents(cam: Camera, agents: readonly Agent[], sx: number, sy: number, maxPx = PICK_PX, limit = 8, at?: Motion): Agent[] {
   const z = cam.zoom > 0 && Number.isFinite(cam.zoom) ? cam.zoom : 1;
   const wx = (sx - cam.viewW / 2) / z + cam.x;
   const wy = (sy - cam.viewH / 2) / z + cam.y;
@@ -41,8 +43,8 @@ export function pickAgents(cam: Camera, agents: readonly Agent[], sx: number, sy
   for (let i = 0; i < agents.length; i++) {
     const a = agents[i];
     if (!a.alive) continue;
-    const ddx = a.x - wx;
-    const ddy = a.y - wy;
+    const ddx = (at ? at.xs[i] : a.x) - wx;
+    const ddy = (at ? at.ys[i] : a.y) - wy;
     if (ddx > cull || ddx < -cull || ddy > cull || ddy < -cull) continue;
     const d = Math.sqrt(ddx * ddx + ddy * ddy) * z;
     const r = dotRadiusPx(cam, a);
@@ -56,8 +58,8 @@ export function pickAgents(cam: Camera, agents: readonly Agent[], sx: number, sy
 }
 
 /** The nearest living agent within `maxPx` of a screen point, or null. */
-export function pickAgentAt(cam: Camera, agents: readonly Agent[], sx: number, sy: number, maxPx = PICK_PX): Agent | null {
-  return pickAgents(cam, agents, sx, sy, maxPx, 1)[0] ?? null;
+export function pickAgentAt(cam: Camera, agents: readonly Agent[], sx: number, sy: number, maxPx = PICK_PX, at?: Motion): Agent | null {
+  return pickAgents(cam, agents, sx, sy, maxPx, 1, at)[0] ?? null;
 }
 
 /**
@@ -73,13 +75,14 @@ export function zoomAnchor(
   agents: readonly Agent[],
   focus: Agent | undefined,
   rect: { x0: number; y0: number; x1: number; y1: number },
+  at?: Motion,
 ): { sx: number; sy: number } | null {
   const inside = (x: number, y: number): boolean => x >= rect.x0 && x <= rect.x1 && y >= rect.y0 && y <= rect.y1;
   const toSX = (wx: number): number => (wx - cam.x) * cam.zoom + cam.viewW / 2;
   const toSY = (wy: number): number => (wy - cam.y) * cam.zoom + cam.viewH / 2;
   if (focus && focus.alive) {
-    const fx = toSX(focus.x);
-    const fy = toSY(focus.y);
+    const fx = toSX(at ? at.x(focus) : focus.x);
+    const fy = toSY(at ? at.y(focus) : focus.y);
     if (inside(fx, fy)) return { sx: fx, sy: fy };
   }
   const cx = (rect.x0 + rect.x1) / 2;
