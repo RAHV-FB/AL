@@ -492,8 +492,7 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
   // one blow: a disaster or a plague that killed many
   for (const b of beats) {
     if (!b.kind || !b.dead || b.dead < 5) continue;
-    // (of a meteor the same number as under "What you did")
-    const pop = (b.kind === 'meteor' ? aliveJustBefore(r, b, beats) : populationAt(n.series, b.tick - 1)) ?? populationAt(n.series, b.tick) ?? n.peak;
+    const pop = populationAt(n.series, b.tick - 1) ?? populationAt(n.series, b.tick) ?? n.peak;
     const share = Math.min(1, b.dead / Math.max(1, pop, n.now));
     const great = share >= 0.25;
     const title =
@@ -508,7 +507,8 @@ function chooseLead(r: Reading, beats: readonly Beat[]): Lead {
     const cost = broke
       ? `By day ${day(fall.to.tick)}, only ${fmtInt(fall.to.population)} of ${fmtInt(fall.from.population)} creatures were left.${n.now >= 1.5 * fall.to.population && n.now - fall.to.population >= 5 ? ` ${nowAlive}` : ''}`
       : b.kind === 'meteor'
-        ? `It killed ${fmtInt(b.dead)} of ${fmtInt(Math.max(pop, b.dead))} creatures.${today > day(b.tick) ? ` ${nowAlive}` : ''}`
+        ? // the same number as under "What you did"; the last count (pop) decides only how much it weighs
+          `It killed ${fmtInt(b.dead)} of ${fmtInt(aliveJustBefore(r, b, beats) ?? Math.max(pop, b.dead))} creatures.${today > day(b.tick) ? ` ${nowAlive}` : ''}`
         : `${plural(b.dead, 'creature')} ${b.kind === 'plague' ? `died of ${/\bplagues\b/.test(began) ? 'them' : 'it'}` : 'starved while it lasted'}. ${nowAlive}`;
     leads.push({ weight: 34 + 130 * share + (b.you ? 8 : 0), title, headline: `${began} ${cost}` });
   }

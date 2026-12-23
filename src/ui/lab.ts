@@ -10,7 +10,7 @@ import { COLORS, LineChart } from './charts';
 import { whatYouDid, whenYouDid } from './compare';
 import { fill, fmtInt, fold, h, icon } from './dom';
 import { downloadCsv } from './export';
-import { GENE_WORLDS, type LabRun, OUTCOMES, addsCreatures, bandOf, changesText, geneHere, geneReading, geneRest, geneRows, geneText, labCsv, labSeeds, labVerdict, pairsOf, pointsOf, steered } from './lab-data';
+import { GENE_WORLDS, type LabRun, OUTCOMES, addsCreatures, anyClear, bandOf, changesText, geneHere, geneReading, geneRows, geneText, labCsv, labSeeds, labVerdict, pairsOf, pointsOf, steered } from './lab-data';
 import { LAB_EVERY, type LabJob } from './lab-run';
 import { olderRules } from './replay';
 import { samplesNow } from './samples';
@@ -288,13 +288,13 @@ export function createLabCard(onError: (message: string) => void): LabCard {
     );
 
     const rows = enough ? geneRows(runs) : [];
-    const alone = rows.length === 1; // only the neutral gene: nothing is clear
+    const clear = anyClear(rows);
     const wait = sim.tick <= until ? 'not yet' : now ? 'nobody left' : 'not kept';
-    evo.textContent = done() && !alone ? steered(rows) : '';
+    evo.textContent = done() && clear ? steered(rows) : '';
     evo.style.display = evo.textContent ? '' : 'none';
     fill(
       table,
-      ...(rows.length > 1
+      ...(clear
         ? [
             h('caption', null, 'How the average creature changed since the start (scale 0 to 100)'),
             h('thead', null, h('tr', null, h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Trait')), h('th', { scope: 'col' }, paired ? 'Untouched' : 'Other worlds'), paired ? h('th', { scope: 'col' }, 'With your changes') : null, h('th', { scope: 'col' }, 'This world'))),
@@ -308,7 +308,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
                   h('th', { scope: 'row' }, `${r.label}${r.gene === 'hue' ? ' (neutral)' : r.edge ? ' *' : ''}`),
                   h('td', { class: r.plain?.clear ? '' : 'lab-weak' }, geneText(r, 'plain')),
                   paired ? h('td', { class: r.mine?.clear ? '' : 'lab-weak' }, geneText(r, 'mine')) : null,
-                  h('td', { class: now?.genes.length ? '' : 'lab-weak' }, geneHere(here, until, r.gene) || wait),
+                  h('td', { class: now?.genes.length && (r.plain?.clear || r.mine?.clear) ? '' : 'lab-weak' }, geneHere(here, until, r.gene) || wait),
                 ),
               ),
             ),
@@ -318,8 +318,8 @@ export function createLabCard(onError: (message: string) => void): LabCard {
     const survivors = Math.max(...[plain, mine].map((g) => g.filter((r) => r.points[r.points.length - 1]?.population).length));
     const genes = !done()
       ? ''
-      : rows.length > 1
-        ? `${geneReading(rows, addsCreatures(runs))} ${geneRest(rows)}${rows.some((r) => r.edge) ? ' * began near the end of its scale, where mutation alone pushes it inward.' : ''}`
+      : clear
+        ? `${geneReading(rows, addsCreatures(runs))}${rows.some((r) => r.edge) ? ' * began near the end of its scale, where mutation alone pushes it inward.' : ''}`
         : survivors < GENE_WORLDS
           ? `Too few worlds with survivors to judge single traits: that takes at least ${GENE_WORLDS}.`
           : 'No trait changed the same way in nearly every world: so far that is chance, not selection.';

@@ -291,7 +291,7 @@ describe('README matches the code', () => {
     expect(scripts.length).toBeGreaterThan(5);
     for (const s of scripts) expect(pkg.scripts, `npm run ${s}`).toHaveProperty(s);
     const knobs = [...new Set([...README.matchAll(/\bAL_[A-Z_]+/g)].map((m) => m[0]))];
-    const qa = ['tests/invariants.test.ts', 'tests/longrun.test.ts', 'tests/perf.bench.test.ts', 'tests/balance.report.test.ts', 'tests/timing.ts', 'tests/longrun-run.ts'].map(read).join('\n');
+    const qa = ['tests/invariants.test.ts', 'tests/longrun.test.ts', 'tests/perf.bench.test.ts', 'tests/balance.report.test.ts', 'tests/timing.ts', 'tests/longrun-run.ts', 'tests/evolution-agrees.test.ts'].map(read).join('\n');
     for (const k of knobs) expect(qa, k).toContain(`'${k}'`);
   });
 

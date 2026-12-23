@@ -23,6 +23,17 @@
 .story .toasts { bottom: 24px; z-index: 2; }
 
 .story-open-btn { margin-top: 8px; }
+/* the way back to a page, on top of what a name on it led to */
+.way-back { display: flex; align-items: center; gap: 6px; flex: none; width: 100%; min-height: 38px; padding: 4px 14px 4px 9px; border: 0; border-bottom: 1px solid var(--border); background: var(--panel-2); color: var(--accent); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.way-back[hidden], .way-note[hidden] { display: none; }
+.way-back:hover .way-to { text-decoration: underline; }
+.way-back:focus-visible { outline: 2px solid var(--ochre); outline-offset: -2px; }
+.way-back svg { flex: none; }
+.way-to { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.way-note { flex: none; margin-left: auto; padding-left: 10px; color: var(--muted); font-weight: 400; }
+@media (pointer: coarse) {
+  .way-back { min-height: 46px; }
+}
 /* what to do next, under the page of a world where everyone is dead */
 .story-next { max-width: 860px; margin: 28px auto 0; text-align: center; }
 .story-next p { margin: 0 0 12px; font-size: 1rem; }
@@ -30,6 +41,7 @@
 
 /* the sheet */
 .paper {
+  isolation: isolate; /* the names' levels (.link-words) count in here only */
   box-sizing: border-box;
   width: 100%;
   max-width: 860px;
@@ -56,6 +68,8 @@
 .paper-figure { margin: 30px -76px 0 !important; }
 .paper-figure figcaption { padding: 10px 76px 0; }
 .paper-map { display: block; width: 100%; height: auto; }
+.paper-scale { margin: 0 0.5em; }
+.paper-scale svg { display: inline-block; vertical-align: -0.05em; }
 .paper-map.on-paper { display: none; }
 .paper-facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 20px; margin-top: 26px !important; padding: 16px 0 14px !important; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); color: var(--soft); }
 .paper-facts li { line-height: 1.35; }
@@ -94,7 +108,7 @@
 .paper-people dt { color: var(--soft); }
 .paper-you li + li { margin-top: 10px; }
 .paper footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--rule); color: var(--soft); font-size: 14px; }
-.paper-link a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.paper-link a { position: relative; padding-block: calc((var(--hit) - 16px) / 2); color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; overflow-wrap: anywhere; } /* (the padding takes a press and moves nothing) */
 /* names open that creature or tribe */
 .paper .name-link { text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .paper .name-link:hover { color: var(--leaf); }
