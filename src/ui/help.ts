@@ -27,7 +27,7 @@ const KEY_ALWAYS: KeyEntry[][] = [
   [[dot(4.4), 'Creature, colored by tribe', 'Small dots are young ones.']],
   [[dot(2.6, `<circle cx="14" cy="8" r="6.4" stroke="${PAL.ochre}" stroke-width="2.2"/>`), 'Selected creature', 'All about it is in the Creature tab.']],
   [[svg(`<circle cx="14" cy="8" r="6.8" stroke="${PAL.text}" stroke-opacity="0.8" stroke-dasharray="3 2.5"/>`), 'How far it can see']],
-  [[dot(3.4, `<circle cx="14" cy="8" r="6.2" stroke="${INFECTED_COLOR}" stroke-width="1.6"/>`), 'Sick creature', 'It can infect others until it recovers or dies.']],
+  [[dot(3.4, `<circle class="mk-sick" cx="14" cy="8" r="6.2" stroke="${INFECTED_COLOR}" stroke-width="1.6"/>`), 'Sick creature', 'It can infect others until it recovers or dies. Up close its ring is dashed.']],
   [
     [dot(1.9, `<circle cx="9" cy="8" r="4.6" stroke="${LIFE_COLORS.birth}" stroke-width="1.6"/>`, 9), 'Born'],
     [svg(`<circle cx="9" cy="8" r="2.8" fill="${LIFE_COLORS.death}"/><circle cx="9" cy="8" r="5" stroke="${LIFE_COLORS.death}" stroke-width="1.2"/>`, 18), 'Died'],
