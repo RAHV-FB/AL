@@ -5,7 +5,7 @@
 import type { Simulation } from '../sim/simulation';
 import type { ScenarioDef } from '../sim/types';
 import { usingPointer } from './a11y';
-import { clockOfDayPos, dayOfTick, dayPosOfTick, dayTickLabel } from './analytics';
+import { clockOfDayPos, dayOfTick, dayPosOfTick, dayTickLabel, dayTicks as dayAxis } from './analytics';
 import { COLORS, LineChart } from './charts';
 import { fill, fmtInt, fold, h, icon } from './dom';
 import { downloadCsv } from './export';
@@ -196,7 +196,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
       return fail(NO_THREAD);
     }
     fill(body, h('div', { class: 'lab-run' }, state, stopBtn), bar, line, row('Compare', outcomeSel), chartBox, key, evo, table, note, after, said);
-    chart = new LineChart(chartBox, { height: 130, xFormat: dayTickLabel, xHoverFormat: clockOfDayPos, ariaLabel: 'This world and the other worlds' });
+    chart = new LineChart(chartBox, { height: 130, xFormat: dayTickLabel, xTicks: dayAxis, xHoverFormat: clockOfDayPos, ariaLabel: 'This world and the other worlds' });
     said.textContent = `Repeating the experiment in ${count.value} other worlds.`;
     paint();
     if (!usingPointer()) stopBtn.focus({ preventScroll: true });
