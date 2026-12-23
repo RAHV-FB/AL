@@ -35,8 +35,8 @@ export const MIN_DOT_PX = 2.4;
 /** Health fraction below which an agent gets a health arc at close zoom. */
 const HURT = 0.75;
 
-/** Colour of the thin ring around infected agents (muted yellow-green). */
-export const INFECTED_COLOR = '#b4b35c';
+/** Colour of the ring around infected agents: pale yellow-green, on a dark band that sets it off from yellow and green tribes. */
+export const INFECTED_COLOR = '#e2e886';
 
 /** What an agent is doing, in plain words (map labels). */
 export const ACTION_TEXT: Record<ActionKind, string> = {
@@ -345,7 +345,7 @@ export class AgentPainter {
       this.healthArcs(ctx, agents, zoom);
     }
 
-    // infected agents: a thin muted yellow-green ring
+    // infected agents: a pale ring on a dark band, broken into dashes up close (a solid gold one means selected)
     ctx.beginPath();
     let sick = false;
     const gap = (detail ? 4.2 : 1.6) * px;
@@ -358,9 +358,16 @@ export class AgentPainter {
       ctx.arc(xs[k], ys[k], r, 0, TAU);
     }
     if (sick) {
-      ctx.strokeStyle = INFECTED_COLOR;
-      ctx.lineWidth = (diseaseMode ? 2 : 1.25) * px;
+      const lw = (detail ? 2 : 1.4) + (diseaseMode ? 0.6 : 0);
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = PAL.ink;
+      ctx.lineWidth = (lw + 1.8) * px;
       ctx.stroke();
+      ctx.strokeStyle = INFECTED_COLOR;
+      ctx.lineWidth = lw * px;
+      if (detail) ctx.setLineDash([4 * px, 2.6 * px]);
+      ctx.stroke();
+      ctx.setLineDash(NO_DASH);
     }
   }
 

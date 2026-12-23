@@ -23,35 +23,40 @@ const C_BORDER = '#3e3b34';
 const C_TEXT = '#e8e3d8';
 const C_MUTED = '#aba596';
 
-// Flat ramps (no neon). stops: [t, r, g, b, a]
+// Flat ramps (no neon). stops: [t, r, g, b, a]. In every one of them brighter means more, and the five steps
+// of the legend differ clearly in lightness, so they can be told apart without colour.
 const RAMP = {
-  // bare earth to deep green
+  // bare dark earth to bright green
   food: makeRamp([
-    [0, 222, 208, 168, 220],
-    [0.3, 200, 184, 120, 215],
-    [0.55, 150, 166, 92, 215],
-    [0.8, 86, 130, 70, 222],
-    [1, 38, 90, 50, 232],
+    [0.1, 62, 46, 36, 232],
+    [0.3, 100, 82, 46, 232],
+    [0.5, 122, 124, 58, 232],
+    [0.7, 146, 168, 82, 232],
+    [0.9, 198, 218, 136, 236],
   ]),
-  // sand to moss
+  // worn-out dark soil to pale gold
   fertility: makeRamp([
-    [0, 222, 196, 140, 215],
-    [0.5, 180, 172, 106, 210],
-    [1, 92, 124, 70, 215],
+    [0.1, 56, 44, 40, 232],
+    [0.3, 98, 76, 54, 232],
+    [0.5, 142, 114, 66, 232],
+    [0.7, 190, 160, 88, 232],
+    [0.9, 234, 212, 144, 236],
   ]),
-  // transparent to ochre to rust
+  // on the dimmed map: rust to pale yellow
   density: makeRamp([
-    [0, 214, 166, 72, 0],
-    [0.12, 214, 166, 72, 90],
-    [0.5, 212, 140, 64, 160],
-    [1, 207, 91, 69, 210],
+    [0.1, 104, 50, 38, 225],
+    [0.3, 156, 74, 42, 232],
+    [0.5, 206, 112, 48, 236],
+    [0.7, 236, 166, 70, 240],
+    [0.9, 252, 226, 140, 245],
   ]),
-  // muted yellow-green
+  // on the dimmed map: dark olive to pale yellow-green
   disease: makeRamp([
-    [0, 178, 182, 102, 0],
-    [0.15, 178, 182, 102, 95],
-    [0.6, 160, 170, 76, 165],
-    [1, 138, 154, 58, 215],
+    [0.1, 62, 70, 34, 225],
+    [0.3, 98, 114, 42, 232],
+    [0.5, 142, 160, 54, 236],
+    [0.7, 194, 206, 88, 240],
+    [0.9, 240, 246, 174, 245],
   ]),
   // dark orange where growth is held back, light blue where it is boosted: apart for every kind of colour
   // vision, and in lightness too (darker is slower, lighter is faster)
@@ -257,12 +262,12 @@ export class OverlayLayer {
     const norm = 1 / Math.max(disease ? 0.08 : 0.25, max);
     const lut = disease ? RAMP.disease : RAMP.density;
     // below this a tile stays clear (a lone agent spread over its neighbours does not tint the land)
-    const floor = disease ? 0.1 : 0.04;
+    const floor = disease ? 0.1 : 0.15;
     const d = this.tileImg!.data;
     for (let i = 0; i < N; i++) {
       let v = g[i] * norm;
       v = v > 1 ? 1 : v;
-      if (disease) v = Math.sqrt(v);
+      v = Math.sqrt(v); // so that one big crowd does not leave every other place in the lowest step
       const o = i * 4;
       if (v < floor) {
         d[o + 3] = 0;
@@ -392,6 +397,11 @@ export class OverlayLayer {
     const smooth = ctx.imageSmoothingEnabled;
     ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = kind === 'territory' ? 1 : 0.9;
+    if (kind === 'density' || kind === 'disease') {
+      // these cover only the land where creatures are: the rest of the map steps back
+      ctx.fillStyle = 'rgba(19,18,16,0.55)';
+      ctx.fillRect(0, 0, sim.worldW, sim.worldH);
+    }
     ctx.drawImage(this.tileC, 0, 0, sim.worldW, sim.worldH);
     ctx.globalAlpha = 1;
     ctx.imageSmoothingEnabled = smooth;
