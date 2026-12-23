@@ -682,6 +682,15 @@ try {
       assert(i1 === (i0 + 1) % n && i2 === i0, `${i0} then ${i1} then ${i2}`);
       await waitFor((id) => window.app.shownSim.state.scenarioId === id, scenarios[i0].id);
     });
+    await check('More options opens the seed and the numbers, and names a seed of one\'s own when closed', async () => {
+      const head = page.locator('.st-detail .fold-head');
+      assert(!(await page.locator('#st-seed').isVisible()) && (await head.textContent()) === 'More options', `closed at first: "${await head.textContent()}"`);
+      await head.click();
+      await page.locator('#st-seed').fill('5');
+      const text = await head.textContent();
+      const numbers = await page.locator('.st-detail .fold-body').innerText();
+      assert(text === 'More options (seed 5)' && /In numbers: \d+ creatures at the start/.test(numbers), JSON.stringify({ text, numbers }));
+    });
     await check('a typed seed regenerates the preview', async () => {
       await page.locator('#st-seed').fill('777');
       await waitFor(() => window.app.shownSim.config.seed === 777, null, 3000);
@@ -704,7 +713,7 @@ try {
       assert(st.v === '123456789012' && st.bad, JSON.stringify(st));
     });
     await check('New seed puts a random seed in the box and regenerates the preview', async () => {
-      await page.locator('.st-foot .seed-row .btn', { hasText: 'New seed' }).click();
+      await page.locator('.st-detail .seed-row .btn', { hasText: 'New seed' }).click();
       const v = Number(await page.locator('#st-seed').inputValue());
       assert(Number.isInteger(v) && v > 0 && v !== 777, `box "${v}"`);
       await waitFor((v) => window.app.shownSim.config.seed === v, v, 3000);
@@ -794,7 +803,12 @@ try {
       assert((await tick()) === t1, 'the run kept going behind the start screen');
       assert(st.sel === 'Two Civilizations' && st.seed === '4242', `selected ${st.sel}, seed box "${st.seed}"`);
     });
-    await check('Back to current run closes it without changes', async () => {
+    await check('opened from a running world, "Back to my world" is the one filled button, and the page says that the world is kept', async () => {
+      await page.locator('.st-kept .st-note').waitFor({ timeout: 5000 });
+      const st = await ev(() => ({ filled: [...document.querySelectorAll('.start .btn.primary')].map((b) => b.innerText.replace(/\s+/g, ' ')), note: document.querySelector('.st-kept .st-note').textContent }));
+      assert(st.filled.length === 1 && /^Back to my world Two Civilizations, day \d+, \d+ creatures$/.test(st.filled[0]) && st.note === 'Your world is kept, whatever you start here.', JSON.stringify(st));
+    });
+    await check('Back to my world closes it without changes', async () => {
       const back = page.locator('.st-back');
       await back.click({ trial: true }); // a person could click it: it is in view and nothing covers it
       const st = await back.evaluate((el) => {
@@ -859,6 +873,7 @@ try {
       await check(`start ${sc.name} from the start screen`, async () => {
         await ev(() => window.app.startOpen || window.app.openStart());
         await page.locator('.st-item', { has: page.locator('.st-item-name', { hasText: exact(sc.name) }) }).click();
+        await ev(() => (document.querySelector('.st-detail .fold').open = true));
         await page.locator('#st-seed').fill('');
         const def = Number(/^(\d+)/.exec(await page.locator('#st-seed').getAttribute('placeholder'))?.[1]);
         await waitFor(({ id, def }) => window.app.shownSim.state.scenarioId === id && window.app.shownSim.config.seed === def, { id: sc.id, def }, 3000);
@@ -5087,8 +5102,16 @@ try {
         await p.reload();
         const go = p.locator('.st-kept .st-kept-go').first();
         await go.waitFor({ timeout: 15_000 });
-        const text = await go.innerText();
-        assert(/Garden of Eden, day 2/.test(text) && /creatures/.test(text), `row "${text}"`);
+        const text = (await go.innerText()).replace(/\s+/g, ' ');
+        const filled = await p.locator('.start .btn.primary').count();
+        assert(/^Continue: Garden of Eden, day 2 \d+ creatures, /.test(text) && filled === 1 && (await go.getAttribute('class')).includes('primary'), `button "${text}", ${filled} filled buttons`);
+        // removed by a small link away from it, and put back as it was
+        await p.locator('.st-kept .link', { hasText: 'Remove' }).click();
+        await p.locator('.st-undo').waitFor({ timeout: 5000 });
+        const without = { shown: await go.count(), start: await p.locator('.st-start.primary').count(), says: await p.locator('.st-kept').innerText() };
+        assert(!without.shown && without.start === 1 && /^Removed: Garden of Eden, day 2\. Undo$/.test(without.says.trim()), JSON.stringify(without));
+        await p.locator('.st-undo').click();
+        await go.waitFor({ timeout: 5000 });
         await p.evaluate(() => {
           const run = window.app.setPaused.bind(window.app);
           window.app.setPaused = () => run(true); // hold it still to compare
@@ -5359,6 +5382,7 @@ try {
     await check('the choice about random disasters on the start screen survives a save and a replay', async () => {
       await page.locator('.exp-btn').click();
       await page.locator('.st-item', { has: page.locator('.st-item-name', { hasText: exact('Survival of the Fittest') }) }).click();
+      await ev(() => (document.querySelector('.st-detail .fold').open = true));
       await page.locator('#st-seed').fill('5');
       const sw = page.locator('.st-disasters input').first(); // the second one is "Start paused"
       assert(await sw.isChecked(), 'this experiment starts with random disasters');
