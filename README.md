@@ -274,7 +274,7 @@ On the map each local disaster is a tinted, outlined circle with a texture for i
 
 Random disasters are scheduled from their own random stream (`Simulation.disasterRng`), derived from the seed and saved with the world. Nothing else draws from it, so for a given seed they start at the same ticks with the same kind, size, intensity and duration whatever you do; your interventions cannot add or remove one. Only the place of one that strikes near an agent follows where the agents are. This keeps a controlled experiment (the same seed with and without one intervention) down to the change you made.
 
-Disease spreads between nearby agents. Each infection has a virulence that mutates as it spreads, and infected agents lose health. Survivors gain temporary immunity, and the immunity gene lowers the risk. `diseaseVirulence` scales both how contagious and how lethal disease is.
+Disease spreads between nearby agents, but not through a wall or across deep water. Each infection has a virulence that mutates as it spreads, and infected agents lose health. Survivors gain temporary immunity, and the immunity gene lowers the risk. `diseaseVirulence` scales both how contagious and how lethal disease is.
 
 The exact coefficients are in the module headers and the exported tuning objects: `VITALS` (lifecycle), `UPKEEP` and `REPRO` (genetics), `SOCIAL_TUNING`, `DISEASE`, `DISASTER_TUNING`, and `REGROWTH_RATE` and `SEASON_GROWTH` (ecology).
 
@@ -370,7 +370,8 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | `tests/spec-doc-refs.test.ts` | `docs/REQUIREMENTS.md` cites code as a file plus symbol names, never line numbers, and every cited file and symbol still exists |
 | `tests/core-*.test.ts` | core audit regressions: population accounting at the cap, exact replay (also through a save file), hostile interventions and save files, full-state hash, world generation per preset |
 | `tests/behavior-*.test.ts` | behavior audit regressions: emergent conflict motives, raids, timid avoidance, reachability, deposit loops, grudges, diplomacy saturation, tribe sizes |
-| `tests/creature-sense.test.ts` | what people notice first: newborns stay linked to their parents, the starving take the food next to them, the exhausted do not start fights, a battle has no flicker between fighting and fleeing, and in every experiment most creatures sleep until morning |
+| `tests/creature-sense.test.ts` | what people notice first: newborns stay linked to their parents, the starving take the food next to them, the exhausted do not start fights, a battle has no flicker between fighting and fleeing, walls keep illness and blows out, and member counts are right at once after an edit while paused |
+| `tests/creature-nights.test.ts` | in every experiment most creatures sleep from midnight until morning |
 | `tests/eco-*.test.ts` | ecology audit regressions: spatial cold snaps, regrowth from grazed land, the breeding range gate, seasonal stability, stats records |
 | `tests/ui-*.test.ts` | UI logic: which tribe is yours, its place and the causes in the news about it, brush previews match applied radii, day labels match the clock, contrast tokens, the Overview tab's sentences match the simulation state, the marks on the charts match what happened, and the accessibility helpers (roving focus keys, throttled event announcements, chart text alternatives) |
 | `tests/motion.test.ts` | the glide between two ticks: every creature is drawn on the way from its last place to its present one, and jumps where it should (newborns, long moves, another world, a gap in the ticks); the world and its state hash stay untouched |
