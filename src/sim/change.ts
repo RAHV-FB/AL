@@ -259,6 +259,8 @@ export interface TribeMix {
   apart: number;
   /** The group whose growing or shrinking moved the average most in the direction of the change (NONE: loners). */
   tribe: TribeId;
+  /** Tribes that split from it (founded by loners: from NONE) are counted in that group now. */
+  split: boolean;
   /** What that group alone contributed (gene units), and its share of all creatures then and now. */
   part: number;
   shareFrom: number;
@@ -283,11 +285,13 @@ export function tribeMix(tribes: readonly Pick<Tribe, 'id' | 'parentTribeId'>[],
     n0 += n;
   }
   const known = new Set(groups.keys());
+  const split = new Set<TribeId>();
   const parent = new Map(tribes.map((t) => [t.id, t.parentTribeId]));
   for (const [id, n, g] of now) {
     if (!(n > 0)) continue;
     let root: TribeId = id;
     for (let hops = 0; !known.has(root) && root !== NONE && hops < 1000; hops++) root = parent.get(root) ?? NONE;
+    if (root !== id) split.add(root);
     let e = groups.get(root);
     if (!e) groups.set(root, (e = { n0: 0, g0: 0, n1: 0, g1: 0 }));
     e.n1 += n;
@@ -301,7 +305,7 @@ export function tribeMix(tribes: readonly Pick<Tribe, 'id' | 'parentTribeId'>[],
     from += e.g0 / n0;
     to += e.g1 / n1;
   }
-  const out: TribeMix = { groups: groups.size, inside: 0, mix: 0, apart: 0, tribe: NONE, part: 0, shareFrom: 0, shareTo: 0 };
+  const out: TribeMix = { groups: groups.size, inside: 0, mix: 0, apart: 0, tribe: NONE, split: false, part: 0, shareFrom: 0, shareTo: 0 };
   const middle = (from + to) / 2;
   const sign = Math.sign(to - from);
   let best = 0;
@@ -317,7 +321,7 @@ export function tribeMix(tribes: readonly Pick<Tribe, 'id' | 'parentTribeId'>[],
     out.mix += part;
     if (part * sign > best) {
       best = part * sign;
-      Object.assign(out, { tribe: id, part, shareFrom: p0, shareTo: p1 });
+      Object.assign(out, { tribe: id, split: split.has(id), part, shareFrom: p0, shareTo: p1 });
     }
   }
   return out;
@@ -387,8 +391,9 @@ export function changeParts(changes: readonly GeneChange[], numbers = false): Ch
 /**
  * The reason to name when more than half of a change came from the mix of tribes: "the Crimson Raiders shrank
  * from 50% to 14% of all creatures", when one of them explains more than half, else "some tribes grew while others
- * shrank". One reason for several changes names every such tribe behind the second form. Null when the changes
- * happened inside the tribes, or when the samples do not say.
+ * shrank". One reason for several changes names every such tribe behind the second form. Tribes that split from the
+ * named one count with it, and the sentence says so. Null when the changes happened inside the tribes, or when the
+ * samples do not say.
  */
 export function mixReason(sim: Simulation, ...mixes: (TribeMix | null)[]): string | null {
   const mixed = mixes.filter((m): m is TribeMix => m !== null && mostlyMix(m));
@@ -397,8 +402,10 @@ export function mixReason(sim: Simulation, ...mixes: (TribeMix | null)[]): strin
   let unnamed = 0;
   for (const m of mixed) {
     const tribe = sim.state.tribes.find((t) => t.id === m.tribe);
-    if (m.part / (m.inside + m.mix) > 0.5 && (tribe || m.tribe === NONE)) named.set(tribe ? theTribe(tribe) : 'creatures without a tribe', m);
-    else unnamed++;
+    if (m.part / (m.inside + m.mix) > 0.5 && (tribe || m.tribe === NONE)) {
+      const who = tribe ? theTribe(tribe) : 'creatures without a tribe';
+      named.set(m.split ? `${who} and the tribes ${tribe ? 'that split from them' : 'they founded'}` : who, m);
+    } else unnamed++;
   }
   const shares = (m: TribeMix) => `from ${Math.round(m.shareFrom * 100)}% to ${Math.round(m.shareTo * 100)}%`;
   const list = [...named];
