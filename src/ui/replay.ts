@@ -50,9 +50,14 @@ export function highestStroke(s: SimState): number {
   return top;
 }
 
+/** Changes with everything the user does or marks in a world: all of it can also happen while the clock stands still. */
+export function userKey(s: SimState): string {
+  return `${replayKey(s)}/${s.favorites?.join() ?? ''}/${s.myTribe ?? ''}`;
+}
+
 /** A world to come back to: the user did something in it, or it is about to be done again. */
 export function touched(s: SimState): boolean {
-  return Boolean(s.interventionLog.length || s.interventionLogDropped || s.pendingReplay?.length || s.pendingQueue?.length || s.favorites?.length);
+  return Boolean(s.interventionLog.length || s.interventionLogDropped || s.pendingReplay?.length || s.pendingQueue?.length || s.favorites?.length || s.myTribe !== undefined);
 }
 
 /** Said when a run is started again that an older version began: even with the same seed it takes another course. */

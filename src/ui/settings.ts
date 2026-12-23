@@ -134,7 +134,7 @@ export function buildSettings(app: App): SettingsDrawer {
   );
 
   // ---------------------------------------------------------------- notices and performance
-  const notices = toggle({ label: 'Pop-up notices', value: app.notices, help: 'Short notices for wars, tribes dying out, epidemics, big disasters and population crashes.', onChange: (v) => app.setNotices(v) });
+  const notices = toggle({ label: 'Pop-up notices', value: app.notices, help: 'Short notices for wars, tribes dying out, epidemics, big disasters, population crashes and what happens to your tribe.', onChange: (v) => app.setNotices(v) });
   const tpsEl = h('span', { class: 'num' }, '0');
   const fpsEl = h('span', { class: 'num' }, '0');
   const limitEl = h('p', { class: 'note warn', style: 'display:none' }, 'Your computer cannot keep up with this speed, so the simulation runs as fast as it can.');
