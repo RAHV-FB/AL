@@ -813,7 +813,7 @@ export class App {
     // status pills at the top centre
     el.pausedWhy = h('span', { class: 'pill-name' }, 'Paused');
     el.paused = h('button', { type: 'button', class: 'pill', onclick: () => { this.playPause(); this.toMap(); }, tip: 'Click or press Space to continue' }, icon('pause', 13), el.pausedWhy);
-    el.follow = h('button', { type: 'button', class: 'pill', onclick: () => { this.stopFollow(); this.toMap(); }, tip: 'Stop following (F, or move the map)' });
+    el.follow = h('button', { type: 'button', class: 'pill follow-pill', onclick: () => { this.stopFollow(); this.toMap(); }, tip: 'Stop following (F, or move the map)' });
     el.pausedGo = h('button', { type: 'button', class: 'pill-go', onclick: () => this.stopped?.go?.run() });
     el.stop = h('div', { class: 'stop-box' }, el.paused, el.pausedGo);
     el.pills = h('div', { class: 'pills' }, el.stop, el.follow);
@@ -2207,22 +2207,23 @@ export class App {
   }
 
   /** The box "Following …": whom, what it says it is doing, and since when. */
-  private chip = { id: -1, doing: '', at: 0 };
+  private chip = { who: '', doing: '', at: 0 };
 
   private updateFollowChip(): void {
     const a = this.followId !== -1 ? this.sim.getAgent(this.followId) : undefined;
     this.inspector?.setFollowed(a ? a.id : -1);
     this.el.follow.style.display = a ? '' : 'none';
-    // whom, and what it is doing. When the clock runs fast a word stays long enough to be read
-    const now = performance.now();
-    const doing = a ? doingShort(a) : '';
-    const same = a !== undefined && this.chip.id === a.id;
-    if (!same || (doing !== this.chip.doing && now - this.chip.at >= 1000)) this.chip = { id: a ? a.id : -1, doing, at: now };
-    const label = a ? `Following ${a.name}: ${this.chip.doing}` : '';
-    if (a && this.text.follow !== label) {
-      this.text.follow = label;
-      this.el.follow.replaceChildren(icon('target', 14), h('span', { class: 'pill-name' }, label), icon('x', 13, 'pill-x'));
+    if (!a) {
+      this.chip.who = '';
+      return;
     }
+    // while time runs a word stays long enough to be read; standing still, it says what the panel says
+    const now = performance.now();
+    const doing = doingShort(a);
+    const who = `${a.id} ${a.name}`;
+    if (who === this.chip.who && (doing === this.chip.doing || (this.running && now - this.chip.at < 1500))) return;
+    this.chip = { who, doing, at: now };
+    this.el.follow.replaceChildren(icon('target', 14), h('span', { class: 'pill-name' }, `Following ${a.name}: `, h('span', { class: 'follow-doing' }, doing)), icon('x', 13, 'pill-x'));
   }
 
   fitWorld(): void {
@@ -3621,8 +3622,10 @@ export class App {
         const id = this.followId;
         const story = creatureStory(this.sim, id);
         const heir = story?.heir;
+        // the user did it: the notice about that is on screen, and its Undo must not be pushed away
+        const own = Boolean(this.doneToast?.isConnected && story?.how.endsWith(' by you'));
         // (of a favorite its own notice says it, or the label when time stopped for it)
-        if (story && !(this.notices && isFavorite(this.sim, id)) && !this.stopped?.text.includes(story.name)) {
+        if (story && !own && !(this.notices && isFavorite(this.sim, id)) && !this.stopped?.text.includes(story.name)) {
           this.confirm(`${story.name} ${story.how}, ${story.age}. The camera stopped following.`, { timeout: 9000, action: heir ? { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) } : undefined });
         }
         this.followId = -1;

@@ -14,6 +14,29 @@
   vertical-align: -2px;
 }
 
+/* "Following Kal: storing food" over the map: what it does keeps its room, so that the box stands still when the word
+   changes, and where the line is too short for both it goes on the next one */
+.pill.follow-pill {
+  height: auto;
+  min-height: 30px;
+  padding-block: 4px;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+}
+.pill.follow-pill svg {
+  flex: none;
+}
+.follow-doing {
+  display: inline-block;
+  min-width: 7.5em;
+}
+@media (pointer: coarse) {
+  .pill.follow-pill {
+    min-height: max(44px, 2.75rem);
+  }
+}
+
 /* who needs help: a sentence whose numbers lead to the one worst off (needs.ts) */
 .needs {
   margin: 4px 0 0;
