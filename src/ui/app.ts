@@ -1680,7 +1680,8 @@ export class App {
   select(id: number, fromMap = false): void {
     this.view.selectedId = id;
     if (this.followId !== -1 && this.followId !== id) this.stopFollow();
-    if (id !== -1 && fromMap) this.revealSide();
+    // not over the place a tool is being aimed at: on a phone the panel takes half of the map
+    if (id !== -1 && fromMap && (this.tool.id === 'inspect' || !mediaMatches(SHEET_QUERY))) this.revealSide();
     if (id !== -1 && this.tab !== 'inspector') this.setTab('inspector');
     else this.updatePanel('inspector', true);
   }
