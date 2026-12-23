@@ -122,7 +122,7 @@ describe('the notice about a world that was opened', () => {
       s.stats.chronicle = { doubled: -1e9 };
       s.agents.push({ id: 'zzz' });
     });
-    expect(words).toBe('Some of it was damaged and has been repaired: creatures, the settings and the charts. Removed 1 creature with an unusable number, genes or position.');
+    expect(words).toBe('Some of it was damaged and has been repaired: creatures, the charts and the settings. Removed 1 creature with an unusable number, genes or position.');
     expect(words).not.toMatch(/agent|stats|config|invalid value/);
   });
 

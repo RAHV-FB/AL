@@ -28,7 +28,7 @@ import { askConfirm, confirmOpen } from './confirm';
 import { DialogFocus, Speaker, ownsActivationKeys, ownsArrowKeys, reducedMotion, rovingIndex, tabbables, trapTab, usingPointer } from './a11y';
 import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, type RestorePoint } from './history';
-import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
+import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept } from './keep';
 import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touched } from './replay';
 import { openedWords } from './loadnote';
 import { carryFavorites } from './favorites';
@@ -909,8 +909,11 @@ export class App {
     this.confirm(other ? `${done} ${OLDER_RULES}` : done, { action, timeout: other ? 10000 : 6000 });
   }
 
-  /** Put a world on screen. `sameRun`: another moment of the current run (undo, go back), not a new one. */
-  private setSim(sim: Simulation, sc: ScenarioDef, sameRun = false): void {
+  /**
+   * Put a world on screen. `sameRun`: another moment of the current run (undo, go back), not a new one. `slot`: where
+   * a new one is kept on this device (default: a slot of its own).
+   */
+  private setSim(sim: Simulation, sc: ScenarioDef, sameRun = false, slot = newRunId()): void {
     if (!sameRun) {
       // the run being left stays on this device, under "Continue" on the start screen
       this.leftRun = null;
@@ -921,7 +924,8 @@ export class App {
         if (this.keptTick !== -1) this.leftRun = this.runId;
       }
       this.history.clear();
-      this.runId = newRunId();
+      this.runId = slot;
+      holdSlot(slot);
       this.keptTick = -1;
     }
     this.sim = sim;
@@ -1049,16 +1053,16 @@ export class App {
   }
 
   /** One notice about a world that was just opened: first that it worked, then what had to be repaired in it. */
-  private sayOpened(done: string, read: LoadOptions, timeout: number): void {
+  private sayOpened(done: string, read: LoadOptions, timeout: number, also = ''): void {
     if (read.warnings?.length) console.info('Repairs while loading:', read.warnings);
-    const more = this.withSaved(openedWords(read.warnings ?? [], read.version));
+    const more = this.withSaved([openedWords(read.warnings ?? [], read.version), also].filter(Boolean).join(' '));
     const opts = { action: this.backToLeftRun(), timeout: more ? 15000 : timeout };
     if (more) this.confirm(more, { ...opts, title: done });
     else this.confirm(done, opts);
   }
 
-  /** Put a world that was read from a file or from this device on screen (a run of its own). */
-  private showLoaded(sim: Simulation): void {
+  /** Put a world that was read from a file or from this device on screen (a run of its own, or in its old `slot`). */
+  private showLoaded(sim: Simulation, slot?: string): void {
     const id = sim.state.scenarioId;
     const known = SCENARIOS.find((s) => s.id === id);
     const sc: ScenarioDef = known ?? { ...SCENARIOS[0], id, name: id ? `Loaded: ${id}` : 'Loaded world', tagline: 'Loaded from a save file', description: 'A world restored from a save file.', lookFor: [] };
@@ -1071,7 +1075,7 @@ export class App {
       this.root.classList.remove('start-open');
       this.relayout();
     }
-    this.setSim(sim, sc);
+    this.setSim(sim, sc, false, slot);
     this.runConfig = { ...sim.state.startConfig };
     this.hasRun = true;
     this.forgetLink();
@@ -1226,7 +1230,7 @@ export class App {
     this.start.setKept(all.filter((m) => !(this.hasRun && m.id === this.runId)));
   }
 
-  /** Continue a world kept on this device, in its own slot. */
+  /** Continue a world kept on this device, in its own slot (or in a new one while another tab goes on with it). */
   async continueKept(id: string): Promise<void> {
     const meta = (await keptWorlds()).find((m) => m.id === id);
     let sim: Simulation;
@@ -1239,16 +1243,18 @@ export class App {
       void this.refreshKept();
       return;
     }
-    this.showLoaded(sim);
-    this.runId = id;
-    this.keptTick = sim.tick;
-    this.keptMarks = sim.state.favorites?.join() ?? '';
+    const twice = await openElsewhere(id);
+    this.showLoaded(sim, twice ? undefined : id);
+    if (!twice) {
+      this.keptTick = sim.tick;
+      this.keptMarks = sim.state.favorites?.join() ?? '';
+    }
     if (meta?.view) {
       this.camera.setZoom(meta.view.zoom, false);
       this.camera.x = meta.view.x;
       this.camera.y = meta.view.y;
     }
-    this.sayOpened(`Welcome back: ${this.scenario.name}, day ${fmtInt(Math.floor(sim.state.env.day) + 1)}, ${plural(sim.state.agents.length, 'creature')}.`, read, 3200);
+    this.sayOpened(`Welcome back: ${this.scenario.name}, day ${fmtInt(Math.floor(sim.state.env.day) + 1)}, ${plural(sim.state.agents.length, 'creature')}.`, read, 3200, twice ? 'It is open in another tab too: both go on, and each is kept.' : '');
   }
 
   // ============================================================== notices

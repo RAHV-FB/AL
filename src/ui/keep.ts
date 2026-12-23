@@ -81,6 +81,34 @@ export function newRunId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+const lockName = (id: string): string => `artificial-life-run-${id}`;
+/** The slot of the world this tab runs, and how to let go of it. */
+let current = '';
+let letGo: (() => void) | null = null;
+
+/** This tab now runs the world in slot `id`, and no longer the one before: see openElsewhere(). */
+export function holdSlot(id: string): void {
+  letGo?.();
+  current = id;
+  const over = new Promise<void>((resolve) => (letGo = resolve));
+  try {
+    navigator.locks?.request(lockName(id), () => over).catch(() => undefined);
+  } catch {
+    /* a browser without locks between tabs */
+  }
+}
+
+/** Does another tab run the world in slot `id`? Then this one needs a slot of its own, or each would overwrite the other's. */
+export async function openElsewhere(id: string): Promise<boolean> {
+  try {
+    const held = (await navigator.locks.query()).held ?? [];
+    const me = held.find((l) => l.name === lockName(current))?.clientId;
+    return held.some((l) => l.name === lockName(id) && l.clientId !== me);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Keep `sim` in the slot `meta.id`, replacing what was there. The state is copied by the browser during this
  * call, so the simulation may run on at once. False when it could not be kept (no storage, or it is full).
