@@ -642,6 +642,10 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 .twin-table thead th + th, .twin-table td { padding: 4px 0 4px 12px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .twin-table .twin-a { color: var(--accent); }
 .twin-table .twin-b { color: var(--sand, var(--text)); }
+/* its mark stands in front, as in the other folded parts of the Overview */
+.lab .fold-head { flex-direction: row-reverse; justify-content: flex-end; gap: 5px; }
+.lab .fold-chev { transform: rotate(-90deg); }
+.lab[open] .fold-chev { transform: none; }
 .lab .fold-body { padding: 4px 0 12px; }
 .lab-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 8px; color: var(--muted); }
 .lab-row .select { flex: 0 1 190px; min-width: 0; color: var(--text); }
