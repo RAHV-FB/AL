@@ -143,6 +143,9 @@
   outline: 2px solid var(--_ochre);
   outline-offset: 2px;
 }
+.an-quiet .an-chart:focus-visible {
+  outline: none;
+}
 .an-mkey {
   margin: 2px 0 0;
   color: var(--_muted);
@@ -205,6 +208,128 @@ button.an-ml-r:hover,
 }
 .an-ml-t {
   color: var(--_muted);
+}
+/* a chart with its "Enlarge" button, in the free corner above the plot */
+.an-fig {
+  position: relative;
+}
+.an-fig-b {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  display: flex;
+  gap: 12px;
+}
+.an-fig-r .an-fig-b {
+  position: static;
+  justify-content: flex-end;
+}
+.an-fig-b .an-link {
+  padding: 0;
+  color: var(--_muted);
+  font-size: 0.6875rem;
+}
+.an-fig-b .an-link:hover {
+  color: var(--_text);
+}
+.an-h-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+}
+.an-h-row .an-h {
+  margin: 0;
+}
+/* one chart over nearly the whole window */
+.an-root.an-big-back {
+  position: fixed;
+  inset: 0;
+  z-index: 62;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  padding: 24px;
+  background: rgba(12, 11, 10, 0.66);
+}
+.an-big {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 20px 16px;
+  border: 1px solid var(--_border2);
+  background: var(--_panel);
+  box-shadow: var(--pop-shadow, 0 6px 18px rgba(0, 0, 0, 0.35));
+  font-size: 0.8125rem;
+}
+.an-big-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.an-big-t {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.an-big .an-explain {
+  margin: 4px 0 0;
+}
+/* the chart takes what the list of events of a picked mark leaves */
+.an-big-c {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 10px 0 6px;
+}
+.an-big .an-chart {
+  --an-scale: 1.35;
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto !important; /* over the height it has in the panel */
+}
+.an-big .an-tip,
+.an-big .an-legend,
+.an-big .an-mkey {
+  font-size: 0.8125rem;
+}
+.an-big .an-tip-e {
+  max-width: 340px;
+}
+.an-big .an-legend {
+  margin: 4px 0 0;
+}
+.an-big .an-ml-b {
+  max-height: 26vh;
+}
+@media (max-width: 43.75em), (max-height: 31.25em) {
+  .an-root.an-big-back {
+    padding: 0;
+  }
+  .an-big {
+    padding: calc(6px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+    border: 0;
+  }
+  .an-big .an-chart {
+    --an-scale: 1.1;
+  }
+  .an-big-n {
+    display: none;
+  }
+  .an-big-c {
+    margin: 6px 0 4px;
+  }
+}
+@media (max-width: 43.75em) {
+  .an-big-h .an-segs {
+    order: 1;
+  }
 }
 .an-spark {
   display: block;
@@ -364,6 +489,9 @@ details[open] > .insp-sec-title::before {
   gap: 12px;
   padding: 3px 0;
   border-top: 1px solid color-mix(in srgb, var(--_border) 60%, transparent);
+}
+.an-key[hidden] {
+  display: none;
 }
 .an-key:first-child {
   border-top: 0;
@@ -624,6 +752,39 @@ details[open] > .insp-sec-title::before {
 .insp-badge[hidden] {
   display: none;
 }
+/* the star: an outline with its word, filled gold once it is a favorite */
+.insp-fav {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--_muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.insp-fav:hover {
+  color: var(--_text);
+  border-color: var(--_border2);
+}
+.insp-fav[aria-pressed='true'] {
+  color: var(--_text);
+}
+.insp-fav[aria-pressed='true'] .ic {
+  color: var(--_ochre);
+  fill: currentColor;
+}
+.insp-fav:focus-visible,
+.insp-more:focus-visible {
+  outline: 2px solid var(--_ochre);
+  outline-offset: 1px;
+}
 .insp-meta {
   display: flex;
   align-items: center;
@@ -659,6 +820,9 @@ details[open] > .insp-sec-title::before {
   align-items: center;
   gap: 6px;
   padding-bottom: 12px;
+}
+.insp-btns[hidden] {
+  display: none;
 }
 .insp-btn {
   color: var(--_text);
@@ -896,6 +1060,9 @@ details[open] > .insp-sec-title::before {
   align-items: baseline;
   padding: 1px 0;
 }
+.insp-row[hidden] {
+  display: none;
+}
 .insp-row-label {
   color: var(--_muted);
 }
@@ -945,27 +1112,69 @@ span.insp-person {
   gap: 3px;
   padding: 0 0 10px;
 }
-.insp-hist {
+/* a life, day by day: the day on the left once, sentences on the right */
+.insp-story {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  max-height: 220px;
-  overflow-y: auto;
 }
-.insp-hist li {
+.insp-story li {
   display: grid;
-  grid-template-columns: 92px 1fr;
+  grid-template-columns: 48px minmax(0, 1fr);
   gap: 8px;
+  padding: 1px 0;
+  line-height: 1.45;
 }
-.insp-hist li.insp-muted {
-  display: block;
+.insp-story li.insp-story-day:not(:first-child) {
+  margin-top: 4px;
 }
-.insp-hist-t {
+.insp-story li:focus {
+  outline: none;
+}
+.insp-story li:focus-visible {
+  outline: 2px solid var(--_ochre);
+  outline-offset: 1px;
+}
+.insp-story-when {
   color: var(--_muted);
   white-space: nowrap;
+}
+.insp-story-text {
+  overflow-wrap: break-word;
+}
+.insp-nowrap {
+  white-space: nowrap;
+}
+/* in a sentence a name is as high as its line, and it is a name: whether that creature still lives is in its tooltip */
+.insp-story .insp-person {
+  min-height: 0;
+}
+.insp-story .insp-person.insp-dead {
+  color: inherit;
+}
+.insp-story .insp-person.insp-dead:hover {
+  color: var(--_accent);
+}
+.insp-by-you .insp-story-text {
+  color: var(--_accent);
+}
+.insp-story-then {
+  color: var(--_text);
+}
+.insp-more {
+  font: inherit;
+  color: var(--_accent);
+  background: none;
+  border: 0;
+  padding: 1px 0;
+  cursor: pointer;
+  text-align: left;
+}
+.insp-more:hover {
+  text-decoration: underline;
+}
+.insp-story-more .insp-more {
+  grid-column: 2;
 }
 .insp-stats {
   display: grid;
@@ -1196,9 +1405,21 @@ span.insp-person {
   .an-seg,
   .an-chip,
   .an-ml .an-link,
+  .an-fig-b .an-link,
   button.an-ml-r {
     min-height: 44px;
     min-width: 44px;
+  }
+  /* room for a finger above the chart; the word stays next to the plot */
+  .an-fig {
+    padding-top: 22px;
+  }
+  .an-fig-r {
+    padding-top: 0;
+  }
+  .an-fig-b .an-link {
+    padding-top: 20px;
+    text-align: right;
   }
   .ev-note .link {
     min-height: 44px;
@@ -1206,6 +1427,37 @@ span.insp-person {
   .ev-jump .ev-line {
     grid-template-columns: 18px minmax(0, 1fr) 44px;
     min-height: 44px;
+  }
+  /* the star is as tall as a finger without making the header taller */
+  .insp-fav {
+    min-height: 44px;
+    margin-block: -12px;
+    padding-inline: 10px;
+  }
+  .insp-names .insp-person,
+  .insp-more {
+    min-height: 44px;
+    min-width: 32px;
+  }
+  .insp-names {
+    gap: 0 14px;
+  }
+  .insp-row {
+    align-items: center;
+  }
+  /* names within sentences: more room between the lines, and the space above and below counts as the name */
+  .insp-story li {
+    padding: 6px 0;
+  }
+  .insp-story button.insp-person {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+  }
+  .insp-story .insp-person::after {
+    content: '';
+    position: absolute;
+    inset: -8px -3px;
   }
   /* iOS zooms the page into a text box with smaller text */
   .ev-search {

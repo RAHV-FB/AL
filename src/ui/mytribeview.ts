@@ -136,7 +136,7 @@ export class MyTribe {
     if (key === this.drawn) return;
     this.drawn = key;
     this.line.hidden = this.chip.hidden = !s;
-    this.chip.parentElement?.classList.toggle('with-mine', !!s);
+    this.chip.closest('.topbar')?.classList.toggle('with-mine', !!s);
     if (!s) return;
     const { name, hue } = s.tribe;
     for (const m of [this.mark, this.chipMark]) paintTribeSwatch(m, hue);

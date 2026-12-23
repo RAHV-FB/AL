@@ -22,6 +22,11 @@ function disasterColor(kind: string): string {
 }
 const DASHED = new Set(['drought', 'plague']);
 
+/** True when the map (CSS px) has room for a minimap; on a phone it would only cover the island. */
+export function minimapFits(viewW: number, viewH: number): boolean {
+  return viewW > 480 && viewH > 320;
+}
+
 export class Minimap {
   private c = document.createElement('canvas');
   private ctx = this.c.getContext('2d')!;

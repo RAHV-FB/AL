@@ -3,7 +3,7 @@
 // dialog itself (opening, closing, focus) lives in app.ts.
 import { PAL, TIE } from '../render/colors';
 import { usingPointer } from './a11y';
-import { h, icon, store } from './dom';
+import { COMPACT_QUERY, h, icon, mediaMatches, store } from './dom';
 
 /** A sample tribe colour and its outline, like a dot on the map. */
 const DOT = '#c98a5a';
@@ -78,7 +78,7 @@ export function helpGuide(): HTMLElement {
         li(b('Speed up time '), 'with the arrows at the top, then watch the Population chart in the Overview tab.'),
         li(b('Watch evolution: '), 'in Overview, open More charts, then Genes, to see traits change from one generation to the next.'),
         li(b('Make something happen: '), 'drop a meteor or a drought with the Disaster tool (lightning bolt, key 8), or add food (key 4), and see who survives.'),
-        li(b('Change your mind: '), 'Undo (the curved arrow at the top, or Ctrl+Z) takes back what you did, and the clock next to it goes back to an earlier day. Your worlds stay on this device: continue them from the Experiments screen.'),
+        li(b('Change your mind: '), 'Undo (the curved arrow at the top, or Ctrl+Z) takes back what you did. The clock next to it opens a timeline: go to any moment of the run and watch it again, or do something else from there. Your worlds stay on this device: continue them from the Experiments screen.'),
         li(b('Was it luck? '), 'In the Overview, "Compare with a world without it" shows what your last action changed, and "Would it happen again?" repeats the experiment in other worlds and tells you what happens nearly every time.'),
         li(b('Split a population: '), 'paint a wall or deep water across the island (key 7) and compare the two halves later.'),
         li(b('Try another experiment: '), 'the Experiments button at the top left goes back to the list. Survival of the Fittest shows strong selection.'),
@@ -115,7 +115,8 @@ export interface MapKey {
 
 /** Small "Map key" button and panel for the top right of the map. Open by default until the user closes it. */
 export function buildMapKey(): MapKey {
-  let open = store.get('mapkey') !== '0';
+  // on a phone it would cover a third of the map: there it opens only when asked for
+  let open = store.get('mapkey') !== '0' && !mediaMatches(COMPACT_QUERY);
   const panel = h(
     'div',
     { class: 'map-key', role: 'region', 'aria-label': 'Map key', 'data-tip-side': 'left' },
@@ -134,7 +135,7 @@ export function buildMapKey(): MapKey {
     panel.classList.toggle('show', v);
     button.classList.toggle('on', v);
     button.setAttribute('aria-expanded', String(v));
-    store.set('mapkey', v ? '1' : '0');
+    if (!mediaMatches(COMPACT_QUERY)) store.set('mapkey', v ? '1' : '0');
     if (!v && !usingPointer() && panel.contains(document.activeElement)) button.focus({ preventScroll: true });
   };
   panel.classList.toggle('show', open);
