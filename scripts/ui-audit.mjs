@@ -8354,7 +8354,7 @@ try {
 
     await check('"Show the four things to try" in Help brings them from every state of the map, and an empty world offers to start again', async () => {
       const states = {
-        closed: () => document.querySelector('.wl-x').click(),
+        'a second visit': () => document.querySelector('.wl-x').click(),
         'a layer': (app) => app.setGeneLayer(3),
         'a tool with its options': (app) => (app.pickTool('disaster'), app.toolPanel.fold(false)),
         'the panel': (app) => app.showSide(true),
@@ -8374,6 +8374,14 @@ try {
         const bad = [];
         for (const [name, set] of Object.entries(states)) {
           await ev(`(${set})(window.app)`);
+          if (name === 'a second visit') {
+            await page.reload();
+            await waitFor(() => window.app?.renderer && document.querySelector('.hint-box'));
+            await ev(installPageHelpers);
+            await ev(() => window.app.setPaused(true));
+            await frames(20);
+            if (await ev(() => window.__ui.visible(document.querySelector('.wl-steps')))) bad.push('closed for good, and yet it opens by itself');
+          }
           await frames(4);
           await ev(() => document.querySelector('.topbar [aria-label="Help"]').click());
           await frames(2);
