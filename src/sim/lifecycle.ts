@@ -17,7 +17,7 @@
 import type { Simulation } from './simulation';
 import { logLife } from './lifelog';
 import { basalBurn, expressTraits, sanitizeGenome } from './genetics';
-import { temperatureAt } from './disasters';
+import { plentyAt, temperatureAt, thirstAt } from './disasters';
 import { NONE, type Agent, type AgentId, type DeathCause, type TribeId } from './types';
 
 export interface CreateAgentOpts {
@@ -60,10 +60,9 @@ export const VITALS = {
   senescenceStart: 0.8,
   /** Fraction of maxHealth lost per tick at full senescence (scales with progress²). */
   senescenceDamage: 0.006,
-  /** Stamina: awake drain, movement drain at full stride, fighting drain, recovery rates. */
+  /** Stamina: awake drain, movement drain at full stride, recovery rates (a blow in a fight costs SOCIAL_TUNING.blowEnergy). */
   energyBase: 0.0003,
   energyMove: 0.0028,
-  energyFight: 0.004,
   energyRest: 0.0045,
   energyIdle: 0.0006,
   /** Daylight below which it counts as night (resting recovers 25 % faster). */
@@ -188,7 +187,10 @@ export function updateVitals(sim: Simulation, a: Agent): void {
   // ---- ageing & timers
   const prevAge = a.age;
   a.age = prevAge + 1;
-  a.reproCooldown = a.reproCooldown > 1 ? a.reproCooldown - 1 : 0;
+  if (a.reproCooldown !== 0) {
+    const pass = 1 + plentyAt(sim, a.x, a.y);
+    a.reproCooldown = a.reproCooldown > pass ? a.reproCooldown - pass : 0;
+  }
   if (a.sinceMeal !== undefined) a.sinceMeal++;
   if (prevAge < t.maturityAge && a.age >= t.maturityAge) addHistory(sim, a, 'Came of age');
   const senStart = t.longevity * VITALS.senescenceStart;
@@ -225,14 +227,13 @@ export function updateVitals(sim: Simulation, a: Agent): void {
     }
     if (Number.isFinite(cold)) burn += cold;
   }
-  burn *= difficulty;
+  burn *= difficulty * (1 + thirstAt(sim, a.x, a.y));
   a.food -= burn;
 
   // ---- stamina
   const effort = Math.sqrt(v2) / Math.max(0.25, t.speed); // fraction of full stride
   let dE = -VITALS.energyBase - VITALS.energyMove * effort * effort * (0.8 + 0.2 * t.size) * (1.25 - 0.25 * t.metabolism);
   const fighting = a.action === 'attack';
-  if (fighting) dE -= VITALS.energyFight;
   let rec = resting ? VITALS.energyRest : v2 < 0.01 && !fighting ? VITALS.energyIdle : 0;
   if (rec > 0) {
     rec *= t.metabolism * (1 - 0.5 * sen);

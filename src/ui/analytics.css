@@ -143,6 +143,9 @@
   outline: 2px solid var(--_ochre);
   outline-offset: 2px;
 }
+.an-quiet .an-chart:focus-visible {
+  outline: none;
+}
 .an-mkey {
   margin: 2px 0 0;
   color: var(--_muted);
@@ -205,6 +208,128 @@ button.an-ml-r:hover,
 }
 .an-ml-t {
   color: var(--_muted);
+}
+/* a chart with its "Enlarge" button, in the free corner above the plot */
+.an-fig {
+  position: relative;
+}
+.an-fig-b {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  display: flex;
+  gap: 12px;
+}
+.an-fig-r .an-fig-b {
+  position: static;
+  justify-content: flex-end;
+}
+.an-fig-b .an-link {
+  padding: 0;
+  color: var(--_muted);
+  font-size: 0.6875rem;
+}
+.an-fig-b .an-link:hover {
+  color: var(--_text);
+}
+.an-h-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+}
+.an-h-row .an-h {
+  margin: 0;
+}
+/* one chart over nearly the whole window */
+.an-root.an-big-back {
+  position: fixed;
+  inset: 0;
+  z-index: 62;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  padding: 24px;
+  background: rgba(12, 11, 10, 0.66);
+}
+.an-big {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 20px 16px;
+  border: 1px solid var(--_border2);
+  background: var(--_panel);
+  box-shadow: var(--pop-shadow, 0 6px 18px rgba(0, 0, 0, 0.35));
+  font-size: 0.8125rem;
+}
+.an-big-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.an-big-t {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.an-big .an-explain {
+  margin: 4px 0 0;
+}
+/* the chart takes what the list of events of a picked mark leaves */
+.an-big-c {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 10px 0 6px;
+}
+.an-big .an-chart {
+  --an-scale: 1.35;
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto !important; /* over the height it has in the panel */
+}
+.an-big .an-tip,
+.an-big .an-legend,
+.an-big .an-mkey {
+  font-size: 0.8125rem;
+}
+.an-big .an-tip-e {
+  max-width: 340px;
+}
+.an-big .an-legend {
+  margin: 4px 0 0;
+}
+.an-big .an-ml-b {
+  max-height: 26vh;
+}
+@media (max-width: 43.75em), (max-height: 31.25em) {
+  .an-root.an-big-back {
+    padding: 0;
+  }
+  .an-big {
+    padding: calc(6px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+    border: 0;
+  }
+  .an-big .an-chart {
+    --an-scale: 1.1;
+  }
+  .an-big-n {
+    display: none;
+  }
+  .an-big-c {
+    margin: 6px 0 4px;
+  }
+}
+@media (max-width: 43.75em) {
+  .an-big-h .an-segs {
+    order: 1;
+  }
 }
 .an-spark {
   display: block;
@@ -364,6 +489,9 @@ details[open] > .insp-sec-title::before {
   gap: 12px;
   padding: 3px 0;
   border-top: 1px solid color-mix(in srgb, var(--_border) 60%, transparent);
+}
+.an-key[hidden] {
+  display: none;
 }
 .an-key:first-child {
   border-top: 0;
@@ -578,15 +706,6 @@ details[open] > .insp-sec-title::before {
   display: flex;
   flex-direction: column;
 }
-.insp-empty {
-  color: var(--_muted);
-  padding: 20px 4px;
-}
-.insp-empty p {
-  margin: 0;
-  max-width: 30ch;
-}
-.insp-empty[hidden],
 .insp-body[hidden],
 .insp-block[hidden],
 .insp-sec[hidden],
@@ -1265,9 +1384,21 @@ span.insp-person {
   .an-seg,
   .an-chip,
   .an-ml .an-link,
+  .an-fig-b .an-link,
   button.an-ml-r {
     min-height: 44px;
     min-width: 44px;
+  }
+  /* room for a finger above the chart; the word stays next to the plot */
+  .an-fig {
+    padding-top: 22px;
+  }
+  .an-fig-r {
+    padding-top: 0;
+  }
+  .an-fig-b .an-link {
+    padding-top: 20px;
+    text-align: right;
   }
   .ev-note .link {
     min-height: 44px;

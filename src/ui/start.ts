@@ -19,6 +19,8 @@ export interface StartHandlers {
   onLoad(): void;
   /** Open Help, at its top or at the keyboard shortcuts. */
   onHelp(part?: 'keys'): void;
+  /** Read the story of the run it can go back to. */
+  onStory(): void;
   /** Continue a world kept on this device. */
   onContinue(id: string): void;
   /** Remove a kept world from this device. */
@@ -91,7 +93,9 @@ export function scheduledText(sc: ScenarioDef): string {
   if (evs.every((e) => e.repeat > 0 && e.repeat === evs[0].repeat)) return `${listed(kinds, 'or')} every ${plural(Math.round(evs[0].repeat / len / evs.length), 'day')} from day ${Math.min(...evs.map((e) => e.day))} on`;
   return listed(
     kinds.map((k) => {
-      const days = evs.filter((e) => e.what === k).map((e) => String(e.day));
+      const of = evs.filter((e) => e.what === k);
+      if (of.every((e) => e.repeat > 0 && e.repeat === of[0].repeat)) return `${k} every ${plural(Math.round(of[0].repeat / len / of.length), 'day')} from day ${Math.min(...of.map((e) => e.day))} on`;
+      const days = of.map((e) => String(e.day));
       return `${k} on ${days.length > 1 ? 'days' : 'day'} ${listed(days)}`;
     }),
   );
@@ -414,6 +418,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       h('span', { class: 'st-lead-more' }, " Children inherit their parents' genes with small changes, so over the generations the whole population evolves."),
     ),
   );
+  const storyBtn = link('book', "Read this run's story", () => handlers.onStory());
   const foot = h(
     'div',
     { class: 'st-foot' },
@@ -421,6 +426,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     h(
       'div',
       { class: 'st-links' },
+      storyBtn,
       link('load', 'Load a saved world', () => handlers.onLoad()),
       link('help', 'Help', () => handlers.onHelp()),
       isCoarsePointer() ? null : link('keyboard', 'Keyboard shortcuts', () => handlers.onHelp('keys')),
@@ -443,6 +449,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
         paintDisasterNote();
       }
       backBtn.style.display = canGoBack ? '' : 'none';
+      storyBtn.style.display = canGoBack ? '' : 'none';
     },
     get selected() {
       return selected;
