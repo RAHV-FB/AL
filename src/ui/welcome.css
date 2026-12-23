@@ -47,7 +47,7 @@
 .wl-icon { display: inline-flex; color: var(--muted); }
 .wl-step.done { color: var(--muted); }
 .wl-step.done .wl-icon, .wl-step[aria-pressed='true'] .wl-icon { color: var(--accent); }
-.wl-short, .hint-box.narrow .wl-long, .hint-box.tight .wl-steps { display: none; }
+.wl-short, .hint-box.narrow .wl-long { display: none; }
 .hint-box.narrow .wl-short { display: inline; }
 /* a narrow map: short words, Undo in their row, and the sentence runs around the cross */
 .hint-box.narrow { grid-template: 'say say' auto 'act steps' auto / auto minmax(0, 1fr); gap: 4px 0; padding: 4px 6px 6px; font-size: 0.875rem; }
