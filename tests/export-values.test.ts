@@ -26,12 +26,14 @@ describe('time-series CSV, by column name', () => {
 
   it('births, deaths and every cause of death are in their own columns', () => {
     expect(samples.some((s) => s.births > 0 && s.births !== s.deaths)).toBe(true);
+    expect(samples.reduce((k, s) => k + (s.added ?? 0), 0)).toBe(12); // busy() adds a dozen
     expect(new Set(samples.flatMap((s) => DEATH_CAUSES.filter((c) => s.deathsByCause[c] > 0))).size).toBeGreaterThan(2);
     const name = { removed: 'removed_by_user', smitten: 'smitten_by_user' } as Record<string, string>;
     rows.forEach((r, i) => {
       const s = samples[i];
       expect(r.births_since_last_row).toBe(csvField(s.births));
       expect(r.deaths_since_last_row).toBe(csvField(s.deaths));
+      expect(r.added_since_last_row).toBe(csvField(s.added));
       for (const c of DEATH_CAUSES) expect(r[`deaths_${name[c] ?? c}_since_last_row`], c).toBe(csvField(s.deathsByCause[c]));
       // counted over the last day, as in the charts and Key numbers (it was one row's count times 20)
       const day = samples.filter((x) => x.tick > s.tick - sim.config.dayLength && x.tick <= s.tick);
