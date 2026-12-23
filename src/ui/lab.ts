@@ -11,6 +11,7 @@ import { fill, fmtInt, fold, h, icon } from './dom';
 import { downloadCsv } from './export';
 import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneReading, geneRows, geneText, labCsv, labSeeds, labVerdict, pairsOf, pointsOf, steered } from './lab-data';
 import { LAB_EVERY, type LabJob } from './lab-run';
+import { NO_THREAD } from './twin';
 import TwinWorker from './twin.worker?worker&inline';
 import type { LabReport } from './twin.worker';
 
@@ -175,6 +176,7 @@ export function createLabCard(onError: (message: string) => void): LabCard {
         workers.push(w);
         w.onmessage = (e: MessageEvent<LabReport>) => {
           const m = e.data;
+          if (!workers.includes(w)) return; // a last word of one that was stopped
           if (m.error) return fail(m.error);
           progress.set(m.id, Math.min(1, m.tick / Math.max(1, until)));
           if (m.points) {
@@ -184,7 +186,9 @@ export function createLabCard(onError: (message: string) => void): LabCard {
             paint();
           } else paintState();
         };
-        w.onerror = (e) => fail(e.message || 'the background threads stopped');
+        w.onerror = (e) => {
+          if (workers.includes(w)) fail(e.message || NO_THREAD); // (said once: the others are stopped)
+        };
         next(w);
       }
     } catch (err) {

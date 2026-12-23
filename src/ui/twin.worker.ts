@@ -22,8 +22,11 @@ export interface TwinReport {
   tribes: [number, string][];
 }
 
-/** Work this long (ms) before looking for messages again. */
-const SLICE_MS = 40;
+/**
+ * Work this long (ms) before looking for messages again. Browsers let every setTimeout wait 4 ms at least, so short
+ * slices waste time; stopping does not wait for one, as the app ends the whole thread.
+ */
+const SLICE_MS = 250;
 /** At most this often (ms) a report is sent while catching up. */
 const REPORT_MS = 250;
 
