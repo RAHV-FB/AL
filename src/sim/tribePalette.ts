@@ -12,6 +12,7 @@
  * (src/render/colors.ts tribeColor, tribeMark).
  */
 import type { Tribe } from './types';
+import { cbrt, pow, sq } from './math';
 
 /** Number of colour slots. Slot i is stored as hue i × TRIBE_SLOT_STEP. */
 export const TRIBE_SLOT_COUNT = 12;
@@ -75,7 +76,7 @@ const PROTAN = [
   [-0.003882, -0.048116, 1.051998],
 ];
 
-const toLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+const toLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4));
 
 function hexToLinear(hex: string): number[] {
   const v = parseInt(hex.slice(1), 16);
@@ -93,11 +94,11 @@ function lab(lin: number[]): number[] {
   const x = (r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047;
   const y = r * 0.2126 + g * 0.7152 + b * 0.0722;
   const z = (r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883;
-  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const f = (t: number) => (t > 0.008856 ? cbrt(t) : 7.787 * t + 16 / 116);
   return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
 }
 
-const dist = (a: number[], b: number[]): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const dist = (a: number[], b: number[]): number => Math.sqrt(sq(a[0] - b[0]) + sq(a[1] - b[1]) + sq(a[2] - b[2]));
 
 /** CIE76 ΔE between two palette entries as seen with normal vision, deuteranopia and protanopia. */
 export function paletteDistances(a: string, b: string): [number, number, number] {
@@ -179,7 +180,7 @@ function sharedHue(living: readonly Tribe[], x: number, y: number): number {
   for (const t of living) {
     const s = tribeSlot(t.hue);
     members[s] += t.members;
-    near[s] = Math.min(near[s], (t.homeX - x) ** 2 + (t.homeY - y) ** 2);
+    near[s] = Math.min(near[s], sq(t.homeX - x) + sq(t.homeY - y));
     shapes[s].add(tribeShape(t.hue));
   }
   const free = near.map((_, s) => s).filter((s) => shapes[s].size < TRIBE_SHAPE_COUNT);
