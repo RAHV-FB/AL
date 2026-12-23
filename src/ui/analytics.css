@@ -555,9 +555,28 @@ details[open] > .insp-sec-title::before {
   min-width: 0;
 }
 .an-tribe-rel {
-  padding-left: 18px;
+  padding-left: calc(1.125rem + 24px);
   color: var(--_muted);
   font-size: 0.75rem;
+}
+/* the place in the order of size; two digits fit */
+.an-place {
+  flex: none;
+  width: 1.125rem;
+  margin-right: -2px;
+  text-align: right;
+  color: var(--_muted);
+  font-variant-numeric: tabular-nums;
+}
+.an-mine {
+  color: var(--_ochre);
+  font-weight: 600;
+}
+.an-mine .ic {
+  display: inline-block;
+  margin-right: 3px;
+  vertical-align: -1px;
+  fill: currentColor;
 }
 .an-sw {
   flex: none;

@@ -493,7 +493,6 @@ export class App {
       onGoOn: (from: number, to: number) => this.goOnWith(from, to),
       onLife: (id: number) => openLife(this, id),
       onActed: () => this.toMap(),
-      mineButton: () => this.mine.button(true),
     };
     this.analytics = createAnalyticsPanel(this.panes.get('stats')!, {
       onJump: (x, y) => this.showPlace(x, y),
@@ -502,7 +501,6 @@ export class App {
       onShowGene: (g) => (g < 0 ? this.setOverlay('none') : this.setGeneLayer(g)),
       geneShown: () => (this.view.overlay === 'gene' ? geneLayerIndex(this.view.geneLayer) : -1),
       onNotify: (m) => this.confirm(m),
-      mineButton: () => this.mine.button(false),
     });
     this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.prepend(this.mine.line);
     this.panes.get('stats')!.querySelector('.an-now')?.before(this.goals.line);
@@ -524,7 +522,7 @@ export class App {
       this.speaker.say('Shown on the map.', 'place');
     };
     const names: NameOpener = { onTribe: (id) => this.openTribe(id), onAgent: (id) => this.openAgent(id) };
-    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => show(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button(true) });
+    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => show(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button() });
     this.eventlog = createEventLog(this.panes.get('events')!, show, names);
 
     // ---------------------------------------------------------- input

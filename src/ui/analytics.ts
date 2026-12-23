@@ -43,11 +43,11 @@ import { buildExportBar, downloadBlob, exportFileName, runInWords } from './expo
 import { createChoice, createFigures } from './figures';
 import { createMarkList, renderMarkKey, type EventMark } from './marklist';
 import { collectMarks, shortText } from './marks';
-import { isMine } from './mytribe';
-import type { MineButton } from './mytribeview';
+import { isMine, ordinal } from './mytribe';
 import { chartsPicture, type LegendItem } from './picture';
 import { eventLine, linkNames, writeLine, type NameOpener } from './namelinks';
 import { samplesNow } from './samples';
+import { inUse, mineMark, tribesToShow, whenLeft } from './tribelist';
 
 export interface AnalyticsPanel {
   /** Refresh from the simulation (called a few times a second by the app; cheap when nothing changed). */
@@ -67,8 +67,6 @@ export interface AnalyticsPanelOptions {
   geneShown?(): number;
   /** Short confirmation (e.g. after an export download). */
   onNotify?(message: string): void;
-  /** The button that makes the tribe of a row the user's own (mytribeview.ts). */
-  mineButton?(): MineButton;
 }
 
 // ------------------------------------------------------------------ shared labels and colours
@@ -385,6 +383,8 @@ export interface TribeSummary {
   hue: number;
   /** Living members. */
   members: number;
+  /** 1 for the largest; tribes of the same size share a place, as in "9th of 11" at the top (standing in mytribe.ts). */
+  place: number;
   /** Food in the camp store. */
   stored: number;
   /** Camp position (world units). */
@@ -413,9 +413,10 @@ export function tribeSummaries(sim: Simulation): TribeSummary[] {
     relations = relations[0].toUpperCase() + relations.slice(1);
     const stored = Number.isFinite(t.stockpile) ? Math.max(0, t.stockpile) : 0;
     const { tiles, share } = landShare(sim, t);
-    out.push({ id, name: t.name, hue: t.hue, members: members.get(id) ?? 0, stored, x: t.homeX, y: t.homeY, tiles, share, relations });
+    out.push({ id, name: t.name, hue: t.hue, members: members.get(id) ?? 0, place: 1, stored, x: t.homeX, y: t.homeY, tiles, share, relations });
   }
   out.sort((a, b) => b.members - a.members || a.id - b.id);
+  out.forEach((t, i) => (t.place = i && out[i - 1].members === t.members ? out[i - 1].place : i + 1));
   return out;
 }
 
@@ -757,13 +758,13 @@ interface KeyRow {
 
 interface TribeRow {
   el: HTMLButtonElement;
+  place: HTMLElement;
   sw: HTMLElement;
   name: HTMLElement;
   count: HTMLElement;
+  mine: HTMLElement;
   rel: HTMLElement;
-  /** The row: the button that opens the tribe's page and, beside it, the one that makes this tribe the user's. */
   box: HTMLElement;
-  mine?: MineButton;
 }
 
 // ------------------------------------------------------------------ evolution headline
@@ -1001,19 +1002,25 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
   const makeTribeRow = (id: TribeId): TribeRow => {
     const el = h('button', 'an-tribe');
     el.type = 'button';
+    const place = h('span', 'an-place');
     const sw = h('i', 'an-sw');
     const name = h('span', 'an-tribe-name');
     const count = h('span', 'an-tribe-n');
-    const rel = h('span', 'an-tribe-rel');
+    const mine = mineMark();
+    const rel = h('span');
     const top = h('span', 'an-tribe-top');
-    top.append(sw, name, count);
-    el.append(top, rel);
-    const mine = opts.mineButton?.();
+    top.append(place, sw, name, count);
+    const below = h('span', 'an-tribe-rel');
+    below.append(mine, rel);
+    el.append(top, below);
     const box = h('div', 'an-tribe-row');
-    box.append(el, ...(mine ? [mine.el] : []));
+    box.append(el);
     el.addEventListener('click', () => opts.onTribe?.(id));
-    return { el, sw, name, count, rel, box, mine };
+    return { el, place, sw, name, count, mine, rel, box };
   };
+  /** The tribes in the list now, in its order. */
+  let triShown: TribeId[] = [];
+  whenLeft(triList, () => sim && updateTribes(sim));
 
   // --- more charts (folded)
   const more = h('details', 'an-more');
@@ -1311,24 +1318,27 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     updateTribeLegend(now);
     triLoners.hidden = !list.length || loners === 0;
     setText(triLoners, loners ? `Plus ${plural(loners, 'creature')} on ${loners === 1 ? 'its' : 'their'} own, in no tribe.` : '');
-    const shown = showAllTribes ? list : list.slice(0, TRIBES_SHOWN);
-    triMore.hidden = list.length <= TRIBES_SHOWN;
+    const living = new Map(list.map((t) => [t.id, t]));
+    const held = inUse(triList) ? triShown.filter((id) => s.getTribe(id)) : undefined;
+    triShown = tribesToShow([...living.keys()], showAllTribes ? Infinity : TRIBES_SHOWN, s.state.myTribe, held);
+    triMore.hidden = list.length <= (showAllTribes ? TRIBES_SHOWN : triShown.length);
     setText(triMore, showAllTribes ? 'Show fewer' : `Show all ${list.length} tribes`);
-    const seen = new Set<TribeId>();
-    shown.forEach((t, i) => {
-      seen.add(t.id);
-      let row = triRows.get(t.id);
-      if (!row) triRows.set(t.id, (row = makeTribeRow(t.id)));
-      paintTribeSwatch(row.sw, t.hue);
-      setText(row.name, t.name);
-      setText(row.count, `${plural(t.members, 'member')}, ${fmtInt(t.stored)} food`);
-      setText(row.rel, `${isMine(s, t.id) ? 'My tribe. ' : ''}${t.tiles ? `Holds ${shareText(t.share)} of the land` : 'Holds no land yet'}. ${t.relations}`);
-      row.mine?.update(s.getTribe(t.id));
-      row.el.dataset.tip = `${t.name}: ${plural(t.members, 'member')}, ${fmtInt(t.stored)} food stored at the camp, ${plural(t.tiles, 'tile')} of land.${opts.onTribe ? ' Click to read about them.' : ''}`;
+    triShown.forEach((id, i) => {
+      let row = triRows.get(id);
+      if (!row) triRows.set(id, (row = makeTribeRow(id)));
+      const { name, hue } = s.getTribe(id)!;
+      const t = living.get(id); // none: they died out while somebody was in the list
+      paintTribeSwatch(row.sw, hue);
+      setText(row.place, t && list.length > 1 ? String(t.place) : '');
+      setText(row.name, name);
+      setText(row.count, t ? `${plural(t.members, 'member')}, ${fmtInt(t.stored)} food` : 'died out');
+      row.mine.hidden = !isMine(s, id);
+      setText(row.rel, t ? `${t.tiles ? `Holds ${shareText(t.share)} of the land` : 'Holds no land yet'}. ${t.relations}` : 'See what became of them');
+      row.el.dataset.tip = `${name}: ${t ? `${list.length > 1 ? `${ordinal(t.place)} of ${list.length}, ` : ''}${plural(t.members, 'member')}, ${fmtInt(t.stored)} food stored at the camp, ${plural(t.tiles, 'tile')} of land` : 'died out'}.${opts.onTribe ? ' Click to read about them.' : ''}`;
       if (triList.children[i] !== row.box) triList.insertBefore(row.box, triList.children[i] ?? null);
     });
     for (const [id, row] of triRows) {
-      if (!seen.has(id)) {
+      if (!triShown.includes(id)) {
         row.box.remove();
         triRows.delete(id);
       }

@@ -20,10 +20,10 @@ export interface MyTribeHost {
   notices(): boolean;
 }
 
-/** A button that makes the tribe beside it the user's own and, pressed, lets go of it again. */
+/** The button on a tribe's page that makes it the user's own and, pressed, lets go of it again. */
 export interface MineButton {
   el: HTMLButtonElement;
-  /** The tribe it stands beside (hidden when there is none, or a tribe long gone). Call it whenever the rest is drawn. */
+  /** The tribe of the page (hidden when there is none, or a tribe long gone). Call it whenever the rest is drawn. */
   update(t: Tribe | undefined): void;
 }
 
@@ -41,8 +41,8 @@ export class MyTribe {
   readonly line: HTMLElement;
   /** The same in the shortest form, for the top bar. */
   readonly chip: HTMLButtonElement;
-  /** Under the list of tribes until a flag was used once: what the flags are for. */
-  readonly hint = h('p', { class: 'mt-hint', hidden: true }, forPointer('Click a flag to make a tribe yours. The top bar then shows how it stands, and you are told what happens to it.'));
+  /** Under the list of tribes until the user had a tribe once: how to get one. */
+  readonly hint = h('p', { class: 'mt-hint', hidden: true }, forPointer('One of them can be yours: click it, then "Make this my tribe". The top bar then shows how it stands, and you are told what happens to it.'));
   /** What waits to be told in a notice. */
   readonly news = new NewsQueue();
   /**
@@ -98,13 +98,11 @@ export class MyTribe {
     this.host.say(`${cap(theTribe(t))} are your tribe now. ${this.host.notices() ? 'You will be told when something big happens to them.' : 'The top bar shows how they stand.'}`, { timeout: 6000 });
   }
 
-  /** `words`: with the words written out (a page); without, only the flag (one per row of a list). */
-  button(words: boolean): MineButton {
+  button(): MineButton {
     let shown: Tribe | undefined;
     const label = h('span', { class: 'mt-word' });
-    const el = h('button', { type: 'button', class: `mt-flag${words ? ' mt-words' : ''}`, 'aria-pressed': 'false', hidden: true }, icon('flag', words ? 14 : 15), words ? label : null);
-    el.addEventListener('click', (e) => {
-      e.stopPropagation(); // it stands in rows that do something else when clicked
+    const el = h('button', { type: 'button', class: 'mt-flag mt-words', 'aria-pressed': 'false', hidden: true }, icon('flag', 14), label);
+    el.addEventListener('click', () => {
       if (shown) this.choose(this.isMine(shown.id) ? undefined : shown.id);
     });
     let key = '';
@@ -120,9 +118,7 @@ export class MyTribe {
         if (!shown) return;
         el.setAttribute('aria-pressed', String(mine));
         label.textContent = mine ? 'My tribe' : 'Make this my tribe';
-        const name = mine ? `${cap(theTribe(shown))} are my tribe` : `Make ${theTribe(shown)} my tribe`;
-        if (!words) el.setAttribute('aria-label', name);
-        el.dataset.tip = mine ? 'Your tribe. Click to let go of it.' : words ? 'See how it stands at the top, and be told what happens to it' : name;
+        el.dataset.tip = mine ? 'Your tribe. Click to let go of it.' : 'See how it stands at the top, and be told what happens to it';
       },
     };
   }
