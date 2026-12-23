@@ -1384,6 +1384,8 @@ try {
       await page.keyboard.press('2');
       assert(grass, 'no grass');
       const n0 = await pop();
+      assert((await dot()) === '' && (await page.locator(`${designer} select`).inputValue()) === 'fit', 'a color promised while the place decides which tribe they join');
+      await page.locator(`${designer} select`).selectOption('new');
       const promised = await dot();
       const r = await spawnAt(grass.x, grass.y);
       assert(r.n === 20, `spawned ${r.n}`);
@@ -1507,7 +1509,7 @@ try {
     });
     await check('add agents: "Join <tribe>" reinforces a living tribe', async () => {
       await ev(() => window.app.designer.refreshTribes());
-      const o = page.locator(`${designer} select option`).nth(2);
+      const o = page.locator(`${designer} select option`).nth(3);
       const val = await o.getAttribute('value');
       const label = await o.textContent();
       assert(val && /^\d+$/.test(val) && /^Join .+ \(\d+\)$/.test(label), `no tribe option (${val}, "${label}")`);
@@ -6581,6 +6583,7 @@ try {
     });
     await check('phone: a tapped creature moves to the middle of the map above the sheet, and the sheet can be pulled up and down', async () => {
       await page.setViewportSize({ width: 390, height: 664 });
+      await waitFor(() => window.app.camera.viewW === 390, null, 3000); // the world opens with a view for the size the app knows
       await ev(() => window.app.startScenario(window.app.scenario, { seed: 12345 }));
       await sleep(400);
       const low = await ev(() => {
@@ -6601,7 +6604,7 @@ try {
       const half = await st();
       const mid = await ev(() => {
         const a = window.app.sim.getAgent(window.app.view.selectedId);
-        return a && window.__ui.screenOf(a.x, a.y);
+        return a ? window.__ui.screenOf(a.x, a.y) : { tab: window.app.tab, zoom: window.app.camera.zoom };
       });
       const cdp = await ctx.newCDPSession(p);
       const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 130, y }] });
@@ -6620,7 +6623,7 @@ try {
       const tab = await ev(() => window.app.tab);
       const down = await pull(up.top + 24, half.top + 10);
       const shut = await pull(down.top + 24, 650);
-      assert(mid && Math.abs(mid.x - 195) < 24 && Math.abs(mid.y - (half.free[0] + half.free[1]) / 2) < 24, `the creature stands at ${JSON.stringify(mid)}, the map is free from ${half.free}`);
+      assert(Math.abs(mid.x - 195) < 24 && Math.abs(mid.y - (half.free[0] + half.free[1]) / 2) < 24, `the creature stands at ${JSON.stringify(mid)}, the map is free from ${half.free}`);
       assert(half.open && up.open && up.top === half.free[0] && up.gap === 0 && tab === 'inspector' && down.open && down.top === half.top && !shut.open, `half ${JSON.stringify(half)}, up ${JSON.stringify(up)} (${tab}), down ${JSON.stringify(down)}, shut ${JSON.stringify(shut)}`);
     });
     await check('phone: a panel left full comes up over half of the map again after the window was wide in between', async () => {
@@ -6644,10 +6647,81 @@ try {
       await ev(() => window.app.showSide(false));
       assert(full.panel === full.map && again.panel > again.map + 100, JSON.stringify({ full, again }));
     });
+    await check('phone: "Show on map" and "Show their camp" make a tall panel small, and the first time it is closed its button says "Panel"', async () => {
+      await page.setViewportSize({ width: 390, height: 664 });
+      await waitFor(() => window.app.camera.viewW === 390, null, 3000);
+      await fresh('eden', 12345, 0);
+      const st = () => ev(() => ({ tall: window.app.sheet.full, open: !window.app.root.classList.contains('no-side'), cover: document.elementFromPoint(195, 221)?.className }));
+      const id = await ev(() => {
+        localStorage.removeItem('al:sideNamed');
+        const c = window.app.sim.state.agents[5];
+        window.app.select(c.id, true);
+        return c.id;
+      });
+      await page.locator('.side-grow').tap();
+      const tall = await st();
+      await page.locator('.insp-btn', { hasText: 'Show on map' }).tap();
+      await sleep(900);
+      const shown = await st();
+      const at = await ev((i) => window.__ui.screenOf(window.app.sim.getAgent(i).x, window.app.sim.getAgent(i).y), id);
+      await ev(() => window.app.openTribe(window.app.sim.state.tribes[1].id));
+      await page.locator('.side-grow').tap();
+      await page.locator('.insp-btn', { hasText: 'Show their camp' }).tap();
+      await sleep(900);
+      const camp = await st();
+      const word = () => ev(() => document.querySelector('.topbar [aria-label="Side panel"]').innerText.trim());
+      const before = await word();
+      await page.locator('.side-x').tap();
+      const after = await word();
+      assert(tall.tall && tall.cover !== 'world' && !shown.tall && shown.open && Math.abs(at.x - 195) < 24 && Math.abs(at.y - 221) < 24, `tall ${JSON.stringify(tall)}, then ${JSON.stringify(shown)}, the creature at ${JSON.stringify(at)}`);
+      assert(!camp.tall && camp.open, `their camp: ${JSON.stringify(camp)}`);
+      assert(before === '' && after === 'Panel', `the button said "${before}", then "${after}"`);
+    });
+    await check('phone: Add creatures starts with one line, joins the tribe that fits, and a tool never stands open with the panel', async () => {
+      await fresh('eden', 12345, 0);
+      const zoomAt = () => ev(() => Math.round(document.querySelector('.zoom').getBoundingClientRect().top));
+      const z0 = await zoomAt();
+      await page.locator('.rail-open').tap();
+      await page.locator('.rail-btn').nth(1).tap();
+      await sleep(300);
+      const line = () => ev(() => ({ folded: window.app.toolPanel.folded, says: document.querySelector('.tp-title').innerText.replace(/\s*\n\s*/g, ', ') }));
+      const first = await line();
+      const z1 = await zoomAt();
+      const home = (k) => ev((i) => ({ id: window.app.sim.state.tribes[i].id, ...window.__ui.screenOf(window.app.sim.state.tribes[i].homeX, window.app.sim.state.tribes[i].homeY) }), k);
+      const last = () => ev(() => window.app.sim.state.interventionLog.at(-1)?.intervention.tribe);
+      const k = await ev(() => window.app.sim.state.tribes.findIndex((t) => ((q) => q.x > 60 && q.x < 300 && q.y > 200 && q.y < 560)(window.__ui.screenOf(t.homeX, t.homeY))));
+      const there = await home(k);
+      await page.touchscreen.tap(there.x, there.y);
+      await sleep(400);
+      await ev(() => window.app.sim.step());
+      const joined = await last();
+      const mine = await ev((not) => {
+        const s = window.app.sim.state;
+        const t = s.tribes.find((q) => q.id !== not);
+        s.myTribe = t.id;
+        window.app.setTool('spawn');
+        return { id: t.id, name: t.name };
+      }, there.id);
+      const second = await line();
+      await page.touchscreen.tap(there.x, there.y);
+      await sleep(400);
+      await ev(() => window.app.sim.step());
+      const own = await last();
+      await page.locator('.topbar [aria-label="Side panel"]').tap();
+      await sleep(300);
+      const both = await ev(() => ({ tool: window.app.tool.id, open: !window.app.root.classList.contains('no-side') }));
+      await ev(() => window.app.showSide(false));
+      assert(first.folded && first.says === 'Add creatures, 20 creatures, Two fingers move the map' && z1 === z0, `${JSON.stringify(first)}, the buttons for zooming from ${z0} to ${z1}`);
+      assert(joined === there.id && own === mine.id && second.says.includes(`20 for the ${mine.name}`), `placed at the camp of ${there.id}: joined ${joined}; with a tribe of mine, ${mine.id}: joined ${own}, "${second.says}"`);
+      assert(both.open && both.tool === 'inspect', JSON.stringify(both));
+      return second.says;
+    });
     await check('phone: a world where everyone has died says so and offers three ways on', async () => {
       await ev(() => {
         const a = window.app;
         a.setPaused(true);
+        a.setTool('inspect');
+        a.showSide(false); // where the panel leaves half of a small map, the card waits
         a.sim.enqueue({ kind: 'remove', x: a.sim.worldW / 2, y: a.sim.worldH / 2, radius: 4000 });
         a.sim.step();
       });

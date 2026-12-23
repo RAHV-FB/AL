@@ -54,6 +54,7 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 
 - `1` Inspect: select a creature to see what it is doing and why, or double-click it to follow it. The creature a click would select has a light ring under the pointer.
 - `2` Add creatures: place a group of adult creatures inside the circle. The options set the group size, the tribe (found a new one, join a living one or none; with 64 living tribes no new one is founded and the group joins the nearest tribe) and the genes, from a few ready-made types or gene by gene with an amount of variation. The dot beside Tribe has the color the group will have on the map, and the line under the genes says how fast, sharp-eyed, healthy and long-lived (in days) an average creature of the group is.
+  Unless you choose a tribe, the group joins your own, else the one with the most members inside the circle, else it founds a new one. On a touch screen the options start as one line, which also says how to move the map.
 - `3` Remove creatures: remove every creature inside the circle. They count as removed in the death statistics.
 - `4` Add food: add food to every tile under the circle.
 - `5` Remove food: strip all standing food from the tiles under the circle. Plants grow back over time.
@@ -196,6 +197,8 @@ A tribe or a creature named in the event log, in the sentences under Now or on a
 In a small window (narrower than 700 px or shorter than 500 px at the default text size, which includes a desktop at 200% zoom), the side panel starts closed so the map gets the screen. Text, controls and these breakpoints follow the browser's text-size setting, so large text gets the same small-screen layout instead of an overflowing top bar.
 
 On an upright phone the map fills the screen, and a world opens close to where most is going on: at your own tribe, else at the largest one. The top bar takes two rows; the day and the number of creatures are always in it: where it gets tight the year makes way first, then the season. The button under plus and minus shows the whole island, and the small picture on it shows which part you are looking at. The side panel opens as a sheet under the map: tapping a creature opens it and brings the creature to the middle of the map above it. Drag the top of the sheet up to read it in full height and down to close it, or use the arrow and the cross there; picking a tool closes it too.
+
+A tool and the panel never stand open together there. "Show on map" and "Show their camp" make a tall panel small first. When you close the panel for the first time, its button in the top bar says "Panel" for half a minute.
 
 A phone on its side keeps one row, with the panel beside the map. Hiding or showing the panel, or turning the phone, keeps a whole-map view showing the whole map. When the map is too short for every tool, the tool rail wraps into more columns.
 

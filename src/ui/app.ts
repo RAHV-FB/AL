@@ -106,6 +106,8 @@ const KEEP_MIN_TICKS = 150;
 const EVENT_TOAST_GAP = 8000;
 /** How long the button of the side panel keeps its word after the panel was closed for the first time. */
 const SIDE_NAME_MS = 30_000;
+/** Width (px) the options of a tool may have, in full or as one line. */
+const OPTIONS_W = 330;
 /** Space on the right of the map kept for the zoom buttons (renderer legend stays clear). */
 const ZOOM_COL = 56;
 /** Room kept above the minimap for the renderer's map legend (connections and territory edges, 115 px with its gap). */
@@ -2723,8 +2725,14 @@ export class App {
   private placeToolPanel(): void {
     const rail = this.rail.el;
     if (!this.toolsFolded && !rail.offsetWidth) return;
-    this.stage.style.setProperty('--rail-r', this.toolsFolded ? '8px' : `${Math.round(rail.offsetLeft + rail.offsetWidth + 8)}px`);
+    const x = this.toolsFolded ? 8 : Math.round(rail.offsetLeft + rail.offsetWidth + 8);
+    this.stage.style.setProperty('--rail-r', `${x}px`);
+    // a tablet held upright with the panel open: no room beside the buttons at the top right, so the options stand below them
+    const tr = this.el.mapTr;
+    this.optionsLow = !mediaMatches(SHEET_QUERY) && x + OPTIONS_W > tr.offsetLeft - 6;
+    this.stage.style.setProperty('--tool-y', this.optionsLow ? `${tr.offsetTop + tr.offsetHeight + 8}px` : '10px');
   }
+  private optionsLow = false;
 
   /** Phones and small windows start with the side panel closed, and close it on turning small. */
   private watchCompact(): void {
@@ -3814,7 +3822,7 @@ export class App {
     const x1 = vw - (zoom?.offsetWidth ? ZOOM_COL : 0);
     let y1 = vh;
     if (panel.offsetWidth && !this.toolPanel.folded) {
-      if (panel.offsetTop > 60) y1 = panel.offsetTop; // a strip along the bottom of a phone
+      if (panel.offsetTop > vh / 4) y1 = panel.offsetTop; // a strip along the bottom of a phone
       else x0 = Math.max(x0, panel.offsetLeft + panel.offsetWidth);
     }
     if (x1 - x0 < 80) x0 = 0;
@@ -4113,7 +4121,8 @@ export class App {
     this.pillsKey = key;
     const st = this.stage.style;
     st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, this.camera.viewW / 2)) : right - Math.min(w, right - x0) / 2)}px`);
-    st.setProperty('--pills-y', fits ? '10px' : `${tr.offsetTop + tr.offsetHeight + 6}px`);
+    const above = this.optionsLow && this.toolPanel.el.offsetWidth ? this.toolPanel.el : tr;
+    st.setProperty('--pills-y', fits ? '10px' : `${above.offsetTop + above.offsetHeight + 6}px`);
     st.setProperty('--pills-w', `${fits && why ? x1 - x0 : Math.max(100, right - x0)}px`);
   }
   private pillsKey = '';
