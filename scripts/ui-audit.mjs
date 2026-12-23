@@ -7503,7 +7503,7 @@ try {
             a.setPaused(true);
             a.setTab('events');
             a.toggleBackMenu(true);
-            const log = document.querySelector('.pane.on, .pane.active, .side').textContent;
+            const log = [...document.querySelectorAll('.ev-msg')].map((e) => e.textContent).join(' '); // (the Overview may name the latest of it too)
             const got = { done: a.sim.state.interventionLog.length, sender: (log.match(/The sender (?!of)/g) ?? []).length, you: (log.match(/\bYou (?:added|dropped|built|started|placed)/g) ?? []).length, back: document.querySelectorAll('.back-menu .back-action').length };
             a.toggleBackMenu(false);
             return got;
