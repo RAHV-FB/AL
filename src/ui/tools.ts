@@ -4,7 +4,6 @@ import { TERRAIN_INFO } from '../sim/constants';
 import { DISASTER_INFO } from '../sim/disasters';
 import * as ivModule from '../sim/interventions';
 import { TERRAIN, type DisasterKind, type Intervention, type TerrainType } from '../sim/types';
-import './tools.css';
 
 export type ToolId = 'inspect' | 'spawn' | 'remove' | 'addFood' | 'removeFood' | 'fertilize' | 'terrain' | 'disaster' | 'bless';
 
@@ -12,8 +11,6 @@ export interface ToolDef {
   id: ToolId;
   key: string;
   name: string;
-  /** Shorter word from the name, for under its picture (where the window has room for words). */
-  word?: string;
   icon: string;
   /** select = click agents + drag to pan; click = one action per click (drag pans); paint = drag-painting brush. */
   mode: 'select' | 'click' | 'paint';
@@ -30,12 +27,12 @@ export interface ToolDef {
 
 export const TOOLS: ToolDef[] = [
   { id: 'inspect', key: '1', name: 'Inspect', icon: 'inspect', mode: 'select', brush: false, airbrush: false, color: '', how: 'Click a creature to see what it is doing and why. Drag to move the map; double-click a creature to follow it.', what: 'The Creature tab shows its needs, the options it weighed, its genes, family, friends and life story.' },
-  { id: 'spawn', key: '2', name: 'Add creatures', word: 'Add', icon: 'spawn', mode: 'click', brush: true, airbrush: false, color: 'rgba(143,181,115,0.95)', how: 'Click the map to place a group inside the circle.', what: 'Adds adult creatures with the genes and tribe you choose here.' },
-  { id: 'remove', key: '3', name: 'Remove creatures', word: 'Remove', icon: 'remove', mode: 'paint', brush: true, airbrush: true, color: 'rgba(207,91,69,0.95)', how: 'Click or drag over creatures to remove them.', what: 'Removes every creature inside the circle. They count as removed in the death statistics.' },
+  { id: 'spawn', key: '2', name: 'Add creatures', icon: 'spawn', mode: 'click', brush: true, airbrush: false, color: 'rgba(143,181,115,0.95)', how: 'Click the map to place a group inside the circle.', what: 'Adds adult creatures with the genes and tribe you choose here.' },
+  { id: 'remove', key: '3', name: 'Remove creatures', icon: 'remove', mode: 'paint', brush: true, airbrush: true, color: 'rgba(207,91,69,0.95)', how: 'Click or drag over creatures to remove them.', what: 'Removes every creature inside the circle. They count as removed in the death statistics.' },
   { id: 'addFood', key: '4', name: 'Add food', icon: 'food', mode: 'paint', brush: true, airbrush: true, color: 'rgba(170,200,120,0.95)', how: 'Click or drag. Hold the button still to keep adding.', what: 'Adds food to every tile under the circle.' },
   { id: 'removeFood', key: '5', name: 'Remove food', icon: 'nofood', mode: 'paint', brush: true, airbrush: true, color: 'rgba(214,166,72,0.95)', how: 'Click or drag to strip the land bare. Plants grow back over time.', what: 'Removes all standing food from the tiles under the circle.' },
   { id: 'fertilize', key: '6', name: 'Fertilize', icon: 'sprout', mode: 'paint', brush: true, airbrush: true, color: 'rgba(190,196,110,0.95)', how: 'Click or drag. Hold the button still to keep enriching the soil.', what: 'Makes the soil richer, so tiles hold more food and regrow faster. Repairs overgrazed land.' },
-  { id: 'terrain', key: '7', name: 'Paint terrain', word: 'Terrain', icon: 'terrain', mode: 'paint', brush: true, airbrush: false, color: 'rgba(232,227,216,0.95)', how: 'Click or drag to paint. A wall or deep water splits a population in two.', what: 'Changes the land under the circle to the chosen terrain.' },
+  { id: 'terrain', key: '7', name: 'Paint terrain', icon: 'terrain', mode: 'paint', brush: true, airbrush: false, color: 'rgba(232,227,216,0.95)', how: 'Click or drag to paint. A wall or deep water splits a population in two.', what: 'Changes the land under the circle to the chosen terrain.' },
   { id: 'disaster', key: '8', name: 'Disaster', icon: 'bolt', mode: 'click', brush: true, airbrush: false, color: 'rgba(207,91,69,0.95)', how: 'Click the map to start it inside the circle, or start it on the whole map. When you stop clicking, the tool goes back to Inspect.', what: 'Starts a disaster with the chosen strength and length.' },
   { id: 'bless', key: '9', name: 'Heal or kill', icon: 'hand', mode: 'click', brush: false, airbrush: false, color: '', how: 'Click a creature to heal and feed it (bless). Shift-click a creature to kill it (smite).', what: 'Healing fully heals, feeds and rests one creature. Killing removes it at once.' },
 ];
@@ -231,6 +228,11 @@ export class Painter {
   /** The current stroke's id (1 or more). */
   get stroke(): number {
     return this.strokeId;
+  }
+
+  /** Another world came on screen: strokes up to this id are in its record, so the next one gets a higher id. */
+  startAfter(used: number): void {
+    this.strokeId = Math.max(this.strokeId, used);
   }
 
   /** A finger landed at (x, y): nothing is painted until `go`. */

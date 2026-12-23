@@ -38,7 +38,7 @@ const KEY_ALWAYS: KeyEntry[][] = [
     [ground('#6f9a4c'), 'Plenty of food'],
     [ground('#8a6f4e'), 'Eaten bare', 'Plants grow back.'],
   ],
-  [[svg('<rect x="2" y="3" width="24" height="10" fill="#6f9a4c"/><rect x="14" y="3" width="12" height="10" fill="#131210" fill-opacity="0.5"/>'), 'Night', 'The map gets darker, and most creatures sleep until morning.']],
+  [[svg('<rect x="2" y="3" width="24" height="10" fill="#6f9a4c"/><rect x="14" y="3" width="12" height="10" fill="#131210" fill-opacity="0.5"/>'), 'Night', 'The map gets darker, and most creatures sleep until morning. Above 8x speed the map stays light.']],
 ];
 
 /** What shows up when you zoom in (from DETAIL_ZOOM on). */
@@ -98,7 +98,7 @@ export function helpGuide(): HTMLElement {
           ' (speed, size, eyesight, appetite and more) with small random changes. Creatures that fit their world best live longer and have more babies, so over the generations the whole population slowly changes: that is evolution.',
         ),
         p('Creatures that get along form ', b('tribes'), '. Each tribe has a color, a camp and land of its own. Tribes can be allies, on bad terms, or at war.'),
-        p('Time passes in days, seasons and years. At normal speed (1x) a day lasts about 20 seconds, and the map gets darker at night.'),
+        p('Time passes in days, seasons and years. At normal speed (1x) a day lasts about 20 seconds, and the map gets darker at night. Above 8x, or if your device is set to reduce motion, it stays light so that it does not flicker.'),
         p('You can watch, or step in: add food, paint land and water, bring a drought or a plague, and see what comes of it.'),
       ),
       h('section', { class: 'help-key' }, h('h3', { class: 'help-h' }, 'Map key'), keyList(KEY_ALWAYS, true), h('h4', { class: 'mk-title' }, 'When you zoom in'), keyList(KEY_CLOSE, true)),
@@ -184,7 +184,7 @@ export function buildMapKey(onHelp: () => void): MapKey {
   };
   const set = (v: boolean): void => {
     show(v);
-    store.set('mapkey', v ? '1' : '0');
+    if (!mediaMatches(COMPACT_QUERY)) store.set('mapkey', v ? '1' : '0');
   };
   const panel = h(
     'div',
@@ -210,7 +210,8 @@ export function buildMapKey(onHelp: () => void): MapKey {
     },
     settle(hides) {
       const chosen = store.get('mapkey');
-      show(chosen !== null ? chosen !== '0' : !mediaMatches(COMPACT_QUERY));
+      // on a phone it would cover a third of the map: there it opens only when asked for
+      show(chosen !== '0' && !mediaMatches(COMPACT_QUERY));
       if (chosen === null && open && hides(panel.getBoundingClientRect())) show(false);
     },
     closeUp: (v) => void panel.classList.toggle('near', v),

@@ -7,10 +7,13 @@
  * The scale is fixed for a run: it spans the founding population (first stats sample) ± 2 spreads, so the
  * founders cover the whole ramp and a trait that evolves shows as the map's colours shifting over the days.
  * Values beyond the scale take the end colours. The ground is dimmed under the layer so the dots stand out.
+ *
+ * One gene has no low and high: the colour marker (hue). Every creature is drawn in its own colour then (the
+ * painter's 'genes' mode), whatever its tribe, and the legend shows the colours there are.
  */
 import type { Simulation } from '../sim/simulation';
 import { GENES } from '../sim/types';
-import { PAL, flatPanel } from './colors';
+import { MARKER_FILL, PAL, flatPanel } from './colors';
 
 /** Number of colour steps (the legend shows each). */
 export const GENE_STEPS = 7;
@@ -60,10 +63,17 @@ export function geneStep(v: number, lo: number, hi: number): number {
   return k < 0 ? 0 : k >= GENE_STEPS ? GENE_STEPS - 1 : k;
 }
 
-/** Index of a gene that can be shown (not the hue marker), or speed. */
+/** Index of a gene that can be shown, or speed. */
 export function geneLayerIndex(gene: number | undefined): number {
-  const g = typeof gene === 'number' && Number.isInteger(gene) && gene >= 0 && gene < GENES.length ? gene : 0;
-  return GENES[g] === 'hue' ? 0 : g;
+  return typeof gene === 'number' && Number.isInteger(gene) && gene >= 0 && gene < GENES.length ? gene : 0;
+}
+
+/** What the map calls the colour marker: the layer is "Color by gene" already, so "Color" alone would say nothing. */
+export const MARKER_NAME = 'Color marker';
+
+/** The colour marker: creatures show the colour itself, not a place between low and high. */
+export function isColorMarker(gene: number): boolean {
+  return GENES[gene] === 'hue';
 }
 
 /** Dim the ground (world space, over the whole world) so the coloured creatures stand out. */
@@ -99,10 +109,23 @@ export function drawGeneLegend(ctx: CanvasRenderingContext2D, sim: Simulation, g
   ctx.fillText('Color by gene', x + pad, y + pad + 9);
   ctx.font = `600 12px ${FONT}`;
   ctx.fillStyle = C_TEXT;
-  ctx.fillText(clip(ctx, words.name, W - pad * 2), x + pad, y + pad + 25);
+  ctx.fillText(clip(ctx, isColorMarker(gene) ? MARKER_NAME : words.name, W - pad * 2), x + pad, y + pad + 25);
   const bw = W - pad * 2;
   const bx = x + pad;
   const by = y + 42;
+  if (isColorMarker(gene)) {
+    const n = MARKER_FILL.length;
+    for (let s = 0; s < n; s++) {
+      const sx = bx + Math.round((s * bw) / n);
+      ctx.fillStyle = MARKER_FILL[s];
+      ctx.fillRect(sx, by, bx + Math.round(((s + 1) * bw) / n) - sx, 10);
+    }
+    ctx.font = `11px ${FONT}`;
+    ctx.fillStyle = C_MUTED;
+    ctx.fillText('Inherited, with no other use:', bx, by + 27);
+    ctx.fillText('relatives have a similar color.', bx, by + 42);
+    return h;
+  }
   for (let s = 0; s < GENE_STEPS; s++) {
     const sx = bx + Math.round((s * bw) / GENE_STEPS);
     const ex = bx + Math.round(((s + 1) * bw) / GENE_STEPS);

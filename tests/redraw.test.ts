@@ -5,6 +5,7 @@ import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { TERRAIN } from '../src/sim/types';
 import { FakeCanvas, fakeDom } from './fake-canvas';
+import { NIGHT_WASH, PAL } from '../src/render/colors';
 
 const VIEW: ViewOptions = { overlay: 'none', showCamps: true, showTrails: true, showVision: false, showRelations: false, showLabels: true, selectedId: -1 } as unknown as ViewOptions;
 
@@ -57,5 +58,186 @@ describe('edits made while paused', () => {
     expect(ground()).not.toBe(before.ground);
     expect(layer()).not.toBe(before.layer);
     expect(parts.minimap.ctx.ops).toBeGreaterThan(before.mini);
+  });
+});
+
+describe('steady light', () => {
+  /** Opacity of the night over the map in the last frame (0: none drawn). */
+  const night = (canvas: FakeCanvas): number => {
+    const from = canvas.context.fills.lastIndexOf(PAL.bg);
+    const wash = canvas.context.fills.slice(from).find((f) => f.startsWith(`rgba(${NIGHT_WASH.slice(0, 3).join()},`));
+    return wash ? Number(wash.slice(0, -1).split(',')[3]) : 0;
+  };
+
+  it('follows day and night, unless asked for steady light: then only ever lighter, within half a second', () => {
+    const { canvas, sim, view, frames } = setup(0);
+    const at = (daylight: number): number => {
+      sim.state.env.daylight = daylight;
+      frames(1);
+      return night(canvas);
+    };
+    expect(at(1)).toBe(0);
+    expect(at(0)).toBeCloseTo(NIGHT_WASH[3], 2);
+    // 64x: day and night swing about three times a second
+    view.steadyLight = true;
+    let last = NIGHT_WASH[3];
+    for (let i = 0; i < 90; i++) {
+      const now = at(0.5 + 0.5 * Math.cos((i / 20) * 2 * Math.PI + Math.PI));
+      expect(now).toBeLessThanOrEqual(last);
+      if (i >= 31) expect(now).toBe(0);
+      last = now;
+    }
+    // back at 1x in the middle of a night: it darkens again step by step
+    view.steadyLight = false;
+    const steps = Array.from({ length: 40 }, () => at(0));
+    expect(steps[5]).toBeGreaterThan(0);
+    expect(steps[5]).toBeLessThan(0.2);
+    expect(steps[39]).toBeCloseTo(NIGHT_WASH[3], 2);
+  });
+
+  it('is there from the first frame when asked for from the start', () => {
+    const { canvas, sim, frames } = setup(0, { steadyLight: true });
+    sim.state.env.daylight = 0;
+    frames(1);
+    expect(night(canvas)).toBe(0);
+  });
+});
+
+describe('a world that stands still', () => {
+  /** A paused world whose picture is complete. */
+  const still = (view: Partial<ViewOptions> = {}) => {
+    const s = setup(60, view);
+    s.frames(200);
+    /** Frames drawn during the next `n`. */
+    const drawn = (n: number): number => {
+      const d = s.renderer.stats.drawn;
+      s.frames(n);
+      return s.renderer.stats.drawn - d;
+    };
+    return { ...s, drawn };
+  };
+
+  it('is drawn once a second only', () => {
+    for (const overlay of ['none', 'food', 'territory', 'density', 'gene'] as const) {
+      const { canvas, drawn } = still({ overlay });
+      const ops = canvas.context.ops;
+      const n = drawn(600);
+      expect(n, overlay).toBeGreaterThanOrEqual(9);
+      expect(n, overlay).toBeLessThanOrEqual(11);
+      expect(canvas.context.ops).toBeGreaterThan(ops);
+      expect(drawn(20), overlay).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('is drawn at the next frame after anything a frame shows has changed', () => {
+    const { canvas, renderer, sim, view, drawn } = still();
+    const id = sim.state.agents[5].id;
+    const changes: Record<string, () => void> = {
+      hover: () => (view.hoverId = id),
+      selection: () => (view.selectedId = id),
+      'a layer': () => (view.overlay = 'food'),
+      'an option': () => (view.showVision = true),
+      'the brush appears': () => (view.brush = { x: 500, y: 500, radius: 40, color: '#fff' }),
+      'the brush moves': () => (view.brush!.x = 510),
+      'room taken by panels': () => (view.insets = { top: 0, right: 300, bottom: 0, left: 0 }),
+      'more room taken': () => (view.insets!.right = 320),
+      'controls over the map': () => (view.covers = [0, 0, 120, 60]),
+      'other controls': () => (view.covers = [0, 0, 120, 90]),
+      'the camera moves': () => renderer.camera.panBy(3, 0),
+      'the canvas changes size': () => (canvas.width = 790),
+      'a tick': () => sim.step(),
+      'an edit without a tick': () => renderer.invalidate(),
+    };
+    for (const [what, change] of Object.entries(changes)) {
+      drawn(200);
+      change();
+      expect(drawn(1), what).toBe(1);
+    }
+    // a zoom glides on for a while
+    drawn(200);
+    renderer.camera.setZoom(renderer.camera.zoom * 2);
+    expect(drawn(12)).toBe(12);
+  });
+
+  it('is drawn while a disaster mark fades in or out, and while creatures finish their step', () => {
+    const { renderer, sim, drawn, view, frames } = still();
+    renderer.motion.capture(sim);
+    sim.step();
+    for (let i = 0; i <= 10; i++) {
+      renderer.motion.pose(sim, i / 10);
+      expect(drawn(1)).toBe(1);
+    }
+    drawn(200);
+    sim.enqueue({ kind: 'disaster', disaster: 'meteor', x: 700, y: 500, radius: 60, intensity: 1, duration: 1 });
+    sim.applyPending();
+    renderer.invalidate();
+    expect(drawn(300)).toBe(300); // the crater glows and cools for about 7 s
+    drawn(300);
+    expect(drawn(120)).toBeLessThanOrEqual(3);
+    // steady light comes in gradually
+    view.steadyLight = true;
+    expect(drawn(30)).toBe(30);
+    frames(200);
+  });
+
+  it('is drawn while a death fades, and while a place is pointed out', () => {
+    const { renderer, sim, drawn } = still();
+    sim.enqueue({ kind: 'killAgent', id: sim.state.agents[3].id });
+    sim.applyPending();
+    renderer.invalidate();
+    expect(drawn(1)).toBe(1);
+    expect(renderer.marks.count('death')).toBe(1);
+    expect(drawn(80)).toBe(80); // 1.3 s
+    drawn(80);
+    expect(renderer.marks.count('death')).toBe(0);
+    expect(drawn(60)).toBeLessThanOrEqual(2);
+    renderer.marks.ping(700, 500);
+    expect(drawn(130)).toBe(130); // 2.2 s
+    drawn(80);
+    expect(drawn(60)).toBeLessThanOrEqual(2);
+  });
+
+  it('is drawn at once when the page comes back after a while', () => {
+    const { renderer, sim, view, drawn } = still();
+    drawn(1);
+    const d = renderer.stats.drawn;
+    renderer.render(sim, view, 1e7);
+    expect(renderer.stats.drawn).toBe(d + 1);
+  });
+});
+
+describe('a new season', () => {
+  it('changes the colors of the whole screen at once, and only when they differ', () => {
+    const { renderer, sim, frames } = setup(0);
+    interface Chunk { used: number; pal: number }
+    const ground = (renderer as unknown as { terrain: { chunks: Map<number, Chunk>; frame: number; palVer: number } }).terrain;
+    /** The palettes on screen in the last frame. */
+    const shown = (): number[] => [...new Set([...ground.chunks.values()].filter((c) => c.used === ground.frame && c.pal >= 0).map((c) => c.pal))];
+    const env = sim.state.env;
+    renderer.camera.setZoom(3, false);
+    env.season = 1;
+    env.seasonProgress = 0.3;
+    frames(150);
+    const summer = ground.palVer;
+    expect(ground.chunks.size).toBeGreaterThan(4);
+    expect(shown()).toEqual([summer]);
+    // summer ends: autumn colors, painted over several frames
+    env.seasonProgress = 0.99;
+    renderer.invalidate();
+    let waiting = 0;
+    for (let i = 0; i < 150; i++) {
+      frames(1);
+      expect(shown()).toHaveLength(1);
+      if (ground.palVer !== summer && shown()[0] === summer) waiting++;
+    }
+    expect(waiting).toBeGreaterThan(3);
+    expect(ground.palVer).toBe(summer + 1);
+    expect(shown()).toEqual([summer + 1]);
+    // autumn begins, in the colors already there
+    env.season = 2;
+    env.seasonProgress = 0;
+    renderer.invalidate();
+    frames(20);
+    expect(ground.palVer).toBe(summer + 1);
   });
 });

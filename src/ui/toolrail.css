@@ -1,0 +1,50 @@
+/* OWNER: phone layout. The folded tool rail (toolrail.ts): .tools-folded is set on the map by the app */
+.rail-fold { display: none; position: absolute; left: 8px; top: 10px; z-index: 3; gap: 6px; }
+.rail-open { padding: 0 12px 0 9px; }
+.rail-face { display: grid; place-items: center; }
+.rail-open.used .rail-face { color: var(--accent); }
+.rail-open.on { border-color: var(--accent); }
+.tools-folded .rail-fold { display: flex; }
+.tools-folded .rail { display: none; }
+.tools-folded .rail.open {
+  display: grid;
+  grid-auto-flow: row;
+  grid-template-rows: none;
+  grid-auto-rows: max(36px, 2.25rem);
+  left: 8px;
+  top: calc(16px + max(30px, 1.875rem));
+  z-index: 30;
+  gap: 0;
+  min-width: 206px;
+  padding: 2px;
+  max-height: var(--map-menu-h, 460px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: var(--pop-shadow);
+}
+.tools-folded .rail-btn { grid-template-columns: 20px 1fr; justify-items: start; gap: 12px; width: 100%; height: 100%; padding: 0 14px 0 10px; color: var(--text); text-align: left; }
+.tools-folded .rail-btn.on { color: var(--accent); }
+.tools-folded .rail-btn::after { content: attr(data-name); font: inherit; white-space: nowrap; }
+
+@media (pointer: coarse) {
+  .tools-folded .rail.open { grid-auto-rows: max(44px, 2.75rem); top: calc(16px + max(44px, 2.75rem)); }
+}
+/* a tablet has room for a name under each icon */
+@media (pointer: coarse) and (min-width: 43.8125em) and (min-height: 45em) {
+  .stage:not(.tools-folded) > .rail { grid-template-rows: repeat(auto-fit, 54px); }
+  .stage:not(.tools-folded) > .rail > .rail-btn { align-content: center; gap: 3px; width: 66px; height: 54px; }
+  .stage:not(.tools-folded) > .rail > .rail-btn::after { content: attr(data-short); font-size: 0.75rem; line-height: 1.2; white-space: nowrap; }
+}
+/* with a mouse the rows are lower, so that all nine fit above the minimap of a laptop */
+@media (pointer: fine) and (min-width: 64em) and (min-height: 38em) {
+  .stage:not(.tools-folded) > .rail { grid-template-rows: repeat(auto-fit, 2.75rem); }
+  .stage:not(.tools-folded) > .rail > .rail-btn { align-content: center; gap: 1px; width: 3.75rem; height: 2.75rem; padding: 0; }
+  .stage:not(.tools-folded) > .rail > .rail-btn::after { content: attr(data-short); font-size: 0.6875rem; line-height: 1.2; white-space: nowrap; }
+}
+
+/* where no minimap is drawn, the button that shows the whole map is a tiny map (where.ts) */
+.where { display: none; overflow: visible; }
+.zoom.locate .where { display: block; }
+.zoom.locate .fit-ic { display: none; }
+.where-world { fill: none; stroke: currentColor; stroke-width: 1.2; }
+.where-here { fill: rgba(143, 181, 115, 0.45); stroke: var(--accent); stroke-width: 1.2; }

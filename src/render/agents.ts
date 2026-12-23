@@ -11,7 +11,7 @@
  */
 import type { Simulation } from '../sim/simulation';
 import type { ActionKind, Agent } from '../sim/types';
-import { HUE_BUCKETS, PAL, bucketPalette, hueBucket, tribeColor, tribeOutline } from './colors';
+import { HUE_BUCKETS, MARKER_FILL, PAL, bucketPalette, hueBucket, tribeColor, tribeOutline } from './colors';
 import { GENE_RAMP, GENE_RAMP_LINE, GENE_STEPS, geneStep } from './geneLayer';
 import { Motion } from './motion';
 
@@ -110,7 +110,6 @@ export class AgentPainter {
   private slot = new Map<number, number>();
   private readonly lonerFill = bucketPalette(0.2, 0.68);
   private readonly lonerLine = bucketPalette(0.12, 0.06);
-  private readonly geneFill = bucketPalette(0.45, 0.58);
   private readonly geneLine = bucketPalette(0.4, 0.06);
   // label layout (reused)
   private boxes: number[] = [];
@@ -177,7 +176,7 @@ export class AgentPainter {
       }
     }
     const base = nb;
-    const pf = genes ? this.geneFill : this.lonerFill;
+    const pf = genes ? MARKER_FILL : this.lonerFill;
     const pl = genes ? this.geneLine : this.lonerLine;
     for (let i = 0; i < HUE_BUCKETS; i++) {
       fills[nb] = pf[i];
