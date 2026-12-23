@@ -11,7 +11,7 @@ import type { Camera } from '../render/camera';
 import { geneLayerIndex } from '../render/geneLayer';
 import { GENE_WORDS } from './evolution';
 import { GENES, type GeneName } from '../sim/types';
-import { PICK_PX, pickAgents, screenGapPx, zoomAnchor } from '../render/pick';
+import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
 import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
 import { createInspector, describeAction, type Inspector, type InspectorHandlers } from './inspector';
@@ -219,8 +219,6 @@ export class App {
   private runConfig: Partial<SimConfig> = {};
   /** View used while the start screen is open (no selection, brush or minimap). */
   private startView: ViewOptions;
-  /** Width of the start column in CSS px (measured when the start screen is laid out). */
-  private startColW = 420;
   /** Camera and run state to restore with "Back to current run". */
   private resumeState: { x: number; y: number; zoom: number; running: boolean; followId: number } | null = null;
 
@@ -376,7 +374,7 @@ export class App {
       onStart: () => this.begin(),
       onBack: () => this.closeStart(),
       onLoad: () => this.openLoadDialog(),
-      onHelp: () => this.showHelp(true),
+      onHelp: (part) => this.showHelp(true, part),
       onContinue: (id) => void this.continueKept(id),
       onForget: (id) => void forgetKept(id).then(() => this.refreshKept()),
     });
@@ -402,7 +400,7 @@ export class App {
       onActed: () => this.toMap(),
       mineButton: () => this.mine.button(true),
     };
-    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => { this.flyTo(x, y, true); this.ripple(x, y, 30, 'rgba(214,166,72,0.9)'); }, onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m), mineButton: () => this.mine.button(false) });
+    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => this.showPlace(x, y), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m), mineButton: () => this.mine.button(false) });
     this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.prepend(this.mine.line);
     this.panes.get('stats')!.querySelector('.an-tribes')?.parentElement?.append(this.mine.hint);
     // "Did it matter?": this world next to one where the user's latest action never happened
@@ -413,10 +411,7 @@ export class App {
     stats.firstElementChild?.after(this.twin.el);
     stats.querySelector('.an-evo')?.after(this.lab.el);
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
-    this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => {
-      this.flyTo(x, y, true);
-      this.ripple(x, y, 30, 'rgba(214,166,72,0.9)');
-    });
+    this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => this.showPlace(x, y));
 
     // ---------------------------------------------------------- input
     this.bindCanvas(top);
@@ -908,6 +903,7 @@ export class App {
   }
 
   private previewPick(sc: ScenarioDef, seed: number | undefined): void {
+    if (!this.startOpen) return;
     const want = seed ?? defaultSeedOf(sc);
     const p = this.preview;
     if (p && p.sc.id === sc.id && p.sim.config.seed === want && p.sim.tick === 0) return;
@@ -924,20 +920,24 @@ export class App {
     this.fitStart(this.preview.sim);
   }
 
-  /** Fit a world into the part of the map right of the start column. */
+  /** Fit a world into the part of the map the start screen leaves free. */
   private fitStart(sim: Simulation): void {
     const cam = this.camera;
-    const col = this.start.el.getBoundingClientRect().width;
-    this.startColW = col;
-    const pad = 28;
-    const w = Math.max(80, cam.viewW - col - pad * 2);
-    const hh = Math.max(80, cam.viewH - pad * 2);
+    const room = this.start.room();
+    const ins = this.startView.insets!;
+    ins.left = room.left;
+    ins.top = room.top;
+    ins.right = Math.max(0, cam.viewW - room.right);
+    ins.bottom = Math.max(0, cam.viewH - room.bottom);
+    const pad = Math.min(24, (room.right - room.left) * 0.03);
+    const w = Math.max(80, room.right - room.left - pad * 2);
+    const hh = Math.max(50, room.bottom - room.top - pad * 2);
     const z = Math.min(w / sim.worldW, hh / sim.worldH);
     this.flight = null;
     this.followId = -1;
     cam.zoom = z > 0 && Number.isFinite(z) ? z : 1;
-    cam.x = sim.worldW / 2 - col / 2 / cam.zoom;
-    cam.y = sim.worldH / 2;
+    cam.x = sim.worldW / 2 + (cam.viewW - room.left - room.right) / 2 / cam.zoom;
+    cam.y = sim.worldH / 2 + (cam.viewH - room.top - room.bottom) / 2 / cam.zoom;
   }
 
   // ============================================================== experiment lifecycle
@@ -1425,7 +1425,7 @@ export class App {
       ...(this.sim.population === 0 && this.history.points.length ? { timeout: 20000, action: { label: 'Go back in time', run: () => this.toggleBackMenu(true) } } : { timeout: 5500 }),
       onClick: () => {
         if (ev.agentId !== undefined && this.sim.getAgent(ev.agentId)) this.showAgent(ev.agentId, true);
-        else if (ev.x !== undefined && ev.y !== undefined) this.flyTo(ev.x, ev.y, true);
+        else if (ev.x !== undefined && ev.y !== undefined) this.showPlace(ev.x, ev.y);
         else {
           this.revealSide();
           this.setTab('events');
@@ -1602,8 +1602,7 @@ export class App {
    * to the next agent there, so overlapping dots can all be reached.
    */
   private agentAtClick(sx: number, sy: number, cycle: boolean, reach = PICK_PX): Agent | null {
-    const cam = this.camera;
-    const list = pickAgents(cam, this.sim.state.agents, sx, sy, reach, undefined, this.renderer.motion.sync(this.sim));
+    const list = this.renderer.pickAgents(this.sim, sx, sy, reach);
     const now = performance.now();
     const last = this.lastPick;
     const again = cycle && Math.hypot(sx - last.x, sy - last.y) <= (reach > PICK_PX ? 14 : 4) && now - last.t > 500;
@@ -1848,6 +1847,12 @@ export class App {
     if (zoomIn && this.camera.zoom < 1.2) this.camera.setZoom(1.6);
   }
 
+  /** Move the camera to a place somebody asked to see and mark it there for about two seconds. */
+  private showPlace(x: number, y: number): void {
+    this.flyTo(x, y, true);
+    this.renderer.marks.ping(x, y);
+  }
+
   /** World point under a screen point when it lies on the renderer's minimap (if the renderer has one). */
   private minimapWorld(sx: number, sy: number): { x: number; y: number } | null {
     if (this.startOpen || (this.view as { showMinimap?: boolean }).showMinimap === false) return null;
@@ -1971,7 +1976,8 @@ export class App {
     }
   }
 
-  showHelp(show: boolean): void {
+  /** Open Help (at its top, or at the keyboard shortcuts) or close it. */
+  showHelp(show: boolean, part?: 'keys'): void {
     if (show === this.helpOpen) return;
     const modal = this.el.help.firstElementChild as HTMLElement;
     if (!show) this.helpFocus.closed(modal, this.startOpen ? this.startFocusTarget() : null);
@@ -1980,6 +1986,7 @@ export class App {
     if (!show) return;
     modal.scrollTop = 0; // it opens at its title, where the focus goes, however far down it was read last time
     this.helpFocus.opened(modal.querySelector<HTMLElement>('.modal-head button'));
+    if (part === 'keys') modal.querySelector('.help-controls')?.scrollIntoView();
   }
 
   // ============================================================== where keyboard focus goes
@@ -3084,14 +3091,13 @@ export class App {
   }
 
   private renderSafe(now: number): void {
+    this.camera.free = this.startOpen;
     try {
       if (this.startOpen) {
         const sv = this.startView as unknown as Record<string, unknown>;
         const v = this.view as unknown as Record<string, unknown>;
         for (const t of VIEW_TOGGLES) if (t.key !== 'showMinimap') sv[t.key] = v[t.key];
         sv.showRelations = v.showRelations;
-        const ins = this.startView.insets!;
-        ins.left = this.startColW;
         this.renderer.render(this.shownSim, this.startView, now);
       } else this.renderer.render(this.sim, this.view, now);
     } catch (err) {
@@ -3270,6 +3276,28 @@ export class App {
     card.style.transform = `translate(${Math.round(Math.max(4, x))}px, ${Math.round(Math.max(4, y))}px)`;
   }
 
+  /** Room kept at the right of the map: the zoom buttons, or an open list or key that would hide the legend of the layer on the map. */
+  private rightInset(): number {
+    const leg = this.renderer.legendRect;
+    const o = this.canvas.getBoundingClientRect();
+    for (const e of leg.visible ? this.stage.querySelectorAll('.layers-menu, .map-key') : []) {
+      const r = e.getBoundingClientRect();
+      if (r.width > 1 && r.bottom - o.top > leg.y - 6 && r.left - o.left - leg.w - 12 >= 8) return this.camera.viewW - (r.left - o.left);
+    }
+    return ZOOM_COL;
+  }
+
+  /** Boxes (x0, y0, x1, y1 from the map's corner, one after the other) of what lies over the map: controls, open panels, messages. */
+  private mapCovers(): number[] {
+    const out: number[] = [];
+    const o = this.canvas.getBoundingClientRect();
+    for (const e of this.stage.querySelectorAll(':scope > :not(canvas, .sr-only, .hover-card, .ripple, .pills, .map-tr, .toasts), .pills > *, .map-tr > *, .toasts > *')) {
+      const r = e.getBoundingClientRect();
+      if (r.width > 1 && r.height > 1) out.push(r.left - o.left - 2, r.top - o.top - 2, r.right - o.left + 2, r.bottom - o.top + 2);
+    }
+    return out;
+  }
+
   /** Keep the hint box, zoom buttons and tool options clear of the minimap wherever the renderer puts it. */
   private layoutHud(): void {
     const r = this.renderer as unknown as {
@@ -3285,8 +3313,10 @@ export class App {
     const upright = mediaMatches(UPRIGHT_QUERY);
     const strip = upright ? this.bottomStack() : 0;
     this.view.insets!.bottom = strip;
+    this.view.insets!.right = this.rightInset();
     this.placePills(upright);
     this.placeToasts(upright);
+    this.view.covers = this.mapCovers();
     // a legend taller than the room kept for it (a future renderer change) lays the panel out again
     const tall = !!rect && !!leg && leg.visible && leg.y < rect.y - LEGEND_ZONE ? Math.round(leg.y) : 0;
     const key = rect ? `${rect.visible}|${Math.round(rect.x)}|${Math.round(rect.y)}|${Math.round(rect.w)}|${Math.round(rect.h)}|${vw}|${vh}|${ties}|${tall}|${strip}` : `none|${vw}|${vh}|${strip}`;
