@@ -2,13 +2,14 @@
 // (always visible) and the gene sliders (folded under "Customize genes").
 import type { Simulation } from '../sim/simulation';
 import { expressTraits } from '../sim/genetics';
-import { GENES, type GeneName, type GenomeTemplate, type SpawnSpec } from '../sim/types';
+import { GENES, NONE, type GeneName, type GenomeTemplate, type SpawnSpec } from '../sim/types';
 import { TRIBE_SLOT_COUNT, pickTribeHue, tribeSlot } from '../sim/tribePalette';
 import { theTribe } from '../sim/social';
 import { GENE_WORDS } from '../sim/words';
 import { speedText, tilesText } from './analytics';
 import { chips, fold, h, slider, type SliderCtl } from './dom';
 import { paintLonerSwatch, paintTribeSwatch } from '../render/colors';
+import { myTribe } from './mytribe';
 
 interface Preset {
   id: string;
@@ -27,14 +28,36 @@ const PRESETS: Preset[] = [
   { id: 'random', name: 'Random', tip: 'Random gene values and color.', genes: {}, spread: 0.08 },
 ];
 
+/** Which tribe a group is for: one of its own, none, a living one by its id, or whichever fits (`fittingTribe`). */
+export type TribeChoice = 'fit' | 'new' | 'none' | number;
+
+/**
+ * Where nobody chose a tribe: the group joins the user's own, else the one with the most members inside the circle.
+ * On free ground it founds a new one.
+ */
+export function fittingTribe(sim: Simulation, x: number, y: number, radius: number): 'new' | number {
+  const mine = myTribe(sim);
+  if (mine && mine.extinctTick === -1) return mine.id;
+  const inside = new Map<number, number>();
+  for (const a of sim.state.agents) if (a.alive && a.tribeId !== NONE && Math.hypot(a.x - x, a.y - y) <= radius) inside.set(a.tribeId, (inside.get(a.tribeId) ?? 0) + 1);
+  let best: 'new' | number = 'new';
+  for (const [id, n] of inside) if (best === 'new' || n > inside.get(best)! || (n === inside.get(best) && id < best)) best = id;
+  return best;
+}
+
 /**
  * The color a group will have on the map: the stored hue of the tribe it founds or joins, or that of creatures
  * without a tribe, which show their own Color gene. Null while nobody can say: with every tribe color in use the
  * new tribe's depends on where its camp stands, and with too many tribes the group joins whichever is nearest.
+ * Nor while the place decides which tribe it joins.
  */
-export function groupColor(sim: Simulation, tribe: 'new' | 'none' | number, colorGene: number): { tribe: boolean; hue: number } | null {
+export function groupColor(sim: Simulation, tribe: TribeChoice, colorGene: number): { tribe: boolean; hue: number } | null {
   const own = (Math.max(0, Math.min(1, colorGene)) * 360) % 360;
   if (tribe === 'none' || sim.config.tribesEnabled === false) return { tribe: false, hue: own };
+  if (tribe === 'fit') {
+    const mine = myTribe(sim);
+    return mine && mine.extinctTick === -1 ? { tribe: true, hue: mine.hue } : null;
+  }
   const joined = typeof tribe === 'number' ? sim.getTribe(tribe) : undefined;
   if (joined) return { tribe: true, hue: joined.hue };
   const used = new Set(sim.state.tribes.filter((t) => t.extinctTick === -1).map((t) => tribeSlot(t.hue)));
@@ -54,7 +77,7 @@ export class PopulationDesigner {
   genes = {} as Record<GeneName, number>;
   spread = 0.08;
   count = 20;
-  tribe: 'new' | 'none' | number = 'new';
+  tribe: TribeChoice = 'fit';
   tribeName = '';
   private geneSliders = new Map<GeneName, SliderCtl>();
   private spreadSlider: SliderCtl;
@@ -113,7 +136,7 @@ export class PopulationDesigner {
       'div',
       { class: 'designer' },
       countSlider.el,
-      h('div', { class: 'ctl', tip: 'New creatures can found a tribe with a camp where you click, join a living tribe, or stay on their own and maybe join one later.' }, h('div', { class: 'ctl-row' }, h('span', { class: 'ctl-label' }, 'Tribe'), this.color), h('div', { class: 'stack' }, this.tribeSelect, this.nameInput), this.gone),
+      h('div', { class: 'ctl', tip: 'New creatures can join a living tribe, found one with a camp where you place them, or stay on their own and maybe join one later.' }, h('div', { class: 'ctl-row' }, h('span', { class: 'ctl-label' }, 'Tribe'), this.color), h('div', { class: 'stack' }, this.tribeSelect, this.nameInput), this.gone),
       h('div', { class: 'sub-title' }, h('span', null, 'Genes')),
       this.presetChips.el,
       this.preview,
@@ -125,7 +148,7 @@ export class PopulationDesigner {
 
   private readTribe(): void {
     const v = this.tribeSelect.value;
-    this.tribe = v === 'new' || v === 'none' ? v : Number(v);
+    this.tribe = v === 'fit' || v === 'new' || v === 'none' ? v : Number(v);
     this.nameInput.style.display = this.tribe === 'new' ? '' : 'none';
     this.refreshColor();
   }
@@ -141,8 +164,8 @@ export class PopulationDesigner {
   /** Another world: its tribes are other tribes, even where a number is the same, so nobody joins one by accident. */
   newWorld(): void {
     this.gone.hidden = true;
-    this.tribeSelect.value = 'new';
-    this.tribe = 'new';
+    this.tribeSelect.value = 'fit';
+    this.tribe = 'fit';
     this.refreshTribes();
   }
 
@@ -156,7 +179,9 @@ export class PopulationDesigner {
       sim = null;
     }
     const cur = this.tribeSelect.value || String(this.tribe);
-    const opts: HTMLOptionElement[] = [h('option', { value: 'new' }, 'Found a new tribe'), h('option', { value: 'none' }, 'No tribe')];
+    const mine = sim && myTribe(sim);
+    const fit = mine && mine.extinctTick === -1 ? `Join my tribe, ${theTribe(mine)}` : 'Tribe in the circle, or a new one';
+    const opts: HTMLOptionElement[] = [h('option', { value: 'fit' }, fit), h('option', { value: 'new' }, 'Found a new tribe'), h('option', { value: 'none' }, 'No tribe')];
     if (sim) {
       const members = new Map<number, number>();
       for (const a of sim.state.agents) if (a.alive) members.set(a.tribeId, (members.get(a.tribeId) ?? 0) + 1);
@@ -166,16 +191,24 @@ export class PopulationDesigner {
     }
     this.tribeSelect.replaceChildren(...opts);
     const there = opts.some((o) => o.value === cur);
-    this.tribeSelect.value = there ? cur : 'new';
+    this.tribeSelect.value = there ? cur : 'fit';
     this.readTribe();
     if (!there && sim) {
       // the tribe chosen to join is gone, or time went back to before there was one
       const t = sim.getTribe(Number(cur));
       const why = t ? `${theTribe(t).replace(/^t/, 'T')} have died out.` : 'The tribe you chose to join does not exist at this moment.';
-      this.gone.textContent = `${why} The next group founds a new tribe, unless you choose another one.`;
+      this.gone.textContent = `${why} The next group ${mine && mine.extinctTick === -1 ? 'joins your own tribe' : 'joins the tribe in the circle, or founds a new one'}, unless you choose another one.`;
       this.gone.hidden = false;
       this.say(this.gone.textContent);
     }
+  }
+
+  /** Whom the group is for, on the folded line of the options: "for the Meadowkin". Empty while the place decides. */
+  whose(): string {
+    const sim = this.getSim();
+    const t = this.tribe === 'fit' ? myTribe(sim) : typeof this.tribe === 'number' ? sim.getTribe(this.tribe) : undefined;
+    if (t && t.extinctTick === -1) return `for ${theTribe(t)}`;
+    return this.tribe === 'new' ? 'as a new tribe' : this.tribe === 'none' ? 'without a tribe' : '';
   }
 
   applyPreset(id: string): void {
@@ -201,7 +234,8 @@ export class PopulationDesigner {
 
   /** Spawn spec for a click at (x,y). */
   spec(x: number, y: number, radius: number): SpawnSpec {
-    const s: SpawnSpec = { x, y, count: this.count, radius: Math.max(4, radius), template: this.template(), tribe: this.tribe };
+    const tribe = this.tribe === 'fit' ? fittingTribe(this.getSim(), x, y, Math.max(4, radius)) : this.tribe;
+    const s: SpawnSpec = { x, y, count: this.count, radius: Math.max(4, radius), template: this.template(), tribe };
     if (this.tribe === 'new' && this.tribeName) s.tribeName = freeName(this.tribeName, this.getSim().state.tribes.map((t) => t.name));
     return s;
   }

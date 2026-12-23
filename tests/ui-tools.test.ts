@@ -93,13 +93,13 @@ describe('brush tools: preview radius equals the applied radius', () => {
 
 describe('the folded line of the tool options', () => {
   const line = (id: ToolId, settings: Partial<ToolSettings> = {}) =>
-    toolSummary({ tool: toolById(id), settings: { ...DEFAULT_SETTINGS, ...settings }, designer: { count: 20 }, sim: { state: { world: { tileSize: 8 } } } } as unknown as Parameters<typeof toolSummary>[0]);
+    toolSummary({ tool: toolById(id), settings: { ...DEFAULT_SETTINGS, ...settings }, designer: { count: 20, whose: () => 'for the Meadowkin' }, sim: { state: { world: { tileSize: 8 } } } } as unknown as Parameters<typeof toolSummary>[0]);
 
   it('says in a few words what the next click on the map will do', () => {
     expect(line('disaster', { disaster: 'drought', radius: 120 })).toBe('Drought, 30 tiles');
     expect(line('disaster', { disaster: 'meteor', radius: 300 })).toBe('Meteor, 30 tiles'); // the size it really has
     expect(line('terrain', { terrain: 7, radius: 4 })).toBe('Wall, 1 tile');
-    expect(line('spawn')).toBe('20 creatures');
+    expect(line('spawn')).toBe('20 for the Meadowkin');
     expect(line('addFood', { radius: 40 })).toBe('10 tiles wide');
     expect(line('bless')).toBe('Click a creature');
   });

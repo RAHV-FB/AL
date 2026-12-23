@@ -104,6 +104,8 @@ const KEEP_EVERY_MS = 20_000;
 const KEEP_MIN_TICKS = 150;
 /** Least time between two notices about simulation events (ms). */
 const EVENT_TOAST_GAP = 8000;
+/** How long the button of the side panel keeps its word after the panel was closed for the first time. */
+const SIDE_NAME_MS = 30_000;
 /** Space on the right of the map kept for the zoom buttons (renderer legend stays clear). */
 const ZOOM_COL = 56;
 /** Room kept above the minimap for the renderer's map legend (connections and territory edges, 115 px with its gap). */
@@ -493,7 +495,10 @@ export class App {
       },
       onKill: (id: number) => this.enqueue({ kind: 'killAgent', id }),
       onBoost: (id: number) => this.enqueue({ kind: 'boostAgent', id }),
-      onShowOnMap: (id: number) => this.showAgent(id, true),
+      onShowOnMap: (id: number) => {
+        this.bareMap();
+        this.showAgent(id, true);
+      },
       onTribe: (id: number) => this.openTribe(id),
       onFavorite: (id: number, on: boolean) => this.markFavorite(id, on),
       onGoOn: (from: number, to: number) => this.goOnWith(from, to),
@@ -502,7 +507,10 @@ export class App {
       mineButton: () => this.mine.button(true),
     };
     this.analytics = createAnalyticsPanel(this.panes.get('stats')!, {
-      onJump: (x, y) => this.showPlace(x, y),
+      onJump: (x, y) => {
+        this.bareMap();
+        this.showPlace(x, y);
+      },
       onTribe: (id) => this.openTribe(id),
       onAgent: (id) => this.openAgent(id),
       onShowGene: (g) => (g < 0 ? this.setOverlay('none') : this.setGeneLayer(g)),
@@ -526,6 +534,7 @@ export class App {
     stats.querySelector('.an-now .an-block-body')?.append(this.needs.el);
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
     const show = (x: number, y: number): void => {
+      this.bareMap();
       this.showPlace(x, y);
       this.speaker.say('Shown on the map.', 'place');
     };
@@ -752,7 +761,7 @@ export class App {
     this.timePanel = createTimePanel(this);
     el.backMenu = this.timePanel.el;
     closeOnLeave(el.backMenu, () => this.toggleBackMenu(false));
-    el.sideBtn = h('button', { type: 'button', class: 'btn icon ghost', tip: 'Show or hide the side panel', 'aria-label': 'Side panel', onclick: () => this.showSide(this.root.classList.contains('no-side')) }, icon('panelRight', 18));
+    el.sideBtn = h('button', { type: 'button', class: 'btn icon ghost', tip: 'Show or hide the side panel', 'aria-label': 'Side panel', onclick: () => this.showSide(this.root.classList.contains('no-side')) }, icon('panelRight', 18), h('span', { class: 'side-word' }, 'Panel'));
     el.settingsBtn = h('button', { type: 'button', class: 'btn ghost', 'aria-label': 'Settings', onclick: () => this.showSettings(!this.drawer.isOpen) }, icon('gear', 17), h('span', null, 'Settings'));
     return h(
       'header',
@@ -804,9 +813,9 @@ export class App {
       panesEl.append(pane);
     }
     // on narrow screens the panel is a sheet under the map with its own close button
-    const close = h('button', { type: 'button', class: 'btn icon ghost side-x', 'aria-label': 'Close the panel', onclick: () => this.showSide(false) }, icon('x', 16));
+    const close = h('button', { type: 'button', class: 'btn icon ghost side-x', 'aria-label': 'Close the panel', onclick: () => this.closeSide() }, icon('x', 16));
     this.el.side = h('aside', { class: 'side', 'data-tip-side': 'left', 'aria-label': 'What is happening' }, bar, close, panesEl);
-    this.sheet = new Sheet(this.root, this.el.side, bar, () => this.showSide(false));
+    this.sheet = new Sheet(this.root, this.el.side, bar, () => this.closeSide());
     close.before(this.sheet.button);
     this.el.side.append(sideEdge(this.root, this.el.side));
     this.applyTab();
@@ -1805,6 +1814,7 @@ export class App {
 
   /** Move the map to a place and mark it for a moment. */
   private goTo(x: number, y: number): void {
+    this.bareMap();
     this.flyTo(x, y, true);
     this.ripple(x, y, 30, 'rgba(214,166,72,0.9)');
   }
@@ -2115,7 +2125,10 @@ export class App {
   }
 
   private showMoment(m: Moment): void {
-    if (m.agentId !== undefined && this.sim.getAgent(m.agentId)) return this.showAgent(m.agentId, true);
+    if (m.agentId !== undefined && this.sim.getAgent(m.agentId)) {
+      this.bareMap();
+      return this.showAgent(m.agentId, true);
+    }
     if (m.agentId !== undefined) this.select(m.agentId); // dead: its story
     if (m.x !== undefined && m.y !== undefined) this.goTo(m.x, m.y);
   }
@@ -2356,6 +2369,16 @@ export class App {
     if (zoomIn && this.camera.zoom < 1.2) this.camera.setZoom(1.6);
   }
 
+  /** Somebody asks to see something on the map: a panel that lies over all of it makes itself small, or closes where it has no smaller size. */
+  private bareMap(): void {
+    this.sheet.setFull(false);
+    const p = this.el.side.getBoundingClientRect();
+    const m = this.stage.getBoundingClientRect();
+    if (!p.height || p.top > m.top + 1 || p.left > m.left + 1 || p.right < m.right - 1 || p.bottom < m.bottom - 1) return;
+    this.showSide(false);
+    this.toMap();
+  }
+
   /** Move the camera to a place somebody asked to see and mark it there for about two seconds. */
   private showPlace(x: number, y: number): void {
     this.flyTo(x, y, true);
@@ -2459,12 +2482,31 @@ export class App {
   showSide(show: boolean): void {
     this.root.classList.toggle('no-side', !show);
     if (!show) this.sheet.setFull(false);
-    if (show && mediaMatches(SHEET_QUERY)) this.mapKey.hide(); // it would cover what the sheet leaves of the map
+    else this.nameSideButton(false);
+    if (show && mediaMatches(SHEET_QUERY)) {
+      this.mapKey.hide(); // it would cover what the sheet leaves of the map
+      if (this.tool.id !== 'inspect') this.setTool('inspect'); // so would its options, and it needs the map: one tap brings it back
+    }
     // a phone or small window always starts with the panel closed: keep the desktop choice
     if (!mediaMatches(COMPACT_QUERY)) store.set('hideSide', show ? '0' : '1');
     this.markSide();
     this.relayout();
   }
+
+  /** The cross or a swipe closed the panel. The first time, its button in the top bar has a word for a while: the way back. */
+  private closeSide(): void {
+    this.showSide(false);
+    if (store.get('sideNamed')) return;
+    store.set('sideNamed', '1');
+    this.nameSideButton(true);
+  }
+
+  private nameSideButton(v: boolean): void {
+    window.clearTimeout(this.sideNameTimer);
+    this.el.sideBtn.classList.toggle('named', v);
+    if (v) this.sideNameTimer = window.setTimeout(() => this.nameSideButton(false), SIDE_NAME_MS);
+  }
+  private sideNameTimer = 0;
 
   /** The button of the side panel says whether the panel is open. */
   private markSide(): void {

@@ -21,3 +21,7 @@
 @media (max-width: 26.25em) {
   .side .tab svg { display: none; }
 }
+/* the way back to a panel closed for the first time: a word on its button in the top bar, for a while */
+.side-word { display: none; }
+.btn.icon.named { width: auto; gap: 6px; padding: 0 10px; border-color: var(--accent); color: var(--text); }
+.btn.icon.named .side-word { display: inline; }
