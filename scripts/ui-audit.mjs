@@ -748,9 +748,9 @@ try {
       assert((await tick()) > st.t, 'the run does not advance');
       return 'Two Civilizations, seed 4242, 1x';
     });
-    await check('a one-time hint explains zoom, drag and click', async () => {
-      const st = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.hint-box')), text: document.querySelector('.hint-box span')?.textContent }));
-      assert(st.shown && st.text === 'Scroll to zoom, drag to move. Click a creature to see what it is doing.', JSON.stringify(st));
+    await check('a new world offers four first things to try and says how to zoom and move', async () => {
+      const st = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.hint-box')), text: document.querySelector('.wl-say')?.textContent.trim(), steps: document.querySelectorAll('.wl-step').length }));
+      assert(st.shown && st.steps === 4 && st.text === 'Four things to try, in any order. Scroll to zoom, drag to move.', JSON.stringify(st));
     });
     await check('the experiment name in the top bar reopens the start screen and pauses', async () => {
       await ev(() => {
@@ -801,9 +801,9 @@ try {
       const st = await ev(() => ({ open: window.app.startOpen, seed: window.app.sim.config.seed, id: window.app.sim.state.scenarioId, running: window.app.running }));
       assert(!st.open && st.seed === 31337 && st.id === 'two-civs' && st.running, JSON.stringify(st));
     });
-    await check('dismissing the hint keeps it away', async () => {
+    await check('closing the four things keeps them away', async () => {
       const shown = await ev(() => window.__ui.visible(document.querySelector('.hint-box')));
-      await page.locator('.hint-box button[aria-label="Dismiss hint"]').click();
+      await page.locator('.hint-box .wl-x').click();
       const st = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.hint-box')), stored: localStorage.getItem('al:hint') }));
       await page.locator('.exp-btn').click();
       await page.locator('.st-start').click();
@@ -5223,7 +5223,7 @@ try {
       a.setPaused(true);
       for (let i = 0; i < 200; i++) a.sim.step();
       document.querySelector('.map-key.show .mk-x')?.click();
-      document.querySelector('.hint-box.show button')?.click();
+      document.querySelector('.hint-box.show .wl-x')?.click();
     });
     /** The buttons that appear when a tap on a creature opens the side panel, and where. */
     const comingUp = async () => {
@@ -5903,6 +5903,221 @@ try {
       assert(/two fingers/.test(st.text) && !/Ctrl|, key \d|Hover|right-click/i.test(st.text), `keys or a mouse on a touch screen: ${st.text.match(/.{0,30}(Ctrl|, key \d|Hover|right-click).{0,20}/i)?.[0] ?? 'no gestures'}`);
     });
     await ctx.close();
+  });
+
+  // =================================================================== the four first things to try
+  await section('first minutes', async () => {
+    const state = () =>
+      ev(() => {
+        const { app, __ui } = window;
+        const b = document.querySelector('.hint-box').getBoundingClientRect();
+        const hits = (sel) =>
+          [...document.querySelectorAll(sel)].filter((e) => {
+            const r = e.getBoundingClientRect();
+            return __ui.visible(e) && r.left < b.right - 0.5 && r.right > b.left + 0.5 && r.top < b.bottom - 0.5 && r.bottom > b.top + 0.5;
+          });
+        const act = document.querySelector('.wl-act');
+        return {
+          shown: __ui.visible(document.querySelector('.hint-box')),
+          text: document.querySelector('.wl-say').textContent.trim(),
+          act: __ui.visible(act) ? act.getAttribute('aria-label') : '',
+          done: [...document.querySelectorAll('.wl-step')].filter((s) => s.getAttribute('aria-label').endsWith(', done')).length,
+          over: hits('.rail, .zoom, .map-tr > *, .tool-panel, .pill, .toast, .side, .topbar').map((e) => e.className),
+          small: [...document.querySelectorAll('.hint-box button')].filter((e) => __ui.visible(e) && Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height) < 44).length,
+          key: __ui.visible(document.querySelector('.map-key')),
+          tool: app.tool.id,
+          sel: app.sim.getAgent(app.view.selectedId)?.name ?? '',
+          pop: app.sim.state.agents.filter((a) => a.alive).length,
+        };
+      });
+    /** The page point of the mark on the map: the ring's middle, or both ends of the dashed line. */
+    const mark = () =>
+      ev(() => {
+        const c = window.__ui.canvasRect();
+        const line = document.querySelector('.wl-mark line.wl-dash');
+        const ring = document.querySelector('.wl-mark circle.wl-dash');
+        const at = (e, x, y) => ({ x: c.x + Number(e.getAttribute(x)), y: c.y + Number(e.getAttribute(y)) });
+        return line.style.display === 'none' ? [at(ring, 'cx', 'cy')] : [at(line, 'x1', 'y1'), at(line, 'x2', 'y2')];
+      });
+    /** Walk through the four steps the way the page asks for, checking every sentence against the world. */
+    const walk = async (where, w, hgt, device, touch) => {
+      const { ctx, p } = await openPage(w, hgt, `first minutes ${where}`, '#run=eden&seed=12345', device);
+      page = p;
+      const press = (q) => (touch ? page.touchscreen.tap(q.x, q.y) : page.mouse.click(q.x, q.y));
+      const cdp = touch ? await ctx.newCDPSession(p) : null;
+      const pick = async (n) => {
+        const b = page.locator('.wl-step').nth(n);
+        await (touch ? b.tap() : b.click());
+        await waitFor(() => !window.app.camera.animating, null, 8000);
+        await sleep(1300); // (it asks for the marked place only once the map is there)
+        await frames(3);
+      };
+      /** After every step: nothing under the box, and on a touch screen no button too small for a finger. */
+      const tidy = (s, step) => assert(s.shown && !s.over.length && !(touch && s.small), `${step}: ${JSON.stringify(s)}`);
+      const verb = touch ? 'Tap' : 'Click';
+      await ev(() => {
+        window.app.setPaused(true);
+        for (let i = 0; i < 260; i++) window.app.sim.step();
+        window.app.toaster.clear();
+      });
+      await frames(3);
+      await check(`${where}: the box is the only thing that explains itself on a first visit`, async () => {
+        const s = await state();
+        tidy(s, 'idle');
+        assert(s.done === 0 && !s.key && /^Four things to try, in any order\./.test(s.text), JSON.stringify(s));
+      });
+      await check(`${where}: Meet someone`, async () => {
+        await pick(0);
+        const a = await state();
+        tidy(a, 'asked');
+        assert(a.text === `${verb} the creature in the ring to meet it.`, a.text);
+        await press((await mark())[0]);
+        await sleep(400);
+        const b = await state();
+        tidy(b, 'met');
+        assert(b.done === 1 && b.sel && b.text.startsWith(`You met ${b.sel}, `), JSON.stringify(b));
+        return b.text;
+      });
+      await sleep(600);
+      await check(`${where}: Help someone, and it did help`, async () => {
+        await pick(1);
+        const a = await state();
+        tidy(a, 'asked');
+        const need = await ev(() => ({ hunger: window.app.sim.getAgent(window.app.view.selectedId).hunger, id: window.app.view.selectedId }));
+        assert(a.sel && a.text.startsWith(a.sel) && new RegExp(`${verb} it to (feed|heal|help) it\\.$`).test(a.text), a.text);
+        await press((await mark())[0]);
+        await sleep(400);
+        const b = await state();
+        tidy(b, 'helped');
+        const now = await ev((id) => window.app.sim.getAgent(id).hunger, need.id);
+        assert(b.done === 2 && b.text.includes(a.sel) && b.act === 'Undo' && b.tool === 'inspect' && now < need.hunger, `hunger ${need.hunger} then ${now}, ${JSON.stringify(b)}`);
+        return b.text;
+      });
+      await sleep(600);
+      await check(`${where}: Drop a meteor, and Undo brings everybody back`, async () => {
+        const own = await ev(() => ({ ...window.app.settings }));
+        await pick(2);
+        const a = await state();
+        tidy(a, 'asked');
+        assert(a.tool === 'disaster' && a.text === `${verb} the crowd to drop a meteor on it. You can undo it.`, JSON.stringify(a));
+        await press((await mark())[0]);
+        await sleep(400);
+        const b = await state();
+        tidy(b, 'struck');
+        const dead = Number(/^The meteor killed (\d+) /.exec(b.text)?.[1] ?? 0);
+        assert(b.done === 3 && dead > 0 && a.pop - b.pop === dead && b.act === 'Undo' && b.tool === 'inspect', `${a.pop} then ${b.pop}: ${JSON.stringify(b)}`);
+        assert(JSON.stringify(await ev(() => ({ ...window.app.settings }))) === JSON.stringify(own), "the user's own tool settings were changed");
+        await page.locator('.wl-act').click();
+        await frames(3);
+        const c = await state();
+        tidy(c, 'undone');
+        assert(c.pop === a.pop && c.text.startsWith('Undone: ') && !c.act, JSON.stringify(c));
+        return `${b.text} ${c.text}`;
+      });
+      await check(`${where}: Build a wall`, async () => {
+        const walls = () => ev(() => window.app.sim.state.world.terrain.reduce((n, t) => n + (t === 7 ? 1 : 0), 0));
+        await pick(3);
+        const a = await state();
+        tidy(a, 'asked');
+        assert(a.tool === 'terrain' && a.text === 'Drag along the dashed line to build a wall.', JSON.stringify(a));
+        const n0 = await walls();
+        const [u, v] = await mark();
+        const at = (k) => ({ x: u.x + ((v.x - u.x) * k) / 10, y: u.y + ((v.y - u.y) * k) / 10 });
+        if (touch) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at(0)] });
+          for (let k = 1; k <= 10; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(k)] });
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else {
+          await page.mouse.move(u.x, u.y);
+          await page.mouse.down();
+          for (let k = 1; k <= 10; k++) await page.mouse.move(at(k).x, at(k).y);
+          await page.mouse.up();
+        }
+        await sleep(400);
+        const b = await state();
+        tidy(b, 'built');
+        const n1 = await walls();
+        assert(b.done === 4 && /^Your wall (stands between|is \d+ tiles long)/.test(b.text) && b.act === 'Undo' && b.tool === 'inspect' && n1 > n0, JSON.stringify(b));
+        return b.text;
+      });
+      return ctx;
+    };
+
+    const ctx = await walk('1366x768', 1366, 768, {}, false);
+    await check('closing it is one click and for good, the map key comes then, and Help brings it back', async () => {
+      await page.locator('.wl-x').click();
+      await frames(2);
+      const a = await state();
+      const kept = await ev(() => [localStorage.getItem('al:hint'), localStorage.getItem('al:mapkey')].join());
+      await page.reload();
+      await waitFor(() => window.app?.renderer && document.querySelector('.hint-box'), null, 15_000);
+      await ev(installPageHelpers);
+      await sleep(300);
+      const b = await state();
+      await page.locator('.topbar [aria-label="Help"]').click();
+      await page.locator('.help-four').click();
+      await frames(2);
+      const c = await state();
+      assert(!a.shown && a.key && kept === 'done,', `closed: ${JSON.stringify(a)}, stored "${kept}"`);
+      assert(!b.shown && b.key, `after a reload: ${JSON.stringify(b)}`);
+      assert(c.shown && c.done === 0 && !(await ev(() => window.app.helpOpen)), `from Help: ${JSON.stringify(c)}`);
+    });
+    await check('with the keyboard alone: every step, its words and where the focus goes', async () => {
+      await ev(() => {
+        window.app.setPaused(true);
+        window.app.canvas.focus();
+      });
+      const seen = [];
+      const go = async (name, keys) => {
+        for (let i = 0; i < 9 && !(await ev((n) => document.activeElement?.getAttribute('aria-label')?.startsWith(n), name)); i++) await page.keyboard.press('Tab');
+        await page.keyboard.press('Enter');
+        await waitFor(() => !window.app.camera.animating, null, 8000);
+        await sleep(300);
+        const asked = await state();
+        const onMap = await ev(() => document.activeElement === window.app.canvas);
+        await keys();
+        await sleep(400);
+        const s = await state();
+        seen.push(`${asked.text} ${s.text}`);
+        assert(onMap && /Enter/.test(asked.text), `${name}: focus on the map ${onMap}, "${asked.text}"`);
+        return s;
+      };
+      const enter = () => page.keyboard.press('Enter');
+      const a = await go('Meet someone', enter);
+      const b = await go('Help someone', enter);
+      const c = await go('Drop a meteor', enter);
+      const d = await go('Build a wall', async () => {
+        const right = await ev(() => document.querySelector('.wl-say').textContent.includes('right arrow'));
+        await page.keyboard.down('Enter');
+        await page.keyboard.down(right ? 'ArrowRight' : 'ArrowDown');
+        await sleep(900);
+        await page.keyboard.up(right ? 'ArrowRight' : 'ArrowDown');
+        await page.keyboard.up('Enter');
+      });
+      assert(a.done === 1 && b.done === 2 && c.done === 3 && d.done === 4, `${JSON.stringify([a, b, c, d])}`);
+      return seen.join(' / ');
+    });
+    await ctx.close();
+    await (await walk('1366x768 at 150% zoom', 911, 512, {}, false)).close();
+    await (await walk('phone', 390, 664, { hasTouch: true, isMobile: true }, true)).close();
+    await (await walk('phone on its side', 750, 342, { hasTouch: true, isMobile: true }, true)).close();
+
+    await check('the start screen has one line for newcomers, until a world has been started here', async () => {
+      const { ctx, p } = await openPage(1366, 768, 'first minutes start');
+      page = p;
+      const line = page.locator('.st-hello');
+      await line.waitFor({ state: 'visible', timeout: 5000 });
+      const words = await line.textContent();
+      await line.click();
+      await frames(3);
+      const s = await state();
+      const id = await ev(() => (window.app.startOpen ? 'start screen' : window.app.sim.state.scenarioId));
+      await page.locator('.exp-btn').click();
+      await sleep(300);
+      const again = await line.isVisible();
+      await ctx.close();
+      assert(words === 'New here? Start with Eden and try four things' && id === 'eden' && s.shown && !again, JSON.stringify({ words, id, again, s }));
+    });
   });
 
   // =================================================================== performance

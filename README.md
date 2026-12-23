@@ -140,6 +140,9 @@ You can always go back as far as the first moment of the run. The app keeps an e
 
 The top bar shows the Experiments button with the experiment name, play/pause, single step, the speed control (¼× to 64×, and Max), Undo and Go back in time, then the calendar, the population and, if you have one, [your tribe](#my-tribe). Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
 
+A first visit begins with four things to try, in a small box at the bottom of the map: meet someone, help someone, drop a meteor and build a wall, in any order. Choosing one moves the map to a good place, takes the right tool and says in one sentence what to do. Afterwards one sentence tells what happened in this world and what to look at next, and the meteor, the wall and the help offer Undo. The cross closes the box for good ("Things to try" in Help brings it back), and only then does the map key open by itself. Which of the four you have done, and that you closed them, is kept in `localStorage` too.
+
+Creatures move in steps, one per tick, and the map draws them gliding from each step to the next, at every speed except Max. Clicks, the rings and the follow view go by the place where a creature is drawn.
 Creatures move in steps, one per tick, and the map draws them gliding from each step to the next, at every speed except Max. Clicks, the rings and the follow view go by the place where a creature is drawn. While the world is paused and nothing on the map changes, the map is not drawn again, which saves battery.
 
 Night darkens the map. Above 8×, where nights would pass as flashes, and when the device is set to reduce motion, the map keeps an even daylight; the sun or moon next to the calendar still shows the time of day.

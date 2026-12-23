@@ -315,7 +315,24 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
   // worlds kept on this device from an earlier visit (or another run): one press continues them
   const kept = h('section', { class: 'st-kept', 'aria-label': 'Continue a world', style: 'display:none' });
   let showAllKept = false;
+  // for people who never started a world here, in the place where the kept ones will be
+  const hello = h(
+    'button',
+    {
+      type: 'button',
+      class: 'st-kept-go st-hello',
+      style: 'display:none',
+      onclick: () => {
+        const eden = SCENARIOS.find((s) => s.id === 'eden');
+        if (eden && eden.id !== selected.id) pick(eden);
+        leave(handlers.onStart);
+      },
+    },
+    icon('play', 15),
+    h('span', { class: 'st-item-name' }, 'New here? Start with Eden and try four things'),
+  );
   const paintKept = (worlds: readonly KeptMeta[]) => {
+    hello.style.display = worlds.length || store.get('lastScenario') ? 'none' : '';
     kept.style.display = worlds.length ? '' : 'none';
     el.classList.toggle('st-has-kept', worlds.length > 0);
     // the newest one, the rest on request: the experiments stay in view
@@ -364,7 +381,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
 
   // keep the selected row in view; the first one scrolls to the top so the heading shows, and a row with its
   // details open below it goes to the top so that they show
-  const scroll = h('div', { class: 'st-scroll' }, kept, h('h3', { class: 'st-label' }, 'Experiments'), list);
+  const scroll = h('div', { class: 'st-scroll' }, hello, kept, h('h3', { class: 'st-label' }, 'Experiments'), list);
   const reveal = (sc: ScenarioDef) => {
     const entry = entries.get(sc.id);
     if (!entry || !scroll.isConnected) return;
