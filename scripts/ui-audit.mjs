@@ -3206,6 +3206,23 @@ try {
       return `${healed} ${killed}`;
     });
 
+    await check('killing the creature that is followed leaves the notice with Undo on screen, and Undo brings it back', async () => {
+      await fresh('eden', 12345, 40);
+      const id = await ev(() => {
+        const a = window.app.sim.state.agents.find((x) => x.alive);
+        window.app.select(a.id, true);
+        window.app.follow(a.id);
+        return a.id;
+      });
+      await page.locator('.pane-inspector .insp-end .insp-btn').click();
+      await frames(4); // the camera notices that nobody is left to follow
+      const st = await ev((id) => ({ text: document.querySelector('.toast .toast-msg')?.textContent, act: document.querySelector('.toast .toast-act')?.textContent, alive: Boolean(window.app.sim.getAgent(id)), follow: window.app.followId }), id);
+      assert(/^Killed \S+\.$/.test(st.text) && st.act === 'Undo' && !st.alive && st.follow === -1, JSON.stringify(st));
+      await page.locator('.toast .toast-act').click();
+      assert(await ev((id) => Boolean(window.app.sim.getAgent(id)), id), 'Undo did not bring it back');
+      return st.text;
+    });
+
     /** What has the keyboard focus, in a few words, and whether its ring shows. */
     const focusNow = () =>
       ev(() => {
@@ -3622,9 +3639,9 @@ try {
       await press('Enter');
       assert(await ev(() => window.app.followId === -1), 'Stop following went on following');
       const kill = await ev(() => {
-        const all = [...document.querySelectorAll('.pane-inspector button')].filter((b) => window.__ui.visible(b));
+        const all = [...document.querySelectorAll('.pane-inspector button, .pane-inspector summary')].filter((b) => window.__ui.visible(b));
         const k = all.at(-1);
-        const near = all.at(-2).getBoundingClientRect(); // what stands before it: a fold's name, a button
+        const near = all.at(-2).getBoundingClientRect(); // what stands before it: the name of the last fold
         const [r, g, b] = getComputedStyle(k).color.match(/[\d.]+/g).map(Number);
         return { t: k.textContent, gap: k.getBoundingClientRect().top - near.bottom, h: k.getBoundingClientRect().height, red: r > g + 40 && r > b + 40 };
       });
