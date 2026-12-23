@@ -43,6 +43,7 @@ export function mapPicture(sim: Simulation, width: number, cssWidth: number, vie
   canvas.height = Math.round(width * ratio);
   const r = new Renderer(canvas);
   r.destroy(); // it is never on screen: nothing to watch
+  r.terrain.whole = true;
   const cam = r.camera;
   cam.viewW = cssWidth;
   cam.viewH = cssWidth * ratio;

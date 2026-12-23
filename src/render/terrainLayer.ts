@@ -370,6 +370,8 @@ export class TerrainLayer {
   revision = 0;
   /** The last draw left ground still to be painted: the next frame looks different. */
   busy = false;
+  /** For a picture, which is drawn only once or twice: a frame paints all of its ground, however long that takes. */
+  whole = false;
   /** Last frame's level: 0 overview, 16..128 chunks, -1 direct (for tests and tuning). */
   lastLevel = 0;
 
@@ -668,7 +670,7 @@ export class TerrainLayer {
 
   /** Repaint a whole surface. */
   private budgetLeft(): boolean {
-    return this.area < this.areaBudget && performance.now() < this.deadline;
+    return this.whole || (this.area < this.areaBudget && performance.now() < this.deadline);
   }
 
   private paintFull(s: Surface): void {
