@@ -135,7 +135,7 @@ Two experiments can be played for a goal. The switch "With a goal" stands in the
 
 | Experiment | Goal | What counts |
 |---|---|---|
-| Survival of the Fittest | Bring them through the first winter | At least 100 creatures alive when spring comes on day 13; those you add, and their descendants, do not count |
+| Survival of the Fittest | Bring them through the first winter | At least 120 creatures alive when spring comes on day 13; those you add, and their descendants, do not count |
 | Two Civilizations | Let a small tribe of your own last 20 days | Place at most 20 creatures as a new tribe; 20 days later it must still have members, and those you add later do not count |
 
 - One line above "Now" in the Overview says what to reach and how it stands. The x beside it leaves the goal, and the world goes on.
