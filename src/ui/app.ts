@@ -10,14 +10,14 @@ import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer
 import type { Camera } from '../render/camera';
 import { DETAIL_ZOOM } from '../render/agents';
 import { geneLayerIndex, isColorMarker } from '../render/geneLayer';
-import { GENE_WORDS } from './evolution';
+import { GENE_WORDS } from '../sim/words';
 import { GENES, type GeneName } from '../sim/types';
 import { PICK_PX, screenGapPx, zoomAnchor } from '../render/pick';
 import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
 import { createInspector, describeAction, type Inspector, type InspectorHandlers } from './inspector';
 import { createEventLog, type EventLogPanel } from './eventlog';
-import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
+import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
 import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, MOUSE_SLOP, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type TapAt } from './gesture';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
@@ -44,13 +44,15 @@ import { createNeedsCard, type NeedsCard } from './needs';
 import { carryMyTribe } from './mytribe';
 import { MyTribe, tribeMarkEl } from './mytribeview';
 import { createTwinCard, type TwinCard } from './twin';
+import { buildWelcome, type Welcome } from './welcome';
 import { createLabCard, type LabCard } from './lab';
-import { changesMade, onGrid, readRecipe, type RunRecipe } from './link';
+import { changesMade, linkRules, onGrid, OTHER_RULES, otherRules, readRecipe, type RunRecipe } from './link';
 import { askAboutLink, copyRunLink } from './share';
 import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
 import { WhereMap } from './where';
 import { openWorldStory, storyButton } from './story-page';
+import { openMoment } from './moment';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
@@ -139,13 +141,15 @@ interface Finger extends TapAt {
 }
 
 /** URL hash options: #run starts the default experiment at once; #run=<id>&seed=<n> picks one, &log= adds what was done in it (link.ts). */
-function readHash(): { run: string | null; seed: number | undefined; seedText: string | null; log: string | null } {
+function readHash(): { run: string | null; seed: number | undefined; seedText: string | null; log: string | null; other: boolean } {
   try {
     const p = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const seedText = p.get('seed');
-    return { run: p.has('run') ? (p.get('run') ?? '') : null, seed: parseSeed(seedText ?? ''), seedText, log: p.get('log') };
+    const seed = parseSeed(seedText ?? '');
+    // `other`: the link promises a certain world (it has a seed), but was made under other rules
+    return { run: p.has('run') ? (p.get('run') ?? '') : null, seed, seedText, log: p.get('log'), other: seed !== undefined && otherRules(linkRules(p.get('rules'))) };
   } catch {
-    return { run: null, seed: undefined, seedText: null, log: null };
+    return { run: null, seed: undefined, seedText: null, log: null, other: false };
   }
 }
 
@@ -219,6 +223,8 @@ export class App {
   /** The user's own tribe: how it stands, the news about it, and the buttons that choose it. */
   readonly mine: MyTribe;
   private readonly inspector: Inspector;
+  /** The four first things to try, at the bottom of the map. */
+  private welcome!: Welcome;
   private readonly eventlog: EventLogPanel;
   private readonly painter: Painter;
   private readonly rail = new ToolRail((id, ready) => this.pressTool(id, ready), () => this.beforeTools());
@@ -523,12 +529,12 @@ export class App {
     this.updateTransport();
     if (hash.run !== null && hash.log !== null && first.id === hash.run && !badHashSeed(hash)) {
       this.hasRun = true;
-      void this.followLink(hash.log, first, this.sim.config.seed, true);
+      void this.followLink(hash.log, first, this.sim.config.seed, true, hash.other);
     } else if (hash.run !== null) {
       this.hasRun = true;
       this.setPaused(false);
-      this.maybeShowHint();
-      void this.offerSameRun();
+      this.welcome.open();
+      void this.offerSameRun(hash.other);
     } else {
       this.openStart();
     }
@@ -542,10 +548,11 @@ export class App {
   }
 
   /** The page opened on a link to a run that is also kept on this device (a reload, or an old bookmark): offer to go on with it. */
-  private async offerSameRun(): Promise<void> {
+  private async offerSameRun(other: boolean): Promise<void> {
     const { scenarioId, config } = this.sim.state;
     const mine = (await keptWorlds()).find((m) => m.scenarioId === scenarioId && m.seed === config.seed && m.id !== this.runId);
-    if (mine && !this.startOpen) this.confirm(`You have been in this world before: day ${fmtInt(mine.day)}, ${plural(mine.creatures, 'creature')}.`, { timeout: 12000, action: { label: 'Continue it', run: () => void this.continueKept(mine.id) } });
+    if (other && !mine && !this.toaster.visible) this.confirm(OTHER_RULES, { title: `Started ${this.scenario.name} with seed ${config.seed}.`, timeout: 12000 });
+    if (mine && !this.startOpen) this.confirm(`${other ? `${OTHER_RULES} ` : ''}You have been in this world before: day ${fmtInt(mine.day)}, ${plural(mine.creatures, 'creature')}.`, { timeout: 12000, action: { label: 'Continue it', run: () => void this.continueKept(mine.id) } });
   }
 
   /** Say what was used instead when the link at load named an unknown experiment or an invalid seed. */
@@ -571,16 +578,17 @@ export class App {
       return;
     }
     const seed = hash.seed ?? defaultSeedOf(sc);
-    if (hash.log !== null) return this.followLink(hash.log, sc, seed, false);
+    if (hash.log !== null) return this.followLink(hash.log, sc, seed, false, hash.other);
     if (!(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it'))) return;
-    this.startScenario(sc, { seed, config: {} });
+    if (this.startScenario(sc, { seed, config: {}, quiet: hash.other }) && hash.other) this.confirm(OTHER_RULES, { title: `Started ${sc.name} with seed ${seed}.`, action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 12000 });
   }
 
   /**
    * Start the run a link holds: its settings, and everything its maker did, at the same moments. What it will do is
    * said before it starts. `opening`: the page was opened on the link, so the world it begins with is on screen.
+   * `other`: it was made under other rules.
    */
-  private async followLink(packed: string, sc: ScenarioDef, seed: number, opening: boolean): Promise<void> {
+  private async followLink(packed: string, sc: ScenarioDef, seed: number, opening: boolean, other: boolean): Promise<void> {
     let recipe: RunRecipe;
     try {
       recipe = await readRecipe(packed, sc);
@@ -591,13 +599,13 @@ export class App {
     }
     const n = changesMade(recipe.replay).length;
     const sim = Simulation.create({ scenario: sc, seed, config: recipe.config });
-    const choice = n ? await askAboutLink(recipe, sc, sim, opening) : 'ok';
+    const choice = n ? await askAboutLink(recipe, sc, sim, opening, other) : 'ok';
     if (!opening && (choice === 'cancel' || !(await this.confirmReplace(`Start ${sc.name} with seed ${seed}?`, 'Start it')))) return;
     const all = choice === 'ok' && n > 0;
     if (!this.startScenario(sc, { seed, config: recipe.config, replay: all ? recipe.replay : [], quiet: true, keepLink: opening })) return;
     this.linked = all ? recipe.replay.length : 0;
     this.setPaused(false);
-    this.confirm(`Started ${sc.name} with seed ${seed}.${all ? ` The link's ${plural(n, 'change')} will happen at the same moments as before.` : ''}`, { action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 7000 });
+    this.confirm(`Started ${sc.name} with seed ${seed}.${all ? ` The link's ${plural(n, 'change')} will happen at the same moments as before.` : ''}${other && !n ? ` ${OTHER_RULES}` : ''}`, { action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 7000 });
   }
 
   /** How many entries of the intervention log came with the link this run was started from (0: all are the user's own). */
@@ -609,6 +617,11 @@ export class App {
     const next = [then('Start again', () => this.restart()), then('Add creatures', () => this.setTool('spawn'))];
     if (this.history.points.length) next.unshift(then('Go back in time', () => this.toggleBackMenu(true)));
     openWorldStory(this, sim, sim === this.sim && sim.population === 0 ? next : []);
+  }
+
+  /** "This moment": the map as it is on screen with the latest news, as a picture to save or send. */
+  shareMoment(): void {
+    openMoment(this, this.canvas);
   }
 
   /** Put a link to this run on the clipboard. */
@@ -757,22 +770,19 @@ export class App {
     // zoom (bottom right)
     el.zoom = h(
       'div',
-      { class: 'zoom', role: 'group', 'aria-label': 'Zoom', 'data-tip-side': 'left' },
+      { class: 'zoom', role: 'group', 'aria-label': 'Picture and zoom', 'data-tip-side': 'left' },
+      h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Take a picture of this moment: the map as it is now with the latest news, to save or send', 'aria-label': 'Take a picture of this moment', onclick: () => this.shareMoment() }, icon('camera', 18)),
       h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Zoom in (+)', 'aria-label': 'Zoom in', onclick: () => this.zoomBy(ZOOM_STEP) }, icon('plus', 18)),
       h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Zoom out (-)', 'aria-label': 'Zoom out', onclick: () => this.zoomBy(1 / ZOOM_STEP) }, icon('minus', 18)),
       h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Show the whole map (0)', 'aria-label': 'Show the whole map', onclick: () => this.fitWorld() }, icon('fit', 17, 'fit-ic'), this.where.el),
     );
-    // one-time hint (bottom left)
-    el.hint = h(
-      'div',
-      { class: 'hint-box', role: 'note' },
-      h('span', null, forPointer('Scroll to zoom, drag to move. Click a creature to see what it is doing.')),
-      h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Dismiss hint', onclick: () => { this.dismissHint(); this.toMap(); } }, icon('x', 14)),
-    );
+    // four first things to try (bottom left); it puts itself right after the map, where Tab reaches it first
+    this.welcome = buildWelcome(this, { stage: this.stage, canvas: this.canvas, undoId: () => this.history.undoPoint?.id ?? -1, mapKey: this.mapKey });
+    el.hint = this.welcome.el;
     // hover card near the cursor
     el.hover = h('div', { class: 'hover-card', 'aria-hidden': 'true' });
     el.rail = this.rail.el;
-    this.stage.append(this.rail.fold, this.rail.el, this.toolPanel.el, el.pills, el.mapTr, this.mapKey.panel, el.zoom, el.hint, el.hover);
+    this.stage.append(this.rail.fold, this.rail.el, this.toolPanel.el, el.pills, el.mapTr, this.mapKey.panel, el.zoom, el.hover);
   }
 
   private buildHelp(): HTMLElement {
@@ -781,7 +791,7 @@ export class App {
       'div',
       { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Help' },
       h('div', { class: 'modal-head' }, h('h2', null, 'Help'), h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Close', onclick: () => this.showHelp(false) }, icon('x', 18))),
-      helpGuide(),
+      helpGuide(() => this.showFour()),
       h('h3', { class: 'help-h help-controls' }, isCoarsePointer() ? 'Fingers on the map' : 'Mouse and keyboard'),
       isCoarsePointer() ? helpGestures() : h(
         'div',
@@ -972,7 +982,7 @@ export class App {
       this.stopped = { text: `Paused. It is ${this.clockWords(this.sim.tick)}, and nothing has happened yet.` };
       this.updateTransport();
     }
-    this.maybeShowHint();
+    this.welcome.open();
   }
 
   private previewPick(sc: ScenarioDef, seed: number | undefined): void {
@@ -1149,6 +1159,7 @@ export class App {
     this.updatePanels(true);
     this.updateUndo();
     this.updateTransport();
+    this.welcome.worldChanged(sameRun);
   }
 
   /** The current experiment's starting configuration (for "reset to experiment defaults"). */
@@ -1293,7 +1304,7 @@ export class App {
       return;
     }
     this.travel(p, this.history.goTo(p, this.sim));
-    this.confirm(`Undone: ${inSentence(p.label)}. It is ${this.clockWords(p.tick)} again.`, { timeout: 4500 });
+    if (!this.welcome.saidUndone()) this.confirm(`Undone: ${inSentence(p.label)}. It is ${this.clockWords(p.tick)} again.`, { timeout: 4500 });
   }
 
   /** Go back to just before an action, or to the end of a run that was left. */
@@ -1429,6 +1440,10 @@ export class App {
       // nothing happened, so there is nothing to undo either
       this.history.dropAction();
       this.updateUndo();
+    } else if (this.welcome.acted()) {
+      // one of the first things to try: its box says what came of it, with Undo
+      if (this.doneToast?.isConnected) this.toaster.clear();
+      return;
     }
     if (o.plain) {
       // the map shows it: no notice over the place the user is busy with, only the Undo button lights up
@@ -1702,19 +1717,6 @@ export class App {
     this.goTo(t.homeX, t.homeY);
   }
 
-  private maybeShowHint(): void {
-    if (store.get('hint') === 'done') return;
-    this.el.hint.classList.add('show');
-    this.stage.classList.add('hint-on');
-    this.hudKey = '';
-  }
-
-  private dismissHint(): void {
-    this.el.hint.classList.remove('show');
-    this.stage.classList.remove('hint-on');
-    store.set('hint', 'done');
-  }
-
   // ============================================================== interventions
   /** The single path for world changes: queue on the simulation (deterministic, recorded, replayable). */
   enqueue(iv: Intervention): void {
@@ -1727,6 +1729,7 @@ export class App {
     const fresh = this.history.before(this.sim, iv, performance.now());
     if (left && !this.history.end) this.branched();
     if (fresh || !this.outcome) this.outcome = new Outcome(iv, label);
+    if (fresh) this.welcome.acting(iv);
     this.keptTick = -1; // the world changes even if the clock stands still
     // it takes effect now, just as it would at the start of the next tick, so what it did can be said at once
     try {
@@ -1780,6 +1783,7 @@ export class App {
     switch (tool) {
       case 'inspect': {
         const a = this.agentAtClick(sx, sy, true, reach);
+        if (!a && this.welcome.missed()) break;
         if (!a && !this.missHinted) {
           this.missHinted = true;
           this.confirm(this.camera.zoom < 2 ? 'No creature here. Try zooming in (scroll or +) to make them bigger.' : 'No creature here. Click right on a dot.', { timeout: 3200 });
@@ -1813,7 +1817,7 @@ export class App {
       case 'bless': {
         const a = this.agentAtClick(sx, sy, false, reach);
         if (!a) {
-          this.confirm('Click a creature to heal it, or Shift-click it to kill it.', { timeout: 2500 });
+          if (!this.welcome.missed()) this.confirm('Click a creature to heal it, or Shift-click it to kill it.', { timeout: 2500 });
           return;
         }
         const at = this.renderer.motion.sync(sim);
@@ -2029,7 +2033,7 @@ export class App {
     this.inspector.showSelected();
     if (this.followId !== -1 && this.followId !== id) this.stopFollow();
     // not over the place a tool is being aimed at: on a phone the panel takes half of the map
-    if (id !== -1 && fromMap && (this.tool.id === 'inspect' || !mediaMatches(SHEET_QUERY))) this.revealSide();
+    if (id !== -1 && fromMap && (this.tool.id === 'inspect' || !mediaMatches(SHEET_QUERY)) && !this.welcome.meeting()) this.revealSide();
     if (id !== -1 && this.tab !== 'inspector') this.setTab('inspector');
     else this.updatePanel('inspector', true);
   }
@@ -2264,7 +2268,7 @@ export class App {
   /** A tool's button in the rail. The active one again: with a finger its options open and close, else it goes back to Inspect. `ready`: with its options folded. */
   private pressTool(id: ToolId, ready = this.putAway && id === 'disaster' && isCoarsePointer()): void {
     const again = this.tool.id === id && id !== 'inspect';
-    if (again && isCoarsePointer() && usingPointer()) this.toolPanel.fold(!this.toolPanel.folded);
+    if (again && isCoarsePointer() && usingPointer() && this.toolPanel.el.offsetWidth) this.toolPanel.fold(!this.toolPanel.folded);
     else this.pickTool(again ? 'inspect' : id);
     if (ready) this.toolPanel.fold(true);
   }
@@ -2324,6 +2328,17 @@ export class App {
     modal.scrollTop = 0; // it opens at its title, where the focus goes, however far down it was read last time
     this.helpFocus.opened(modal.querySelector<HTMLElement>('.modal-head button'));
     if (part === 'keys') modal.querySelector('.help-controls')?.scrollIntoView();
+  }
+
+  /** From Help: the four first things to try, again (on the start screen: as soon as a world runs). */
+  private showFour(): void {
+    this.showHelp(false);
+    if (this.startOpen) this.confirm('The four things to try wait on the map. Start an experiment.', { timeout: 6000 });
+    else if (mediaMatches(COMPACT_QUERY)) {
+      this.showSettings(false);
+      this.showSide(false); // the map needs the room
+    }
+    this.welcome.open(true);
   }
 
   // ============================================================== where keyboard focus goes
@@ -3323,6 +3338,7 @@ export class App {
     this.updateHover();
     this.updateBrush();
     this.renderSafe(now);
+    this.welcome.frame(now);
     this.updateTopbar(now);
     if (this.panelsStale && now - this.lastPanel >= 120) {
       // an edit applied while paused: redraw the panels at once (forced, as no tick passed), at most ~8 times a second
@@ -3512,7 +3528,8 @@ export class App {
    */
   private brushSample(): Pt | null {
     const show = performance.now() - this.sizedAt < 1500 || (isCoarsePointer() && (!this.aimed || !this.toolPanel.folded));
-    if (!show) return null;
+    // (without options on screen one of the four things to try is being done, and marks its place itself)
+    if (!show || !this.toolPanel.el.offsetWidth) return null;
     const f = this.freeMap();
     // over the island rather than the empty space around it, where the free part shows enough of both
     const a = this.camera.worldToScreen(0, 0);
@@ -3630,6 +3647,8 @@ export class App {
     this.placeHoverCard();
   }
 
+  /** Where the four first things to try stand on the map (`y`: their upper edge; none: the lower edge of the map). */
+  private hintArea = { x0: 0, x1: 0, y: 0 };
   /** Size of the hover card, measured when its content changes (not every frame). */
   private hoverSize = { w: 0, h: 0 };
 
@@ -3643,7 +3662,9 @@ export class App {
     let x = this.pointer.x + 16;
     let y = this.pointer.y + 18;
     if (x + w > vw - 8) x = this.pointer.x - w - 12;
-    if (y + hh > vh - 8) y = this.pointer.y - hh - 12;
+    // above the pointer when it would cover the lower edge, or what the four first things to try say
+    const box = this.hintArea;
+    if (y + hh > (x < box.x1 && x + w > box.x0 ? box.y : vh) - 8) y = this.pointer.y - hh - 12;
     card.style.transform = `translate(${Math.round(Math.max(4, x))}px, ${Math.round(Math.max(4, y))}px)`;
   }
 
@@ -3733,15 +3754,25 @@ export class App {
     const above = onLeft && vw - left - zoomW < 260;
     if (above) left = 14;
     const bottom = above ? Math.round(vh - rect!.y + 12) : 14;
-    // ... and right of a tool rail that reaches down to it
+    // ... and right of a tool rail that reaches down to it (or would to a longer sentence: its buttons keep their place)
     const hintH = this.el.hint.offsetHeight;
-    if (!folded && hintH > 0 && rail.offsetTop + rail.offsetHeight > vh - bottom - hintH - 6) left = Math.max(left, rail.offsetLeft + rail.offsetWidth + 8);
+    if (!folded && hintH > 0 && rail.offsetTop + rail.offsetHeight > vh - bottom - Math.max(hintH, 190)) left = Math.max(left, rail.offsetLeft + rail.offsetWidth + 8);
     this.el.hint.style.left = `${left}px`;
     this.el.hint.style.bottom = above ? `${bottom}px` : '';
     const hintW = Math.round(vw - left - zoomW - 4);
-    this.el.hint.style.maxWidth = `${Math.max(160, Math.min(380, hintW))}px`;
+    this.el.hint.style.maxWidth = `${Math.max(160, Math.min(580, hintW))}px`;
     // a map too small for a readable hint (a phone with the panel sheet open) skips it for now
     this.el.hint.classList.toggle('squeezed', hintW < 220);
+    // short words on its buttons where the full ones do not fit, and no buttons on a map that is narrow and low;
+    // on a low one with some width (a phone on its side) the buttons stand beside the sentence, not under it
+    const flat = vh < 360 && hintW >= 420;
+    this.el.hint.classList.toggle('flat', flat);
+    this.el.hint.classList.toggle('narrow', flat || hintW < 500);
+    this.el.hint.classList.toggle('stack', flat || (hintW < 500 && (hintW < 370 || isCoarsePointer())));
+    this.el.hint.classList.toggle('tight', hintW < 300 && vh < 330);
+    this.hintArea = { x0: left, x1: hintH > 0 ? left + this.el.hint.offsetWidth : 0, y: vh - bottom - hintH };
+    // notices sit above it
+    this.stage.style.setProperty('--hint-top', `${hintH > 0 ? bottom + hintH + 10 : 18}px`);
     // the options panel stops above the minimap and the connections legend drawn just above it
     // (read from the style sheet: the panel is often hidden here, with no layout of its own)
     const panel = this.toolPanel.el;

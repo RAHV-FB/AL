@@ -38,6 +38,8 @@ Hover over a control to see what it does, or press `H` for Help: what the map sh
 
 Wording: the app calls the simulated individuals **creatures** and their groups **tribes**; this README keeps the technical word *agent* when it describes the model and the code. Two tribes are *on bad terms* when their members treat each other as enemies, and *at war* once a war has been declared.
 
+Every link the app makes also names the version of the rules it was made under (`&rules=2`). When those differ from the rules of the app that opens it (a link without the number counts as version 1), a notice says that the rules have changed since and the world will go another way: before it starts when there are changes to repeat, otherwise as it starts.
+
 ### Keyboard
 
 | Key | Action |
@@ -77,8 +79,8 @@ Keyboard focus is never lost. Closing a menu or panel gives it back to the contr
 | Right-drag or middle-drag | Move the map, with any tool |
 | Click (Inspect) | Select the creature under the pointer (within 12 pixels of its dot, at any zoom) and show it in the Creature tab; click the same spot again for the next creature there |
 | Double-click (Inspect) | On a creature, follow it up close; on the ground, zoom in there |
-| Click (Heal or kill) | Fully heal, feed and rest a creature (bless it) |
-| `Shift`+click (Heal or kill) | Kill a creature (smite it) |
+| Click (Heal or kill) | Fully heal, feed and rest a creature |
+| `Shift`+click (Heal or kill) | Kill a creature |
 | Click or drag on the minimap | Move the view |
 | Drop a `.json` save on the window | Load it |
 
@@ -101,7 +103,7 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 - `7` Paint terrain: change the land under the circle to the chosen terrain, including impassable walls and deep water.
 - `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. The options say in numbers what to expect at that strength and size. A button starts it on the whole map instead; a meteor always strikes one spot.
 - `8` Disaster: start a drought, blight, abundance, plague, meteor or cold snap inside the circle, with the intensity and duration you set. A button in the options starts it on the whole map instead; a meteor always strikes one spot. Quick clicks strike again and again; three seconds after the last strike the tool goes back to Inspect, so that a click on a creature that was hit shows it and does not hit it again.
-- `9` Heal or kill: click a creature to fully heal, feed and rest it (bless), or `Shift`+click it to kill it (smite). Its death is recorded as "Smitten by you", apart from creatures taken away with Remove creatures ("Removed by you").
+- `9` Heal or kill: click a creature to fully heal, feed and rest it, or `Shift`+click it to kill it. Its death is recorded as "Killed by you", apart from creatures taken away with Remove creatures ("Removed by you").
   - Healing also cures an illness: the creature is then immune for a while, as after a recovery of its own.
 
 Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Each tool remembers a size of its own: the brushes start small, a disaster starts with a circle that covers a whole camp and its surroundings, and the meteor keeps a separate, smaller size. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.
@@ -138,13 +140,16 @@ You can always go back as far as the first moment of the run. The app keeps an e
 
 The top bar shows the Experiments button with the experiment name, play/pause, single step, the speed control (¼× to 64×, and Max), Undo and Go back in time, then the calendar, the population and, if you have one, [your tribe](#my-tribe). Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
 
+A first visit begins with four things to try, in a small box at the bottom of the map: meet someone, help someone, drop a meteor and build a wall, in any order. Choosing one moves the map to a good place, takes the right tool and says in one sentence what to do. Afterwards one sentence tells what happened in this world and what to look at next, and the meteor, the wall and the help offer Undo. The cross closes the box for good ("Things to try" in Help brings it back), and only then does the map key open by itself. Which of the four you have done, and that you closed them, is kept in `localStorage` too.
+
+Creatures move in steps, one per tick, and the map draws them gliding from each step to the next, at every speed except Max. Clicks, the rings and the follow view go by the place where a creature is drawn.
 Creatures move in steps, one per tick, and the map draws them gliding from each step to the next, at every speed except Max. Clicks, the rings and the follow view go by the place where a creature is drawn. While the world is paused and nothing on the map changes, the map is not drawn again, which saves battery.
 
 Night darkens the map. Above 8×, where nights would pass as flashes, and when the device is set to reduce motion, the map keeps an even daylight; the sun or moon next to the calendar still shows the time of day.
 
 On a phone or a small window (narrower than 700 px or shorter than 500 px at the default text size, which includes a desktop at 200% zoom), the side panel starts closed so the map gets the screen. On a narrow screen held upright the top bar takes two rows and the side panel opens as a sheet under the map, with its own close button; picking a tool closes the sheet. A phone on its side keeps one row, with the panel beside the map. The day and the number of creatures are always in the bar: where it gets tight the year makes way first, then the season. Hiding or showing the panel, or turning the phone, keeps a whole-map view showing the whole map. When the map is too short for every tool, the tool rail wraps into more columns. Text, controls and these breakpoints follow the browser's text-size setting, so large text gets the same small-screen layout instead of an overflowing top bar.
 
-On the map, Layers (top right) picks the data shown over the terrain (food, fertility, density, territory, disease or climate), or Color by gene, which colors every creature by one trait (speed, body size, eyesight and so on) on a color-blind-safe scale from dark blue (low) to yellow (high), with a legend that marks the average at the start and now. The last trait of that list, Color marker, shows every creature in the color it was born with, whatever its tribe. It also toggles tribe camps, names, connections, trails and routes, the vision radius and the minimap. The buttons at the bottom right zoom in, zoom out and show the whole map; zooming in heads for the selected creature, else the nearest group of creatures, never empty ground. Map key (top right) explains the dots, rings, camps, territory and lines. Hovering over a creature shows a short card about it.
+On the map, Layers (top right) picks the data shown over the terrain (food, fertility, density, territory, disease or climate), or Color by gene, which colors every creature by one trait (speed, body size, eyesight and so on) on a color-blind-safe scale from dark blue (low) to yellow (high), with a legend that marks the average at the start and now. The last trait of that list, Color, shows every creature in the color it was born with, whatever its tribe. It also toggles tribe camps, names, connections, trails and routes, the vision radius and the minimap. The buttons at the bottom right zoom in, zoom out and show the whole map; zooming in heads for the selected creature, else the nearest group of creatures, never empty ground. Map key (top right) explains the dots, rings, camps, territory and lines. Hovering over a creature shows a short card about it.
 
 Map key, beside it, says what the dots, rings, houses and marks mean; when you zoom in it adds the close-up ones (eating, resting, fleeing, hurt and so on). It is closed at first on phones and small windows, and wherever it would hide a creature. Help shows the same key with more words, and gestures instead of keys on a touch screen.
 
@@ -183,6 +188,8 @@ Exports are built in the browser and downloaded as files; nothing is sent anywhe
 
 Print it or save it as a PDF (one or two pages of A4 or Letter), save it as a picture (PNG, 1,240 pixels wide), copy it as text, or copy the link to the run. On phones, Share hands a shorter picture to the system's share sheet.
 
+The camera button at the map takes a picture of this moment: the map as it is on screen, without the controls, with the latest news above it and the day below ("I dropped a meteor in the east. It killed 8 creatures and injured 32."). Save it, or on a phone share it.
+
 ## Experiment presets
 
 Each preset is a declarative `ScenarioDef` in `src/sim/presets.ts`. It sets the config, the world-generation options, the starting populations (gene templates and tribes) and the scheduled events, plus a list of what to watch for, which the start screen shows.
@@ -216,6 +223,7 @@ Agents also have:
 - an emergent role (forager, warrior, caretaker or explorer), chosen by comparative advantage
 - a personal life log of up to 20 entries (brawls make way for milestones). When it dies, the log stays with its lineage record, together with its genes, role, skills, lifetime counts and closest friends and enemies
 
+Agents die of hunger, old age or disease, in fights or in disasters, or when you kill or remove them.
 Agents die of starvation, old age, combat, disease or disasters, or when you remove or kill them.
 
 ### Navigation and migration
@@ -236,22 +244,24 @@ To watch this, select an agent with Trails and routes switched on in Layers. Whi
 
 ### Genes and trade-offs
 
-There are 12 genes, each in [0, 1], and `genetics.expressTraits` turns them into traits. Every benefit either costs food every tick or comes with a built-in drawback, so a gene spreads only where the environment rewards it.
+There are 12 genes, each in [0, 1], and `genetics.expressTraits` turns them into traits. Every benefit either costs food every tick or comes with a built-in drawback, so a gene spreads only where the environment rewards it. The app shows them under plain names, given in brackets where they differ; saves and CSV files keep the technical names.
 
 | Gene | Benefit | Cost |
 | --- | --- | --- |
 | speed | reach food, escape | muscle upkeep; movement cost ∝ v²·size; tires |
-| size | health, stomach, strength, cold resistance | higher basal burn and movement cost; matures later |
-| perception | sees food and danger from afar | small neural upkeep |
-| metabolism | faster healing and stamina recovery, body heat | multiplies all upkeep (0.6× to 1.5×) |
-| fertility | breeds on an emptier stomach, shorter cooldown | each child starts with less food (r- vs K-strategy) |
-| longevity | longer life | repair upkeep every tick |
+| size (Body size) | health, stomach, strength, cold resistance | higher basal burn and movement cost; matures later |
+| perception (Eyesight) | sees food and danger from afar | small neural upkeep |
+| metabolism (Hunger rate) | faster healing and stamina recovery, body heat | multiplies all upkeep (0.6× to 1.5×) |
+| fertility (Breeding drive) | breeds on an emptier stomach, shorter cooldown | each child starts with less food (r- vs K-strategy) |
+| longevity (Lifespan) | longer life | repair upkeep every tick |
 | immunity | resists disease | immune upkeep every tick |
-| efficiency | more food per bite | digestive upkeep |
+| efficiency (Food per bite) | more food per bite | digestive upkeep |
 | aggression | fighting and stealing | injuries |
+| sociability (Friendliness) | company and tribe affinity | crowding |
+| altruism (Generosity) | sharing and helping | food given away |
 | sociability | company and tribe affinity | crowding |
 | altruism | sharing and helping | food given away |
-| hue | none (neutral marker) | drifts by mutation, so family lines keep a color of their own. Creatures in a tribe are drawn in the tribe's color: Layers, Color by gene, Color marker shows this one instead |
+| hue (Color) | none (neutral marker) | drifts by mutation, so family lines keep a color of their own. Creatures in a tribe are drawn in the tribe's color: Layers, Color by gene, Color shows this one instead |
 
 ### Reproduction
 
@@ -266,6 +276,8 @@ Mates must be within `mateCompatibility` of each other in genetic distance (the 
 Agents form relationships, and each agent keeps up to 12. A relationship has an affinity from −1 (enemy) to +1 (close friend) and a kinship flag (parent/child or sibling). Socializing and gifts raise affinity, and fights lower it. The genes, together with the global `aggressionBias` and `cooperationBias`, set how likely agents are to fight, steal or share.
 
 Competition and conflict come from traits. Each agent weighs every outsider it sees against four motives: food (robbing a carried load, or contesting a scarce patch someone is eating from), territory (outsiders on the tribe's land near camp), war or a personal grudge, and joining a friend's fight. It then weighs the odds (its own strength and allies in reach against the other side's band) and its boldness (aggression gene × bias, combat skill, health, and desperation when starving). Hostility is weaker toward genetically similar agents and allied tribes. Timid agents keep clear of fierce strangers, and badly hurt fighters flee. Escalation saturates, and enmity cools when the sides stop meeting. Presets with gentle genomes stay peaceful, and the harsh ones fight.
+
+Robbing and hunting follow one rule for everybody. Nobody runs after a meal that gets away: an agent compares its own speed and stamina with the other's, and the gap between them. A chase costs what running costs, every blow costs extra stamina, and a kill is a meal: the killer eats the body (about 60 food for an average adult, more for a big one) and most of what was in its stomach.
 
 Each tribe has a camp with a shared stockpile. Members deposit food there and withdraw it, and in cold weather the camp halves cold stress for members nearby. A tribe also tracks its territory (tiles controlled), roles, mean genes and relations with other tribes, from −1 (war) to +1 (alliance). Tribes split (fission) when they grow past ~120 members or spread far from camp, and daughter tribes start as friends of the parent. Each tribe gets one of 12 colours picked to stay apart for colour-blind viewers too (they differ in lightness as well as hue), chosen when the tribe is founded to be as different as possible from the living tribes, so a daughter never looks like its parent. Each colour also has a marker shape (circle, square, triangle and so on) that is drawn next to the camp name, in the territory legend and in the panels. With more than 12 living tribes, a new one shares the color of a small tribe far away and gets another marker shape, so two living tribes never have the same color and shape. The members of a band under 5 merge into a larger neighboring tribe they like. A tribe goes extinct when its last member dies. Typical worlds hold roughly 5 to 15 living tribes per 1000 agents.
 
@@ -332,7 +344,7 @@ src/
   ui/              app shell and frame loop, start screen, top bar, tools and their options, Layers menu, Settings, side panel (Overview, Creature, Events), population designer, charts;
                    history.ts (undo, restore points and the way to any moment), timeline.ts (the "Go back in time" panel), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker), lab.ts, lab-data.ts and lab-run.ts (the experiment repeated in other worlds, run in workers), link.ts and share.ts (a run as a link)
                    history.ts (undo and restore points), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker), lab.ts, lab-data.ts and lab-run.ts (the experiment repeated in other worlds, run in workers), link.ts and share.ts (a run as a link)
-                   story-page.ts, story-draw.ts and story.css (the story of this world as a page, on paper and as a picture), story-data.ts, story-events.ts and story-base.ts (its sentences, chosen from the state)
+                   moment.ts (the map on screen as a picture), story-page.ts, story-draw.ts and story.css (the story of this world as a page, on paper and as a picture), story-data.ts, story-events.ts and story-base.ts (its sentences, chosen from the state)
 tests/             vitest (node): a unit test per module plus smoke, determinism, invariants, long-run, perf, balance and spec tests
 scripts/           QA helpers, the Playwright browser smoke test and UI audit, and the measuring of the experiments
 release/           committed single-file build (artificial-life.html)

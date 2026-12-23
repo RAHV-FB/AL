@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { SAVE_VERSION } from '../src/sim/constants';
 import { bytesToBase64 } from '../src/sim/persistence';
 import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import type { Intervention, InterventionRecord, SimConfig } from '../src/sim/types';
-import { MAX_LINK, PUBLIC_URL, changesMade, changesOf, LinkError, onGrid, packLog, readRecipe, runLink, unpackLog } from '../src/ui/link';
+import { MAX_LINK, PUBLIC_URL, changesMade, changesOf, LinkError, linkRules, onGrid, otherRules, packLog, readRecipe, runLink, unpackLog } from '../src/ui/link';
 
 const PAGE = 'http://localhost:4173/AL/index.html?x=1#run=eden';
 const BOUNDS = { worldW: 1600, worldH: 1000 };
@@ -65,7 +66,7 @@ describe('a run as a link', () => {
     const mine = busyRun({ disasterRate: 0 });
     const link = (await runLink(mine, PAGE))!;
     expect(link.short).toBeNull();
-    expect(link.url.startsWith('http://localhost:4173/AL/index.html#run=two-civs&seed=7&log=z')).toBe(true);
+    expect(link.url.startsWith('http://localhost:4173/AL/index.html#run=two-civs&seed=7&rules=' + SAVE_VERSION + '&log=z')).toBe(true);
     expect(link.url.length).toBeLessThan(1200);
     const theirs = await open(link.url);
     expect(theirs.hash()).not.toBe(mine.hash());
@@ -91,7 +92,7 @@ describe('a run as a link', () => {
   it('a run without changes needs no packed part; from a file the public address is used', async () => {
     const sim = Simulation.create({ scenario: getScenario('eden'), seed: 4294967295 });
     sim.run(5);
-    expect(await runLink(sim, 'file:///C:/Users/me/artificial-life.html#run=eden')).toEqual({ url: `${PUBLIC_URL}#run=eden&seed=4294967295`, changes: 0, short: null });
+    expect(await runLink(sim, 'file:///C:/Users/me/artificial-life.html#run=eden')).toEqual({ url: `${PUBLIC_URL}#run=eden&seed=4294967295&rules=${SAVE_VERSION}`, changes: 0, short: null });
     const other = Simulation.create({ scenario: { ...getScenario('eden'), id: 'my-own' }, seed: 1 });
     expect(await runLink(other)).toBeNull();
   });
@@ -118,7 +119,7 @@ describe('a run as a link', () => {
       sim.state.interventionLog.push({ tick: i * 7, intervention: { kind: 'removeFood', x: (x % 16000) / 10, y: ((x >> 5) % 10000) / 10, radius: 20 } });
     }
     const long = (await runLink(sim))!;
-    expect(long).toEqual({ url: `${PUBLIC_URL}#run=eden&seed=2`, changes: 0, short: 'too-long' });
+    expect(long).toEqual({ url: `${PUBLIC_URL}#run=eden&seed=2&rules=${SAVE_VERSION}`, changes: 0, short: 'too-long' });
     expect(long.url.length).toBeLessThan(MAX_LINK);
     sim.state.interventionLog.length = 3;
     sim.state.interventionLogDropped = 1;
@@ -194,5 +195,16 @@ describe('a link from a stranger', () => {
     sim.run(3);
     expect(sim.tick).toBe(3);
     expect(({} as Record<string, unknown>).a).toBeUndefined();
+  });
+
+  it('says under which rules it was made; a link without the number is from the release before', async () => {
+    const sim = Simulation.create({ scenario: getScenario('eden'), seed: 3 });
+    const rules = (url: string) => linkRules(new URLSearchParams(url.slice(url.indexOf('#') + 1)).get('rules'));
+    const now = rules((await runLink(sim, PAGE))!.url);
+    expect([now, otherRules(now)]).toEqual([SAVE_VERSION, false]);
+    sim.state.startVersion = 1; // a run that an older version began
+    const older = rules((await runLink(sim, PAGE))!.url);
+    expect([older, otherRules(older)]).toEqual([1, true]);
+    for (const text of [null, '', 'two', '-1', '1e9', '99999999']) expect(linkRules(text)).toBe(1);
   });
 });
