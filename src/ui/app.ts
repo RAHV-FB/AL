@@ -3552,7 +3552,8 @@ export class App {
     this.moveIn(now);
     if (this.flight) {
       const f = this.flight;
-      const t = Math.min(1, (now - f.t0) / 420);
+      // (a frame's own time can lie before the click that started the flight: it must not set off backwards)
+      const t = Math.max(0, Math.min(1, (now - f.t0) / 420));
       const e = 1 - Math.pow(1 - t, 3);
       cam.x = f.fx + (f.tx - f.fx) * e;
       cam.y = f.fy + (f.ty - f.fy) * e;
