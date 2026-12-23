@@ -9,7 +9,7 @@
 import type { Simulation } from './simulation';
 import { DEFAULT_CONFIG, PARAM_SPECS } from './config';
 import { LIMITS, TERRAIN_INFO } from './constants';
-import { DISASTER_INFO, startDisaster } from './disasters';
+import { startDisaster } from './disasters';
 import { cure } from './disease';
 import { expressTraits, randomGenes } from './genetics';
 import { addHistory, createAgent } from './lifecycle';

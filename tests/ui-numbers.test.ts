@@ -144,6 +144,24 @@ describe('chart rates and day axis', () => {
       }
     }
   });
+
+  it('writes no label twice on one axis, and full hours as full hours', () => {
+    const read = (from: number, x1: number, target: number) => dayTicks(from, x1, target).map((v) => dayTickLabel(v, v === from || v === x1));
+    // it read "Day 1, Day 2, 12:00, Day 3, Day 3" at noon of day 3, and "12:00" on day 2 and on day 3 after it
+    expect(read(1.3, 3.5, 5)).toEqual(['Day 1', 'Day 2', '12:00', 'Day 3']);
+    expect(read(1.3, 3.6, 4)).toEqual(['Day 1', 'Day 2', 'Day 3']);
+    expect(read(1.3, 2.8, 5)).toEqual(['Day 1', 'Day 2', '06:00', '12:00', '18:00']);
+    expect(read(1.3, 1.5, 4)).toEqual(['Day 1', '08:00', '09:00', '10:00', '11:00']);
+    for (const from of [1 + 7.2 / 24, 1.5, 5, 5.4, 12.75, 12.99]) {
+      for (let tick = 5; tick < 5400; tick += 5) {
+        for (const target of [2, 3, 5, 8, 12]) {
+          const labels = read(from, from + tick / 600, target);
+          const what = `${from.toFixed(2)} to ${(from + tick / 600).toFixed(3)}: ${labels.join(', ')}`;
+          if (new Set(labels).size !== labels.length || labels.some((l) => /:[1-5]/.test(l))) expect.fail(what);
+        }
+      }
+    }
+  });
 });
 
 describe('the charts and files hold this very moment', () => {

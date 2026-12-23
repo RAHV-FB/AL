@@ -58,10 +58,12 @@ export interface ViewOptions {
   showLegend?: boolean;
   /** Keep the map in even daylight, for speeds at which nights would flash by and for people who asked for less motion. */
   steadyLight?: boolean;
+  /** The days fly by: no mark that comes and goes with them, or it would blink. */
+  daysFlyBy?: boolean;
   /** Legend of the connection lines at the left edge (default true; off where the tools need the room). */
   tiesLegend?: boolean;
-  /** Screen areas (CSS px) covered by UI panels; minimap & legends stay clear of them. */
-  insets?: { top: number; right: number; bottom: number; left: number };
+  /** Screen areas (CSS px) covered by UI panels; minimap & legends stay clear of them (`legend`: at the bottom, for the legend of the data layer alone). */
+  insets?: { top: number; right: number; bottom: number; left: number; legend?: number };
   /** Parts of the map under controls and open panels (x0, y0, x1, y1 in CSS px, one after the other): no names there. */
   covers?: readonly number[];
 }
@@ -83,7 +85,7 @@ export interface RenderStats {
 
 const TAU = Math.PI * 2;
 const TRAIL_N = 240;
-const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+const NO_INSETS: NonNullable<ViewOptions['insets']> = { top: 0, right: 0, bottom: 0, left: 0 };
 /** Frames drawn after the last change: the ground, the data layers and the minimap catch up within 60 frames. */
 const SETTLE_FRAMES = 64;
 /** A world that stands still is drawn this often (ms) all the same, in case a change went unnoticed. */
@@ -161,7 +163,6 @@ export class Renderer {
   private tieKinds: number[] = [];
   private tieSeen = new Set<number>();
   // territory edges per tribe (reused segment lists)
-  private edgeSegs = new Map<number, number[]>();
   private readonly campLabels = new CampLabels();
   // camera snapshot for screen-space helpers
   private camX = 0;
@@ -361,7 +362,7 @@ export class Renderer {
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     this.drawFrost(ctx, env, WW, WH);
-    const night = this.drawNight(ctx, env, sim, even === 1, WW, WH);
+    const dark = this.drawNight(ctx, env, sim, even === 1, WW, WH);
     ctx.strokeStyle = PAL.border2;
     ctx.lineWidth = px;
     ctx.strokeRect(0, 0, WW, WH);
@@ -418,7 +419,7 @@ export class Renderer {
       lr.w = geneOn ? GENE_LEGEND_WIDTH : LEGEND_WIDTH;
       lr.h = geneOn ? GENE_LEGEND_HEIGHT : this.overlays.legendHeight(sim, ground);
       lr.x = vw - ins.right - 12 - lr.w;
-      lr.y = vh - ins.bottom - 12 - lr.h;
+      lr.y = vh - Math.max(ins.bottom, ins.legend ?? 0) - 12 - lr.h;
       if (mm.visible && lr.x < mm.x + mm.w + 12) lr.y = Math.min(lr.y, mm.y - 12 - lr.h); // a narrow map: above the minimap
       this.painter.block(lr.x, lr.y, lr.x + lr.w, lr.y + lr.h);
     }
@@ -433,7 +434,9 @@ export class Renderer {
     const hov = view.hoverId >= 0 && view.hoverId !== view.selectedId ? sim.getAgent(view.hoverId) : undefined;
     if (hov) this.drawRing(ctx, hov, false);
     if (sel) this.drawRing(ctx, sel, true);
-    this.painter.drawScreen(ctx, sim, z, cam.x, cam.y, vw, vh, view.showLabels, sel ? sel.id : -1, night);
+    // sleepers are marked while the map is light: a dark one says it already, and nearly everyone sleeps then
+    const restMarks = dark < 0.5 && !view.daysFlyBy;
+    this.painter.drawScreen(ctx, sim, z, cam.x, cam.y, vw, vh, view.showLabels, sel ? sel.id : -1, restMarks, view.showCamps ? this.campLabels.houses : undefined);
     this.stats.labels = this.painter.labelsDrawn;
     if (sel && this.tieAgents.length) this.drawTieMarkers(ctx, sel, vw, vh, ins);
     this.marks.drawPing(ctx, time, this.toSX, this.toSY);
@@ -497,7 +500,7 @@ export class Renderer {
 
   /**
    * Flat darkening of the world at night (no tint, vignette or gradient). On the way to a steady light it
-   * only ever gets lighter, however fast the nights come. Returns the night amount 0..1, however dark the map is.
+   * only ever gets lighter, however fast the nights come. Returns how dark the map is, 0 to 1.
    */
   private drawNight(ctx: CanvasRenderingContext2D, env: EnvState | undefined, sim: Simulation, steady: boolean, WW: number, WH: number): number {
     const day = env && sim.state.config?.dayNight !== false && Number.isFinite(env.daylight) ? Math.max(0, Math.min(1, env.daylight)) : 1;
@@ -508,10 +511,10 @@ export class Renderer {
     const s = this.steady;
     const dark = n * a * (1 - s * s * (3 - 2 * s));
     this.dark = steady ? Math.min(dark, this.dark) : dark;
-    if (this.dark < 0.005) return n;
+    if (this.dark < 0.005) return 0;
     ctx.fillStyle = `rgba(${r},${g},${b},${this.dark.toFixed(3)})`;
     ctx.fillRect(0, 0, WW, WH);
-    return n;
+    return this.dark / a;
   }
 
   // ------------------------------------------------------------ camps and territory
@@ -567,8 +570,7 @@ export class Renderer {
     const tx1 = Math.min(W - 1, Math.floor(vr.x1 / ts) + 1);
     const ty1 = Math.min(H - 1, Math.floor(vr.y1 / ts) + 1);
     if (tx1 < tx0 || ty1 < ty0) return false;
-    const segs = this.edgeSegs;
-    for (const v of segs.values()) v.length = 0;
+    const segs = new Map<number, number[]>();
     const off = 1.6 / z;
     const push = (id: number, x0: number, y0: number, x1: number, y1: number) => {
       let v = segs.get(id);

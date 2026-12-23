@@ -334,7 +334,7 @@ export function createTimePanel(host: TimeHost): TimePanel {
       axis,
       ...dayTicks(a, b, room).map((d) => {
         const x = b > a ? ((d - a) / (b - a)) * 100 : 0;
-        return h('span', { style: `left:${x.toFixed(3)}%`, class: x < 4 ? 'at-start' : x > 96 ? 'at-end' : '' }, dayTickLabel(d));
+        return h('span', { style: `left:${x.toFixed(3)}%`, class: x < 4 ? 'at-start' : x > 96 ? 'at-end' : '' }, dayTickLabel(d, d === a || d === b));
       }),
     );
   };

@@ -19,7 +19,7 @@
  */
 import type { Simulation } from './simulation';
 import { baselineIndex, changeContext, changeParts, geneChanges, mixReason, sinceText, type GeneChange } from './change';
-import { DEATH_CAUSES, GENE_COUNT, NONE, type Agent, type ChronicleState, type LineageRecord, type StatsSample } from './types';
+import { DEATH_CAUSES, GENE_COUNT, NONE, type ChronicleState, type LineageRecord, type StatsSample } from './types';
 import { deathsText } from './words';
 
 export const CHRONICLE = {
@@ -40,8 +40,8 @@ export const CHRONICLE = {
   /** Every one of the first days gets its summary; later one covers this many days, unless much changes. */
   dailyDays: 14,
   summaryDays: 5,
-  /** Much changes when the population moves by more than this share since the last summary. */
-  bigChange: 0.1,
+  /** Much changes when the population moves by more than this share since the last summary (a tenth is an ordinary day in a small old world). */
+  bigChange: 0.25,
 };
 
 const F_BIRTH = 1; // (2, 4 and 8 stood for the first deaths, in older saves)
@@ -102,13 +102,10 @@ function chronicleOf(sim: Simulation, cur: StatsSample): ChronicleState {
   return st.chronicle;
 }
 
-/** The earliest-born living child (founders have no parents), or undefined. */
-function firstChild(sim: Simulation): Agent | undefined {
-  let best: Agent | undefined;
-  for (const a of sim.state.agents) {
-    if (!a.alive || a.parents[0] === NONE) continue;
-    if (!best || a.birthTick < best.birthTick || (a.birthTick === best.birthTick && a.id < best.id)) best = a;
-  }
+/** The first child ever born, from the records, for it may have died since (founders have no parents), or undefined. */
+function firstChild(sim: Simulation): LineageRecord | undefined {
+  let best: LineageRecord | undefined;
+  for (const l of sim.state.lineage) if (l.parents[0] !== NONE && (!best || l.id < best.id)) best = l;
   return best;
 }
 
@@ -175,9 +172,9 @@ export function updateChronicle(sim: Simulation, cur: StatsSample): void {
       const pa = sim.lineageById.get(child.parents[0])?.name;
       const pb = sim.lineageById.get(child.parents[1])?.name;
       const of = pa && pb ? ` to ${pa} and ${pb}` : '';
+      const at = sim.getAgent(child.id) ?? child.story;
       sim.log('population', 'good', `First birth: ${child.name} is born${of}, the first child in this world.`, {
-        x: child.x,
-        y: child.y,
+        ...(at ? { x: at.x, y: at.y } : {}),
         agentId: child.id,
         ...(child.tribeId !== NONE ? { tribeId: child.tribeId } : {}),
       });

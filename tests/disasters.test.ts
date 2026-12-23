@@ -4,7 +4,7 @@ import { createAgent, updateVitals } from '../src/sim/lifecycle';
 import { randomGenes } from '../src/sim/genetics';
 import { foundTribe } from '../src/sim/social';
 import { tileCapacity } from '../src/sim/ecology';
-import { DISASTER_INFO, DISASTER_TUNING, activeDisasterAt, disasterForce, startDisaster, temperatureAt, updateDisasters } from '../src/sim/disasters';
+import { DISASTER_INFO, DISASTER_TUNING, disasterForce, startDisaster, temperatureAt, updateDisasters } from '../src/sim/disasters';
 import { getScenario } from '../src/sim/presets';
 import { DISASTER_KINDS, TERRAIN, type Agent, type Disaster, type ScenarioDef, type SimConfig } from '../src/sim/types';
 
@@ -334,18 +334,6 @@ describe('disasters: agents', () => {
     expect(afterOneDay).toBeGreaterThan(severe);
     expect(outbreak(100, 1, 4)[1]).toBeGreaterThan(afterOneDay + 5);
     expect(outbreak(6, 0.3, 1)[0]).toBe(3);
-  });
-
-  it('activeDisasterAt prefers local disasters and ignores finished ones', () => {
-    const sim = makeSim();
-    const local = startDisaster(sim, 'drought', 800, 500, 100, 0.5, 300);
-    const global = startDisaster(sim, 'coldsnap', 0, 0, 0, 1, 600);
-    expect(activeDisasterAt(sim, 820, 500)).toBe(local);
-    expect(activeDisasterAt(sim, 100, 100)).toBe(global);
-    at(sim, 300);
-    expect(activeDisasterAt(sim, 820, 500)).toBe(global);
-    at(sim, 600);
-    expect(activeDisasterAt(sim, 820, 500)).toBeNull();
   });
 });
 

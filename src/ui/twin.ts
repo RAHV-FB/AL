@@ -4,7 +4,7 @@
 import type { Simulation } from '../sim/simulation';
 import type { SimState, StatsSample } from '../sim/types';
 import { usingPointer } from './a11y';
-import { clockOfDayPos, clockOfTick, dayPosOfTick, dayTickLabel } from './analytics';
+import { clockOfDayPos, clockOfTick, dayPosOfTick, dayTickLabel, dayTicks } from './analytics';
 import { COLORS, LineChart } from './charts';
 import { compareRows, compareRuns, geneVerdict, verdict } from './compare';
 import { fill, fmtInt, h, icon } from './dom';
@@ -137,7 +137,7 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
       genes,
       about,
     );
-    chart = new LineChart(chartBox, { height: 110, xFormat: dayTickLabel, xHoverFormat: clockOfDayPos, ariaLabel: p.watched ? 'Creatures in this branch and in your run as it was' : 'Creatures in this world and in the world without your action' });
+    chart = new LineChart(chartBox, { height: 110, xFormat: dayTickLabel, xTicks: dayTicks, xHoverFormat: clockOfDayPos, ariaLabel: p.watched ? 'Creatures in this branch and in your run as it was' : 'Creatures in this world and in the world without your action' });
     if (latest) update(latest);
     // the button just pressed is gone: keep keyboard focus in the card
     if (!usingPointer()) el.querySelector<HTMLElement>('.twin-head .btn')?.focus({ preventScroll: true });
