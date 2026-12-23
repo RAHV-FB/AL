@@ -272,7 +272,8 @@ describe('validation: damaged files are sanitised', () => {
         { tick: 10_002, intervention: { kind: 'spawn', x: 'a', y: 1, count: 3, radius: 5 } },
       );
       delete st.stats;
-      st.junk = { lots: 'of data' };
+      st.junk = { lots: { $num: 'NaN' } };
+      st.note = { from: 'a newer build', list: [1, 2, 3] };
     });
     // prototype-pollution attempt
     json = json.replace('"state":{', '"state":{"__proto__":{"polluted":true},');
@@ -288,7 +289,9 @@ describe('validation: damaged files are sanitised', () => {
     // prototype pollution blocked
     expect(({} as Json).polluted).toBeUndefined();
     expect(Object.getPrototypeOf(st)).toBe(Object.prototype);
+    // a field this version does not know: dropped when it is no plain data, otherwise carried over
     expect((st as unknown as Json).junk).toBeUndefined();
+    expect((st as unknown as Json).note).toEqual({ from: 'a newer build', list: [1, 2, 3] });
 
     // world
     expect(st.world.terrain[5]).toBeLessThan(TERRAIN_COUNT);

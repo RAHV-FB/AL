@@ -1,0 +1,8 @@
+/* A finger held still on the map keeps painting: no text magnifier, menu or flash gets in its way on phones.
+   (What two fingers do on the map and its buttons is next to canvas.world in styles.css.) */
+canvas.world {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}

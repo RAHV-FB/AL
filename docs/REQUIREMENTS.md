@@ -2,7 +2,7 @@
 
 This audit compares the original product requirements with the code. It was made on 2026-11-18 against commit `7d0a909`.
 
-A status is Done (implemented and wired), Partial (works, with the limits noted) or Missing. A `file:line` location refers to the baseline commit, and the function or constant is named as well, so you can still find it after lines move. The evidence is the existing tests plus `tests/spec-requirements.test.ts`, which checks the requirements and the README.
+A status is Done (implemented and wired), Partial (works, with the limits noted) or Missing. A location names a file and a function or constant in it, never a line number, so you can still find it after lines move. The evidence is the existing tests plus `tests/spec-requirements.test.ts`, which checks the requirements and the README.
 
 Summary: 75 requirements traced. 73 are Done, 2 are Partial and none are Missing. These counts include the 2026-11-19 audit fixes. Both Partial items come from the single food resource, which is a design choice. The gap list at the end records how each gap was closed.
 
@@ -10,12 +10,12 @@ Summary: 75 requirements traced. 73 are Done, 2 are Partial and none are Missing
 
 | # | Requirement | Status | Where | Notes |
 | --- | --- | --- | --- | --- |
-| E1 | Offline browser app, no network or telemetry | Done | `release/artificial-life.html`; `src/ui/dom.ts` (`store`) | No `fetch`, XHR, WebSocket or beacon calls in `src/`. The release file has one inline script and no external URLs. `localStorage` holds only UI preferences. |
+| E1 | Offline browser app, no network or telemetry | Done | `release/artificial-life.html`; `src/ui/dom.ts` (`store`) | No `fetch`, XHR, WebSocket or beacon calls in `src/`. The release file has one inline script and no external URLs. `localStorage` holds only UI preferences; the last eight worlds are kept on the device, in the browser's own database (`src/ui/keep.ts`). |
 | E2 | TypeScript + Vite + Canvas 2D | Done | `package.json`; `src/render/renderer.ts` (`Renderer`, `getContext('2d')`) | No runtime dependencies. |
-| E3 | Single distributable HTML that works without an HTTP server | Done | `vite.config.ts` (`base: './'`, `viteSingleFile`) | `release/artificial-life.html` is byte-identical to a fresh build of `7d0a909`. Over `file://` it passes the browser smoke test (2026-11-18, `docs/VERIFICATION.md`). |
+| E3 | Single distributable HTML that works without an HTTP server | Done | `vite.config.ts` (`base: './'`, `viteSingleFile`) | CI checks on every push that `release/artificial-life.html` is byte-identical to a fresh build. Over `file://` it passes the browser smoke test (2026-11-18, `docs/VERIFICATION.md`). |
 | E4 | Simulation separated from rendering and UI | Done | `src/sim/*` (no DOM); `src/ui/app.ts` (`enqueue`) | The simulation runs headless in Node. Every UI change to the world goes through `sim.enqueue`. |
 | E5 | Deterministic seeded randomness | Done | `src/sim/rng.ts` (`Rng`, sfc32); `src/sim/simulation.ts` (`create`) | Separate world and simulation RNGs. Tested in `tests/determinism.test.ts`, including a spy that checks `Math.random` is never called. |
-| E6 | Smooth with 300 to 1,000 agents | Done | `src/ui/app.ts` (`SPEEDS`, `STEP_BUDGET_MS`: 12 ms step budget); `tests/perf.bench.test.ts` | 4.47 ms per tick at 1,000 agents in the integration run and 3.46 ms in the latest recorded run (`docs/VERIFICATION.md`). When the speed cannot be met, the speed control in the top bar is marked and its tooltip says so. Rendering time is not benchmarked headlessly. |
+| E6 | Smooth with 300 to 1,000 agents | Done | `src/ui/app.ts` (`SPEEDS`, `STEP_BUDGET_MS`: 12 ms step budget); `tests/perf.bench.test.ts` | 4.47 ms per tick at 1,000 agents in the integration run, 3.46 ms on 2026-11-19, and 6.88 ms in CI on 2026-12-17 while other tests ran beside it (`docs/VERIFICATION.md`). When the speed cannot be met, the speed control in the top bar is marked and its tooltip says so. Rendering time is not benchmarked headlessly. |
 | E7 | Save and load via downloadable JSON, with validation | Done | `src/ui/app.ts` (`save`, `loadFile`, drag and drop); `src/sim/persistence.ts` | Untrusted files are size-limited, version-checked and sanitized, and repairs are shown in a toast. Saves include pending interventions, an unfinished replay and the bookkeeping for the epidemic and diplomacy logs, so saving, loading and continuing matches the uninterrupted run exactly (`tests/lead-*.test.ts`). |
 | E8 | Tests for invariants | Done | `tests/invariants.test.ts`; `scripts/qa-helpers.ts` (`checkInvariants`) | Every preset runs 3,000 ticks, plus an intervention barrage. |
 | E9 | Determinism check with identical seeds and interventions | Done | `tests/determinism.test.ts` | Checkpoint hashes, intervention-log replay, and save, load and continue. |
@@ -23,14 +23,14 @@ Summary: 75 requirements traced. 73 are Done, 2 are Partial and none are Missing
 | E11 | No invalid numbers, negative resources or broken references | Done | `scripts/qa-helpers.ts` (`checkInvariants`); NaN guards in `lifecycle.ts` (`updateVitals`) and `ecology.ts` | Checked every 25 ticks in the invariant tests. |
 | E12 | Validated imports | Done | `src/sim/persistence.ts` (`deserializeState`, `sanitizeState`) | Fatal problems give a readable error. Recoverable damage is repaired and listed through `options.warnings`. At baseline `App.loadFile` (`src/ui/app.ts`) did not pass that option, so the user was not told what was repaired; it now passes it and shows the repairs in a toast. |
 | E13 | Profiling | Done | `tests/perf.bench.test.ts`; `src/ui/app.ts` (`frame`: TPS/FPS); `src/render/renderer.ts` (`RenderStats`) | |
-| E14 | Every UI control works | Done | `scripts/ui-audit.mjs`, `scripts/browser-smoke.mjs` | The Playwright audit drives every visible control of the built single-file app and asserts a real effect on the simulation, renderer or DOM. On 2026-11-19, 231 of 231 checks passed, covering tools, global events, experiments (including restart and replay hashes), parameters, overlays, save and load (including invalid files), inspector, event log, shortcuts, layout at 1280, 1440 and 1920 pixels wide, WCAG AA contrast and FPS. |
+| E14 | Every UI control works | Done | `scripts/ui-audit.mjs`, `scripts/browser-smoke.mjs` | The Playwright audit drives every visible control of the built single-file app and asserts a real effect on the simulation, renderer or DOM. On 2026-12-17, 308 of 308 checks passed in CI, covering tools, global events, experiments (including restart and replay hashes), parameters, overlays, save and load (including invalid files), inspector, event log, shortcuts, layout at 1280, 1440 and 1920 pixels wide, and WCAG AA contrast. A run without `--no-perf` measures the frame rate too. |
 | E15 | README with controls, rules, architecture and limitations | Done | `README.md` | Checked by `tests/spec-requirements.test.ts`. |
 
 ## Agents
 
 | # | Requirement | Status | Where | Notes |
 | --- | --- | --- | --- | --- |
-| A1 | Unique identity and visible appearance | Done | `simulation.ts` (`newAgentId`); `names.ts` (`agentName`); `render/agents.ts` (`AgentPainter`) | Id and generated name. The body color comes from the hue gene, with a tribe-colored ring. Body size and heading are drawn. |
+| A1 | Unique identity and visible appearance | Done | `simulation.ts` (`newAgentId`); `names.ts` (`agentName`); `render/agents.ts` (`AgentPainter`) | Id and generated name. The body has the tribe's color, or a pale one from the hue gene without a tribe; the Color marker of the Layers menu shows the hue gene of every creature. Body size and heading are drawn. |
 | A2 | Age, health, energy, hunger, reproductive status | Done | `types.ts` (`Agent`); `genetics.ts` (`isFertile`, `canMate`); `ui/inspector.ts` (Condition section) | The inspector shows health, hunger, energy, carried food, infection or immunity, and reproductive status: juvenile, on cooldown, past breeding age, which fertility condition is unmet, or a grazed-down home range. |
 | A3 | Inheritable speed, perception, metabolism, aggression, sociability, resource efficiency | Done | `types.ts` (`GENES`); `genetics.ts` (`expressTraits`) | 12 genes in total, including size, altruism, fertility, longevity, immunity and hue. |
 | A4 | Decisions from needs, nearby resources, threats and memory | Done | `brain.ts` (`think`; food and danger memory: `rememberFood`, `rememberDanger`, `dangerAt`) | Utility AI over 14 actions. Utilities and a readable "thought" are stored for the inspector. |
@@ -147,7 +147,7 @@ Mitigated on 2026-11-19. Recorded entries are canonical (no-op interventions are
 
 All six "Deploy to GitHub Pages" runs (#1 to #6), up to commit `7d0a909` (run 42089509958), built successfully but failed in the `deploy` job, which never got a runner and failed after about 2 seconds. CI passed on the same commit. <https://rahv-fb.github.io/AL/> was therefore most likely not live. The repository had a single branch, `claude/artificial-life-simulator-8iuk86`. The suggested fix was to set the Pages source to GitHub Actions in the repository settings and allow that branch in the `github-pages` environment, or to deploy from a `main` branch.
 
-Fixed on 2026-11-19. The `github-pages` environment only deploys from the default branch, so the finished code was pushed to `main`, and Pages run #12 deployed it. <https://rahv-fb.github.io/AL/> loads and runs (HTTP 200, no console errors).
+Fixed on 2026-11-19. The `github-pages` environment rejected deploys from that branch, so the finished code was pushed to `main`, and Pages run #12 deployed it. Since then the site deploys only from `main`, which is not the repository's default branch. <https://rahv-fb.github.io/AL/> loads and runs (HTTP 200, no console errors).
 
 ### G3: A regional cold snap chilled the whole world (P2, fixed)
 
@@ -181,6 +181,6 @@ Food is the only resource. Exchange is limited to gifts and the shared tribe sto
 
 `release/artificial-life.html` was a hand copy of `dist/index.html`, and no npm script produced it. The suggested fix was to add one, for example `"release": "npm run build && cp dist/index.html release/artificial-life.html"`, and to rebuild after source fixes. Done on 2026-11-19: `npm run release` rebuilds `release/artificial-life.html`.
 
-### G9: The GitHub Pages deploy skips tests (P4)
+### G9: The GitHub Pages deploy skipped the tests (P4, fixed)
 
-The Pages workflow typechecks and builds without running the tests. Only `ci.yml` runs them.
+At baseline the Pages workflow typechecked and built without running the tests; only `ci.yml` ran them. Fixed on 2026-12-17: `pages.yml` runs all of `ci.yml` first and deploys only when every job has passed.
