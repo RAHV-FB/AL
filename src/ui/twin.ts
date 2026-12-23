@@ -8,7 +8,7 @@ import { clockOfDayPos, clockOfTick, dayPosOfTick, dayTickLabel } from './analyt
 import { COLORS, LineChart } from './charts';
 import { compareRows, compareRuns, geneVerdict, verdict } from './compare';
 import { fill, fmtInt, h, icon } from './dom';
-import type { RestorePoint } from './history';
+import { inSentence, type RestorePoint } from './history';
 import TwinWorker from './twin.worker?worker&inline';
 import type { TwinReport, TwinRequest } from './twin.worker';
 
@@ -67,7 +67,7 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     fill(
       el,
       h('h3', { class: 'an-h' }, 'Did it matter?'),
-      h('p', { class: 'twin-note' }, `Your latest change: ${p.label.toLowerCase()}. A second copy of this world can go on without it, so you see what it changed.`),
+      h('p', { class: 'twin-note' }, `Your latest change: ${inSentence(p.label)}. A second copy of this world can go on without it, so you see what it changed.`),
       h('button', { type: 'button', class: 'btn twin-go', onclick: () => start(p) }, icon('compare', 15), 'Compare with a world without it'),
     );
   };

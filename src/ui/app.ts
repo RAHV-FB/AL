@@ -27,7 +27,7 @@ import { buildStartScreen, defaultDisasterRateOf, defaultSeedOf, parseSeed, SEED
 import { askConfirm, confirmOpen } from './confirm';
 import { DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActivationKeys, ownsArrowKeys, pageSpeaker, reducedMotion, rovingIndex, setRoving, trapTab, usingPointer, type Speaker } from './a11y';
 import { buildMapKey, helpGuide } from './help';
-import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, type RestorePoint } from './history';
+import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, inSentence, type RestorePoint } from './history';
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
 import { carryFavorites } from './favorites';
 import { createTwinCard, type TwinCard } from './twin';
@@ -1086,7 +1086,7 @@ export class App {
       return;
     }
     this.travel(p);
-    this.confirm(`Undone: ${p.label.toLowerCase()}. It is ${this.clockWords(p.tick)} again.`, { timeout: 4500 });
+    this.confirm(`Undone: ${inSentence(p.label)}. It is ${this.clockWords(p.tick)} again.`, { timeout: 4500 });
   }
 
   /** Go back to a restore point (or forward again, to the world that was left). */
@@ -1157,14 +1157,14 @@ export class App {
   private updateUndo(): void {
     const p = this.history.undoPoint;
     this.twin?.offer(p);
-    const label = p ? `Undo: ${p.label.toLowerCase()} (Ctrl+Z)` : 'Nothing to undo yet';
+    const label = p ? `Undo: ${inSentence(p.label)} (Ctrl+Z)` : 'Nothing to undo yet';
     if (this.text.undo === label) return;
     this.text.undo = label;
     const b = this.el.undo as HTMLButtonElement;
     if (!p && document.activeElement === b) this.el.backBtn.focus(); // its neighbor, before it switches off
     b.disabled = !p;
     b.dataset.tip = label;
-    b.setAttribute('aria-label', p ? `Undo: ${p.label.toLowerCase()}` : 'Undo');
+    b.setAttribute('aria-label', p ? `Undo: ${inSentence(p.label)}` : 'Undo');
   }
 
   private toggleBackMenu(v?: boolean): void {

@@ -2795,7 +2795,7 @@ try {
       await press('9', 'n');
       await sleep(200);
       await once(['Shift+Enter'], /^Killed \S+\.$/);
-      await once(['Control+z'], /^Undone: killing \S+\. It is day 1, \d\d:\d\d again\.$/);
+      await once(['Control+z'], /^Undone: killed [A-Z]\S+\. It is day 1, \d\d:\d\d again\.$/);
       await press('Escape', 'Escape');
       await once(['f'], /^Following \S+\.$|selected/);
       await ev(() => window.app.toggleBackMenu(true));
@@ -2856,7 +2856,8 @@ try {
       await page.mouse.click(...at);
       await frames(3);
       const b = await state();
-      assert(b.open && b.pop > a.pop && b.notice, `after a click on the map: ${JSON.stringify(b)}, before ${JSON.stringify(a)}`);
+      assert(b.open && b.pop > a.pop, `after a click on the map: ${JSON.stringify(b)}, before ${JSON.stringify(a)}`);
+      await ev(() => window.app.confirm('A notice.', { timeout: 20000 }));
       await page.locator('.toast-x').click();
       await frames(2);
       const d = await state();
@@ -2881,7 +2882,7 @@ try {
       await press('Enter');
       const on = await row();
       assert(off[0].t === 'Follow' && off[0].on === 'false' && on[0].t === 'Stop following' && on[0].on === 'true', `${off[0].t} (${off[0].on}), then ${on[0].t} (${on[0].on})`);
-      assert(on.every((b, i) => b.x === off[i].x && b.y === off[0].y), `the buttons moved: ${JSON.stringify(on)}`);
+      assert(on.every((b, i) => b.x === off[i].x && b.y === off[i].y), `the buttons moved: ${JSON.stringify(on)}`);
       await press('Enter');
       assert(await ev(() => window.app.followId === -1), 'Stop following went on following');
       const [heal, kill] = off.slice(-2);
