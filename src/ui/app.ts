@@ -3399,7 +3399,7 @@ export class App {
     // Another tick is run only if it is expected to finish inside the budget. Checking only
     // "budget not yet exceeded" overshoots by up to one tick (several ms at ~1000 agents), which
     // pushes busy frames past the display refresh.
-    const fits = () => this.running && performance.now() - t0 + this.tickCost <= STEP_BUDGET_MS; // (afterStep may stop time, and so does a goal that is decided)
+    const fits = () => this.running && performance.now() - t0 + this.tickCost <= STEP_BUDGET_MS; // (afterStep may stop time)
     try {
       if (this.running) {
         const sp = SPEEDS[this.speedIdx];
