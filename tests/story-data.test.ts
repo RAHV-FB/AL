@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { DEATH_CAUSES, type SimConfig, type SimEvent } from '../src/sim/types';
-import { buildStory, linkNote, storyText, type WorldStory } from '../src/ui/story-data';
+import { buildStory, headlineNow, linkNote, storyText, type WorldStory } from '../src/ui/story-data';
 import { chooseBeats, disasterBeats, epidemicBeats, EVENTS_MAX, worldBeats, type Beat } from '../src/ui/story-events';
 import { deepestFall, listOf, readWorld } from '../src/ui/story-base';
 
@@ -297,5 +297,20 @@ describe('choosing and wording', () => {
     expect(deepestFall([{ tick: 0, population: 5 }])).toBeNull();
     const r = readWorld(short('eden'));
     expect(worldBeats(short('eden'), r).length).toBeGreaterThan(2);
+  });
+
+  it('has a headline for a picture of this moment: the latest news, own deeds as "I", or how many live here', () => {
+    const calm = Simulation.create({ scenario: getScenario('eden'), seed: 1 });
+    expect(headlineNow(calm)).toMatch(new RegExp(`^${calm.population} creatures live `));
+    const hit = Simulation.create({ scenario: getScenario('two-civs'), seed: 7, config: { disasterRate: 0 } });
+    hit.run(60);
+    const home = hit.state.tribes[0];
+    hit.enqueue({ kind: 'disaster', disaster: 'meteor', x: home.homeX, y: home.homeY, radius: 140, intensity: 1, duration: 1 });
+    hit.run(3);
+    expect(headlineNow(hit)).toMatch(/^I dropped a meteor in the .+\. It killed \d+ creatures?/);
+    hit.enqueue({ kind: 'remove', x: 800, y: 500, radius: 2000 });
+    hit.run(40);
+    expect(hit.population).toBe(0);
+    expect(headlineNow(hit)).toMatch(/^I removed the last \d+ creatures/);
   });
 });

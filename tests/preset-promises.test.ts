@@ -169,4 +169,43 @@ describe('every experiment does what its description says', () => {
       expect(now - immunity, label).toBeGreaterThan(0.04);
     }
   }, 600_000);
+
+  it('Wolves Among Sheep: the raiders hunt and eat foragers, and the pack doubles while the foragers hold out', () => {
+    for (const seed of SEEDS) {
+      const sc = getScenario('predators');
+      const w = watch(sc, seed);
+      const gene = (a: Agent, g: GeneName): number => a.genes[GENES.indexOf(g)];
+      const wolf = new Set<AgentId>(w.sim.state.agents.filter((a) => gene(a, 'aggression') > 0.6 && gene(a, 'size') > 0.6).map((a) => a.id));
+      const packs = [wolf.size];
+      const eaten: number[] = [];
+      let born = 0;
+      let kills = 0;
+      const add = w.sim.addAgent.bind(w.sim);
+      w.sim.addAgent = (a) => {
+        add(a);
+        if (a.parents.every((p) => wolf.has(p))) {
+          wolf.add(a.id);
+          born++;
+        }
+      };
+      const kill = w.sim.killAgent.bind(w.sim);
+      w.sim.killAgent = (a, cause) => {
+        if (a.alive && cause === 'combat' && !wolf.has(a.id) && wolf.has(a.lastAttackerId)) kills++;
+        kill(a, cause);
+      };
+      const speed = mean(w.sim.state.agents.filter((a) => !wolf.has(a.id)), 'speed');
+      for (let d = 0; d < 5; d++) {
+        kills = 0;
+        w.run(1);
+        eaten.push(kills);
+        packs.push(w.sim.state.agents.filter((a) => wolf.has(a.id)).length);
+      }
+      const flock = w.sim.state.agents.filter((a) => !wolf.has(a.id));
+      const label = told(`predators, seed ${seed}: all ${w.pop.join(' ')}, raiders ${packs.join(' ')}, their young ${born}, foragers killed each day ${eaten.join(' ')}, deaths ${JSON.stringify(w.deaths)}, forager speed ${speed.toFixed(3)} to ${mean(flock, 'speed').toFixed(3)}`);
+      expect(eaten.reduce((x, y) => x + y, 0), label).toBeGreaterThan(5);
+      expect(born, label).toBeGreaterThan(5);
+      expect(packs[5], label).toBeGreaterThan(18);
+      expect(flock.length, label).toBeGreaterThan(200);
+    }
+  }, 600_000);
 });
