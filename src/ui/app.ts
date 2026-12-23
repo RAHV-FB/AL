@@ -1464,8 +1464,9 @@ export class App {
   private travel(p: Pick<RestorePoint, 'tick' | 'kind'>, back: Simulation): void {
     const cam = this.camera;
     const { x, y, targetZoom } = cam;
-    // back to before the compared action: both worlds are the same again
-    if (this.twin && p.tick <= this.twin.from) this.twin.stop();
+    // back to before the compared action, or to another run, in which it was never done: nothing to compare any more
+    const compared = this.twin?.point;
+    if (compared && !this.history.points.includes(compared)) this.twin!.stop();
     const selected = this.view.selectedId;
     const followed = this.followId;
     const unknown = this.unknownScenario;
@@ -1503,8 +1504,9 @@ export class App {
     if (!o || !this.history.undoPoint) return;
     const text = o.text(this.sim);
     if (!o.changed) {
-      // nothing happened, so there is nothing to undo either
-      this.history.dropAction();
+      // nothing happened, so there is nothing to undo either, and an earlier moment is still only watched again
+      const back = this.history.dropAction();
+      if (back) this.travel({ tick: back.tick, kind: 'moment' }, back);
       this.updateUndo();
     } else if (this.welcome.acted()) {
       // one of the first things to try: its box says what came of it, with Undo

@@ -325,4 +325,25 @@ describe('the goal about a tribe of your own', () => {
     const end = judge(sim)!;
     expect(end).toMatchObject({ won: false, why: 'The Wolf Pack are gone after 0.1 days: all 5 died of hunger.' });
   });
+
+  it('judged on every tick, as the app does: missed once, with the reason, on the tick the tribe is found gone', () => {
+    for (const others of [true, false]) {
+      const sim = world('two-civs');
+      if (others) people(sim, 10, 100, 100, 'Verdant Foragers');
+      startGoal(sim, 'own-tribe');
+      place(sim, 5, 'Wolf Pack');
+      judge(sim);
+      sim.run(34);
+      const t = sim.state.tribes.at(-1)!;
+      kill(sim, of(sim, t), 5, 'starvation');
+      const ends = [];
+      for (let i = 0; i < 40; i++) {
+        sim.step();
+        const end = judge(sim);
+        if (end) ends.push({ why: end.why, found: t.extinctTick === sim.tick - 1 });
+      }
+      // when nobody at all is left, time stops at once: the goal does not stop it a second time a moment later
+      expect(ends).toEqual([{ why: 'The Wolf Pack are gone after 0.1 days: all 5 died of hunger.', found: others }]);
+    }
+  });
 });

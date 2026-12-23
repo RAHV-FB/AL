@@ -146,6 +146,23 @@ describe('the tribe of the user', () => {
     expect(stops('all')).toEqual(['war', 'split', 'few', 'gone']);
     expect(stops('never')).toEqual([]);
   });
+
+  it('the death of the last creature of all stops time once, not again when its tribe is counted', () => {
+    for (const scope of ['mine', 'all'] as const) {
+      const sim = make('two-civs', 12345, 34);
+      setMyTribe(sim, sim.state.tribes[0].id);
+      const w = new MomentWatch();
+      const t = new TribeWatch();
+      const told: string[] = [];
+      for (let i = 0; i < 60; i++) {
+        if (i === 3) for (const a of [...sim.state.agents]) sim.killAgent(a, 'disaster');
+        sim.step();
+        told.push(...t.step(sim).filter((n) => stopsFor(sim, n, scope)).map((n) => n.text), ...w.step(sim, scope).map((m) => m.text));
+      }
+      expect(sim.state.tribes.every((x) => x.extinctTick !== -1)).toBe(true);
+      expect(told).toEqual(['Nobody is left. The last creature has died.']);
+    }
+  });
 });
 
 it('a world in which time stops is the same world, creature by creature', () => {
