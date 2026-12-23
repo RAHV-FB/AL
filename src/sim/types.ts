@@ -572,9 +572,9 @@ export interface StatsSample {
   /** [tribeId, members] pairs for living tribes. */
   tribePops: [TribeId, number][];
   /**
-   * Members and gene means of every tribe, and of the creatures without one (NONE). Kept only where a "since then"
-   * can start, in the first sample and after creatures were added: it tells a change inside the tribes from a
-   * change in the mix of tribes.
+   * Members and gene means of every tribe, and of the creatures without one (NONE): it tells a change inside the
+   * tribes from a change in the mix of tribes. Kept only in the newest sample and in those a "since then" can start
+   * from: the first one and those in which creatures were added.
    */
   byTribe?: [TribeId, number, number[]][];
   roles: Record<Role, number>;
@@ -609,9 +609,14 @@ export interface ChronicleState {
   dayBirths: number;
   dayDeaths: number;
   dayCauses: Partial<Record<DeathCause, number>>;
-  /** Highest population since the last halving entry, and that entry's tick. */
+  /** Highest population since the last entry about a fall of it (halved, crashed), and that entry's tick. */
   halfRef: number;
   lastHalfTick: number;
+  /** Largest population size announced so far ("reached 250 for the first time"). */
+  sizeSaid?: number;
+  /** Evolution: signed steps announced per gene, and the tick of the sample they are counted from. */
+  geneSteps?: number[];
+  geneSince?: number;
 }
 
 export interface StatsState {
@@ -714,6 +719,28 @@ export interface SimState {
     spread?: boolean;
     outbreak?: { n: number; user: boolean; x: number; y: number; radius: number };
   };
+  /** What the event log has told so far (beats.ts); absent in older saves. */
+  told?: ToldState;
+}
+
+/** What the event log has told so far (beats.ts), so that every record and every occasion is told once. */
+export interface ToldState {
+  /** Most children and most kills of one creature that were told, and whether any killing was. */
+  kids: number;
+  kills: number;
+  blood: boolean;
+  /** Greatest age told, in whole days. */
+  age: number;
+  /** Most living descendants of a creature whose death was told. */
+  line: number;
+  /** Peoples (the first tribe of each family of tribes) that have met another people. */
+  met: TribeId[];
+  /** For each living tribe: its largest size since its last fall was told, how many creatures lived then, and when. */
+  high: Record<TribeId, [members: number, population: number, tick: number]>;
+  /** Creatures that starved lately: every death counts 1 and fades within about half a day. */
+  starved: number;
+  /** A famine under way: when it was told, how many have starved and how many tribes have come to an end in it. */
+  famine?: { from: number; starved: number; tribes: number };
 }
 
 // ---------------------------------------------------------------- scenarios

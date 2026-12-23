@@ -8,7 +8,7 @@ import { clockOfDayPos, clockOfTick, dayPosOfTick, dayTickLabel } from './analyt
 import { COLORS, LineChart } from './charts';
 import { compareRows, compareRuns, geneVerdict, verdict } from './compare';
 import { fill, fmtInt, h, icon } from './dom';
-import type { RestorePoint } from './history';
+import { inSentence, type RestorePoint } from './history';
 import TwinWorker from './twin.worker?worker&inline';
 import type { TwinReport, TwinRequest } from './twin.worker';
 
@@ -52,7 +52,10 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
   const line = h('p', { class: 'twin-verdict' });
   const table = h('table', { class: 'twin-table' });
   const genes = h('p', { class: 'twin-note' });
-  const state = h('p', { class: 'twin-note', role: 'status' });
+  // read out when it changes; the running clock of the copy is for the eyes only, or it would never stop talking
+  const stateText = h('span', { role: 'status' });
+  const stateClock = h('span', { 'aria-hidden': 'true' });
+  const state = h('p', { class: 'twin-note twin-state' }, stateText, stateClock);
   const title = h('h3', { class: 'an-h' });
   const about = h('p', { class: 'twin-note' });
 
@@ -72,7 +75,7 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
       h('h3', { class: 'an-h' }, 'Did it matter?'),
       b ? h('p', { class: 'twin-note' }, 'You are in a new branch of your run. The run as it was can go on beside it, so you see where they part.') : null,
       b ? go(b, 'Compare with my run as it was') : null,
-      p !== b ? h('p', { class: 'twin-note' }, `Your latest change: ${p.label.toLowerCase()}. A second copy of this world can go on without it, so you see what it changed.`) : null,
+      p !== b ? h('p', { class: 'twin-note' }, `Your latest change: ${inSentence(p.label)}. A second copy of this world can go on without it, so you see what it changed.`) : null,
       p !== b ? go(p, 'Compare with a world without it') : null,
     );
   };
@@ -116,7 +119,10 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     show(true);
     fill(
       el,
-      h('div', { class: 'twin-head' }, title, h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Stop comparing', tip: 'Stop comparing', onclick: () => stop() }, icon('x', 14))),
+      h('div', { class: 'twin-head' }, title, h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Stop comparing', tip: 'Stop comparing', onclick: () => {
+        stop();
+        if (!usingPointer()) el.querySelector<HTMLElement>('.twin-go')?.focus({ preventScroll: true });
+      } }, icon('x', 14))),
       line,
       state,
       chartBox,
@@ -147,8 +153,11 @@ export function createTwinCard(onError: (message: string) => void): TwinCard {
     title.textContent = run ? 'Your run as it was' : what === 'that' ? 'Without your change' : `Without ${what}`;
     const at = clockOfTick(sim, Math.max(0, from - 1)).replace(/^Day/, 'day');
     about.textContent = `${run ? `Both are the same up to ${at}. In your run, what you did after that happens as it did` : `The other world is the same up to ${at}, and nobody touches it after that`}. Chance plays a part too: the longer both run, the more small things differ.`;
-    state.textContent = !c ? 'The other world is being set up. Let time run to see the difference.' : lag > 90 ? `The other world is catching up: ${clockOfTick(sim, twinTick)}.` : '';
-    state.style.display = state.textContent ? '' : 'none';
+    const behind = c !== null && lag > 90;
+    const text = !c ? 'The other world is being set up. Let time run to see the difference.' : behind ? 'The other world is catching up.' : '';
+    if (stateText.textContent !== text) stateText.textContent = text;
+    stateClock.textContent = behind ? ` It is at ${clockOfTick(sim, twinTick).replace(/^Day/, 'day')}.` : '';
+    state.style.display = text ? '' : 'none';
     if (!c) {
       line.textContent = '';
       table.replaceChildren();

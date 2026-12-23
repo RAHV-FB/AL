@@ -8,7 +8,7 @@ import { deserializeState, serializeSim, simFromClone } from '../src/sim/persist
 import { Simulation } from '../src/sim/simulation';
 import { findScenario } from '../src/sim/presets';
 import type { Intervention } from '../src/sim/types';
-import { actionLabel, copyState, History } from '../src/ui/history';
+import { actionLabel, copyState, History, inSentence } from '../src/ui/history';
 import { agoText } from '../src/ui/keep';
 
 const make = (id: string, ticks: number, seed = 7): Simulation => {
@@ -131,6 +131,7 @@ describe('restore points', () => {
   it('says in plain words what each action was', () => {
     const a = sim.state.agents[0];
     expect(actionLabel({ kind: 'killAgent', id: a.id }, sim)).toBe(`Killed ${a.name}`);
+    expect(inSentence('Killed Bein')).toBe('killed Bein'); // a name keeps its capital letter
     expect(actionLabel({ kind: 'boostAgent', id: 999999 }, sim)).toBe('Healed a creature');
     expect(actionLabel(meteor(sim), sim)).toBe('Meteor');
     expect(actionLabel({ kind: 'paintTerrain', x: 1, y: 1, radius: 9, terrain: 0 }, sim)).toMatch(/^Painted [a-z ]+$/);

@@ -115,7 +115,8 @@ describe('collectMarks', () => {
     sim.log('evolution', 'info', 'A quiet day.'); // whatever this seed does, the newest entry is not yours
     const before = collectMarks(sim).marks.filter((m) => m.kind !== 'war' && m.kind !== 'disaster' && m.kind !== 'illness');
     expect(before.length).toBeGreaterThan(2);
-    // the log forgets everything but its newest entry
+    // the log forgets everything but its newest entry, one that is about none of this
+    sim.log('environment', 'info', 'Something else happened.');
     sim.state.events.splice(0, sim.state.events.length - 1);
     const after = collectMarks(sim);
     expect(after.logFrom).toBe(sim.state.events[0].tick);
