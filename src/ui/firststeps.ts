@@ -3,7 +3,7 @@
 // and nothing here changes the world or draws from its random numbers. No DOM in here, so it is tested in Node.
 import { whomText } from '../sim/deeds';
 import { DISASTER_TUNING } from '../sim/disasters';
-import { isAdult } from '../sim/lifecycle';
+import { isAdult, senescence } from '../sim/lifecycle';
 import { ageDays } from '../sim/logtext';
 import { sameRegion } from '../sim/pathfinding';
 import { theTribe } from '../sim/social';
@@ -174,11 +174,15 @@ export interface Needy {
 /** Hunger from which the creatures themselves speak of being hungry (brain.ts), in percent. */
 const HUNGRY = 35;
 
-/** Whoever is worst off: ill, wounded, hungry or worn out. When everyone is well, the hungriest. Those in `helped` come last. */
+/**
+ * Whoever is worst off: ill, wounded, hungry or worn out. When everyone is well, the hungriest. Those in `helped` come
+ * last. Nobody who is wearing out with age: help would not keep it alive. (Null: nobody else is left.)
+ */
 export function pickNeedy(sim: Simulation, helped: ReadonlySet<AgentId> = new Set()): Needy | null {
   let best: Needy | null = null;
   let top = -Infinity;
   for (const a of living(sim)) {
+    if (senescence(a) > 0) continue;
     const n = needsOf(a);
     const danger = { ill: n.ill ? 70 + 0.3 * (100 - n.health) : 0, wounded: 100 - n.health, hungry: 0.95 * n.hunger, tired: 0.6 * (100 - n.energy) };
     let need: Needy['need'] = 'hungry';
@@ -199,11 +203,16 @@ export function needText(sim: Simulation, n: Needy): string {
   const a = sim.getAgent(n.id);
   if (!a) return '';
   const v = needsOf(a);
-  const most = living(sim).every((o) => needsOf(o).hunger <= v.hunger);
+  const all = living(sim).map(needsOf);
+  const most = all.every((o) => o.hunger <= v.hunger);
   if (v.ill) return `${a.name} is ill${v.health < 50 ? ' and weak' : ''}.`;
   if (n.need === 'wounded' && v.health < 90) return `${a.name} is ${v.health < 35 ? 'badly ' : ''}wounded.`;
   if (n.need === 'tired' && v.energy < 60) return `${a.name} is worn out.`;
-  if (n.need === 'nothing' && v.hunger < HUNGRY && most) return `Nobody is ill, hurt or very hungry now. ${a.name} is the hungriest.`;
+  if (n.need === 'nothing' && v.hunger < HUNGRY) {
+    // (somebody old, whom help would not keep alive, may be worse off)
+    const well = all.every((o) => !o.ill && o.health > 66 && o.hunger < HUNGRY);
+    return well && most ? `Nobody is ill, hurt or very hungry now. ${a.name} is the hungriest.` : `${a.name} could eat${v.hunger < 12 ? ' a little' : ''}.`;
+  }
   return v.hunger < 12 ? '' : `${a.name} ${most ? 'is the hungriest of all' : v.hunger < HUNGRY ? 'could eat' : 'is hungry'}.`;
 }
 
@@ -246,15 +255,22 @@ export function laterText(sim: Simulation, id: AgentId, name: string, ticks: num
 }
 
 // ================================================================ drop a meteor
-/** The creature with most others within `reach` of it: the middle of the biggest crowd. */
-export function pickCrowd(sim: Simulation, reach: number): { x: number; y: number; n: number } | null {
-  const all = living(sim);
+/**
+ * The creature with most others within `reach` of it: the middle of the biggest crowd. `spare`: a tribe (the user's
+ * own) that a meteor should not be aimed at; its members are looked for only when nobody else is there.
+ */
+export function pickCrowd(sim: Simulation, reach: number, spare = NONE): { x: number; y: number; n: number } | null {
+  const everyone = living(sim);
+  const all = spare === NONE ? everyone : everyone.filter((a) => a.tribeId !== spare);
+  if (!all.length && everyone.length) return pickCrowd(sim, reach);
+  const kept = everyone.filter((a) => spare !== NONE && a.tribeId === spare);
   const step = Math.max(1, Math.ceil(all.length / 300));
   let best: { x: number; y: number; n: number } | null = null;
   for (let i = 0; i < all.length; i += step) {
     const { x, y } = all[i];
     let n = 0;
     for (const o of all) if (dist2(x, y, o.x, o.y) <= reach * reach) n++;
+    for (const o of kept) if (dist2(x, y, o.x, o.y) <= reach * reach) n -= 3;
     if (!best || n > best.n) best = { x, y, n };
   }
   return best;
