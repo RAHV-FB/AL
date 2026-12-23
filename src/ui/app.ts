@@ -37,6 +37,7 @@ import { createTwinCard, type TwinCard } from './twin';
 import { createLabCard, type LabCard } from './lab';
 import { changesMade, onGrid, readRecipe, type RunRecipe } from './link';
 import { askAboutLink, copyRunLink } from './share';
+import { openMoment } from './moment';
 import { openWorldStory, storyButton } from './story-page';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
@@ -554,6 +555,11 @@ export class App {
     openWorldStory(this, sim, sim === this.sim && sim.population === 0 ? next : []);
   }
 
+  /** "This moment": the map as it is on screen with the latest news, as a picture to save or send. */
+  shareMoment(): void {
+    openMoment(this, this.canvas);
+  }
+
   /** Put a link to this run on the clipboard. */
   copyLink(): void {
     void copyRunLink(this);
@@ -701,7 +707,8 @@ export class App {
     // zoom (bottom right)
     el.zoom = h(
       'div',
-      { class: 'zoom', role: 'group', 'aria-label': 'Zoom', 'data-tip-side': 'left' },
+      { class: 'zoom', role: 'group', 'aria-label': 'Picture and zoom', 'data-tip-side': 'left' },
+      h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Take a picture of this moment: the map as it is now with the latest news, to save or send', 'aria-label': 'Take a picture of this moment', onclick: () => this.shareMoment() }, icon('camera', 18)),
       h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Zoom in (+)', 'aria-label': 'Zoom in', onclick: () => this.zoomBy(ZOOM_STEP) }, icon('plus', 18)),
       h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Zoom out (-)', 'aria-label': 'Zoom out', onclick: () => this.zoomBy(1 / ZOOM_STEP) }, icon('minus', 18)),
       h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Show the whole map (0)', 'aria-label': 'Show the whole map', onclick: () => this.fitWorld() }, icon('fit', 17)),
