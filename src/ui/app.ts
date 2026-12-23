@@ -49,6 +49,7 @@ import { askAboutLink, copyRunLink } from './share';
 import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
 import { WhereMap } from './where';
+import { openWorldStory, storyButton } from './story-page';
 
 /** Speed multipliers; 0 = "Max" (as many ticks as fit the frame budget). */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 0];
@@ -416,6 +417,7 @@ export class App {
       onStart: () => this.begin(),
       onBack: () => this.closeStart(),
       onLoad: () => this.openLoadDialog(),
+      onStory: () => this.openStory(),
       onHelp: (part) => this.showHelp(true, part),
       onContinue: (id) => void this.continueKept(id),
       onForget: (id) => void forgetKept(id).then(() => this.refreshKept()),
@@ -452,6 +454,7 @@ export class App {
       mineButton: () => this.mine.button(false),
     });
     this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.prepend(this.mine.line);
+    this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.append(storyButton(this));
     this.panes.get('stats')!.querySelector('.an-tribes')?.parentElement?.append(this.mine.hint);
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
@@ -590,11 +593,19 @@ export class App {
     if (!this.startScenario(sc, { seed, config: recipe.config, replay: all ? recipe.replay : [], quiet: true, keepLink: opening })) return;
     this.linked = all ? recipe.replay.length : 0;
     this.setPaused(false);
-    this.confirm(`Started ${sc.name} with seed ${seed}.${all ? ` The link's ${plural(n, 'change')} will happen at the same moments as before.` : ''}`, { action: this.backToLeftRun(), timeout: 7000 });
+    this.confirm(`Started ${sc.name} with seed ${seed}.${all ? ` The link's ${plural(n, 'change')} will happen at the same moments as before.` : ''}`, { action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 7000 });
   }
 
   /** How many entries of the intervention log came with the link this run was started from (0: all are the user's own). */
   linked = 0;
+
+  /** "The story of this world": a page to read, print, save or send. Where everyone is dead it ends with what to do next. */
+  openStory(sim: Simulation = this.sim): void {
+    const then = (label: string, run: () => void) => ({ label, run: () => (this.closeStart(), run()) });
+    const next = [then('Start again', () => this.restart()), then('Add creatures', () => this.setTool('spawn'))];
+    if (this.history.points.length) next.unshift(then('Go back in time', () => this.toggleBackMenu(true)));
+    openWorldStory(this, sim, sim === this.sim && sim.population === 0 ? next : []);
+  }
 
   /** Put a link to this run on the clipboard. */
   copyLink(): void {
@@ -1026,7 +1037,7 @@ export class App {
     if (!opts.keepLink) this.forgetLink();
     store.set('lastScenario', sc.id);
     if (fromStart) this.setPaused(false);
-    if (!opts.quiet) this.confirm(this.withSaved(`Started ${sc.name} with seed ${sim.config.seed}.`), { action: this.backToLeftRun(), timeout: 5000 });
+    if (!opts.quiet) this.confirm(this.withSaved(`Started ${sc.name} with seed ${sim.config.seed}.`), { action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: 5000 });
     return true;
   }
 
@@ -1056,7 +1067,7 @@ export class App {
     const other = seed === this.sim.config.seed && olderRules(this.sim.state);
     if (!this.startScenario(this.scenario, { seed, quiet: true })) return;
     const done = `Restarted ${this.scenario.name} with seed ${seed}.`;
-    this.confirm(other ? `${done} ${OLDER_RULES}` : done, { action: this.backToLeftRun(), timeout: other ? 9000 : 5000 });
+    this.confirm(other ? `${done} ${OLDER_RULES}` : done, { action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: other ? 9000 : 5000 });
   }
 
   replay(seed: number = this.sim.config.seed): void {
@@ -1073,12 +1084,12 @@ export class App {
     if (!this.startScenario(this.scenario, { seed, replay: log, quiet: true })) return;
     const action = this.backToLeftRun();
     if (incomplete) {
-      this.toaster.show('You did more than the app can remember, so your first interventions are missing and this replay will differ from your run.', { kind: 'bad', title: 'Replay is incomplete.', timeout: 9000, action });
+      this.toaster.show('You did more than the app can remember, so your first interventions are missing and this replay will differ from your run.', { kind: 'bad', title: 'Replay is incomplete.', timeout: 9000, action, also: this.storyOfLeftRun() });
       return;
     }
     const n = countActions(log);
     const done = `Restarted with seed ${seed}. Your ${n === 1 ? 'intervention will happen again at the same moment' : `${fmtInt(n)} interventions will happen again at the same moments`}.`;
-    this.confirm(other ? `${done} ${OLDER_RULES}` : done, { action, timeout: other ? 10000 : 6000 });
+    this.confirm(other ? `${done} ${OLDER_RULES}` : done, { action, also: this.storyOfLeftRun(), timeout: other ? 10000 : 6000 });
   }
 
   /**
@@ -1240,7 +1251,7 @@ export class App {
   private sayOpened(done: string, read: LoadOptions, timeout: number, also = ''): void {
     if (read.warnings?.length) console.info('Repairs while loading:', read.warnings);
     const more = this.withSaved([openedWords(read.warnings ?? [], read.version), also].filter(Boolean).join(' '));
-    const opts = { action: this.backToLeftRun(), timeout: more ? 15000 : timeout };
+    const opts = { action: this.backToLeftRun(), also: this.storyOfLeftRun(), timeout: more ? 15000 : timeout };
     if (more) this.confirm(more, { ...opts, title: done });
     else this.confirm(done, opts);
   }
@@ -1500,6 +1511,17 @@ export class App {
     return left ? { label: 'Back to my run', run: () => void this.continueKept(left) } : undefined;
   }
 
+  /** The other button of that notice: read what happened in the run that was left. */
+  private storyOfLeftRun(): ToastOpts['also'] {
+    const left = this.leftRun;
+    return left ? { label: 'Read its story', run: () => void openKept(left).then((sim) => this.openStory(sim)).catch(() => this.toaster.show('The browser did not keep that run.', { kind: 'bad', title: 'Its story cannot be told.' })) } : undefined;
+  }
+
+  /** Offered when everyone is dead: their story, and the days before. */
+  private afterTheEnd(): Pick<ToastOpts, 'action' | 'also'> {
+    return { action: { label: 'Read their story', run: () => this.openStory() }, also: this.history.points.length ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : undefined };
+  }
+
   /** Show the worlds kept on this device on the start screen (all but the run it can go back to anyway). */
   private async refreshKept(): Promise<void> {
     const all = await keptWorlds();
@@ -1583,8 +1605,7 @@ export class App {
     this.lastEventToast = performance.now();
     this.toaster.show(plainText(ev.message), {
       kind: ev.severity === 'good' ? 'good' : 'major',
-      // everyone is dead: the way back is an earlier day, so offer the list of them
-      ...(this.sim.population === 0 && this.history.points.length ? { timeout: 20000, action: { label: 'Go back in time', run: () => this.toggleBackMenu(true) } } : { timeout: 5500 }),
+      ...(this.sim.population === 0 ? { timeout: 20000, ...this.afterTheEnd() } : { timeout: 5500 }),
       onClick: () => {
         if (ev.agentId !== undefined && this.sim.getAgent(ev.agentId)) this.showAgent(ev.agentId, true);
         else if (ev.x !== undefined && ev.y !== undefined) this.showPlace(ev.x, ev.y);
@@ -1661,10 +1682,7 @@ export class App {
       title: 'My tribe',
       mark: t && tribeMarkEl(t),
       timeout: n.kind === 'gone' ? 20000 : 9000,
-      action:
-        this.sim.population === 0 && this.history.points.length
-          ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) }
-          : { label: 'Take me there', run: () => this.goTo(n.x, n.y) },
+      ...(this.sim.population === 0 ? this.afterTheEnd() : { action: { label: 'Take me there', run: () => this.goTo(n.x, n.y) } }),
     });
     return true;
   }

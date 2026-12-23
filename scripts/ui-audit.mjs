@@ -5426,6 +5426,58 @@ try {
     });
   });
 
+  // =================================================================== the story of this world (a page to read, print, save and send)
+  await section('story page', async () => {
+    const opened = async () => {
+      const { ctx, p } = await openPage(1366, 768, 'story', '#run=two-civs&seed=77');
+      page = p;
+      await ev(() => {
+        const { app } = window;
+        app.setPaused(true);
+        while (app.sim.tick < 700) app.sim.step();
+        const a = app.sim.state.agents[3];
+        app.enqueue({ kind: 'boostAgent', id: a.id });
+        window.healed = a.name;
+        for (let i = 0; i < 40; i++) app.sim.step();
+        app.setPaused(false);
+        app.setTab('stats');
+      });
+      return ctx;
+    };
+    await check('it opens from the Overview, tells what happened and what you did, and changes nothing', async () => {
+      const ctx = await opened();
+      await page.locator('.story-open-btn').click();
+      await waitFor(() => document.querySelector('.story .paper-map'));
+      const was = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash(), running: window.app.running, text: document.querySelector('.paper').innerText, events: document.querySelectorAll('.paper-events li').length, marks: document.querySelectorAll('.paper-event').length, healed: window.healed }));
+      await sleep(300);
+      await page.keyboard.press('Escape');
+      const now = await ev(() => ({ open: !!document.querySelector('.story'), running: window.app.running, focus: document.activeElement?.className ?? '' }));
+      const tick = await ev(() => window.app.sim.tick);
+      await ctx.close();
+      assert(!was.running && was.events >= 2 && was.marks === was.events, JSON.stringify({ ...was, text: undefined }));
+      assert(was.text.includes('What happened') && was.text.includes(`you healed ${was.healed}`) && was.text.includes('#run=two-civs&seed=77'), was.text.slice(0, 1500));
+      assert(!now.open && now.running && now.focus.includes('story-open-btn') && tick - was.tick < 60, JSON.stringify({ now, tick, before: was.tick }));
+    });
+    await check('it prints on one or two pages, saves as a large picture and copies as text', async () => {
+      const ctx = await opened();
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await ev(() => window.app.openStory());
+      const pages = [];
+      for (const format of ['A4', 'Letter']) pages.push(((await page.pdf({ format })).toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length);
+      const bar = page.getByRole('toolbar', { name: 'What to do with this page' });
+      const [file] = await Promise.all([page.waitForEvent('download'), bar.getByRole('button', { name: 'Save as picture' }).click()]);
+      const png = readFileSync(await file.path());
+      await bar.getByRole('button', { name: 'Copy as text' }).click();
+      await waitFor(() => /Copied as text/.test(document.querySelector('.story .toast')?.textContent ?? ''));
+      const text = await ev(() => navigator.clipboard.readText());
+      const title = await ev(() => document.querySelector('.paper h2').textContent);
+      await ctx.close();
+      assert(pages.every((n) => n >= 1 && n <= 2), `pages: ${pages}`);
+      assert(png.readUInt32BE(16) >= 1200 && png.readUInt32BE(20) > 1200, `${png.readUInt32BE(16)} x ${png.readUInt32BE(20)}`);
+      assert(text.startsWith(title) && text.includes('What happened') && text.includes('#run=two-civs&seed=77'), text.slice(0, 600));
+    });
+  });
+
   // =================================================================== layout and contrast
   for (const [w, hgt] of [
     [1280, 720],

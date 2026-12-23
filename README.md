@@ -174,6 +174,12 @@ Exports are built in the browser and downloaded as files; nothing is sent anywhe
 - Creatures CSV: every living agent now, with id, name, tribe, generation, parents, age in days, role, action, position, health, energy and hunger, skills, each gene as its raw value from 0 to 1 (`gene_<name>_0to1`) and the traits they give (speed in units per tick, vision in units, maximum age in days and so on). Sort it by any column to find agents.
 - Charts PNG: the charts open in the Overview, with their titles and legends, as one image. Open sections under More charts first to include them.
 
+### The story of this world
+
+"Read the story of this world" in the Overview opens one page about the world on screen: a title and a headline, the map, what happened (the six to ten events that mattered most, each marked on a chart of the population), the tribes and what became of them, who is worth remembering, how the creatures changed, what you did and what came of it, and the address that starts the same world. It is also in Settings, on the start screen while a run is waiting, in the notice about a run that was just replaced, and offered when everyone has died. Every sentence comes from the world's own records; what is not on record is left out. The world stands still while the page is open.
+
+Print it or save it as a PDF (one or two pages of A4 or Letter), save it as a picture (PNG, 1,240 pixels wide), copy it as text, or copy the link to the run. On phones, Share hands a shorter picture to the system's share sheet.
+
 ## Experiment presets
 
 Each preset is a declarative `ScenarioDef` in `src/sim/presets.ts`. It sets the config, the world-generation options, the starting populations (gene templates and tribes) and the scheduled events, plus a list of what to watch for, which the start screen shows.
@@ -320,6 +326,8 @@ src/
   render/          Canvas 2D: camera, cached terrain and vegetation layer, overlays, agents and their motion between ticks, disaster effects, minimap
   ui/              app shell and frame loop, start screen, top bar, tools and their options, Layers menu, Settings, side panel (Overview, Creature, Events), population designer, charts;
                    history.ts (undo, restore points and the way to any moment), timeline.ts (the "Go back in time" panel), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker), lab.ts, lab-data.ts and lab-run.ts (the experiment repeated in other worlds, run in workers), link.ts and share.ts (a run as a link)
+                   history.ts (undo and restore points), keep.ts (worlds kept on the device), compare.ts and twin.ts (the comparison with an untouched copy, run in a worker), lab.ts, lab-data.ts and lab-run.ts (the experiment repeated in other worlds, run in workers), link.ts and share.ts (a run as a link)
+                   story-page.ts, story-draw.ts and story.css (the story of this world as a page, on paper and as a picture), story-data.ts, story-events.ts and story-base.ts (its sentences, chosen from the state)
 tests/             vitest (node): a unit test per module plus smoke, determinism, invariants, long-run, perf, balance and spec tests
 scripts/           QA helpers, the Playwright browser smoke test and UI audit, and the measuring of the experiments
 release/           committed single-file build (artificial-life.html)

@@ -19,6 +19,8 @@ export interface StartHandlers {
   onLoad(): void;
   /** Open Help, at its top or at the keyboard shortcuts. */
   onHelp(part?: 'keys'): void;
+  /** Read the story of the run it can go back to. */
+  onStory(): void;
   /** Continue a world kept on this device. */
   onContinue(id: string): void;
   /** Remove a kept world from this device. */
@@ -414,6 +416,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       h('span', { class: 'st-lead-more' }, " Children inherit their parents' genes with small changes, so over the generations the whole population evolves."),
     ),
   );
+  const storyBtn = link('book', "Read this run's story", () => handlers.onStory());
   const foot = h(
     'div',
     { class: 'st-foot' },
@@ -421,6 +424,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     h(
       'div',
       { class: 'st-links' },
+      storyBtn,
       link('load', 'Load a saved world', () => handlers.onLoad()),
       link('help', 'Help', () => handlers.onHelp()),
       isCoarsePointer() ? null : link('keyboard', 'Keyboard shortcuts', () => handlers.onHelp('keys')),
@@ -443,6 +447,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
         paintDisasterNote();
       }
       backBtn.style.display = canGoBack ? '' : 'none';
+      storyBtn.style.display = canGoBack ? '' : 'none';
     },
     get selected() {
       return selected;
