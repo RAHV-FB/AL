@@ -21,6 +21,7 @@
 import type { Simulation } from './simulation';
 import { logLife } from './lifelog';
 import { placeName } from './logtext';
+import { inTouch } from './steering';
 import type { Agent, Disaster, SimState } from './types';
 
 /** Tunable disease constants. */
@@ -271,7 +272,8 @@ function spread(sim: Simulation, src: Agent, cfgV: number): number {
     const dy = t.y - src.y;
     const closeness = 1 - (0.5 * Math.sqrt(dx * dx + dy * dy)) / R;
     const p = base * (1 - DISEASE.immunityResistance * immunityOf(t)) * closeness;
-    if (rng.next() < p) {
+    // (the wall is looked for last: it is there for very few of those who would catch it)
+    if (rng.next() < p && inTouch(sim, src.x, src.y, t.x, t.y)) {
       const strain = src.virulence + (rng.next() * 2 - 1) * DISEASE.mutation;
       if (infect(sim, t, clampVirulence(strain))) n++;
     }

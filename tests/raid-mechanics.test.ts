@@ -42,10 +42,10 @@ function raidScene(seed: number) {
   return { sim, r, own, enemy };
 }
 
-/** A tribe pass (and agent updates) every 30 ticks, from `from` on. */
+/** A tribe pass (and agent updates) every 30 ticks, from the first one after `from` on. */
 function socialPasses(sim: Simulation, from: number, passes: number, stop?: () => boolean): void {
   for (let k = 0; k < passes; k++) {
-    sim.state.tick = from + k * 30;
+    sim.state.tick = from + k * SOCIAL_TUNING.tribePeriod + SOCIAL_TUNING.tribeOffset;
     sim.spatial.rebuild(sim.state.agents);
     updateSocial(sim);
     if (stop && stop()) return;

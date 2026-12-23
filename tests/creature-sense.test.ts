@@ -1,7 +1,8 @@
 /**
  * Creatures act sensibly in the situations people notice first: a newborn stays its parents' child, the starving take
  * the food next to them, the exhausted rest, nobody turns back and forth between fighting and fleeing, and at night
- * most sleep until morning.
+ * most sleep until morning. A wall keeps illness and blows out, a tribe's member count is right at once after an edit,
+ * and nobody stops to think every tick once an action has taken long.
  */
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
@@ -9,8 +10,12 @@ import { getScenario } from '../src/sim/presets';
 import { adjustRelationship, foundTribe } from '../src/sim/social';
 import { reproduce } from '../src/sim/genetics';
 import { LIMITS } from '../src/sim/constants';
-import { NONE, type Agent } from '../src/sim/types';
-import { brainTicks, decide, makeSim, setHunger, spawn } from './behavior-helpers';
+import { act, think } from '../src/sim/brain';
+import { infect, updateDisease } from '../src/sim/disease';
+import { inTouch } from '../src/sim/steering';
+import { serializeSim, deserializeState } from '../src/sim/persistence';
+import { NONE, TERRAIN, type Agent } from '../src/sim/types';
+import { brainTicks, decide, makeSim, paintTiles, setHunger, spawn } from './behavior-helpers';
 
 const tileAt = (sim: Simulation, x: number, y: number): number => sim.tileIndex(x, y);
 
@@ -194,5 +199,118 @@ describe('night', () => {
       for (const a of sim.state.agents) if (a.action !== 'rest') ids.delete(a.id);
     }
     expect(ids.size / sim.state.agents.length).toBeGreaterThan(0.5);
+  });
+});
+
+describe('walls', () => {
+  /** A sick and a healthy creature 9 units apart, who stand still for `ticks` ticks. Returns whether the healthy one fell ill. */
+  function catches(seed: number, wall: 'none' | 'straight' | 'diagonal', ticks: number): boolean {
+    const sim = makeSim(seed, 40, 30, { diseaseVirulence: 2 });
+    // tile 20 reaches from x = 160 to 168; the pair stands on either side of it, or across the corner of two tiles
+    const at = wall === 'diagonal' ? [[159, 119], [161, 121]] : [[159.5, 116], [168.5, 116]];
+    if (wall === 'straight') paintTiles(sim, 20, 0, 20, 29, TERRAIN.Wall);
+    if (wall === 'diagonal') for (const [tx, ty] of [[20, 14], [19, 15]]) paintTiles(sim, tx, ty, tx, ty, TERRAIN.Wall);
+    const [sick, well] = at.map(([x, y]) => spawn(sim, x, y, { immunity: 0 }));
+    expect(inTouch(sim, sick.x, sick.y, well.x, well.y)).toBe(wall === 'none');
+    for (let t = 0; t < ticks && !(well.infection > 0); t++) {
+      if (!(sick.infection > 0)) {
+        sick.immuneTicks = 0;
+        infect(sim, sick, 1);
+      }
+      sick.health = sick.traits.maxHealth;
+      sim.spatial.rebuild(sim.state.agents);
+      updateDisease(sim);
+      sim.state.tick++;
+    }
+    return well.infection > 0;
+  }
+
+  it('nobody catches an illness through a wall, straight or diagonal; without it the same neighbor does', () => {
+    for (let seed = 1; seed <= 3; seed++) {
+      expect(catches(seed, 'none', 1500)).toBe(true);
+      expect(catches(seed, 'straight', 1500)).toBe(false);
+      expect(catches(seed, 'diagonal', 1500)).toBe(false);
+    }
+  });
+
+  it('big creatures do not strike each other across a wall', () => {
+    const sim = makeSim(2, 40, 30, { aggressionBias: 2 });
+    paintTiles(sim, 20, 0, 20, 29, TERRAIN.Wall);
+    const a = spawn(sim, 159.5, 116, { size: 1, aggression: 1 });
+    const b = spawn(sim, 168.5, 116, { size: 1, aggression: 1 });
+    a.lastAttackerId = b.id;
+    for (let t = 0; t < 60; t++) {
+      a.action = 'attack';
+      a.targetId = b.id;
+      a.decisionCooldown = 5;
+      act(sim, a);
+      sim.state.tick++;
+    }
+    expect(b.health).toBe(b.traits.maxHealth);
+  });
+});
+
+describe('edits while paused', () => {
+  it('the member count of a tribe is right at once, a tribe without members dies out at once, and a replay agrees', () => {
+    const run = (paused: boolean): Simulation => {
+      const sim = Simulation.create({ scenario: getScenario('eden')!, seed: 4 });
+      sim.run(100);
+      const [first, second] = sim.state.tribes;
+      // all of the first tribe but those far from camp, then everybody around the second camp
+      for (const [t, radius] of [[first, 60], [second, 900]] as const) {
+        sim.enqueue({ kind: 'remove', x: t.homeX, y: t.homeY, radius });
+        if (paused) sim.applyPending();
+        if (!paused) continue;
+        for (const x of sim.state.tribes) {
+          expect(x.members, x.name).toBe(sim.state.agents.filter((a) => a.tribeId === x.id).length);
+          expect(Object.values(x.roles).reduce((p, q) => p + q, 0), `roles of ${x.name}`).toBe(x.members);
+        }
+      }
+      if (paused) {
+        expect(sim.state.tribes.every((t) => t.members > 0 || t.extinctTick === sim.tick)).toBe(true);
+        expect(sim.state.events.some((e) => /have died out/.test(e.message))).toBe(true);
+      }
+      sim.run(60);
+      return sim;
+    };
+    const paused = run(true);
+    expect(paused.hash()).toBe(run(false).hash());
+    // and a save made after it goes on the same way
+    const loaded = Simulation.fromState(deserializeState(serializeSim(paused)));
+    loaded.run(40);
+    paused.run(40);
+    expect(loaded.hash()).toBe(paused.hash());
+  });
+});
+
+describe('long actions', () => {
+  it('whoever has been at it for long thinks again once, not every tick from then on', () => {
+    for (const action of ['explore', 'forage', 'gohome'] as const) {
+      const sim = makeSim(6, 200, 50);
+      sim.state.world.food.fill(0);
+      const a = spawn(sim, 1200, 200, { sociability: 0.8 });
+      const t = foundTribe(sim, a, [], 'Walkers');
+      t.homeX = 60;
+      t.homeY = 200;
+      if (action === 'forage') sim.state.world.food[tileAt(sim, 1260, 200)] = 14;
+      setHunger(a, action === 'gohome' ? 0.1 : 0.75);
+      let thinks = 0;
+      a.action = action;
+      a.actionTicks = 5000;
+      a.targetX = action === 'forage' ? 1260 : action === 'explore' ? 700 : t.homeX;
+      a.targetY = 200;
+      a.decisionCooldown = 40;
+      for (let k = 0; k < 40; k++) {
+        sim.spatial.rebuild(sim.state.agents);
+        if (a.decisionCooldown <= 0) {
+          think(sim, a);
+          thinks++;
+        } else a.decisionCooldown--;
+        act(sim, a);
+        sim.state.tick++;
+      }
+      expect(thinks, action).toBeLessThanOrEqual(8);
+      expect(a.actionTicks, action).toBeLessThan(100);
+    }
   });
 });

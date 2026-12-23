@@ -594,7 +594,7 @@ describe('tribe dynamics', () => {
     expect(sim.state.events.some((e) => e.category === 'conflict' && /at war/.test(e.message))).toBe(true);
     ta.relations[tb.id] = 0;
     tb.relations[ta.id] = 0;
-    sim.state.tick = Math.ceil(sim.state.tick / SOCIAL_TUNING.tribePeriod) * SOCIAL_TUNING.tribePeriod;
+    sim.state.tick = Math.ceil(sim.state.tick / SOCIAL_TUNING.tribePeriod) * SOCIAL_TUNING.tribePeriod + SOCIAL_TUNING.tribeOffset;
     stepSocial(sim, 1);
     expect(sim.state.events.some((e) => e.category === 'conflict' && /Peace/.test(e.message))).toBe(true);
   });
