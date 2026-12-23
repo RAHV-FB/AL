@@ -4890,6 +4890,32 @@ try {
       return st.why;
     });
 
+    await check('the timeline on a phone, upright and on its side: the line and every button are at least 44 px high, and nothing is cut off', async () => {
+      const main = page;
+      const out = [];
+      for (const [w, h] of [[390, 664], [750, 342]]) {
+        const { ctx, p } = await openPage(w, h, 'timeline', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
+        try {
+          page = p;
+          await fresh('eden', 12345, 40);
+          await ev(() => window.app.toggleBackMenu(true));
+          await frames(3);
+          const r = await ev(() => {
+            const m = document.querySelector('.back-menu.show');
+            const box = (el) => el.getBoundingClientRect();
+            const low = [...m.querySelectorAll('button, input')].filter((b) => b.offsetWidth && box(b).height < 43.5).map((b) => `${b.getAttribute('aria-label') ?? b.textContent} ${box(b).height}`);
+            return { line: box(m.querySelector('.tl-range')).height, low, left: box(m).left, right: box(m).right, bottom: box(m).bottom, wide: m.scrollWidth - m.clientWidth };
+          });
+          assert(r.line >= 44 && !r.low.length && r.left >= 0 && r.right <= w && r.bottom <= h && r.wide <= 0, `${w}x${h}: ${JSON.stringify(r)}`);
+          out.push(`${w}x${h}: ${r.line} px`);
+        } finally {
+          page = main;
+          await ctx.close();
+        }
+      }
+      return out.join(', ');
+    });
+
     await check('"Compare with a world without it" shows what a meteor changed, against a copy that never had it', async () => {
       await fresh('eden', 12345, 100);
       await setTab('Overview');

@@ -2045,7 +2045,7 @@ export class App {
     const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : at && { label: 'Take me there', run: () => this.showMoment(at) };
     this.stopped = { text: `Paused. ${text}`, go, at: this.sim.tick - 1 };
     this.updateTransport();
-    this.speaker.say(`Paused. ${text} Space goes on.`);
+    this.speaker.say(`Paused. ${text}${isCoarsePointer() ? '' : ' Space goes on.'}`);
   }
 
   private showMoment(m: Moment): void {
