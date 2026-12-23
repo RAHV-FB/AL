@@ -3,7 +3,7 @@
 // dialog itself (opening, closing, focus) lives in app.ts.
 import { PAL, TIE } from '../render/colors';
 import { usingPointer } from './a11y';
-import { h, icon, store } from './dom';
+import { COMPACT_QUERY, h, icon, mediaMatches, store } from './dom';
 
 /** A sample tribe colour and its outline, like a dot on the map. */
 const DOT = '#c98a5a';
@@ -115,7 +115,8 @@ export interface MapKey {
 
 /** Small "Map key" button and panel for the top right of the map. Open by default until the user closes it. */
 export function buildMapKey(): MapKey {
-  let open = store.get('mapkey') !== '0';
+  // on a phone it would cover a third of the map: there it opens only when asked for
+  let open = store.get('mapkey') !== '0' && !mediaMatches(COMPACT_QUERY);
   const panel = h(
     'div',
     { class: 'map-key', role: 'region', 'aria-label': 'Map key', 'data-tip-side': 'left' },
@@ -134,7 +135,7 @@ export function buildMapKey(): MapKey {
     panel.classList.toggle('show', v);
     button.classList.toggle('on', v);
     button.setAttribute('aria-expanded', String(v));
-    store.set('mapkey', v ? '1' : '0');
+    if (!mediaMatches(COMPACT_QUERY)) store.set('mapkey', v ? '1' : '0');
     if (!v && !usingPointer() && panel.contains(document.activeElement)) button.focus({ preventScroll: true });
   };
   panel.classList.toggle('show', open);

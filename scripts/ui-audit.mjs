@@ -1514,7 +1514,9 @@ try {
       assert(added > before.n * 5 * 0.8, `added ${added.toFixed(1)} over ${before.n} tiles (want about ${before.n * 5})`);
       const amt = await ev(() => window.app.sim.state.interventionLog.at(-1).intervention.amount);
       assert(amt === 5, `intervention amount ${amt}`);
-      return `+${added.toFixed(0)} food on ${before.n} tiles`;
+      const said = await page.locator('.toasts .toast-msg').textContent();
+      assert(/^(You brought food to .+\. .+ (starving|hungry)\.|Added food to \d+ tiles?\. Nobody is close to it yet\.)$/.test(said), `notice "${said}"`);
+      return `+${added.toFixed(0)} food on ${before.n} tiles. ${said}`;
     });
     await check('fertilize: the brush adds the fertility shown on the slider', async () => {
       await page.keyboard.press('6');
@@ -2946,7 +2948,7 @@ try {
       await frames(2);
       const killed = await page.locator('.toast .toast-msg').textContent();
       const alive = await ev((id) => Boolean(window.app.sim.getAgent(id)), id);
-      assert(healed === `Healed ${name}.` && killed === `Killed ${name}.` && !alive, `"${healed}", then "${killed}", alive ${alive}`);
+      assert(new RegExp(`^${name} (is (healed|fed|rested)|was well, full and rested already)`).test(healed) && killed === `Killed ${name}.` && !alive, `"${healed}", then "${killed}", alive ${alive}`);
       await page.keyboard.press('Escape');
       return `${healed} ${killed}`;
     });
@@ -3314,7 +3316,7 @@ try {
       const a = sim.state.agents.find((x) => x.children.some((c) => sim.getAgent(c))) || sim.state.agents.find((x) => x.relationships.some((r) => sim.getAgent(r.id)));
       return a && { id: a.id, name: a.name, x: a.x, y: a.y };
     });
-    await check('a selected agent: name, tribe, age, what it is doing, needs, why, genes', async () => {
+    await check('a selected agent: name, tribe, age, what it is doing, needs, life story and family; why and genes are folded', async () => {
       assert(fam, 'no agent with living relatives');
       await page.keyboard.press('1');
       await ev((id) => window.app.select(id), fam.id);
@@ -3330,7 +3332,9 @@ try {
           meta: q('.insp-meta-2')?.textContent ?? '',
           doing: q('.insp-doing')?.textContent ?? '',
           needs: vis('.insp-needs .insp-meter').map((m) => m.querySelector('.insp-meter-label').textContent),
-          utils: vis('.insp-util').length,
+          utils: document.querySelectorAll('.pane-inspector .insp-util').length,
+          story: vis('.insp-story li').map((x) => [x.firstChild.textContent, x.lastChild.textContent]),
+          star: q('.insp-fav')?.getAttribute('aria-pressed'),
           genes: document.querySelectorAll('.pane-inspector .insp-trait').length,
           heads: vis('.insp-h').map((x) => x.textContent),
           folds: [...document.querySelectorAll('.pane-inspector summary.insp-sec-title')].map((x) => x.textContent),
@@ -3338,14 +3342,17 @@ try {
         };
       });
       assert(st.name === fam.name && st.badge === true, `name ${st.name}, dead badge hidden ${st.badge}`);
-      assert(st.tribe && /days? old/.test(st.meta) && /generation \d+/.test(st.meta), `tribe "${st.tribe}", "${st.meta}"`);
+      assert(st.tribe && /(\d+ days?|less than a day) old/.test(st.meta) && /generation \d+/.test(st.meta), `tribe "${st.tribe}", "${st.meta}"`);
       assert(/^[A-Z].*\.$/.test(st.doing), `doing "${st.doing}"`);
       assert(['Health', 'Hunger', 'Energy', 'Carrying'].every((n) => st.needs.includes(n)), `needs ${st.needs}`);
       assert(st.utils >= 2 && st.genes === 12, `${st.utils} options, ${st.genes} genes`);
-      assert(['Now', 'Why', 'Relationships', 'Family'].every((n) => st.heads.includes(n)), `sections ${st.heads}`);
-      assert(st.folds.join(',') === 'Genes,Skills and lifetime,Life story', `folds ${st.folds}`);
-      assert(st.btns.join(',') === 'Follow,Show on map,Heal,Kill', `buttons ${st.btns}`);
-      return `${st.name}, ${st.tribe}: ${st.doing}`;
+      assert(st.heads.join(',') === 'Now,Life story,Family', `sections ${st.heads}`);
+      assert(st.folds.join(',') === 'Why it does this,Friends and enemies,Genes,Skills and lifetime', `folds ${st.folds}`);
+      assert(st.btns.join(',') === 'Follow,Show on map,Heal,Kill' && st.star === 'false', `buttons ${st.btns}, star ${st.star}`);
+      // from birth on: the first line has its day, and every line is a sentence without raw ticks
+      assert(/^Day \d+$/.test(st.story[0]?.[0]) && /^(Born to|Here when|Came into|Arrived)/.test(st.story[0][1]), `first line ${st.story[0]}`);
+      for (const [, line] of st.story) assert(/^[A-Z].*\.$/.test(line) && !/generation|virulence|experimenter/.test(line), `line "${line}"`);
+      return `${st.name}, ${st.tribe}: ${st.doing} ${st.story[0].join(': ')}`;
     });
     await check('clicking a relative selects it and shows it on the map', async () => {
       const target = await ev(() => {
@@ -3399,11 +3406,22 @@ try {
       await sleep(300);
       const meter = await page.locator('.pane-inspector .insp-m-health .insp-meter-val').textContent();
       assert(meter === `${Math.round(r.hp)} of ${Math.round(r.maxHp)}`, `health meter "${meter}"`);
+      const said = await page.locator('.toasts .toast-msg').textContent();
+      const last = await page.locator('.pane-inspector .insp-story .insp-by-you').last().textContent();
+      assert(/^\S+ is healed(, fed and (rested|cured)|, fed, rested and cured| and fed)\. Before: health 50%, hunger 70%/.test(said) && /Healed(,| and) fed.* by you/.test(last), `"${said}", life story "${last}"`);
+      return said;
     });
-    await check('Kill (smite) kills it; the tab shows the death and disables the buttons', async () => {
+    await check('Kill (smite) kills it; the tab tells the death and its whole story, and goes on with a living child, who takes over the star', async () => {
       const t0 = await tick();
-      const id = await ev(() => window.app.view.selectedId);
-      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Kill') }).click();
+      const id = await ev((id) => {
+        window.app.select(id);
+        return id;
+      }, fam.id);
+      await frames(3);
+      await page.locator('.pane-inspector .insp-fav').click();
+      const lines = await page.locator('.pane-inspector .insp-story li').allTextContents();
+      await page.locator('.pane-inspector .insp-btn', { hasText: exact('Kill') }).focus();
+      await page.keyboard.press('Enter');
       await waitTick(t0 + 1);
       await sleep(400);
       const st = await ev(
@@ -3411,15 +3429,25 @@ try {
           alive: !!window.app.sim.getAgent(id),
           badge: document.querySelector('.pane-inspector .insp-badge')?.hidden === false ? document.querySelector('.pane-inspector .insp-badge').textContent : '',
           banner: document.querySelector('.pane-inspector .insp-death')?.textContent,
-          disabled: [...document.querySelectorAll('.pane-inspector .insp-btn')].every((b) => b.disabled),
+          btns: [...document.querySelectorAll('.pane-inspector .insp-btn')].filter((b) => window.__ui.visible(b)).map((b) => b.textContent),
+          focus: document.activeElement?.textContent,
           now: window.__ui.visible(document.querySelector('.pane-inspector .insp-doing')),
+          lines: [...document.querySelectorAll('.pane-inspector .insp-story li')].map((l) => l.textContent),
+          fav: window.app.sim.state.favorites,
         }),
         id,
       );
-      assert(!st.alive && st.badge === 'Dead' && /^Smitten by you/.test(st.banner ?? '') && st.disabled && !st.now, JSON.stringify(st));
-      return st.banner;
+      assert(!st.alive && st.badge === 'Dead' && /^Killed by you on day \d+, .* old\.$/.test(st.banner ?? '') && !st.now, JSON.stringify(st));
+      assert(st.lines.length === lines.length + 1 && st.lines[0] === lines[0] && /Killed by you, .* old\.$/.test(st.lines.at(-1)), `story before ${JSON.stringify(lines)}, after ${JSON.stringify(st.lines)}`);
+      assert(st.btns.length === 1 && /^Go on with /.test(st.btns[0]) && st.focus === st.btns[0] && st.fav?.join() === String(id), `buttons ${st.btns}, focus on "${st.focus}", favorites ${st.fav}`);
+      await page.keyboard.press('Enter');
+      await sleep(300);
+      const next = await ev(() => ({ name: document.querySelector('.pane-inspector .insp-name').textContent, sel: window.app.view.selectedId, follow: window.app.followId, star: document.querySelector('.pane-inspector .insp-fav').getAttribute('aria-pressed'), parents: window.app.sim.getAgent(window.app.view.selectedId)?.parents }));
+      assert(st.btns[0] === `Go on with ${next.name}` && next.parents?.includes(id) && next.follow === next.sel && next.star === 'true', JSON.stringify(next));
+      await ev(() => window.app.stopFollow());
+      return `${st.banner} ${st.btns[0]}`;
     });
-    await check('genes, skills and life story fold and unfold', async () => {
+    await check('why, friends, genes and skills fold and unfold', async () => {
       const n = await page.locator('.pane-inspector summary.insp-sec-title').count();
       for (let i = 0; i < n; i++) {
         const sum = page.locator('.pane-inspector summary.insp-sec-title').nth(i);
@@ -3445,10 +3473,34 @@ try {
       for (const l of st.lines) assert(/^[A-Z0-9].*[.!?]$/.test(l) && !/[\u2012-\u2015]/.test(l), `sentence "${l}"`);
       return st.lines.join(' ');
     });
+    await check('who needs help: the last line of Now counts them, and a click goes to the one worst off', async () => {
+      const want = await ev(() => {
+        const s = window.app.sim;
+        const a = s.state.agents.find((x) => x.age > x.traits.maturityAge && x.age < 0.7 * x.traits.longevity);
+        a.food = 0;
+        a.health = 0.02 * a.traits.maxHealth;
+        return { id: a.id, name: a.name, n: s.state.agents.filter((x) => x.food <= 0.2 * x.traits.maxFood).length };
+      });
+      await sleep(1100);
+      const line = await page.locator('.pane-stats .an-now .needs').textContent();
+      const n = /^Who needs help: ([\d,]+) creatures? (?:is|are) starving\b.*\.$/.exec(line)?.[1];
+      assert(Number(n?.replace(/,/g, '')) === want.n, `"${line}" for ${want.n} starving`);
+      await page.locator('.pane-stats .needs-go').first().click();
+      await sleep(600);
+      const st = await ev(() => ({ sel: window.app.view.selectedId, name: document.querySelector('.pane-inspector .insp-name')?.textContent, tab: document.querySelector('.tab.on')?.textContent }));
+      assert(st.sel === want.id && st.name === want.name, `${JSON.stringify(st)}, not ${want.name}`);
+      await ev(() => window.app.select(-1));
+      await setTab('Overview');
+      return line;
+    });
     await check('key numbers: a label, a value and a trend line each', async () => {
       const st = await ev(() => [...document.querySelectorAll('.pane-stats .an-key')].map((k) => ({ l: k.querySelector('.an-key-label').textContent, v: k.querySelector('.an-key-value').textContent, spark: window.__ui.canvasStats(k.querySelector('canvas.an-spark')).opaque })));
+      const rows = await ev(() => [...document.querySelectorAll('.pane-stats .an-key')].filter((k) => window.__ui.visible(k)).map((k) => k.querySelector('.an-key-label').textContent));
       const want = ['Population', 'Births, last day', 'Deaths, last day', 'Tribes', 'Highest generation', 'Infected', 'Food'];
       assert(st.map((k) => k.l).join('|') === want.join('|'), `labels ${st.map((k) => k.l).join(', ')}`);
+      // "Infected" is there while someone is ill or was in the days the trend line covers
+      const ill = await ev(() => window.app.sim.state.agents.some((a) => a.alive && a.infection) || window.app.sim.state.stats.samples.slice(-300).some((x) => x.infected > 0));
+      assert(rows.join('|') === want.filter((l) => ill || l !== 'Infected').join('|'), `shown ${rows.join(', ')}, illness ${ill}`);
       const n = await pop();
       const popRow = st[0];
       assert(Number(popRow.v.replace(/,/g, '')) === n, `population ${popRow.v} vs ${n}`);
@@ -3456,7 +3508,7 @@ try {
       assert(Number(st[3].v) === tribes, `tribes ${st[3].v} vs ${tribes}`);
       assert(/^(\d{1,2}%|100%|over 100%)$/.test(st[6].v), `food "${st[6].v}"`);
       const drawn = st.filter((k) => k.spark > 0.003).length;
-      assert(drawn >= 5, `${drawn} of 7 trend lines drawn`);
+      assert(drawn >= 5, `${drawn} of ${rows.length} trend lines drawn`);
       return st.map((k) => `${k.l} ${k.v}`).join(', ');
     });
     await check('one population chart', async () => {
@@ -3515,10 +3567,80 @@ try {
         const b = page.locator('.pane-stats .an-toolbar .an-seg', { hasText: exact(label) });
         await b.click();
         await frames(2);
-        const st = await ev(() => [...document.querySelectorAll('.pane-stats .an-seg')].map((x) => x.getAttribute('aria-pressed')));
-        assert((await b.getAttribute('aria-pressed')) === 'true' && st.filter((x) => x === 'true').length === 1, JSON.stringify(st));
+        // the choice stands above the population chart, too, and every copy shows the same one
+        const st = await ev(() => [...document.querySelectorAll('.pane-stats .an-segs')].map((g) => [...g.querySelectorAll('.an-seg[aria-pressed=true]')].map((x) => x.textContent).join('+')));
+        assert(st.length === 2 && st.every((x) => x === label), JSON.stringify(st));
       });
     }
+    await check('every chart over time names its first and last day and at least three moments', async () => {
+      const charts = await ev(async () => {
+        // the labels are drawn on a canvas: note what is written there while the charts draw anew
+        const P = CanvasRenderingContext2D.prototype;
+        const { fillText } = P;
+        const got = new Map();
+        P.fillText = function (t, ...at) {
+          got.set(this.canvas, [...(got.get(this.canvas) ?? []), String(t)]);
+          return fillText.call(this, t, ...at);
+        };
+        const pane = document.querySelector('.pane-stats');
+        try {
+          for (const w of ['99.5%', '']) {
+            got.clear();
+            pane.style.width = w;
+            await new Promise((r) => setTimeout(r, 150));
+          }
+        } finally {
+          P.fillText = fillText;
+        }
+        return [...got].filter(([c]) => c.isConnected && c.classList.contains('an-chart-base')).map(([c, t]) => ({ name: c.parentElement.getAttribute('aria-label').split('.')[0], t: t.filter((x) => /^(Day [\d,]+|\d\d:\d\d)$/.test(x)) }));
+      });
+      const last = (await page.locator('.clock-text').textContent()).match(/^Day \d+(,\d{3})*/)[0];
+      const timed = charts.filter((c) => c.t.length);
+      assert(timed.length >= 8, `labels found on ${timed.length} of ${charts.length} charts`);
+      for (const c of timed) assert(c.t.length >= 3 && c.t.includes('Day 1') && c.t.some((x) => x === last), `${c.name}: ${c.t.join(', ')} (now ${last})`);
+      return `${timed.length} charts: ${timed[0].t.join(', ')}`;
+    });
+    await check('Enlarge: one chart large over the map with its marks, readout and time range; Escape leads back', async () => {
+      const fig = page.locator('.pane-stats .an-fig').first();
+      const small = await fig.locator('.an-chart').boundingBox();
+      const btn = fig.getByRole('button', { name: 'Enlarge: Population' });
+      await btn.focus();
+      await page.keyboard.press('Enter');
+      await sleep(250);
+      const dialog = page.getByRole('dialog', { name: 'Population' });
+      const chart = dialog.locator('.an-chart');
+      let tip = '';
+      let large;
+      try {
+        large = await chart.boundingBox();
+        assert(large.width > small.width * 3 && large.height > small.height * 3, `${small.width}x${small.height} became ${large.width}x${large.height}`);
+        assert(await ev(() => document.activeElement.classList.contains('an-chart')), 'the chart does not have the focus');
+        await page.keyboard.press('ArrowLeft');
+        tip = await dialog.locator('.an-tip').innerText();
+        assert(/^Day \d+, \d\d:\d\d\s+Population\s+\d+/.test(tip), `readout "${tip}"`);
+        assert(await dialog.locator('.an-mkey').isVisible(), 'the key to the marks is missing');
+        const label = await chart.getAttribute('aria-label');
+        await dialog.getByRole('button', { name: '1 day' }).click();
+        await sleep(150);
+        assert((await chart.getAttribute('aria-label')) !== label, 'the time range changes nothing');
+        // the focus stays inside, and no shortcut of the map acts behind the view
+        for (let i = 0; i < 9; i++) {
+          await page.keyboard.press('Tab');
+          assert(await ev(() => !!document.activeElement.closest('.an-big')), `Tab ${i + 1} leaves the view`);
+        }
+        const tool = await ev(() => window.app.tool.id);
+        await page.keyboard.press('5');
+        assert((await ev(() => window.app.tool.id)) === tool, 'a number key picked a tool behind the view');
+        await dialog.getByRole('button', { name: 'All' }).click();
+      } finally {
+        await page.keyboard.press('Escape');
+      }
+      await sleep(150);
+      const back = await fig.locator('.an-chart').boundingBox();
+      assert((await dialog.count()) === 0 && Math.round(back.width) === Math.round(small.width) && Math.round(back.height) === Math.round(small.height), `back at ${back.width}x${back.height}`);
+      assert(await btn.evaluate((b) => document.activeElement === b), 'the focus does not go back to Enlarge');
+      return `${Math.round(small.width)}x${Math.round(small.height)} to ${Math.round(large.width)}x${Math.round(large.height)}, "${tip.replace(/\s+/g, ' ')}"`;
+    });
     await check('every gene chip and gene cell selects its gene', async () => {
       const names = await page.locator('.pane-stats .an-chips .an-chip').allTextContents();
       assert(names.length === 12, `${names.length} gene chips`);
@@ -4693,6 +4815,36 @@ try {
       assert(st.max <= 1, `${st.max} notices at once`);
       return `${st.n} notices shown, kinds ${st.kinds.join(', ')}`;
     });
+    await check('the star makes a favorite: marked on the map, its death told with the way on to a living child, who takes over the star', async () => {
+      await fresh('eden', 12345, 1500);
+      const who = await ev(() => {
+        const s = window.app.sim;
+        const a = s.state.agents.find((x) => x.children.some((c) => s.getAgent(c)));
+        window.app.select(a.id);
+        window.app.setTab('inspector');
+        return { id: a.id, name: a.name };
+      });
+      await sleep(200);
+      await page.locator('.pane-inspector .insp-fav').click();
+      const star = await ev(() => ({ pressed: document.querySelector('.pane-inspector .insp-fav').getAttribute('aria-pressed'), kept: window.app.sim.state.favorites }));
+      assert(star.pressed === 'true' && star.kept?.join() === String(who.id), JSON.stringify(star));
+      await ev((id) => {
+        const a = window.app;
+        a.select(-1);
+        a.toaster.clear();
+        a.lastEventToast = -Infinity;
+        a.sim.getAgent(id).health = 0;
+        a.stepOnce();
+      }, who.id);
+      await page.locator('.toasts .toast', { hasText: who.name }).waitFor({ timeout: 4000 });
+      const t = await page.locator('.toasts .toast').textContent();
+      assert(/ old\./.test(t) && /Go on with \S+/.test(t), `notice "${t}"`);
+      await page.locator('.toasts .toast-act', { hasText: 'Go on with' }).click();
+      const next = await ev(() => ({ sel: window.app.view.selectedId, follow: window.app.followId, parents: window.app.sim.getAgent(window.app.view.selectedId)?.parents, kept: window.app.sim.state.favorites }));
+      assert(next.parents?.includes(who.id) && next.follow === next.sel && next.kept.includes(next.sel), JSON.stringify(next));
+      await ev(() => window.app.stopFollow());
+      return t;
+    });
     await check('tooltips appear on hover', async () => {
       await fresh('eden', 12345, 30);
       const tipOf = async (loc) => {
@@ -4883,35 +5035,55 @@ try {
       document.querySelector('.map-key.show .mk-x')?.click();
       document.querySelector('.hint-box.show button')?.click();
     });
-    // what appears over the map when a tap opens the side panel: Kill first
-    await bring(195, 400);
-    const spots = await ev(async () => {
-      const a = window.app;
-      a.select(a.sim.state.agents.find((q) => q.alive).id, true);
-      await window.__ui.frames(3);
-      const list = [...document.querySelectorAll('.side button, .side [role=tab], .side summary')].map((b) => ({ r: b.getBoundingClientRect(), name: (b.getAttribute('aria-label') || b.textContent).trim() }));
-      return list.filter((q) => q.r.width && q.r.top + q.r.height / 2 < innerHeight - 4).map((q) => ({ name: q.name.slice(0, 24), x: Math.round(q.r.left + q.r.width / 2), y: Math.round(q.r.top + q.r.height / 2) })).sort((u, v) => (v.name === 'Kill') - (u.name === 'Kill'));
+    /** The buttons that appear when a tap on a creature opens the side panel, and where. */
+    const comingUp = async () => {
+      await bring(195, 300);
+      return ev(async () => {
+        const a = window.app;
+        a.select(a.sim.state.agents.find((q) => q.alive).id, true);
+        await window.__ui.frames(3);
+        const list = [...document.querySelectorAll('.side button, .side [role=tab], .side summary')].map((b) => ({ r: b.getBoundingClientRect(), name: (b.getAttribute('aria-label') || b.textContent).trim() }));
+        return list.filter((q) => q.r.width && q.r.top + q.r.height / 2 < innerHeight - 4).map((q) => ({ name: q.name.slice(0, 24), x: Math.round(q.r.left + q.r.width / 2), y: Math.round(q.r.top + q.r.height / 2) }));
+      });
+    };
+    /** Tap a creature drawn exactly where the button `q` is about to appear; false when that place is not on the map. */
+    const tapUnder = async (q) => {
+      const id = await bring(q.x, q.y);
+      if (id === -1) return false;
+      await tap(q.x, q.y);
+      await waitFor((id) => window.app.view.selectedId === id, id, 3000);
+      await sleep(420); // the browser's late click, and no double-tap with the next one
+      const st = await seen();
+      assert(st.panel && !st.edits.length && !st.pressed.length && !st.running, `a tap where ${q.name} appears: ${JSON.stringify(st)}`);
+      return true;
+    };
+    const spots = await comingUp();
+
+    await check('a tap on a creature never presses the button of the panel that comes up under the finger', async () => {
+      let n = 0;
+      for (const q of spots.slice(0, 10)) if (await tapUnder(q)) n++;
+      assert(n >= 4, `only ${n} of ${spots.length} buttons come up over the map`);
+      return `${n} taps`;
     });
 
-    await check('a tap on a creature never presses what comes up under the finger (Kill and the other buttons of the panel)', async () => {
-      let n = 0;
-      for (const q of spots.slice(0, 10)) {
-        const id = await bring(q.x, q.y);
-        if (id === -1) continue;
-        n++;
-        await tap(q.x, q.y);
-        await waitFor((id) => window.app.view.selectedId === id, id, 3000);
-        await sleep(420); // the browser's late click, and no double-tap with the next one
-        const st = await seen();
-        assert(st.panel && !st.edits.length && !st.pressed.length && !st.running, `a tap where ${q.name} appears: ${JSON.stringify(st)}`);
+    await check('a tap on a creature where Kill is about to appear only selects it', async () => {
+      // upright the zoom buttons may stand there: a phone held sideways, then a tablet
+      try {
+        for (const [width, height] of [[390, 664], [844, 390], [1024, 768]]) {
+          await page.setViewportSize({ width, height });
+          await sleep(250);
+          const kill = (await comingUp()).find((q) => q.name === 'Kill');
+          if (kill && (await tapUnder(kill)) && (await tapUnder({ ...kill, x: kill.x - 6, y: kill.y + 5 }))) return `${width}x${height}`;
+        }
+      } finally {
+        await page.setViewportSize({ width: 390, height: 664 });
+        await sleep(250);
       }
-      assert(n >= 4, `only ${n} of ${spots.length} buttons come up over the map`);
-      return `${n} taps${spots[0].name === 'Kill' ? ', the first where Kill appears' : ''}`;
+      throw new Skip('Kill does not come up over the map on any of these screens');
     });
 
     await check('a double-tap follows the creature up close, although the first tap opened the panel', async () => {
-      const kill = spots.find((q) => q.name === 'Kill') ?? spots[0];
-      for (const [x, y] of [[195, 300], [kill.x, kill.y]]) {
+      for (const { x, y } of [{ x: 195, y: 300 }, ...spots.slice(-4)]) {
         const id = await bring(x, y);
         if (id === -1) continue;
         const at = Date.now() / 1000;
@@ -4990,7 +5162,7 @@ try {
     await check('a pinch that starts on a button zooms the map, not the page, and presses nothing', async () => {
       await bring(195, 300);
       const b = await ev(() => {
-        const r = document.querySelector('.rail-btn:nth-child(3)').getBoundingClientRect();
+        const r = document.querySelector('.rail-open').getBoundingClientRect();
         return [r.left + r.width / 2, r.top + r.height / 2];
       });
       const z = (await seen()).zoom;
@@ -5010,11 +5182,12 @@ try {
         await tap(x, y);
         await sleep(200);
       };
+      await press('.rail-open');
       await press('.rail-btn[aria-label^="Disaster"]');
       const first = await ev(() => window.app.toolPanel.folded);
       await tap(230, 220);
       await waitFor(() => window.app.tool.id === 'inspect', null, 9000);
-      await press('.rail-btn[aria-label^="Disaster"]');
+      await press('.rail-fold [aria-label="Disaster again"]');
       const back = await ev(() => ({ tool: window.app.tool.id, folded: window.app.toolPanel.folded }));
       await tap(260, 380);
       await sleep(200);
@@ -5334,9 +5507,81 @@ try {
         const c = window.__ui.canvasRect();
         const b = window.app.view.brush;
         const q = b && window.__ui.screenOf(b.x, b.y);
-        return { tool: window.app.tool.id, folded: window.app.toolPanel.folded, top: (r.top - c.y) / c.h, bottom: c.y + c.h - r.bottom, h: r.height, circle: !!q && q.y < r.top && q.x > document.querySelector('.rail').getBoundingClientRect().right };
+        return { tool: window.app.tool.id, folded: window.app.toolPanel.folded, top: (r.top - c.y) / c.h, bottom: c.y + c.h - r.bottom, h: r.height, circle: !!q && q.y < r.top && q.x > 8 };
       });
+    /** Share of the largest tribe on screen, the zoom, and the bright part of the tiny map on the whole-map button. */
+    const sight = () =>
+      ev(() => {
+        const { sim, camera: c } = window.app;
+        const by = new Map();
+        for (const a of sim.state.agents) by.set(a.tribeId, [...(by.get(a.tribeId) ?? []), a]);
+        const big = [...by.values()].sort((p, q) => q.length - p.length)[0];
+        const on = (a) => Math.abs(a.x - c.x) * c.zoom < c.viewW / 2 && Math.abs(a.y - c.y) * c.zoom < c.viewH / 2;
+        const box = (s) => document.querySelector(s).getBoundingClientRect();
+        const [w, b] = [box('.where-world'), box('.where-here')];
+        return { x: Math.round(c.x), y: Math.round(c.y), zoom: +c.targetZoom.toFixed(2), tribe: big.filter(on).length / big.length, all: sim.state.agents.filter(on).length / sim.state.agents.length, tall: (sim.worldH * c.zoom) / c.viewH, bright: +((b.width * b.height) / (w.width * w.height)).toFixed(2) };
+      });
+    await check('phone: a world opens close to its largest camp; the whole-map button shows all of it and where you are', async () => {
+      await ev(() => window.app.setPaused(true));
+      await page.setViewportSize({ width: 390, height: 664 });
+      await ev(() => window.app.startScenario(window.app.scenario, { seed: 12345 }));
+      await sleep(400);
+      const open = await sight();
+      await page.setViewportSize({ width: 844, height: 390 });
+      await sleep(400);
+      const turned = await sight();
+      await page.setViewportSize({ width: 390, height: 664 });
+      await sleep(400);
+      const back = await sight();
+      await page.locator('.zoom [aria-label="Show the whole map"]').tap();
+      await sleep(400);
+      const whole = await sight();
+      assert(open.tall >= 1 && open.zoom >= 1 && open.tribe > 0.6 && open.bright < 0.3, `opened ${JSON.stringify(open)}`);
+      assert([turned, back].every((v) => v.x === open.x && v.y === open.y && v.zoom === open.zoom), `turned ${JSON.stringify(turned)}, back ${JSON.stringify(back)}`);
+      assert(whole.all === 1 && whole.bright > 0.8, `whole map ${JSON.stringify(whole)}`);
+      return `${open.zoom} px per unit with ${Math.round(open.tribe * 100)}% of the largest tribe on screen, ${whole.zoom} for the whole map`;
+    });
+    await check('phone: one button opens the tools with their names, and a tap beside them only closes them', async () => {
+      await page.locator('.rail-open').tap();
+      const list = await ev(() => {
+        const r = document.querySelector('.rail').getBoundingClientRect();
+        return { names: [...document.querySelectorAll('.rail-btn')].filter((b) => b.offsetHeight >= 44).map((b) => getComputedStyle(b, '::after').content.replace(/"/g, '')), inside: r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight };
+      });
+      assert(list.names.join() === TOOL_NAMES.join() && list.inside, JSON.stringify(list));
+      await page.locator('.rail-btn').nth(3).tap();
+      await page.locator('.rail-open').tap();
+      const log = () => ev(() => window.app.sim.state.interventionLog.length);
+      const n = await log();
+      await page.touchscreen.tap(330, 330);
+      await sleep(300);
+      const st = await ev(() => ({ tool: window.app.tool.id, open: window.__ui.visible(document.querySelector('.rail')) }));
+      assert(st.tool === 'addFood' && !st.open && (await log()) === n, `after the tap ${JSON.stringify(st)}, ${(await log()) - n} changes to the world`);
+      await page.locator('.tp-x').tap();
+      await page.locator('[aria-label="Add food again"]').tap();
+      const again = await ev(() => ({ tool: window.app.tool.id, folded: window.app.toolPanel.folded }));
+      await page.locator('.tp-x').tap();
+      assert(again.tool === 'addFood' && again.folded, `the last tool again: ${JSON.stringify(again)}`);
+    });
+    await check('phone: a finger that rests on a button sees its name, and lifting it does nothing', async () => {
+      const cdp = await ctx.newCDPSession(p);
+      const b = await page.locator('.zoom [aria-label="Zoom in"]').boundingBox();
+      const at = [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }];
+      const zoom = () => ev(() => window.app.camera.targetZoom);
+      const z = await zoom();
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at });
+      await waitFor(() => document.querySelector('.tip.show'), null, 3000);
+      const tip = await ev(() => document.querySelector('.tip').textContent);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(200);
+      const held = await zoom();
+      await page.locator('.zoom [aria-label="Zoom in"]').tap();
+      await sleep(200);
+      const tapped = await zoom();
+      assert(tip === 'Zoom in' && held === z && tapped > z, `tip "${tip}", zoom ${z}, ${held} after the hold, ${tapped} after a tap`);
+      return tip;
+    });
     await check('phone: the options of a tool are a strip at the bottom that folds on the first touch of the map', async () => {
+      await page.locator('.rail-open').tap();
       await page.locator('.rail-btn').nth(7).tap();
       await sleep(150);
       const open = await strip();
@@ -5362,6 +5607,28 @@ try {
       assert(!again.folded && scrolled === 0, `opened again ${JSON.stringify(again)}, scrolled to ${scrolled}`);
       assert(put.tool === 'inspect' && put.h === 0, `put away ${JSON.stringify(put)}`);
       return `free above the options: ${Math.round(open.top * 100)}% of the map, folded ${used.h} px`;
+    });
+    await check('phone: the top bar never breaks, and the day and the number of creatures always show', async () => {
+      await ev(() => window.app.setPaused(true));
+      const seen = [];
+      for (const [w, h, rows] of [[320, 568, 2], [390, 664, 2], [430, 740, 2], [667, 331, 1], [844, 390, 1]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await sleep(350);
+        const r = await ev(() => {
+          const bar = document.querySelector('.topbar');
+          const b = bar.getBoundingClientRect();
+          document.querySelector('.exp-name').textContent = 'Survival of the Fittest';
+          const parts = [...bar.querySelectorAll('button, .clock-text > span:first-child, .pop-text')].filter((e) => e.offsetWidth && !e.closest('.menu'));
+          const at = parts.map((e) => ({ what: (e.getAttribute('aria-label') || e.textContent).trim(), r: e.getBoundingClientRect(), button: e.matches('button') }));
+          const cut = at.filter(({ r: q }) => q.left < b.left - 0.5 || q.right > b.right + 0.5 || q.top < b.top - 0.5 || q.bottom > b.bottom + 0.5).map((q) => q.what);
+          const over = at.flatMap((p, i) => at.slice(i + 1).filter((q) => Math.min(p.r.right, q.r.right) - Math.max(p.r.left, q.r.left) > 1 && Math.min(p.r.bottom, q.r.bottom) - Math.max(p.r.top, q.r.top) > 1).map((q) => `${p.what} over ${q.what}`));
+          return { rows: new Set(at.filter((q) => q.button).map((q) => Math.round((q.r.top + q.r.bottom) / 40))).size, cut, over, says: at.filter((q) => !q.button).map((q) => q.what).join(' '), wide: document.documentElement.scrollWidth - innerWidth };
+        });
+        const pop = await ev(() => window.app.sim.state.agents.length);
+        assert(r.rows === rows && !r.cut.length && !r.over.length && r.wide <= 0 && new RegExp(`^Day \\d+ ${pop} creatures$`).test(r.says), `${w}x${h}: ${JSON.stringify(r)}, ${pop} alive`);
+        seen.push(`${w}x${h} ${r.rows}`);
+      }
+      return `rows: ${seen.join(', ')}`;
     });
     await ctx.close();
   });

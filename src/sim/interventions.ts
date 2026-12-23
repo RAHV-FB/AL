@@ -279,13 +279,16 @@ export function applyIntervention(sim: Simulation, raw: Intervention): void {
     case 'boostAgent': {
       const a = sim.getAgent(iv.id);
       if (!a) break;
+      const did = kindnesses(a);
       a.health = num(a.traits.maxHealth, a.health);
       a.food = num(a.traits.maxFood, a.food);
       a.energy = 1;
       if (a.sinceMeal !== undefined) a.sinceMeal = 0;
       const cured = cure(sim, a);
-      addHistory(sim, a, 'Healed and fed by you');
-      sim.log('intervention', 'good', `${fullName(sim, a)} was healed and fed by you${cured ? ' and is no longer ill' : ''}.`, { x: a.x, y: a.y, agentId: a.id, tribeId: a.tribeId });
+      if (!did.length && !cured) break; // it wanted for nothing: nothing to tell
+      addHistory(sim, a, `${listed([...did, ...(cured ? ['cured'] : [])]).replace(/^./, (c) => c.toUpperCase())} by you`);
+      const text = did.length ? `was ${listed(did)} by you${cured ? ' and is no longer ill' : ''}` : 'was cured by you';
+      sim.log('intervention', 'good', `${fullName(sim, a)} ${text}.`, { x: a.x, y: a.y, agentId: a.id, tribeId: a.tribeId });
       break;
     }
     case 'addFood':
@@ -447,6 +450,29 @@ function spawn(sim: Simulation, iv: SpawnSpec): void {
 
 // ------------------------------------------------------------------ agents
 
+/** What healing changes for a creature as it is now: healed, fed, given rest, or nothing when it wants for nothing. */
+function kindnesses(a: Agent): string[] {
+  const did: string[] = [];
+  if (a.health < 0.99 * a.traits.maxHealth) did.push('healed');
+  if (a.food < 0.95 * a.traits.maxFood) did.push('fed');
+  if (a.energy < 0.95) did.push('given rest');
+  return did;
+}
+
+/** "healed", "healed and fed", "healed, fed and given rest". */
+const listed = (words: readonly string[]): string => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : (words[0] ?? ''));
+
+/** The starving creatures within a circle of new food remember it, once for each time the user came. */
+function rememberFood(sim: Simulation, x: number, y: number, radius: number): void {
+  if (sim.scripted) return; // the experiment's own doing
+  const text = 'Was starving when you brought food';
+  const lately = sim.state.tick - sim.config.dayLength / 4;
+  for (const a of agentsInRadius(sim, x, y, radius)) {
+    if (a.food > 0.2 * a.traits.maxFood || a.history.some((e) => e.tick > lately && e.text === text)) continue;
+    addHistory(sim, a, text);
+  }
+}
+
 function remove(sim: Simulation, x: number, y: number, r: number, stroke?: number): void {
   if (!isPoint(x, y)) return;
   const victims = agentsInRadius(sim, x, y, brushRadius(sim, r));
@@ -470,6 +496,7 @@ function addFood(sim: Simulation, x: number, y: number, r: number, amount: numbe
     total += next - cur;
     if (next > cur) tiles.push(i);
   });
+  if (total >= 0.05) rememberFood(sim, x, y, brushRadius(sim, r));
   logBrush(sim, 'addFood', stroke, { x, y }, [total], tiles, ([t], n) => (t >= 0.05 ? ['good', `Added ${fmtFood(t)} food over ${plural(n, 'tile')}.`] : null));
 }
 

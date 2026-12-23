@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/sim/simulation';
 import { SCENARIOS } from '../src/sim/presets';
 import type { StatsSample } from '../src/sim/types';
-import { clockOfDayPos, dayOfTick, dayPosOfTick, dayTickLabel, dayTicks, describeNow, lastDayFlows, rollingRate } from '../src/ui/analytics';
+import { clockOfDayPos, dayOfTick, dayPosOfTick, dayTickLabel, dayTicks, describeNow, lastDayFlows, overLastDay, rollingRate } from '../src/ui/analytics';
+import { samplesNow } from '../src/ui/samples';
 
 const scenario = (id: string) => {
   const s = SCENARIOS.find((x) => x.id === id);
@@ -108,10 +109,14 @@ describe('chart rates and day axis', () => {
   });
 
   it('labels the x axis with clock days and hours, and hovers like the event log', () => {
-    expect(dayTicks(1.3, 1.9, 4)).toEqual([1.5, 1.75]);
-    expect(dayTicks(1.3, 12.2, 4)).toEqual([6, 11]);
-    expect(dayTicks(1.3, 40, 4)).toEqual([11, 21, 31]);
+    // the ends of the axis are labeled, too (they were not: most charts showed a single label, "Day 51")
+    expect(dayTicks(1.3, 1.9, 4)).toEqual([1.3, 1.5, 1.625, 1.75, 1.875]);
+    expect(dayTicks(1.3, 1.9, 3)).toEqual([1.3, 1.5, 1.75]);
+    expect(dayTicks(1.3, 12.2, 4)).toEqual([1.3, 6, 12.2]);
+    expect(dayTicks(1.3, 40, 4)).toEqual([1.3, 11, 21, 31, 40]);
     expect(dayTicks(2, 2, 4)).toEqual([2]); // a single point
+    expect(dayTickLabel(1.3, true)).toBe('Day 1');
+    expect(dayTickLabel(63.31, true)).toBe('Day 63');
     expect(dayTickLabel(6)).toBe('Day 6');
     expect(dayTickLabel(1.5)).toBe('12:00');
     expect(dayTickLabel(1.75)).toBe('18:00');
@@ -119,5 +124,55 @@ describe('chart rates and day axis', () => {
     expect(clockOfDayPos(dayPosOfTick(sim, 0))).toBe('Day 1, 07:10');
     expect(clockOfDayPos(dayPosOfTick(sim, 3 * 600))).toBe('Day 4, 07:10');
     expect(clockOfDayPos(10.9999)).toBe('Day 10, 23:50'); // truncated, never rounded into the next day
+  });
+
+  it('names the first and the last day and at least three moments, at every length of a run', () => {
+    const x0 = 1 + 7.2 / 24;
+    for (let days = 0.2; days < 400; days *= 1.013) {
+      for (const from of [x0, x0 + days]) {
+        const x1 = from + days;
+        for (const target of [3, 5, 12]) {
+          const t = dayTicks(from, x1, target);
+          const labels = t.map((v) => dayTickLabel(v, v === from || v === x1));
+          const what = `${from.toFixed(2)} to ${x1.toFixed(2)}: ${labels.join(', ')}`;
+          expect(t.length, what).toBeGreaterThanOrEqual(3);
+          expect(t.length, what).toBeLessThanOrEqual(2 * target + 2);
+          expect(labels[0], what).toBe(`Day ${Math.floor(from)}`);
+          expect(labels, what).toContain(`Day ${Math.floor(x1)}`);
+          for (let i = 1; i < t.length; i++) expect(t[i], what).toBeGreaterThan(t[i - 1]);
+        }
+      }
+    }
+  });
+});
+
+describe('the charts and files hold this very moment', () => {
+  it('between two samples, after an edit while paused, and without touching the world', () => {
+    const sim = Simulation.create({ scenario: scenario('two-civs'), seed: 7 });
+    const twin = Simulation.create({ scenario: scenario('two-civs'), seed: 7 });
+    const t = sim.state.tribes[0];
+    for (const n of [0, 1, 29, 1, 13, 600, 4]) {
+      sim.run(n);
+      twin.run(n);
+      if (n === 13) for (const s of [sim, twin]) s.enqueue({ kind: 'remove', x: t.homeX, y: t.homeY, radius: 40 }); // while paused
+      const kept = JSON.stringify(sim.state.stats);
+      const rows = samplesNow(sim);
+      const last = rows[rows.length - 1];
+      expect(JSON.stringify(sim.state.stats)).toBe(kept);
+      expect([last.tick, last.population]).toEqual([sim.tick, living(sim)]);
+      const sum = (get: (s: StatsSample) => number) => rows.reduce((a, s) => a + get(s), 0);
+      expect(sum((s) => s.births)).toBe(sim.state.stats.totals.births);
+      expect(sum((s) => s.deaths)).toBe(sim.state.stats.totals.deaths);
+      // the books balance from row to row
+      for (let i = 1; i < rows.length; i++) expect(rows[i].population).toBe(rows[i - 1].population + rows[i].births + (rows[i].added ?? 0) - rows[i].deaths);
+      // the charts count the last day like Key numbers and the first sentence
+      const f = lastDayFlows(sim);
+      if (f) {
+        expect(overLastDay(sim, rows, (s) => s.births)[rows.length - 1]).toBeCloseTo(f.births, 9);
+        expect(overLastDay(sim, rows, (s) => s.deaths)[rows.length - 1]).toBeCloseTo(f.deaths, 9);
+      }
+    }
+    // looking changed nothing: the world that was never looked at is the same
+    expect(sim.hash()).toBe(twin.hash());
   });
 });

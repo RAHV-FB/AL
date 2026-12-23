@@ -52,7 +52,7 @@ import {
 import { basalBurn, canMate, geneticDistance, reproduce } from './genetics';
 import { VITALS, growthFactor, isAdult, senescence } from './lifecycle';
 import { temperatureAt } from './disasters';
-import { clearPath, escapeImpassable, halt, moveToward, stepDir } from './steering';
+import { clearPath, escapeImpassable, halt, inTouch, moveToward, stepDir } from './steering';
 import { sameRegion } from './pathfinding';
 
 /**
@@ -1285,9 +1285,17 @@ export function think(sim: Simulation, a: Agent): void {
   let r = percR;
   let n = sim.spatial.gather(a.x, a.y, r, near, a);
   if (n > MAX_NEIGHBOURS) {
+    // a crowd: heed only those near enough (the same creatures in the same order as a second, smaller search)
     r = percR * Math.sqrt(MAX_NEIGHBOURS / n);
-    n = sim.spatial.gather(a.x, a.y, r, near, a);
-    if (n > MAX_NEIGHBOURS * 2) n = MAX_NEIGHBOURS * 2;
+    const r2 = r * r;
+    let k = 0;
+    for (let i = 0; i < n; i++) {
+      const b = near[i];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      if (dx * dx + dy * dy <= r2) near[k++] = b;
+    }
+    n = k > MAX_NEIGHBOURS * 2 ? MAX_NEIGHBOURS * 2 : k;
   }
   P.r = r;
   // pre-pass: local crowding, and the adult strength of every other band (tribe) in view
@@ -2148,7 +2156,7 @@ function begin(sim: Simulation, a: Agent, t: Thought, choice: Choice): void {
         action = 'wander';
         thought = 'Restless, wandering';
         break;
-      }
+      } else a.actionTicks = 0; // a new destination, a new walk
       // a migrant commits to the destination it picked — if it really looks like greener land
       if (!trek && migrateDrive > 0.3 && lushness(sim, exX, exY) > 0.35) a.trek = { x: exX, y: exY, until: tick + TREK_TICKS, kind: 'migrate', tribe: NONE };
       a.targetX = exX;
@@ -2331,6 +2339,17 @@ function rethink(a: Agent): void {
   a.decisionCooldown = 0;
 }
 
+/**
+ * True when an action has gone on for longer than `limit` ticks: the creature thinks again. The clock starts anew,
+ * so that one that still finds nothing better goes on with it instead of stopping to think every tick from then on.
+ */
+function timeUp(a: Agent, limit: number): boolean {
+  if (!(a.actionTicks > limit)) return false;
+  a.actionTicks = 0;
+  a.decisionCooldown = 0;
+  return true;
+}
+
 function actEat(sim: Simulation, a: Agent): void {
   halt(a);
   const tr = a.traits;
@@ -2410,7 +2429,7 @@ function actForage(sim: Simulation, a: Agent): void {
     return;
   }
   moveToward(sim, a, tx, ty, 0.8 + 0.2 * hunger, 0.5);
-  if (a.actionTicks > 600 && tr.speed > 0) a.decisionCooldown = 0;
+  if (tr.speed > 0) timeUp(a, 600);
 }
 
 function actFlee(sim: Simulation, a: Agent): void {
@@ -2453,7 +2472,7 @@ function actAttack(sim: Simulation, a: Agent): void {
     return;
   }
   const tr = a.traits;
-  if (a.health < tr.maxHealth * FIGHT_MIN_HP || a.actionTicks > 400) {
+  if (a.health < tr.maxHealth * FIGHT_MIN_HP || timeUp(a, 400)) {
     rethink(a); // badly hurt or a long fruitless chase: break off
     return;
   }
@@ -2475,6 +2494,10 @@ function actAttack(sim: Simulation, a: Agent): void {
   else halt(a);
   if (d > 1e-6) a.heading = Math.atan2(dy, dx);
   if ((sim.state.tick + a.id) % ATTACK_INTERVAL === 0) {
+    if (!inTouch(sim, a.x, a.y, t.x, t.y)) {
+      rethink(a); // a wall between them: big creatures would reach across one
+      return;
+    }
     attack(sim, a, t);
     if (!a.alive) return;
     if (!t.alive) a.decisionCooldown = 0;
@@ -2491,7 +2514,7 @@ function actShare(sim: Simulation, a: Agent): void {
   const dy = t.y - a.y;
   const d = Math.sqrt(dx * dx + dy * dy);
   if (d > SHARE_RANGE) {
-    if (a.actionTicks > 300 || d > a.traits.perception * 1.5) {
+    if (d > a.traits.perception * 1.5 || timeUp(a, 300)) {
       rethink(a);
       return;
     }
@@ -2508,7 +2531,7 @@ function actShare(sim: Simulation, a: Agent): void {
 
 function actMate(sim: Simulation, a: Agent): void {
   const t = sim.getAgent(a.targetId);
-  if (!t || t === a || a.actionTicks > 300) {
+  if (!t || t === a || timeUp(a, 300)) {
     rethink(a);
     return;
   }
@@ -2535,7 +2558,7 @@ function actMate(sim: Simulation, a: Agent): void {
 
 function actSocialize(sim: Simulation, a: Agent): void {
   const t = sim.getAgent(a.targetId);
-  if (!t || t === a || a.actionTicks > 300) {
+  if (!t || t === a || timeUp(a, 300)) {
     rethink(a);
     return;
   }
@@ -2574,7 +2597,7 @@ function actCamp(sim: Simulation, a: Agent): void {
   const range = kind === 'gohome' ? (dark ? bedDistance(a, tribe) + 4 : CAMP_RANGE) : CAMP_RANGE * 0.6;
   if (d > range) {
     moveToward(sim, a, tribe.homeX, tribe.homeY, kind === 'withdraw' ? 0.85 : 0.75, range * 0.5);
-    if (a.actionTicks > 1500) a.decisionCooldown = 0;
+    timeUp(a, 1500);
     return;
   }
   a.route = undefined; // at camp
@@ -2622,7 +2645,7 @@ function actExplore(sim: Simulation, a: Agent): void {
     actEat(sim, a);
     return;
   }
-  if (moveToward(sim, a, tx, ty, 0.75, 10) || a.actionTicks > 900) {
+  if (moveToward(sim, a, tx, ty, 0.75, 10) || timeUp(a, 900)) {
     plunder(sim, a);
     a.targetX = NaN;
     a.targetY = NaN;
