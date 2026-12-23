@@ -35,6 +35,7 @@ import type { Simulation } from './simulation';
 import { LIMITS } from './constants';
 import { GENE_COUNT, GENES, G, NONE, type Agent, type GenomeTemplate, type Traits } from './types';
 import { addHistory, createAgent, isAdult } from './lifecycle';
+import { tellChildren } from './beats';
 import { adjustRelationship } from './social';
 import { localFoodFraction } from './ecology';
 
@@ -383,14 +384,7 @@ export function reproduce(sim: Simulation, a: Agent, b: Agent): Agent | null {
     adjustRelationship(sim, child, p, REPRO.parentBond, 1);
     const mate = p === a ? b : a;
     addHistory(sim, p, `Had a child, ${child.name}, with ${mate.name}`);
-    if (p.offspring % 10 === 0) {
-      sim.log('record', 'good', `${p.name} has had ${p.offspring} children.`, {
-        x: p.x,
-        y: p.y,
-        agentId: p.id,
-        ...(p.tribeId !== NONE ? { tribeId: p.tribeId } : {}),
-      });
-    }
+    tellChildren(sim, p);
   }
   adjustRelationship(sim, a, b, REPRO.mateBond, 0);
   adjustRelationship(sim, b, a, REPRO.mateBond, 0);

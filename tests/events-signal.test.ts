@@ -189,7 +189,7 @@ describe('scenario setup is not "You"', () => {
   it('founders, the start entry and scripted events are filed under scenario', () => {
     const sim = Simulation.create({ scenario: getScenario('two-civs'), seed: 42 });
     expect(sim.state.events.filter((e) => e.category === 'intervention')).toEqual([]);
-    expect(sim.state.events.filter((e) => e.category === 'scenario').length).toBeGreaterThanOrEqual(2);
+    expect(sim.state.events.filter((e) => e.category === 'scenario')).toHaveLength(1); // one entry for the start, with the founding groups
     // the user's own actions still count as interventions
     const p = landPoint(sim);
     sim.enqueue({ kind: 'spawn', x: p.x, y: p.y, count: 2, radius: 20 });

@@ -48,6 +48,7 @@ import { updateDisease } from './disease';
 import { think, act } from './brain';
 import { updateVitals } from './lifecycle';
 import { keepStory, pruneStories, rememberFamilies } from './lifelog';
+import { foundersText } from './beats';
 import { declareRivalry, updateSocial } from './social';
 import { createStatsState, updateStats } from './stats';
 import { applyIntervention, normalizeIntervention } from './interventions';
@@ -96,7 +97,10 @@ export class Simulation {
    * are filed under 'scenario', so the user's own interventions ("You") stay apart.
    */
   scripted = false;
-  /** The running scheduled event's note; a disaster it starts uses it as the start entry (then clears it). */
+  /**
+   * The running scheduled event's note: the disaster it starts or the group that arrives uses it as its entry (then
+   * clears it). Empty while the founding groups are placed: they are told in the entry of the start.
+   */
   scriptNote: string | null = null;
   /** Bumped whenever an existing event's text changes (a brush stroke's running total), so views redraw it. */
   eventEdits = 0;
@@ -158,9 +162,11 @@ export class Simulation {
     if (opts.config && Object.keys(opts.config).length) state.startConfig = { ...opts.config };
     const sim = new Simulation(state, rng);
     sim.scripted = true;
+    sim.scriptNote = ''; // the founding groups get no entries of their own (interventions.ts, spawn)
     for (const pop of scenario.populations ?? []) {
       applyIntervention(sim, { kind: 'spawn', ...pop });
     }
+    sim.scriptNote = null;
     sim.scripted = false;
     sim.flush();
     if (opts.replay) {
@@ -172,7 +178,7 @@ export class Simulation {
         .sort((p, q) => p.tick - q.tick);
       if (replay.length) state.pendingReplay = replay;
     }
-    sim.log('scenario', 'info', `Experiment "${scenario.name}" started (seed ${config.seed}).`);
+    sim.log('scenario', 'info', `Experiment "${scenario.name}" started (seed ${config.seed})${foundersText(sim)}.`, state.tribes.length ? { tribes: state.tribes.slice(0, 12).map((t) => t.id) } : undefined);
     // old rivalries between founding tribes (by name): a starting attitude whose enmity cools only slowly
     for (const rv of scenario.rivalries ?? []) {
       if (!rv || typeof rv.a !== 'string' || typeof rv.b !== 'string') continue;
