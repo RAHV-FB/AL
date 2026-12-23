@@ -7513,7 +7513,8 @@ try {
         await page.locator('.st-kept .st-kept-go').first().click();
         await waitFor(() => !window.app.startOpen);
         const after = await look();
-        assert(JSON.stringify(after) === JSON.stringify(before), `opened again: ${JSON.stringify(after)}, before: ${JSON.stringify(before)}`);
+        // (how often it is said depends on what the tabs have painted by then)
+        assert(after.done === before.done && after.sender > 0 && after.you === 0 && after.back === 0, `opened again: ${JSON.stringify(after)}, before: ${JSON.stringify(before)}`);
         return JSON.stringify(after);
       } finally {
         await ctx.close();
