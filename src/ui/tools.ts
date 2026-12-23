@@ -137,6 +137,9 @@ export function effectiveRadius(tool: ToolId, s: ToolSettings): number {
   return tool === 'disaster' && s.disaster === 'meteor' ? Math.min(s.radius, METEOR_MAX_RADIUS) : s.radius;
 }
 
+/** True when a circle at world point (x,y) reaches a world of w by h: beside it a tool would change nothing. */
+export const reachesWorld = (x: number, y: number, radius: number, w: number, h: number): boolean => x + radius > 0 && y + radius > 0 && x - radius < w && y - radius < h;
+
 /** Build the intervention a brush/click tool applies at world point (x,y). */
 export function brushIntervention(tool: ToolId, s: ToolSettings, x: number, y: number, dayLength: number): Intervention | null {
   const radius = effectiveRadius(tool, s);
@@ -178,6 +181,10 @@ export class Painter {
   private lx = 0;
   private ly = 0;
   private lt = 0;
+  /** Where a finger landed whose stroke has not begun: it may be the first one of a pinch. */
+  private waiting: { x: number; y: number } | null = null;
+  /** The pointer left the map: the stroke rests until it comes back. */
+  private off = false;
   /** Id of the current (or last) stroke; starts from a time-based value so ids stay distinct across page loads. */
   private strokeId: number;
 
@@ -197,7 +204,19 @@ export class Painter {
     return this.strokeId;
   }
 
+  /** A finger landed at (x, y): nothing is painted until `go`. */
+  press(x: number, y: number): void {
+    this.waiting = { x, y };
+  }
+
+  /** The waiting press is a stroke after all: paint from where the finger landed. */
+  go(now: number): void {
+    if (this.waiting) this.begin(this.waiting.x, this.waiting.y, now);
+  }
+
   begin(x: number, y: number, now: number): void {
+    this.waiting = null;
+    this.off = false;
     this.active = true;
     this.strokeId = this.strokeId >= 2 ** 31 - 1 ? 1 : this.strokeId + 1;
     this.lx = x;
@@ -206,8 +225,23 @@ export class Painter {
     this.emit(x, y, this.strokeId);
   }
 
+  /** The pointer left the map: no stamps until `enter`. */
+  leave(): void {
+    this.off = true;
+  }
+
+  /** The pointer came back onto the map at (x, y): the same stroke goes on from there, with no paint in between. */
+  enter(x: number, y: number, now: number): void {
+    if (!this.active || !this.off) return;
+    this.off = false;
+    this.lx = x;
+    this.ly = y;
+    this.lt = now;
+    this.emit(x, y, this.strokeId);
+  }
+
   move(x: number, y: number, radius: number, now: number, airbrush: boolean, force = false): void {
-    if (!this.active) return;
+    if (!this.active || this.off) return;
     if (!force && now - this.lt < 40) return;
     const dx = x - this.lx;
     const dy = y - this.ly;
@@ -238,5 +272,6 @@ export class Painter {
   end(x?: number, y?: number, radius = 0, now = 0): void {
     if (this.active && x !== undefined && y !== undefined) this.move(x, y, radius, now, false, true);
     this.active = false;
+    this.waiting = null;
   }
 }

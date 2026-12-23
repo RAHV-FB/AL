@@ -18,7 +18,8 @@ import { createInspector, describeAction, type Inspector, type InspectorHandlers
 import { createEventLog, type EventLogPanel } from './eventlog';
 import { COMPACT_QUERY, SHEET_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
-import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
+import { BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isSecondTap, MOUSE_SLOP, PINCH_GAP_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type TapAt } from './gesture';
+import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
 import { PopulationDesigner } from './designer';
 import { OVERLAYS, VIEW_TOGGLES, applyConnections, buildLayersMenu, buildToolPanel, viewPrefs, type LayersMenu, type ToolPanel } from './controls';
 import { buildSettings, type SettingsDrawer } from './settings';
@@ -86,6 +87,31 @@ interface DragState {
   lx: number;
   ly: number;
   moved: boolean;
+  /** The tool when the button or finger went down: it is the one that acts, whatever is chosen meanwhile. */
+  tool: ToolId;
+  /** A finger (not a mouse or pen). */
+  finger: boolean;
+  /** The second press of a double-tap or double-click on the map. */
+  second: boolean;
+}
+
+/** A tap or click on the map that is about to act: where (map px and page px), with which tool. */
+interface Tap extends Pt {
+  px: number;
+  py: number;
+  /** Event clock (ms) of the lift. */
+  t: number;
+  shift: boolean;
+  tool: ToolId;
+  finger: boolean;
+  mouse: boolean;
+  second: boolean;
+}
+
+/** A finger on the map, its buttons or the side panel: where (map px), since when, and whether it landed on the map itself. */
+interface Finger extends TapAt {
+  onMap: boolean;
+  side: boolean;
 }
 
 /** URL hash options: #run starts the default experiment at once; #run=<id>&seed=<n> picks one. */
@@ -168,9 +194,26 @@ export class App {
 
   private drag: DragState | null = null;
   private pointer = { x: 0, y: 0, inside: false };
-  /** Fingers on the map (touch pointers by id) and whether they are pinching. */
-  private touches = new Map<number, Pt>();
+  /** Fingers on the map and its buttons (touch pointers by id) and whether they are pinching. */
+  private touches = new Map<number, Finger>();
   private pinching = false;
+  /** Starts the stroke of a finger that stays down, once it is clear that it is not a pinch. */
+  private brushTimer = 0;
+  /** The stroke in progress changed something (a pinch or a drag beside the world changes nothing). */
+  private painted = false;
+  /** A lifted finger's tap, waiting for the click that follows it. */
+  private tap: Tap | null = null;
+  private tapTimer = 0;
+  /** The last tap or click with Inspect (page px) and the creature it picked: a second one there follows it. */
+  private firstTap: (TapAt & { id: number }) | null = null;
+  private readonly guard = new TapGuard();
+  /** The press now down: is it the second of a double-tap, was it meant for the map, is it a mouse? */
+  private press = { second: false, guarded: false, mouse: true };
+  /** The map gliding on after a flick, and the view it left (anything else moving the view ends it). */
+  private readonly glide = new Glide();
+  private glideView = { x: 0, y: 0, zoom: 0 };
+  /** Lifting before this time (event clock, ms) is the end of a pinch, not a flick. */
+  private noFlickUntil = 0;
   /** Map size (CSS px) at the last layout, to keep a whole-map view whole when it changes. */
   private viewSize = { w: 0, h: 0 };
   private keys = new Set<string>();
@@ -215,7 +258,7 @@ export class App {
   /** Agent ringed when the button went down (the ring hides during the press). */
   private pressHoverId = -1;
   /** Last Inspect click: a second click on the same spot (not a double-click) picks the next agent there. */
-  private lastPick = { x: -1e9, y: -1e9, t: -1e9 };
+  private lastPick = { x: -1e9, y: -1e9, t: -1e9, id: -1 };
   /** The "no creature here" hint is shown once per session. */
   private missHinted = false;
 
@@ -265,7 +308,9 @@ export class App {
     this.supportsMinimap = detectMinimap(this.renderer);
 
     this.painter = new Painter((x, y, stroke) => {
+      if (!reachesWorld(x, y, this.settings.radius, this.sim.worldW, this.sim.worldH)) return;
       const iv = brushIntervention(this.tool.id, this.settings, x, y, this.sim.config.dayLength);
+      this.painted = true;
       // the stroke id groups one drag's stamps into one event-log entry (kinds without strokes drop it)
       if (iv) this.enqueue({ ...iv, stroke } as Intervention);
     });
@@ -321,10 +366,14 @@ export class App {
     });
 
     // ---------------------------------------------------------- input
-    this.bindCanvas();
+    this.bindCanvas(top);
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      // the button may be released in the other window: a drag ends here (fingers report their own end)
+      if (!this.drag?.finger) this.dropDrag();
+    });
     // leaving the page (or a phone switching apps): keep the world as it is now
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.keepNow();
@@ -1281,12 +1330,12 @@ export class App {
     if (!this.running) this.needsApply = true;
   }
 
-  private clickAt(sx: number, sy: number, shift: boolean): void {
+  private clickAt(sx: number, sy: number, shift: boolean, tool: ToolId = this.tool.id, reach = PICK_PX): void {
     const w = this.camera.screenToWorld(sx, sy);
     const sim = this.sim;
-    switch (this.tool.id) {
+    switch (tool) {
       case 'inspect': {
-        const a = this.agentAtClick(sx, sy, true);
+        const a = this.agentAtClick(sx, sy, true, reach);
         if (!a && !this.missHinted) {
           this.missHinted = true;
           this.confirm(this.camera.zoom < 2 ? 'No creature here. Try zooming in (scroll or +) to make them bigger.' : 'No creature here. Click right on a dot.', { timeout: 3200 });
@@ -1316,7 +1365,7 @@ export class App {
         break;
       }
       case 'bless': {
-        const a = this.agentAtClick(sx, sy, false);
+        const a = this.agentAtClick(sx, sy, false, reach);
         if (!a) {
           this.confirm('Click a creature to heal it, or Shift-click it to kill it.', { timeout: 2500 });
           return;
@@ -1338,22 +1387,27 @@ export class App {
   /**
    * Agent a click at (sx,sy) picks: the hovered (ringed) agent while the pointer has held still since it was
    * ringed, so a creature that walks a little between aiming and clicking is still the one you get; else the
-   * nearest within PICK_PX. With `cycle`, a second click on the same spot (slower than a double-click) moves
+   * nearest within `reach` px. With `cycle`, a second click on the same spot (slower than a double-click) moves
    * to the next agent there, so overlapping dots can all be reached.
    */
-  private agentAtClick(sx: number, sy: number, cycle: boolean): Agent | null {
+  private agentAtClick(sx: number, sy: number, cycle: boolean, reach = PICK_PX): Agent | null {
     const cam = this.camera;
-    const list = pickAgents(cam, this.sim.state.agents, sx, sy);
+    const list = pickAgents(cam, this.sim.state.agents, sx, sy, reach);
     const now = performance.now();
     const last = this.lastPick;
-    const again = cycle && Math.hypot(sx - last.x, sy - last.y) <= 4 && now - last.t > 500;
-    this.lastPick = { x: sx, y: sy, t: now };
+    const again = cycle && Math.hypot(sx - last.x, sy - last.y) <= (reach > PICK_PX ? 14 : 4) && now - last.t > 500;
+    this.lastPick = { x: sx, y: sy, t: now, id: -1 };
     if (again && list.length > 1) {
       const i = list.findIndex((a) => a.id === this.view.selectedId);
-      if (i >= 0) return list[(i + 1) % list.length];
+      if (i >= 0) {
+        // a double-click on the selected creature still means that one
+        this.lastPick.id = list[i].id;
+        return list[(i + 1) % list.length];
+      }
     }
-    const held = this.heldHover(sx, sy);
-    return held ?? list[0] ?? null;
+    const a = this.heldHover(sx, sy) ?? list[0] ?? null;
+    this.lastPick.id = a ? a.id : -1;
+    return a;
   }
 
   /** The hovered agent if the pointer at (sx,sy) has not moved since it was ringed and it is still in reach. */
@@ -1715,51 +1769,148 @@ export class App {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
-  private bindCanvas(): void {
+  private bindCanvas(top: HTMLElement): void {
     const c = this.canvas;
     c.addEventListener('contextmenu', (e) => e.preventDefault());
+    // fingers are seen before the control under them: a pinch may start on a button
+    for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const) this.root.addEventListener(t, (e) => this.onFinger(e), true);
+    document.addEventListener('pointerdown', (e) => this.notePress(e), true);
+    document.addEventListener('click', (e) => this.guardClick(e), true);
+    document.addEventListener('dblclick', (e) => this.onDoubleClick(e), true);
+    // a finger's tap acts on its click, when what it lands on is settled: acting on the lift opened the
+    // side panel first, and the click then pressed whatever had come up under the finger
+    c.addEventListener('click', () => this.runTap());
     c.addEventListener('pointerdown', (e) => this.onPointerDown(e));
     c.addEventListener('pointermove', (e) => this.onPointerMove(e));
     c.addEventListener('pointerup', (e) => this.onPointerUp(e));
     c.addEventListener('pointercancel', (e) => this.onPointerUp(e));
-    c.addEventListener('pointerenter', () => (this.pointer.inside = true));
+    c.addEventListener('pointerenter', () => (this.pointer.inside = !this.pinching));
     c.addEventListener('pointerleave', () => {
       this.pointer.inside = false;
       this.view.hoverId = -1;
       this.updateHoverCard();
     });
-    c.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
-    c.addEventListener('dblclick', (e) => {
-      const p = this.local(e);
-      if (this.minimapWorld(p.x, p.y)) return;
-      if (!this.startOpen && this.tool.mode !== 'select') return;
-      const a = this.startOpen ? null : this.renderer.pickAgent(this.sim, p.x, p.y);
-      if (a) {
-        // follow it and zoom to a close view
-        this.select(a.id, true);
-        this.follow(a.id);
-        if (this.camera.targetZoom < CLOSE_ZOOM) this.camera.setZoom(CLOSE_ZOOM);
-      } else {
-        this.stopFollow();
-        this.flight = null;
-        this.camera.zoomAt(p.x, p.y, 2);
-      }
-    });
+    for (const el of [this.stage, top]) {
+      el.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+      // two fingers here belong to the map: the browser must neither scroll nor zoom the page with them
+      el.addEventListener('touchstart', (e) => { if (e.touches.length > 1 && e.cancelable && !this.pageZoomed) e.preventDefault(); }, { passive: false });
+      // Safari reports a trackpad pinch as gesture events of its own (and would zoom the page)
+      let scale = 1;
+      el.addEventListener('gesturestart', (e) => { e.preventDefault(); scale = 1; });
+      el.addEventListener('gesturechange', (e) => {
+        e.preventDefault();
+        const g = e as MouseEvent & { scale: number };
+        if (!this.touches.size && g.scale > 0) this.zoomUnder(g, g.scale / scale, false);
+        scale = g.scale || 1;
+      });
+    }
+    // a page zoomed for reading (in a panel, Settings or Help) can be zoomed back out from the map as well
+    window.visualViewport?.addEventListener('resize', () => this.root.classList.toggle('page-zoomed', this.pageZoomed));
   }
 
+  private get pageZoomed(): boolean {
+    return (window.visualViewport?.scale ?? 1) > 1.02;
+  }
+
+  private capture(id: number, on = true): void {
+    try {
+      if (on) this.canvas.setPointerCapture(id);
+      else this.canvas.releasePointerCapture(id);
+    } catch {
+      /* the pointer is already gone */
+    }
+  }
+
+  // ---- taps and clicks
+  /** Every press, before anything else sees it: is it the second of a double-tap, and was it meant for the map? */
+  private notePress(e: PointerEvent): void {
+    this.runTap(); // a tap whose click has not come yet
+    const el = e.target as Element | null;
+    const mouse = e.pointerType === 'mouse';
+    const second = e.button === 0 && isSecondTap(this.firstTap, e.clientX, e.clientY, e.timeStamp, !mouse);
+    this.press = { second, mouse, guarded: el !== this.canvas && (second || this.guard.blocks(e.clientX, e.clientY, e.timeStamp, Boolean(el?.closest?.('.side')))) };
+  }
+
+  /** Act on a finger's tap: on its click, or a moment after the lift when none comes (a long press). */
+  private runTap(): void {
+    window.clearTimeout(this.tapTimer);
+    const t = this.tap;
+    this.tap = null;
+    if (t) this.actTap(t);
+  }
+
+  private actTap(t: Tap): void {
+    const select = this.startOpen || t.tool === 'inspect';
+    const closed = this.root.classList.contains('no-side');
+    if (t.second && select) {
+      // the double-click of a mouse has an event of its own, at the speed chosen in the system settings
+      if (!t.mouse) this.doubleTap(t.x, t.y);
+    } else {
+      if (!this.startOpen) this.clickAt(t.x, t.y, t.shift, t.tool, t.finger ? TOUCH_REACH : PICK_PX);
+      this.firstTap = select ? { x: t.px, y: t.py, t: t.t, id: this.startOpen ? -1 : this.lastPick.id } : null;
+    }
+    this.guard.arm(t.px, t.py, performance.now(), closed && !this.root.classList.contains('no-side'));
+  }
+
+  /**
+   * The second tap or click on a spot: follow the creature the first one picked, up close (the map may have
+   * moved under the finger since, when the side panel opened), or zoom in on the ground there.
+   */
+  private doubleTap(x: number, y: number): void {
+    const id = this.firstTap?.id ?? -1;
+    this.firstTap = null;
+    if (id === -1) {
+      this.stopFollow();
+      this.flight = null;
+      this.camera.zoomAt(x, y, 2);
+    } else if (this.sim.getAgent(id)) {
+      this.select(id, true);
+      this.follow(id);
+      if (this.camera.targetZoom < CLOSE_ZOOM) this.camera.setZoom(CLOSE_ZOOM);
+    }
+  }
+
+  private onDoubleClick(e: MouseEvent): void {
+    const onMap = e.target === this.canvas;
+    if (!this.press.mouse || (!onMap && !this.press.guarded)) return; // fingers: actTap
+    const p = this.local(e);
+    if (onMap && this.minimapWorld(p.x, p.y)) return;
+    if (this.startOpen || this.tool.mode === 'select') this.doubleTap(p.x, p.y);
+  }
+
+  /** A click on something that a tap on the map has just brought up under the finger was meant for the map. */
+  private guardClick(e: MouseEvent): void {
+    const el = e.target as Element;
+    if (el === this.canvas || !e.detail) return; // detail 0: a key pressed the control
+    const side = Boolean(el.closest?.('.side'));
+    const { guarded, second, mouse } = this.press;
+    if (!guarded && !this.guard.blocks(e.clientX, e.clientY, e.timeStamp, side)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!guarded) return; // the late click of a tap that has acted already
+    const p = this.local(e);
+    if (second) {
+      if (!mouse) this.doubleTap(p.x, p.y);
+    } else if (!side && this.tool.mode === 'click' && !this.startOpen) {
+      // quick taps with a tool go on although a notice came up under the finger
+      this.actTap({ ...p, px: e.clientX, py: e.clientY, t: e.timeStamp, shift: e.shiftKey, tool: this.tool.id, finger: !mouse, mouse, second: false });
+    }
+  }
+
+  // ---- one pointer
   private onPointerDown(e: PointerEvent): void {
+    if (this.pinching) return;
     const p = this.local(e);
     this.pointer = { x: p.x, y: p.y, inside: true };
     this.pressHoverId = this.view.hoverId;
-    if (this.touchDown(e, p)) return;
     if (document.activeElement instanceof HTMLElement && document.activeElement !== this.canvas) document.activeElement.blur();
     if (this.drag) return;
-    try {
-      this.canvas.setPointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
-    const base = { id: e.pointerId, button: e.button, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: false };
+    this.capture(e.pointerId);
+    const finger = e.pointerType === 'touch';
+    // a finger put on a map that is still gliding stops it, and does nothing else
+    const caught = this.glide.fast;
+    this.glide.stop();
+    const base = { id: e.pointerId, button: e.button, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: false, tool: this.tool.id, finger, second: this.press.second };
     const mm = e.button === 0 ? this.minimapWorld(p.x, p.y) : null;
     if (this.startOpen) {
       this.drag = { kind: 'pan', ...base };
@@ -1773,8 +1924,14 @@ export class App {
     } else if (e.button === 0) {
       if (this.tool.mode === 'paint') {
         this.drag = { kind: 'paint', ...base };
+        this.painted = false;
         const w = this.camera.screenToWorld(p.x, p.y);
-        this.painter.begin(w.x, w.y, performance.now());
+        this.painter.press(w.x, w.y);
+        // a finger may be the first of a pinch: it paints once it moves, lifts or has stayed for a moment
+        if (finger) this.brushTimer = window.setTimeout(() => this.painter.go(performance.now()), BRUSH_WAIT_MS);
+        else this.painter.go(performance.now());
+      } else if (caught) {
+        this.drag = { kind: 'pan', ...base, moved: true };
       } else {
         this.drag = { kind: 'click', ...base };
       }
@@ -1783,15 +1940,17 @@ export class App {
   }
 
   private onPointerMove(e: PointerEvent): void {
+    if (this.pinching) return;
     const p = this.local(e);
     this.pointer.x = p.x;
     this.pointer.y = p.y;
     this.pointer.inside = true;
-    if (this.touchMove(e, p)) return;
+    // the button was released where this page could not see it
+    if (this.drag && this.drag.id === e.pointerId && !(e.buttons & BUTTON_BIT[this.drag.button])) this.dropDrag();
     const d = this.drag;
     if (d && d.id === e.pointerId) {
       // a fingertip wobbles more than a mouse: a tap stays a tap within a few more pixels
-      if (!d.moved && Math.hypot(p.x - d.sx, p.y - d.sy) > (e.pointerType === 'touch' ? 10 : 4)) {
+      if (!d.moved && Math.hypot(p.x - d.sx, p.y - d.sy) > (d.finger ? TOUCH_SLOP : MOUSE_SLOP)) {
         d.moved = true;
         if (d.kind === 'click') {
           d.kind = 'pan';
@@ -1806,11 +1965,12 @@ export class App {
           this.stopFollow();
           this.flight = null;
         }
+        if (d.finger) this.glide.track(p.x, p.y, e.timeStamp);
         d.lx = p.x;
         d.ly = p.y;
       } else if (d.kind === 'paint') {
-        const w = this.camera.screenToWorld(p.x, p.y);
-        this.painter.move(w.x, w.y, this.settings.radius, performance.now(), this.tool.airbrush);
+        if (d.moved) this.painter.go(performance.now());
+        this.paintTo(d, p);
         d.lx = p.x;
         d.ly = p.y;
       } else if (d.kind === 'minimap') {
@@ -1825,86 +1985,170 @@ export class App {
   }
 
   private onPointerUp(e: PointerEvent): void {
-    this.touchUp(e);
     const d = this.drag;
     if (!d || d.id !== e.pointerId) return;
     this.drag = null;
-    try {
-      this.canvas.releasePointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
+    this.capture(e.pointerId, false);
     const p = this.local(e);
+    const lifted = e.type === 'pointerup'; // not taken over by the browser
     if (d.kind === 'paint') {
-      const w = this.camera.screenToWorld(p.x, p.y);
-      this.painter.end(w.x, w.y, this.settings.radius, performance.now());
-      this.sayDone();
-    } else if (d.kind === 'click' && !d.moved && e.type === 'pointerup') {
-      this.clickAt(p.x, p.y, e.shiftKey);
+      if (lifted) {
+        this.painter.go(performance.now());
+        this.paintTo(d, p, true);
+      }
+      this.endStroke();
+      this.guard.arm(e.clientX, e.clientY, performance.now(), false);
+    } else if (d.moved) {
+      if (d.kind === 'pan' && d.finger && lifted && !this.reduceMotion && e.timeStamp > this.noFlickUntil) {
+        this.glide.release(e.timeStamp);
+        this.glideView = { x: this.camera.x, y: this.camera.y, zoom: this.camera.targetZoom };
+      } else this.glide.stop();
+    } else if (lifted && (d.kind === 'click' || (this.startOpen && d.button === 0))) {
+      this.tap = { ...p, px: e.clientX, py: e.clientY, t: e.timeStamp, shift: e.shiftKey, tool: d.tool, finger: d.finger, mouse: e.pointerType === 'mouse', second: d.second };
+      if (this.tap.mouse) this.runTap();
+      else this.tapTimer = window.setTimeout(() => this.runTap(), CLICK_WAIT_MS);
     }
     this.pressHoverId = -1;
     this.updateCursor();
   }
 
+  /** Give up the press, drag or stroke in progress (a second finger landed, the release was lost). */
+  private dropDrag(): void {
+    const d = this.drag;
+    if (!d) return;
+    this.drag = null;
+    this.capture(d.id, false);
+    this.glide.stop();
+    if (d.kind === 'paint') this.endStroke();
+    this.pressHoverId = -1;
+    this.updateCursor();
+  }
+
+  /** Carry the stroke on to p (map px). It stops at the edge of the map and goes on where the pointer comes back. */
+  private paintTo(d: DragState, p: Pt, last = false): void {
+    const { viewW: w, viewH: h } = this.camera;
+    const on = (q: Pt) => q.x >= 0 && q.y >= 0 && q.x <= w && q.y <= h;
+    const from = { x: d.lx, y: d.ly };
+    const now = performance.now();
+    const move = (q: Pt, force: boolean) => {
+      const at = this.camera.screenToWorld(q.x, q.y);
+      this.painter.move(at.x, at.y, this.settings.radius, now, this.tool.airbrush && !last, force);
+    };
+    if (on(p)) {
+      if (!on(from)) {
+        const edge = clipToMap(p, from, w, h);
+        const at = this.camera.screenToWorld(edge.x, edge.y);
+        this.painter.enter(at.x, at.y, now);
+      }
+      move(p, last);
+    } else if (on(from)) {
+      move(clipToMap(from, p, w, h), true);
+      this.painter.leave();
+    }
+  }
+
+  /** The stroke is over: what it changed is said, with Undo at hand. A press that painted nothing leaves no trace. */
+  private endStroke(): void {
+    window.clearTimeout(this.brushTimer);
+    this.painter.end();
+    if (this.painted) this.sayDone();
+    this.painted = false;
+  }
+
+  /** After a flick the map glides on and slows down. Anything else that moves the view ends it. */
+  private applyGlide(dt: number): void {
+    if (!this.glide.moving) return;
+    const cam = this.camera;
+    const v = this.glideView;
+    if (cam.x !== v.x || cam.y !== v.y || cam.targetZoom !== v.zoom) this.glide.stop();
+    const d = this.glide.step(dt);
+    if (!d) return;
+    cam.panBy(d.x, d.y);
+    if (cam.x === v.x && cam.y === v.y) this.glide.stop(); // the edge of the world
+    this.glideView = { x: cam.x, y: cam.y, zoom: cam.targetZoom };
+  }
+
+  // ---- fingers
   /**
-   * Fingers on the map. A second finger turns the gesture into a pinch: the first finger's tap,
-   * pan or brush stroke is dropped, and until every finger lifts the fingers zoom and pan the
-   * map. True when the event was used for the pinch.
+   * Fingers on the map, its buttons and the top bar. A second one turns the gesture into a pinch, wherever they
+   * landed: the first finger's tap, pan or brush stroke is dropped and the two zoom and pan the map. When one
+   * lifts, the other moves the map on.
    */
-  private touchDown(e: PointerEvent, p: Pt): boolean {
-    if (e.pointerType !== 'touch') return false;
-    this.touches.set(e.pointerId, p);
-    if (this.touches.size < 2) return this.pinching;
-    try {
-      this.canvas.setPointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
+  private onFinger(e: PointerEvent): void {
+    if (e.pointerType !== 'touch') return;
+    const p = this.local(e);
+    if (e.type === 'pointerdown') return this.fingerDown(e, p);
+    const f = this.touches.get(e.pointerId);
+    if (!f) return;
+    if (e.type === 'pointermove') {
+      if (this.pinching) {
+        const [a, b] = this.touches.keys();
+        if (e.pointerId === a || e.pointerId === b) {
+          const other = this.touches.get(e.pointerId === a ? b : a)!;
+          const st = pinchStep(f, other, p, other);
+          this.camera.panBy(st.dx, st.dy);
+          this.camera.zoomAt(st.cx, st.cy, st.factor, false);
+        }
+      }
+      f.x = p.x;
+      f.y = p.y;
+      return;
     }
-    if (!this.pinching) {
-      this.pinching = true;
-      if (this.drag?.kind === 'paint') this.painter.end();
-      this.drag = null;
-      this.stopFollow();
-      this.flight = null;
-      this.updateCursor();
-    }
-    return true;
+    this.touches.delete(e.pointerId);
+    if (!this.pinching || this.touches.size > 1) return;
+    this.pinching = false;
+    this.noFlickUntil = e.timeStamp + 150;
+    for (const [id, q] of this.touches) this.drag = { kind: 'pan', id, button: 0, sx: q.x, sy: q.y, lx: q.x, ly: q.y, moved: true, tool: this.tool.id, finger: true, second: false };
+    this.updateCursor();
   }
 
-  private touchMove(e: PointerEvent, p: Pt): boolean {
-    const prev = this.touches.get(e.pointerId);
-    if (!prev) return false;
-    if (!this.pinching) {
-      this.touches.set(e.pointerId, p);
-      return false;
+  private fingerDown(e: PointerEvent, p: Pt): void {
+    // the first finger of a new gesture: one whose lift was never reported is gone
+    if (e.isPrimary) {
+      this.touches.clear();
+      this.pinching = false;
+      if (this.drag?.finger) this.dropDrag();
     }
-    const ids = [...this.touches.keys()];
-    if (ids.length >= 2 && ids.slice(0, 2).includes(e.pointerId)) {
-      const other = this.touches.get(ids[0] === e.pointerId ? ids[1] : ids[0])!;
-      const st = pinchStep(prev, other, p, other);
-      this.camera.panBy(st.dx, st.dy);
-      this.camera.zoomAt(st.cx, st.cy, st.factor, false);
-    }
-    this.touches.set(e.pointerId, p);
-    return true;
+    const part = (e.target as Element).closest('.stage, .topbar, .side');
+    if (!part) return;
+    const onMap = e.target === this.canvas;
+    // a thumb resting on a button while it holds the tablet takes no part, nor does a button pressed during a long drag
+    const long = (f: Finger) => e.timeStamp - f.t > PINCH_GAP_MS;
+    if (onMap) {
+      for (const [id, f] of this.touches) if (!f.onMap && long(f)) this.touches.delete(id);
+    } else if (!this.pinching && [...this.touches.values()].some(long)) return;
+    this.touches.set(e.pointerId, { ...p, t: e.timeStamp, onMap, side: part.matches('.side') });
+    if (this.touches.size < 2 || [...this.touches.values()].every((f) => f.side)) return;
+    // a page zoomed for reading: the browser's own pinch brings it back
+    if (this.pageZoomed) return this.dropDrag();
+    for (const id of this.touches.keys()) this.capture(id);
+    if (this.pinching) return;
+    this.pinching = true;
+    this.dropDrag();
+    for (const id of this.touches.keys()) this.capture(id);
+    this.stopFollow();
+    this.flight = null;
+    this.glide.stop();
+    this.pointer.inside = false;
   }
 
-  private touchUp(e: PointerEvent): void {
-    if (!this.touches.delete(e.pointerId)) return;
-    if (this.touches.size === 0) this.pinching = false;
+  /** Zoom around the pointer; from the top bar, around the nearest point of the map. */
+  private zoomUnder(e: MouseEvent, factor: number, smooth?: boolean): void {
+    const p = this.local(e);
+    this.camera.zoomAt(p.x, Math.max(0, p.y), factor, smooth);
   }
 
   private onWheel(e: WheelEvent): void {
+    // over a button only a trackpad pinch (a wheel with Ctrl) is for the map: it would zoom the page
+    if (e.target !== this.canvas && !e.ctrlKey) return;
     e.preventDefault();
     const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
     if (e.altKey && !this.startOpen) {
       this.setRadius(this.settings.radius * Math.exp(-dy * 0.002));
       return;
     }
-    const p = this.local(e);
-    // one wheel notch (100 px) zooms about 1.35x
-    const factor = Math.exp(-Math.max(-300, Math.min(300, dy)) * 0.003);
-    this.camera.zoomAt(p.x, p.y, factor);
+    const z = wheelZoom(dy, e.ctrlKey);
+    this.zoomUnder(e, z.factor, z.smooth ? undefined : false);
   }
 
   setRadius(r: number): void {
@@ -2151,6 +2395,7 @@ export class App {
     const dt = this.lastFrame ? Math.min(250, Math.max(0, now - this.lastFrame)) : 16;
     this.lastFrame = now;
     this.applyKeyPan(dt);
+    this.applyGlide(dt);
     if (this.drag?.kind === 'paint') this.painter.hold(this.settings.radius, performance.now(), this.tool.airbrush);
     this.simulate(dt);
     this.updateCamera(now, dt);
