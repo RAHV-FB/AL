@@ -5,12 +5,12 @@ import { SCENARIOS } from '../sim/presets';
 import { DEFAULT_CONFIG } from '../sim/config';
 import { SEASON_NAMES, TERRAIN_INFO } from '../sim/constants';
 import { deserializeState, loadFailure, MAX_SAVE_CHARS, serializeSim, tooLarge } from '../sim/persistence';
-import type { Agent, DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType } from '../sim/types';
+import type { Agent, DeathCause, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType, Tribe } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
 import { geneLayerIndex } from '../render/geneLayer';
 import { GENE_WORDS } from './evolution';
-import { GENES, NONE, type GeneName, type Tribe, type TribeId } from '../sim/types';
+import { GENES, NONE, type GeneName, type TribeId } from '../sim/types';
 import { PICK_PX, pickAgents, screenGapPx, zoomAnchor } from '../render/pick';
 import { clockOfTick, createAnalyticsPanel, plainText, tribeColor, type AnalyticsPanel } from './analytics';
 import { lonerColor, tribeSwatchStyle } from '../render/colors';
@@ -18,7 +18,7 @@ import { createInspector, describeAction, type Inspector, type InspectorHandlers
 import type { NameOpener } from './namelinks';
 import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
-import { COMPACT_QUERY, SHEET_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
+import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, readyText, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
 import { Outcome } from './outcome';
@@ -32,6 +32,8 @@ import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, actionLabel, type RestorePoint } from './history';
 import { forgetKept, keepWorld, keptWorlds, newRunId, openKept } from './keep';
 import { carryFavorites } from './favorites';
+import { carryMyTribe } from './mytribe';
+import { MyTribe, tribeMarkEl } from './mytribeview';
 import { createTwinCard, type TwinCard } from './twin';
 import { createLabCard, type LabCard } from './lab';
 
@@ -172,6 +174,8 @@ export class App {
   private readonly analytics: AnalyticsPanel;
   private twin: TwinCard | null = null;
   private lab: LabCard | null = null;
+  /** The user's own tribe: how it stands, the news about it, and the buttons that choose it. */
+  readonly mine: MyTribe;
   private readonly inspector: Inspector;
   private readonly tribePage: TribePage;
   /** The tribe whose page is open under the Tribe tab; NONE shows the list of all tribes. */
@@ -306,9 +310,19 @@ export class App {
     this.scenario = first;
     this.sim = Simulation.create({ scenario: first, seed: hash.seed });
     this.designer = new PopulationDesigner(() => this.sim);
+    this.mine = new MyTribe({
+      sim: () => this.sim,
+      show: (t) => this.showTribe(t),
+      changed: () => {
+        this.keptTick = -1; // part of the world that is kept, though the clock stands still
+        this.updatePanels(true);
+      },
+      say: (m, o) => this.confirm(m, o),
+      notices: () => this.notices,
+    });
 
     // ---------------------------------------------------------- layout
-    this.toolPanel = buildToolPanel(this);
+    this.toolPanel = buildToolPanel(this, this.canvas);
     this.layers = buildLayersMenu(this);
     this.drawer = buildSettings(this);
     this.start = buildStartScreen({
@@ -339,15 +353,18 @@ export class App {
       onBoost: (id: number) => this.enqueue({ kind: 'boostAgent', id }),
       onShowOnMap: (id: number) => this.showAgent(id, true),
       onTribe: (id: number) => this.openTribe(id),
+      mineButton: () => this.mine.button(true),
     };
-    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => { this.flyTo(x, y, true); this.ripple(x, y, 30, 'rgba(214,166,72,0.9)'); }, onTribe: (id) => this.openTribe(id), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m) });
+    this.analytics = createAnalyticsPanel(this.panes.get('stats')!, { onJump: (x, y) => { this.flyTo(x, y, true); this.ripple(x, y, 30, 'rgba(214,166,72,0.9)'); }, onTribe: (id) => this.openTribe(id), onShowGene: (g) => this.setGeneLayer(g), onNotify: (m) => this.confirm(m), mineButton: () => this.mine.button(false) });
+    this.panes.get('stats')!.querySelector('.an-now .an-block-body')?.prepend(this.mine.line);
+    this.panes.get('stats')!.querySelector('.an-tribes')?.parentElement?.append(this.mine.hint);
     // "Did it matter?": this world next to one where the user's latest action never happened
     this.twin = createTwinCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The comparison stopped.', timeout: 8000 }));
     this.lab = createLabCard((m) => this.toaster.show(sentence(m), { kind: 'error', title: 'The other worlds stopped.', timeout: 8000 }));
     this.panes.get('stats')!.firstElementChild?.after(this.twin.el, this.lab.el);
     this.inspector = createInspector(this.panes.get('inspector')!, handlers);
     const names: NameOpener = { onTribe: (id) => this.openTribe(id), onAgent: (id) => this.openAgent(id) };
-    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => this.showCamp(t), onAll: () => this.openTribe(NONE) });
+    this.tribePage = createTribePage(this.panes.get('tribe')!, { ...names, onCamp: (t) => this.goTo(t.homeX, t.homeY), onAll: () => this.openTribe(NONE), extra: () => this.mine.button(true) });
     this.eventlog = createEventLog(this.panes.get('events')!, (x, y) => {
       this.flyTo(x, y, true);
       this.ripple(x, y, 30, 'rgba(214,166,72,0.9)');
@@ -520,6 +537,7 @@ export class App {
       ),
       h('div', { class: 'clock', tip: '' }, el.dayIcon, el.clock),
       el.pop,
+      this.mine.chip,
       h('div', { class: 'tb-gap' }),
       el.settingsBtn,
       h('button', { type: 'button', class: 'btn ghost', 'aria-label': 'Help', tip: 'What you are looking at, things to try, and the controls (H)', onclick: () => this.showHelp(true) }, icon('help', 17), h('span', null, 'Help')),
@@ -566,7 +584,7 @@ export class App {
     // tool rail on the left edge, the options of the active tool next to it
     const rail = h('div', { class: 'rail', role: 'toolbar', 'aria-label': 'Tools', 'data-tip-side': 'right' });
     for (const t of TOOLS) {
-      const b = h('button', { type: 'button', class: 'rail-btn', tip: `${t.name} (${t.key})`, 'aria-label': `${t.name}, key ${t.key}`, onclick: () => this.pickTool(this.tool.id === t.id && t.id !== 'inspect' ? 'inspect' : t.id) }, icon(t.icon, 20));
+      const b = h('button', { type: 'button', class: 'rail-btn', tip: `${t.name} (${t.key})`, 'aria-label': `${t.name}, key ${t.key}`, onclick: () => this.pressTool(t.id) }, icon(t.icon, 20));
       this.railBtns.set(t.id, b);
       rail.append(b);
     }
@@ -929,6 +947,7 @@ export class App {
     const evs = sim.state.events;
     this.lastEventId = evs.length ? evs[evs.length - 1].id : 0;
     this.pendingEvent = null;
+    this.mine.otherWorld();
     this.el.expName.textContent = sc.name;
     document.title = `Artificial Life: ${sc.name}`;
     this.fitWorld();
@@ -1101,6 +1120,7 @@ export class App {
     const unknown = this.unknownScenario;
     const back = this.history.goTo(p, this.sim);
     carryFavorites(this.sim, back, p.kind === 'left');
+    carryMyTribe(this.sim, back, p.kind === 'left');
     this.setSim(back, this.scenario, true);
     this.unknownScenario = unknown;
     cam.setZoom(targetZoom, false);
@@ -1125,8 +1145,22 @@ export class App {
       this.history.dropAction();
       this.updateUndo();
     }
+    if (o.plain) {
+      // the map shows it: no notice over the place the user is busy with, only the Undo button lights up
+      if (this.doneToast?.isConnected) this.toaster.clear(); // its Undo would take back this action, not the one it names
+      this.speaker.say(text);
+      const b = this.el.undo;
+      b.classList.add('fresh');
+      window.clearTimeout(this.freshTimer);
+      this.freshTimer = window.setTimeout(() => b.classList.remove('fresh'), 4000);
+      return;
+    }
     this.toaster.show(text, { kind: o.short ? 'bad' : 'info', timeout: Math.max(3600, text.length * 60), action: o.changed ? { label: 'Undo', run: () => this.undo() } : undefined });
+    this.doneToast = this.toaster.el.lastElementChild;
   }
+  /** The notice about the user's latest action (with its Undo), and the timer that ends the Undo button's highlight. */
+  private doneToast: Element | null = null;
+  private freshTimer = 0;
 
   private updateUndo(): void {
     const p = this.history.undoPoint;
@@ -1245,6 +1279,7 @@ export class App {
 
   /** Simulation events worth a pop-up: wars, tribes dying out, epidemics, scheduled or big disasters, crashes. */
   private isMajor(ev: SimEvent): boolean {
+    if (this.mine.tells(ev)) return false; // the user's own tribe: its news says it, with the cause
     switch (ev.category) {
       case 'conflict':
         return ev.severity === 'major' && ev.agentId === undefined; // war declared (kill counts carry an agent)
@@ -1263,6 +1298,17 @@ export class App {
       default:
         return false;
     }
+  }
+
+  /** The start of a disaster the user just made. They know, and the map shows what it did: a notice would only cover it. */
+  private ownDisaster(ev: SimEvent): boolean {
+    if (ev.category !== 'disaster' && ev.category !== 'environment') return false;
+    const log = this.sim.state.interventionLog;
+    for (let i = log.length - 1; i >= 0 && log[i].tick >= ev.tick - 2; i--) {
+      const iv = log[i].intervention;
+      if (iv.kind === 'disaster' && (iv.radius === 0 || (iv.x === ev.x && iv.y === ev.y))) return true;
+    }
+    return false;
   }
 
   private showEvent(ev: SimEvent): void {
@@ -1289,7 +1335,7 @@ export class App {
       const newest = evs[evs.length - 1].id;
       if (newest > this.lastEventId) {
         for (let i = evs.length - 1; i >= 0 && evs[i].id > this.lastEventId; i--) {
-          if (this.notices && !this.startOpen && this.isMajor(evs[i])) {
+          if (this.notices && !this.startOpen && this.isMajor(evs[i]) && !this.ownDisaster(evs[i])) {
             if (!this.pendingEvent || this.pendingEvent.ev.id < evs[i].id) this.pendingEvent = { ev: evs[i], at: performance.now() };
             break;
           }
@@ -1297,9 +1343,10 @@ export class App {
         this.lastEventId = newest;
       }
     }
+    const now = performance.now();
+    if (this.tellTribeNews(now)) return;
     const p = this.pendingEvent;
     if (!p) return;
-    const now = performance.now();
     if (now - p.at > 20000) {
       this.pendingEvent = null;
       return;
@@ -1308,6 +1355,39 @@ export class App {
       this.pendingEvent = null;
       this.showEvent(p.ev);
     }
+  }
+
+  /** News about the user's own tribe goes before all other events, one piece at a time. True while some waits or was just told. */
+  private tellTribeNews(now: number): boolean {
+    const n = this.startOpen ? null : this.mine.news.peek(this.sim, now);
+    if (!n) return false;
+    // the end of the tribe does not wait until the last notice is long enough ago
+    if (this.toaster.visible || now - this.toaster.lastShown < 1500 || (n.kind !== 'gone' && now - this.lastEventToast < EVENT_TOAST_GAP)) return true;
+    this.mine.news.take(n);
+    this.lastEventToast = now;
+    const t = this.sim.getTribe(n.tribeId);
+    this.toaster.show(n.text, {
+      kind: n.good ? 'good' : 'major',
+      title: 'My tribe',
+      mark: t && tribeMarkEl(t),
+      timeout: n.kind === 'gone' ? 20000 : 9000,
+      action:
+        this.sim.population === 0 && this.history.points.length
+          ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) }
+          : { label: 'Take me there', run: () => this.goTo(n.x, n.y) },
+    });
+    return true;
+  }
+
+  /** Move the map to a place and mark it for a moment. */
+  private goTo(x: number, y: number): void {
+    this.flyTo(x, y, true);
+    this.ripple(x, y, 30, 'rgba(214,166,72,0.9)');
+  }
+
+  /** Show a tribe: its page, and its camp on the map. */
+  showTribe(t: Tribe): void {
+    this.openTribe(t.id);
   }
 
   private maybeShowHint(): void {
@@ -1326,6 +1406,7 @@ export class App {
   // ============================================================== interventions
   /** The single path for world changes: queue on the simulation (deterministic, recorded, replayable). */
   enqueue(iv: Intervention): void {
+    if (iv.kind !== 'setConfig') this.aimed = true;
     // the world as it is now is what Undo goes back to (one point per brush stroke or slider drag)
     const label = actionLabel(iv, this.sim);
     const fresh = this.history.before(this.sim, iv, performance.now());
@@ -1377,7 +1458,9 @@ export class App {
           this.confirm(`The population cap of ${fmtInt(sim.config.maxAgents)} is reached. Raise it under Settings, More settings.`, { kind: 'bad', timeout: 4500 });
           return;
         }
-        this.enqueue({ kind: 'spawn', ...this.designer.spec(w.x, w.y, this.settings.radius) });
+        const spec = this.designer.spec(w.x, w.y, this.settings.radius);
+        this.mine.placing(spec);
+        this.enqueue({ kind: 'spawn', ...spec });
         this.ripple(w.x, w.y, this.settings.radius, 'rgba(143,181,115,0.95)');
         break;
       }
@@ -1507,6 +1590,7 @@ export class App {
       for (; done < n; done++) {
         this.renderer.motion.capture(this.sim);
         this.sim.step();
+        this.mine.tick(this.sim);
       }
     } catch (err) {
       this.onSimError(err);
@@ -1544,12 +1628,7 @@ export class App {
     else this.updatePanel('tribe', true);
     this.panes.get('tribe')!.scrollTop = 0;
     if (!usingPointer()) this.tribePage.title.focus({ preventScroll: true });
-    if (show && t && t.extinctTick === -1) this.showCamp(t);
-  }
-
-  private showCamp(t: Tribe): void {
-    this.flyTo(t.homeX, t.homeY, true);
-    this.ripple(t.homeX, t.homeY, 30, 'rgba(214,166,72,0.9)');
+    if (show && t && t.extinctTick === -1) this.goTo(t.homeX, t.homeY);
   }
 
   /** Open the page of a creature named in a sentence, living or dead. */
@@ -1597,7 +1676,7 @@ export class App {
     const label = a ? `Following ${a.name}` : '';
     if (a && this.text.follow !== label) {
       this.text.follow = label;
-      this.el.follow.replaceChildren(icon('target', 14), label, icon('x', 13, 'pill-x'));
+      this.el.follow.replaceChildren(icon('target', 14), h('span', { class: 'pill-name' }, label), icon('x', 13, 'pill-x'));
     }
   }
 
@@ -1700,14 +1779,28 @@ export class App {
       b.setAttribute('aria-pressed', String(tid === id));
     }
     this.painter.end();
-    this.toolPanel.onToolChanged();
     this.stage.classList.toggle('tool-open', id !== 'inspect');
+    this.toolPanel.onToolChanged();
+    this.aimed = false;
     this.canvas.dataset.tool = id;
     this.updateCursor();
     if (id !== 'inspect') this.el.hover?.classList.remove('show');
     // a tool needs the map: on a narrow screen the panel sheet makes way for it
     if (id !== 'inspect' && mediaMatches(SHEET_QUERY) && !this.root.classList.contains('no-side')) this.showSide(false);
     this.describeMap();
+  }
+
+  /** A tool's button in the rail. The active one again: with a finger its options open and close, else it goes back to Inspect. */
+  private pressTool(id: ToolId): void {
+    const again = this.tool.id === id && id !== 'inspect';
+    if (again && isCoarsePointer() && usingPointer()) this.toolPanel.fold(!this.toolPanel.folded);
+    else this.pickTool(again ? 'inspect' : id);
+  }
+
+  /** The tool options opened, folded or went away: lay the other controls of the map out around them. */
+  toolPanelMoved(): void {
+    this.hudKey = '';
+    this.layoutHud();
   }
 
   showSide(show: boolean): void {
@@ -2019,6 +2112,7 @@ export class App {
 
   setRadius(r: number): void {
     this.settings.radius = Math.max(6, Math.min(320, Math.round(r)));
+    this.sizedAt = performance.now();
     this.toolPanel.sync();
   }
 
@@ -2322,6 +2416,7 @@ export class App {
 
   /** Enter on the map: use the tool where its circle shows. A brush paints on until Enter is released. */
   private useTool(shift: boolean): void {
+    this.toolPanel.fold(true);
     const p = this.aimPoint() ?? (this.view.brush && this.pointer.inside ? this.pointer : null);
     if (!p) {
       // nobody is aiming (the mouse rests elsewhere): show the circle first, never act in a place nobody saw
@@ -2358,7 +2453,10 @@ export class App {
 
   /** A key that moves the map goes down: the map moves a little at once, so that taps aim finely. */
   private panKey(code: string): void {
-    if (code.startsWith('Arrow') && this.tool.id !== 'inspect') this.setKeyAim(true);
+    if (code.startsWith('Arrow') && this.tool.id !== 'inspect') {
+      this.setKeyAim(true);
+      this.toolPanel.fold(true); // aiming starts: nothing may cover the circle
+    }
     if (this.keys.has(code)) return;
     this.keys.add(code);
     this.panByKeys(PAN_TAP, new Set([code]));
@@ -2477,6 +2575,7 @@ export class App {
         if (this.needsApply) {
           // the edit takes effect now, and the clock stays where it is
           this.sim.applyPending();
+          this.mine.tick(this.sim);
           this.renderer.invalidate();
           // the panels refresh on tick changes, and the tick did not change: refresh them for the edit
           this.panelsStale = true;
@@ -2495,6 +2594,7 @@ export class App {
     this.renderer.motion.capture(this.sim);
     const t = performance.now();
     this.sim.step();
+    this.mine.tick(this.sim);
     const ms = performance.now() - t;
     this.tickCost += (Math.min(ms, 50) - this.tickCost) * 0.1;
   }
@@ -2550,9 +2650,11 @@ export class App {
     const t = this.tool;
     const d = this.drag;
     const keys = t.brush ? this.aimPoint() : null;
-    if (keys || (!this.keyAim && !this.startOpen && t.brush && this.pointer.inside && !(d && (d.kind === 'pan' || d.kind === 'minimap')) && !this.helpOpen && !(!d && this.minimapWorld(this.pointer.x, this.pointer.y)))) {
-      const p = keys ?? this.pointer;
-      const w = this.camera.screenToWorld(p.x, p.y);
+    const mouse = !this.keyAim && this.pointer.inside; // else nobody points at the map: brushSample
+    const onMap = mouse && !(d && (d.kind === 'pan' || d.kind === 'minimap')) && !(!d && this.minimapWorld(this.pointer.x, this.pointer.y));
+    const at = keys ?? (this.startOpen || !t.brush || this.helpOpen ? null : onMap ? this.pointer : mouse ? null : this.brushSample());
+    if (at) {
+      const w = this.camera.screenToWorld(at.x, at.y);
       const b = this.view.brush;
       const color = brushColor(t, this.settings);
       const radius = effectiveRadius(t.id, this.settings); // e.g. meteors are capped: preview what really happens
@@ -2563,6 +2665,48 @@ export class App {
         b.color = color;
       } else this.view.brush = { x: w.x, y: w.y, radius, color };
     } else this.view.brush = null;
+  }
+
+  /** The brush was used since the tool was picked, and when its size last changed (for brushSample). */
+  private aimed = false;
+  private sizedAt = -Infinity;
+
+  /**
+   * Where to show the circle of a brush while no pointer is on the map: in the middle of the part nothing covers.
+   * A finger has nothing to hover with, so it shows from picking the tool to the first touch and while the options
+   * are open; with a mouse, while the size is being changed.
+   */
+  private brushSample(): Pt | null {
+    const show = performance.now() - this.sizedAt < 1500 || (isCoarsePointer() && (!this.aimed || !this.toolPanel.folded));
+    if (!show) return null;
+    const f = this.freeMap();
+    // over the island rather than the empty space around it, where the free part shows enough of both
+    const a = this.camera.worldToScreen(0, 0);
+    const b = this.camera.worldToScreen(this.sim.worldW, this.sim.worldH);
+    const mid = (from: number, to: number, lo: number, hi: number) => (Math.min(to, hi) - Math.max(from, lo) > 24 ? Math.min(to, hi) + Math.max(from, lo) : from + to) / 2;
+    return { x: mid(f.x, f.x + f.w, a.x, b.x), y: mid(f.y, f.y + f.h, a.y, b.y) };
+  }
+
+  /** The part of the map (px) that is not under the tools, their options or the buttons on its edges. */
+  private freeMap(): { x: number; y: number; w: number; h: number } {
+    const vw = this.camera.viewW;
+    const vh = this.camera.viewH;
+    const part = (sel: string) => this.stage.querySelector<HTMLElement>(sel);
+    const rail = part('.rail');
+    const zoom = part('.zoom');
+    const top = part('.map-tr');
+    const panel = this.toolPanel.el;
+    let x0 = rail?.offsetWidth ? rail.offsetLeft + rail.offsetWidth : 0;
+    let y0 = top?.offsetHeight ? top.offsetTop + top.offsetHeight : 0;
+    const x1 = vw - (zoom?.offsetWidth ? ZOOM_COL : 0);
+    let y1 = vh;
+    if (panel.offsetWidth && !this.toolPanel.folded) {
+      if (panel.offsetTop > 60) y1 = panel.offsetTop; // a strip along the bottom of a phone
+      else x0 = Math.max(x0, panel.offsetLeft + panel.offsetWidth);
+    }
+    if (x1 - x0 < 80) x0 = 0;
+    if (y1 - y0 < 60) y0 = 0;
+    return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
   }
 
   /** Hovered agent: view.hoverId (the renderer rings it) and the hover card. */
@@ -2690,9 +2834,15 @@ export class App {
     const vh = this.camera.viewH;
     const ties = (this.view as { showConnections?: boolean; showCamps?: boolean }).showConnections !== false || this.view.showCamps;
     const leg = r.connectionsLegendRect;
+    // on a phone the legends drawn on the map stay above the folded options of a tool and the status pills
+    const upright = mediaMatches(UPRIGHT_QUERY);
+    const strip = upright ? this.bottomStack() : 0;
+    this.view.insets!.bottom = strip;
+    this.placePills(upright);
+    this.placeToasts(upright);
     // a legend taller than the room kept for it (a future renderer change) lays the panel out again
     const tall = !!rect && !!leg && leg.visible && leg.y < rect.y - LEGEND_ZONE ? Math.round(leg.y) : 0;
-    const key = rect ? `${rect.visible}|${Math.round(rect.x)}|${Math.round(rect.y)}|${Math.round(rect.w)}|${Math.round(rect.h)}|${vw}|${vh}|${ties}|${tall}` : `none|${vw}|${vh}`;
+    const key = rect ? `${rect.visible}|${Math.round(rect.x)}|${Math.round(rect.y)}|${Math.round(rect.w)}|${Math.round(rect.h)}|${vw}|${vh}|${ties}|${tall}|${strip}` : `none|${vw}|${vh}|${strip}`;
     if (key === this.hudKey) return;
     this.hudKey = key;
     const onLeft = !!rect && rect.visible && rect.x < vw / 2;
@@ -2707,6 +2857,8 @@ export class App {
       const room = onLeft ? Math.round(rect!.y - rail.offsetTop - 12) : 0;
       rail.style.maxHeight = `${room >= 140 ? room : Math.max(48, Math.round(vh - rail.offsetTop - 10))}px`;
       this.placeToolPanel();
+      // the legend of the connection lines stands at the left edge too: only where the tools leave room for it
+      this.view.tiesLegend = !upright && rail.offsetTop + rail.offsetHeight <= (onLeft ? rect!.y : vh) - LEGEND_ZONE + 8;
     }
     const zoomW = onRight ? 0 : this.el.zoom.offsetWidth + 22;
     let left = onLeft ? Math.round(rect!.x + rect!.w + 12) : 14;
@@ -2734,6 +2886,76 @@ export class App {
       const room = Math.round(legendTop - pTop - 10);
       panel.style.maxHeight = room >= 300 ? `${room}px` : '';
     } else panel.style.maxHeight = '';
+  }
+
+  /**
+   * The status pills stand at the top in the middle of the map, or as near to it as the tools on the left (with
+   * their options) and the buttons on the right allow; where they do not fit between those, one row lower. On an
+   * upright phone they are at the bottom (style sheet).
+   */
+  private placePills(upright: boolean): void {
+    const shown = ([...this.el.pills.children] as HTMLElement[]).filter((p) => p.offsetWidth);
+    const tr = this.stage.querySelector<HTMLElement>('.map-tr');
+    if (upright || !shown.length || !tr) return;
+    const w = shown.reduce((sum, p) => sum + p.offsetWidth + 8, -8);
+    const x0 = this.toolsRight() + 8;
+    const x1 = tr.offsetLeft - 8;
+    const right = tr.offsetLeft + tr.offsetWidth;
+    const fits = x1 - x0 >= w;
+    const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}`;
+    if (key === this.pillsKey) return;
+    this.pillsKey = key;
+    const st = this.stage.style;
+    st.setProperty('--pills-x', `${Math.round(fits ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, this.camera.viewW / 2)) : right - Math.min(w, right - x0) / 2)}px`);
+    st.setProperty('--pills-y', fits ? '10px' : `${tr.offsetTop + tr.offsetHeight + 6}px`);
+    st.setProperty('--pills-w', `${Math.max(100, right - x0)}px`);
+  }
+  private pillsKey = '';
+
+  /** Right edge (px) of the tools and, while a tool other than Inspect is active, of its options. */
+  private toolsRight(): number {
+    const panel = this.toolPanel.el;
+    const e = panel.offsetWidth ? panel : this.stage.querySelector<HTMLElement>('.rail');
+    return e ? e.offsetLeft + e.offsetWidth : 0;
+  }
+
+  /**
+   * Notices stand at the bottom between what is drawn in the corners (minimap, legend, zoom buttons), in the middle
+   * where that leaves a readable line. A map too narrow for that, or a phone held upright, has them at the top.
+   */
+  private placeToasts(upright: boolean): void {
+    const { minimapRect: mini, legendRect: legend } = this.renderer;
+    const vw = this.camera.viewW;
+    const vh = this.camera.viewH;
+    const rail = this.stage.querySelector<HTMLElement>('.rail');
+    const railR = rail ? rail.offsetLeft + rail.offsetWidth + 8 : 14;
+    let l = mini.visible && mini.x < vw / 2 ? mini.x + mini.w + 12 : 14;
+    if (rail && rail.offsetTop + rail.offsetHeight > vh - 90) l = Math.max(l, railR);
+    let r = legend.visible ? vw - legend.x + 12 : ZOOM_COL + 8;
+    const low = !upright && vw - l - r >= 300;
+    if (low && vw - 2 * Math.max(l, r) >= 480) l = r = Math.max(l, r);
+    if (!low) {
+      const beside = upright ? railR : this.toolsRight() + 8;
+      l = vw - beside >= 210 ? beside : railR;
+      r = 10;
+    }
+    const key = `${low}|${Math.round(l)}|${Math.round(r)}`;
+    if (key === this.toastsKey) return;
+    this.toastsKey = key;
+    const e = this.toaster.el;
+    e.classList.toggle('high', !low);
+    e.style.left = `${Math.round(l)}px`;
+    e.style.right = `${Math.round(r)}px`;
+  }
+  private toastsKey = '';
+
+  /** Height (px) of what stands along the bottom of an upright phone's map: a tool's folded options and the status pills. */
+  private bottomStack(): number {
+    const panel = this.toolPanel.el;
+    const pills = this.el.pills;
+    const over = (el: HTMLElement) => (el.offsetHeight ? this.stage.clientHeight - el.offsetTop : 0);
+    const shown = [...pills.children].some((p) => (p as HTMLElement).offsetHeight);
+    return Math.max(this.toolPanel.folded ? over(panel) : 0, shown ? over(pills) : 0);
   }
 
   private setText(key: string, value: string): void {
@@ -2797,6 +3019,7 @@ export class App {
     let alive = 0;
     for (const a of this.sim.state.agents) if (a.alive) alive++;
     this.setText('pop', plural(alive, 'creature'));
+    this.mine.refresh(this.sim);
     if (force) for (const t of this.panes.keys()) this.updatePanel(t, true);
     else if (!this.startOpen && !this.root.classList.contains('no-side')) this.updatePanel(this.tab, false);
     this.checkEvents();

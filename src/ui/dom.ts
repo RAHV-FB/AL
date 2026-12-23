@@ -246,6 +246,8 @@ export type ToastKind = 'info' | 'good' | 'bad' | 'major' | 'error';
 export interface ToastOpts {
   kind?: ToastKind;
   title?: string;
+  /** A small mark before the title (a tribe's shape). */
+  mark?: HTMLElement;
   timeout?: number;
   onClick?: () => void;
   /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. */
@@ -276,7 +278,7 @@ export class Toaster {
     const el = h(
       'div',
       { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}`, role: kind === 'error' ? 'alert' : 'status' },
-      h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
+      h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
       opts.action
         ? h(
             'button',
@@ -513,6 +515,8 @@ export function isCoarsePointer(): boolean {
 export const COMPACT_QUERY = '(max-width: 43.75em), (max-height: 31.25em)';
 /** Narrow windows, where the side panel is a sheet under the map instead of a column beside it. */
 export const SHEET_QUERY = '(max-width: 43.75em)';
+/** A phone held upright (narrow and not short): the options of a tool are a strip along the bottom of the map. */
+export const UPRIGHT_QUERY = '(max-width: 43.75em) and (min-height: 31.3125em)';
 
 /** True when the media query matches (false where there is no window, as in tests). */
 export function mediaMatches(query: string): boolean {

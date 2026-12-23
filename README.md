@@ -81,7 +81,7 @@ On a phone or tablet, tap does what a click does and one finger drags the map. P
 
 ### Tools
 
-The tools sit on a rail at the left edge of the map, and keys `1` to `9` select them. The options of the selected tool open in a panel next to the rail.
+The tools sit on a rail at the left edge of the map, and keys `1` to `9` select them. The options of the selected tool open next to the rail, or as a strip along the bottom of the map on a phone held upright. They fold to one line (the tool, what it will do, an Options button and a cross) as soon as you turn to the map: when the mouse has been on it for a moment, or with the first tap. The tool stays active, so nothing hides what you aim at. Resting the mouse on that line, pressing Options or tabbing into it opens the options again; the cross puts the tool away. While you change the brush size, its circle shows on the free part of the map.
 
 - `1` Inspect: select a creature to see what it is doing and why, or double-click it to follow it. The creature a click would select has a light ring under the pointer.
 - `2` Add creatures: place a group of adult creatures inside the circle. The options set the group size, the tribe (found a new one, join a living one or none; with 64 living tribes no new one is founded and the group joins the nearest tribe), and the genes, from a few ready-made types or gene by gene with an amount of variation.
@@ -95,9 +95,17 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 
 Add creatures, Disaster and the painting tools draw a circle that shows where they act; its size is shown in map tiles. Remove creatures, Add food, Remove food and Fertilize keep acting while you hold the button still. While the simulation is paused, edits take effect at once without advancing the clock, so the world stays paused at the same tick.
 
+### My tribe
+
+One tribe can be yours. Click the flag beside it in the list of tribes, or "Make this my tribe" in the Creature tab, where it means the selected creature's tribe. A new tribe you place with Add creatures becomes yours by itself, unless you already have a living one; one you gave a name also takes over from that. A notice says so, and one click takes it back.
+
+- The Overview then begins with it: "My tribe: Wolf Pack, 31 members, 2nd of 6, growing". The place counts living members, the direction compares with a day ago. The top bar shows the same in short, also when the side panel is closed. A click on either shows the tribe's camp on the map.
+- You are told when it goes to war or makes peace, splits, loses a third of its members within a day, becomes the largest tribe, is down to fewer than five, dies out, or is the last tribe left, each time with the cause: "The Wolf Pack are gone: 61 of 62 died in fights". Settings, Pop-up notices turns this off. When your tribe splits, the larger part stays yours.
+- The choice belongs to the world: it is saved with it and survives Undo and going back in time. It never affects the simulation, and another world starts without one.
+
 ### Undo, going back and continuing
 
-- **Undo** (the curved arrow in the top bar, `Ctrl`+`Z`, or the button in the notice) takes back the last thing you did to the world: a disaster, a kill, a brush stroke, a changed setting. The world returns to the moment just before it, creatures and random numbers included, and goes on as if you had never done it.
+- **Undo** (the curved arrow in the top bar, `Ctrl`+`Z`, or the button in a notice) takes back the last thing you did to the world: a disaster, a kill, a brush stroke, a changed setting. The world returns to the moment just before it, creatures and random numbers included, and goes on as if you had never done it. Where the map itself shows what you did (a meteor, new creatures, painted land), the arrow lights up for a moment instead of a notice that would cover the place.
 - **Go back in time** (the clock next to it) lists the start of each of the last days and each of your last actions. Pick one to continue from there. The world you left is in the list too, so going back loses nothing.
 - **Compare with a world without it** (in the Overview, after you did something) runs a second copy of the world, from the moment before your action, in the background. A card then shows both side by side: a plain sentence, a chart, and the creatures, births, deaths, tribes and genes that differ.
 - **Would it happen again?** (a fold in the Overview) repeats the experiment in 6, 10 or 20 other worlds in the background, each once untouched and once with your changes, until now or until a later day. You choose beforehand what to compare: creatures alive, births, deaths, their causes or tribes. The answer leads with the size ("fewer creatures alive in 9 of 10 other worlds, typically 54 fewer") and says whether luck alone could explain it (a sign test over the pairs of worlds, clear at p = 0.05 or less). A table lists the genes that moved the same way in nearly every world, corrected for looking at all of them at once and measured against the neutral color gene. "Numbers (CSV)" saves one row per world, group and day.
@@ -107,7 +115,7 @@ How far back you can go depends on the device: up to 12 actions and 10 days on a
 
 ### Screen
 
-The top bar shows the Experiments button with the experiment name, play/pause, single step, the speed control (¼× to 64×, and Max), Undo and Go back in time, then the calendar and the population. Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
+The top bar shows the Experiments button with the experiment name, play/pause, single step, the speed control (¼× to 64×, and Max), Undo and Go back in time, then the calendar, the population and, if you have one, [your tribe](#my-tribe). Settings, Help and a button that shows or hides the side panel sit on the right. When your computer cannot keep up with the chosen speed, the speed label is marked and its tooltip says so.
 
 Creatures move in steps, one per tick, and the map draws them gliding from each step to the next, at every speed except Max. Clicks, the rings and the follow view go by the place where a creature is drawn.
 
@@ -126,7 +134,7 @@ The Settings drawer holds:
 - World rules: toggles for overgrazing, seasons, day/night and tribes, and under More settings the 12 sliders defined by `PARAM_SPECS` in `src/sim/config.ts` (mutation rate, mutation size, reproduction rate, plant regrowth, food capacity, environmental harshness, random disasters, disease virulence, aggression bias, cooperation bias, mate compatibility and population cap), with a button that resets them to the experiment's values. Each change is recorded as an intervention, so it replays deterministically.
 - This run: the seed box, Restart (from the beginning with that seed, without your interventions), New seed, and Replay my interventions (restart and re-apply them at the ticks you made them).
 - Save and load: save the world as a JSON file, or load one, and export the time series or the creatures as CSV (see [Exporting data](#exporting-data)).
-- Notices: pop-up notices for wars, tribes dying out, epidemics, big disasters and population crashes.
+- Notices: pop-up notices for wars, tribes dying out, epidemics, big disasters and population crashes, and for what happens to [your tribe](#my-tribe).
 - Performance: ticks and frames per second.
 
 ### Exporting data
@@ -344,7 +352,7 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | `tests/behavior-*.test.ts` | behavior audit regressions: emergent conflict motives, raids, timid avoidance, reachability, deposit loops, grudges, diplomacy saturation, tribe sizes |
 | `tests/creature-sense.test.ts` | what people notice first: newborns stay linked to their parents, the starving take the food next to them, the exhausted do not start fights, a battle has no flicker between fighting and fleeing, and in every experiment most creatures sleep until morning |
 | `tests/eco-*.test.ts` | ecology audit regressions: spatial cold snaps, regrowth from grazed land, the breeding range gate, seasonal stability, stats records |
-| `tests/ui-*.test.ts` | UI logic: brush previews match applied radii, day labels match the clock, contrast tokens, the Overview tab's sentences match the simulation state, the marks on the charts match what happened, and the accessibility helpers (roving focus keys, throttled event announcements, chart text alternatives) |
+| `tests/ui-*.test.ts` | UI logic: which tribe is yours, its place and the causes in the news about it, brush previews match applied radii, day labels match the clock, contrast tokens, the Overview tab's sentences match the simulation state, the marks on the charts match what happened, and the accessibility helpers (roving focus keys, throttled event announcements, chart text alternatives) |
 | `tests/lead-*.test.ts` | save/load continuity: mid-replay saves, pending interventions, diplomacy and epidemic event logs |
 | `tests/sim-robustness.test.ts` | edge cases: a scheduled event's repeat must be a whole number of ticks (as in save files), at most 64 living tribes, territory for tribe ids past 32,767 (and older saves with 16-bit territory still load), random disasters never centred on an agent that died this tick |
 | `tests/agent-shape.test.ts` | performance guard: live, routed, migrating and loaded agents all share createAgent's fast V8 hidden class (needs `--allow-natives-syntax`, set in `vitest.config.ts`) |

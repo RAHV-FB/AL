@@ -1288,7 +1288,7 @@ function sanitizeStats(raw: unknown, r: Repairs): StatsState {
 const STATE_KEYS = new Set([
   'version', 'scenarioId', 'config', 'tick', 'rngState', 'disasterRngState', 'nextAgentId', 'nextTribeId', 'nextEventId', 'nextDisasterId',
   'world', 'env', 'agents', 'tribes', 'lineage', 'events', 'disasters', 'scheduled', 'interventionLog', 'stats',
-  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'startConfig', 'favorites', 'remembered',
+  'interventionLogDropped', 'pendingReplay', 'pendingQueue', 'diplomacy', 'epidemic', 'startConfig', 'favorites', 'remembered', 'myTribe',
 ]);
 
 /** Next free id: the saved counter when it is sane, but always above every id in use. */
@@ -1530,6 +1530,12 @@ function sanitizeState(raw: Obj, r: Repairs): SimState {
         state.epidemic.outbreak = { n: o.n, user: o.user, x: o.x, y: o.y, radius: o.radius };
       } else if (o !== undefined) r.fix('epidemic.outbreak');
     } else r.fix('epidemic');
+  }
+  // optional: the tribe the user called their own, living or gone, as long as the world has its record (the oldest
+  // of the gone ones are dropped, so an id without a tribe is no damage)
+  if (raw.myTribe !== undefined) {
+    if (!isInt(raw.myTribe)) r.fix('myTribe');
+    else if (refs.tribeIds.has(raw.myTribe)) state.myTribe = raw.myTribe;
   }
   if (raw.pendingQueue !== undefined) {
     const pq = list(r, 'pendingQueue', raw.pendingQueue, 1000, true, (e) => sanitizeIntervention(e, refs, r)) as unknown as Intervention[];

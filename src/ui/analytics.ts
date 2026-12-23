@@ -38,6 +38,8 @@ import { GENE_WORDS, describeEvolution } from './evolution';
 import { buildExportBar } from './export';
 import { createMarkList, renderMarkKey, type EventMark } from './marklist';
 import { collectMarks, shortText } from './marks';
+import { isMine } from './mytribe';
+import type { MineButton } from './mytribeview';
 
 export interface AnalyticsPanel {
   /** Refresh from the simulation (called a few times a second by the app; cheap when nothing changed). */
@@ -53,6 +55,8 @@ export interface AnalyticsPanelOptions {
   onShowGene?(gene: number): void;
   /** Short confirmation (e.g. after an export download). */
   onNotify?(message: string): void;
+  /** The button that makes the tribe of a row the user's own (mytribeview.ts). */
+  mineButton?(): MineButton;
 }
 
 // ------------------------------------------------------------------ shared labels and colours
@@ -668,8 +672,9 @@ interface TribeRow {
   name: HTMLElement;
   count: HTMLElement;
   rel: HTMLElement;
-  /** The row: the button that opens the tribe's page, with room for one more beside it. */
+  /** The row: the button that opens the tribe's page and, beside it, the one that makes this tribe the user's. */
   box: HTMLElement;
+  mine?: MineButton;
 }
 
 // ------------------------------------------------------------------ evolution headline
@@ -826,10 +831,11 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const top = h('span', 'an-tribe-top');
     top.append(sw, name, count);
     el.append(top, rel);
+    const mine = opts.mineButton?.();
     const box = h('div', 'an-tribe-row');
-    box.append(el);
+    box.append(el, ...(mine ? [mine.el] : []));
     el.addEventListener('click', () => opts.onTribe?.(id));
-    return { el, sw, name, count, rel, box };
+    return { el, sw, name, count, rel, box, mine };
   };
 
   // --- more charts (folded)
@@ -1112,7 +1118,8 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       paintTribeSwatch(row.sw, t.hue);
       setText(row.name, t.name);
       setText(row.count, `${plural(t.members, 'member')}, ${fmtInt(t.stored)} food`);
-      setText(row.rel, `${t.tiles ? `Holds ${shareText(t.share)} of the land` : 'Holds no land yet'}. ${t.relations}`);
+      setText(row.rel, `${isMine(s, t.id) ? 'My tribe. ' : ''}${t.tiles ? `Holds ${shareText(t.share)} of the land` : 'Holds no land yet'}. ${t.relations}`);
+      row.mine?.update(s.getTribe(t.id));
       row.el.dataset.tip = `${t.name}: ${plural(t.members, 'member')}, ${fmtInt(t.stored)} food stored at the camp, ${plural(t.tiles, 'tile')} of land.${opts.onTribe ? ' Click to read about them.' : ''}`;
       if (triList.children[i] !== row.box) triList.insertBefore(row.box, triList.children[i] ?? null);
     });

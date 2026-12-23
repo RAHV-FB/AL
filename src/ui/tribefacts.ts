@@ -14,7 +14,8 @@ import { CAUSE_WORDS, GENE_WORDS } from '../sim/words';
 import { dayOfTick, dayPosOfTick, landShare, shareText, tribeRelations } from './analytics';
 import { geneChanges } from './evolution';
 import type { ChartMark } from './marks';
-import { agentName, listed, say, tribeName, type Line, type Piece } from './namelinks';
+import { endCause } from './mytribe';
+import { agentName, linkNames, listed, say, tribeName, type Line, type Piece } from './namelinks';
 import { storyPerson, wholeDays } from './story';
 
 /** Another tribe (NONE: creatures without a tribe) and what there was between the two. */
@@ -239,36 +240,13 @@ function relationsLine(sim: Simulation, t: Tribe): Line {
   return say`They are ${listed(parts, parts.length > 1 ? ', and ' : '')}.`;
 }
 
-/** Why a tribe that is gone ended, in one or two sentences (empty when its books do not say). */
-export function endLine(sim: Simulation, t: Tribe): Line {
-  const b = t.books;
+/** Why a tribe that is gone ended (empty when its books do not say): the sentence of "My tribe", with its names as links. */
+function endLine(sim: Simulation, t: Tribe): Line {
+  const why = endCause(t);
   const end = tribeEnd(t);
-  if (!b || !end || !end.last.n) return [];
-  const { last, killer } = end;
-  const went = last.to ? say`joined ${tribeName(sim, last.to.id, last.to.name)}` : say`went off to live alone`;
-  if (end.left > end.died || end.cause === null) {
-    if (last.how === 'died') return say`Most of the last members left for other tribes or to live alone.`;
-    return say`Nobody was left: the last ${last.n === 1 ? 'member' : `${fmt(last.n)} members`} ${went}.`;
-  }
-  // the numbers of its whole life where they tell the same story as its last losses, else those of the losses: a
-  // people that lived for thirty days did not end because most of them had died of old age
-  const all = b.deaths[end.cause] ?? 0;
-  const total = deathsOf(b);
-  const life = all * 2 > total;
-  const [n, of] = life ? [all, total] : [end.causeN, end.died];
-  const how = died(end.cause, n);
-  let line: Line;
-  if (of === 1) line = say`${life ? 'One' : 'The last one'} ${how}`;
-  else if (n === of) line = life ? say`${allDied(end.cause, of)}` : say`The last ${fmt(of)} all ${how}`;
-  else line = say`${fmt(n)} of ${life ? '' : 'the last '}${fmt(of)} ${how}`;
-  if (killer && end.cause === 'combat') {
-    const name = tribeName(sim, killer.id, killer.name);
-    const part = killer.n === killer.of ? '' : killer.n * 2 > killer.of ? ', most of them' : `, ${fmt(killer.n)} of them`;
-    if (life && killer.n * 4 >= killer.of) line = say`${line}${part} against ${name}`;
-    else if (!life && killer.n * 2 > killer.of) line = say`${line}. Of all ${fmt(killer.of)} who died in fights, ${fmt(killer.n)} fell to ${name}`;
-  }
-  if (last.how !== 'died') line = say`${line}. The last ${last.n === 1 ? 'one' : fmt(last.n)} ${went}`;
-  return say`${line}.`;
+  if (!why || !end) return [];
+  const named = [end.killer?.id, end.last.to?.id].filter((id): id is TribeId => id !== undefined && id !== NONE);
+  return cap(linkNames(sim, `${why}.`, [], named));
 }
 
 function sizeLines(sim: Simulation, t: Tribe, own: readonly Agent[]): Line[] {
