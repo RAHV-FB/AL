@@ -4,6 +4,7 @@
 import type { Simulation } from '../sim/simulation';
 import { NONE, type AgentId, type DeathCause, type KeptStory, type LifeEvent, type LineageRecord, type Role, type Traits, type TribeId } from '../sim/types';
 import { expressTraits } from '../sim/genetics';
+import { recordOf } from '../sim/lifelog';
 import { SOCIAL_TUNING } from '../sim/social';
 import { dayOfTick, plainText } from './analytics';
 
@@ -86,7 +87,8 @@ export interface CreatureStory {
   children: StoryPerson[];
   /** How many children it ever had (more than are listed once very old records were let go). */
   childCount: number;
-  descendants: { living: number; total: number };
+  /** Children, grandchildren and so on. `later` are those alive who come after its children, the nearest first. */
+  descendants: { living: number; total: number; later: AgentId[] };
   friends: StoryPerson[];
   enemies: StoryPerson[];
   genes: number[] | null;
@@ -156,7 +158,7 @@ const asSentence = (phrase: string): string => phrase.replace(/^(was )?(.)/, (_,
 
 // ------------------------------------------------------------------ who is related to whom
 
-/** Children and names by creature, kept up with the lineage registry as it grows. */
+/** Children and names by creature, kept up with the lineage registry as it grows (and with the records set aside for favorites). */
 class Registry {
   readonly children = new Map<AgentId, LineageRecord[]>();
   readonly byName = new Map<string, LineageRecord[]>();
@@ -170,15 +172,17 @@ class Registry {
       this.byName.clear();
       this.list = list;
       this.seen = 0;
+      for (const l of sim.state.remembered ?? []) this.add(l); // set aside when the registry is cut, never in between
     }
-    for (; this.seen < list.length; this.seen++) {
-      const l = list[this.seen];
-      add(this.byName, l.name, l);
-      const [p, q] = l.parents;
-      if (p !== NONE) add(this.children, p, l);
-      if (q !== NONE && q !== p) add(this.children, q, l);
-    }
+    for (; this.seen < list.length; this.seen++) this.add(list[this.seen]);
     return this;
+  }
+
+  private add(l: LineageRecord): void {
+    add(this.byName, l.name, l);
+    const [p, q] = l.parents;
+    if (p !== NONE) add(this.children, p, l);
+    if (q !== NONE && q !== p) add(this.children, q, l);
   }
 }
 
@@ -201,25 +205,32 @@ export function childrenOf(sim: Simulation, id: AgentId): readonly LineageRecord
   return registryOf(sim).children.get(id) ?? [];
 }
 
-/** Children, grandchildren and so on that the registry knows. */
-export function descendantsOf(sim: Simulation, id: AgentId): { living: number; total: number } {
+/** Children, grandchildren and so on that the registry knows, generation by generation. */
+export function descendantsOf(sim: Simulation, id: AgentId): CreatureStory['descendants'] {
   const { children } = registryOf(sim);
   const seen = new Set<AgentId>([id]);
-  const open = [id];
+  const later: AgentId[] = [];
   let living = 0;
-  while (open.length) {
-    for (const c of children.get(open.pop()!) ?? []) {
-      if (seen.has(c.id)) continue;
-      seen.add(c.id);
-      if (c.deathTick === -1) living++;
-      open.push(c.id);
+  let next = [id];
+  for (let depth = 1; next.length; depth++) {
+    const now = next;
+    next = [];
+    for (const p of now) {
+      for (const c of children.get(p) ?? []) {
+        if (seen.has(c.id)) continue;
+        seen.add(c.id);
+        next.push(c.id);
+        if (c.deathTick !== -1) continue;
+        living++;
+        if (depth > 1) later.push(c.id);
+      }
     }
   }
-  return { living, total: seen.size - 1 };
+  return { living, total: seen.size - 1, later };
 }
 
 export function storyPerson(sim: Simulation, id: AgentId): StoryPerson {
-  const l = sim.lineageById.get(id);
+  const l = recordOf(sim, id);
   if (!l) return { id, name: `Creature ${id}`, alive: false, known: false, born: null, died: null, fate: '' };
   const alive = !!sim.getAgent(id);
   const died = l.deathTick === -1 ? null : l.deathTick;
@@ -302,9 +313,10 @@ function nameList(people: StoryPart[], max = 3): StoryPart[] {
  * reads the world and changes nothing.
  */
 export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | null {
-  const rec = sim.lineageById.get(id);
-  if (!rec) return null;
   const a = sim.getAgent(id);
+  // a damaged save can hold a living creature without its record
+  const rec = recordOf(sim, id) ?? (a ? { ...a, deathTick: -1, deathCause: null, hue: a.traits.hue, story: undefined } : null);
+  if (!rec) return null;
   const alive = !!a;
   const kept = rec.story;
   const dl = dayLength(sim);
@@ -319,7 +331,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
   const parentIds = rec.parents.filter((p) => p !== NONE);
   const founder = !parentIds.length;
   const uniq = (ids: AgentId[]): AgentId[] => [...new Set(ids)];
-  const grandIds = uniq(parentIds.flatMap((p) => (sim.lineageById.get(p)?.parents ?? []).filter((g) => g !== NONE)));
+  const grandIds = uniq(parentIds.flatMap((p) => (recordOf(sim, p)?.parents ?? []).filter((g) => g !== NONE)));
   const siblingIds = uniq(parentIds.flatMap((p) => childrenOf(sim, p).map((c) => c.id))).filter((s) => s !== id);
   const kids = childrenOf(sim, id);
 
@@ -400,7 +412,7 @@ export function creatureStory(sim: Simulation, id: AgentId): CreatureStory | nul
     push(tick, 'grandchild', [{ text: 'Became a grandparent: ' }, { text: kid.name, who: person(kid.id) }, { text: ' had ' }, { text: child.name, who: person(child.id) }, { text: '.' }]);
   }
   for (const p of parentIds) {
-    const l = sim.lineageById.get(p);
+    const l = recordOf(sim, p);
     if (l && l.deathTick !== -1 && lived(l.deathTick)) {
       push(l.deathTick, 'loss', [{ text: 'Lost a parent: ' }, { text: l.name, who: person(p) }, { text: ` ${howItDied(sim, l)}, ${wholeDays(l.deathTick - l.birthTick, dl)} old.` }]);
     }
