@@ -1,60 +1,61 @@
-// OWNER: goals. What is shown of the goal a run is played for (what it asks and how it is judged: goals.ts): a switch
-// in the experiment's description, one line above the Overview's "Now", and one notice when it is decided. A run
-// without a goal shows none of this.
+// OWNER: goals. What is shown of the goal a world is played for (what it asks and how it is judged: goals.ts): a button
+// in the experiment's description, one line at the top of the map that also says how it ended, and one above the
+// Overview's "Now". A world without a goal shows none of this.
 import './goals.css';
 import type { Simulation } from '../sim/simulation';
-import { h, icon, toggle, type ToastOpts } from './dom';
+import { h, icon, type ToastOpts } from './dom';
 import { goalIn, goalOf, judge, startGoal } from './goals';
+import type { GoalState } from '../sim/types';
 
 export interface GoalHost {
   /** The world on screen. */
   sim(): Simulation;
-  /** Time stops on this very tick; the pause label says why (a sentence). */
-  stop(why: string): void;
+  /** Time stops on this very tick. The line on the map says why: `said` is that, for a screen reader. */
+  stop(said: string): void;
   /** Time goes on. */
   goOn(): void;
   /** The same world again from its first day, for the same goal. */
   again(): void;
   /** The run is no longer played for a goal, or it is again: draw the panel and keep the world as it is now. */
   changed(): void;
-  /** Show a notice; returns how to close it. */
-  say(message: string, opts: ToastOpts): () => void;
+  /** Open the Overview, where the goal stands in full. */
+  open(): void;
+  /** Show a notice. */
+  say(message: string, opts: ToastOpts): void;
 }
 
-/** "With a goal": the switch in an experiment's description, with the goal under it, on or off. */
-export interface GoalSwitch {
+/** What an experiment's description says about its goal, with the button that starts the experiment for it. */
+export interface GoalOffer {
   el: HTMLElement;
   /** Show this experiment's goal (nothing when it has none). */
   show(scenarioId: string): void;
-  set(on: boolean): void;
-  /** The goal to play for (undefined: none). */
+  /** The goal to play for: after a press on the button here, until the next start (undefined: none). */
   readonly chosen: string | undefined;
 }
 
-/** `resized`: turned on, it also says what counts, so it takes more or less room. */
-export function goalSwitch(resized: () => void): GoalSwitch {
+export function goalOffer(start: () => void): GoalOffer {
   let shown = '';
+  let pressed = false;
   const note = h('p', { class: 'st-note', id: 'st-goal-note' });
-  const paint = () => {
-    const g = goalIn(shown);
-    el.hidden = !g;
-    if (g) note.replaceChildren(h('b', null, `${g.title}.`), ` ${g.ask}${sw.input.checked ? ` ${g.rules} Every tool is allowed, and nothing in the world helps you.` : ''}`);
+  const go = () => {
+    pressed = true;
+    try {
+      start();
+    } finally {
+      pressed = false;
+    }
   };
-  const sw = toggle({ label: 'With a goal', value: false, onChange: () => (paint(), resized()) });
-  sw.input.setAttribute('aria-describedby', note.id);
-  const el = h('div', { class: 'st-goal' }, sw.el, note);
+  const el = h('div', { class: 'st-goal', role: 'group', 'aria-label': 'Goal' }, note, h('button', { type: 'button', class: 'btn st-goal-go', 'aria-describedby': note.id, onclick: go }, icon('play', 15), 'Start with the goal'));
   return {
     el,
     show(id) {
       shown = id;
-      paint();
-    },
-    set(on) {
-      sw.set(on);
-      paint();
+      const g = goalIn(id);
+      el.hidden = !g;
+      if (g) note.replaceChildren(h('b', null, `Goal, if you want one: ${g.title.charAt(0).toLowerCase()}${g.title.slice(1)}.`), ` ${g.ask} ${g.rules} Every tool is allowed, and nothing in the world helps you.`);
     },
     get chosen() {
-      return sw.input.checked ? goalIn(shown)?.id : undefined;
+      return pressed ? goalIn(shown)?.id : undefined;
     },
   };
 }
@@ -66,8 +67,15 @@ export class Goals {
   private readonly retry: HTMLButtonElement;
   private readonly leave: HTMLButtonElement;
   private drawn = '';
-  /** Closes the notice about the end. */
-  private hush: () => void = () => {};
+  /**
+   * At the top of the map: how the goal stands, and on the tick it is decided how it ended, with the two ways on, until
+   * time goes on. Not a notice, which the next one would push away.
+   */
+  readonly map = h('div', { class: 'gl-map', role: 'group', 'aria-label': 'Goal on the map', hidden: true });
+  private readonly short = h('button', { type: 'button', class: 'gl-short', 'data-tip': 'Show the goal in the Overview', onclick: () => this.host.open() });
+  private mapDrawn = '';
+  /** The goal whose end the map still tells. */
+  private over: GoalState | null = null;
 
   constructor(private readonly host: GoalHost) {
     this.retry = h('button', { type: 'button', class: 'btn gl-again', onclick: () => host.again() }, 'Try again');
@@ -80,12 +88,14 @@ export class Goals {
     startGoal(sim, id);
   }
 
-  /** Draw the line. */
+  /** Draw both lines. */
   refresh(sim: Simulation): void {
     const goal = goalOf(sim);
     const g = sim.state.goal;
     const end = g?.end;
-    const text = !goal || !g ? '' : end ? end.why : goal.look(sim, g).text;
+    const look = goal && g && !end ? goal.look(sim, g) : undefined;
+    this.refreshMap(look?.short ?? '', goal && g === this.over ? end : undefined);
+    const text = goal && end ? end.why : look?.text ?? '';
     const key = `${text}|${end ? end.won : ''}`;
     if (key === this.drawn) return;
     this.drawn = key;
@@ -99,21 +109,35 @@ export class Goals {
     this.leave.dataset.tip = name;
   }
 
-  /** After every tick: once the goal is decided, time stops and the notice says why. It goes when time goes on. */
+  private refreshMap(short: string, end: GoalState['end']): void {
+    const key = end ? `${end.won}|${end.why}` : short;
+    if (key === this.mapDrawn) return;
+    this.mapDrawn = key;
+    this.map.hidden = !key;
+    this.map.classList.toggle('end', !!end);
+    if (!end) {
+      this.short.replaceChildren(h('span', { class: 'mt-label' }, 'Goal: '), short);
+      if (this.short.parentNode !== this.map) this.map.replaceChildren(this.short);
+      return;
+    }
+    this.map.replaceChildren(
+      h('p', null, h('b', null, end.won ? 'Goal reached. ' : 'Goal missed. '), end.why),
+      h('div', { class: 'gl-ways' }, h('button', { type: 'button', class: 'btn', onclick: () => this.host.again() }, 'Try again'), h('button', { type: 'button', class: 'btn', onclick: () => this.host.goOn() }, end.won ? 'Go on' : 'Go on without it')),
+    );
+  }
+
+  /** After every tick: once the goal is decided, time stops and the map says why, until time goes on. */
   tick(sim: Simulation): void {
-    this.hush();
-    this.hush = () => {};
+    const told = this.over;
     const end = judge(sim);
-    if (!end) return;
-    this.refresh(sim); // together with the notice: the panels are drawn up to a quarter of a second later
-    this.host.stop(end.won ? 'The goal is reached.' : 'The goal is missed.');
-    this.hush = this.host.say(end.why, {
-      kind: end.won ? 'good' : 'bad',
-      title: end.won ? 'Goal reached.' : 'Goal missed.',
-      timeout: 10 * 60_000, // time stands still: it stays until it is answered
-      action: { label: 'Try again', run: () => this.host.again() },
-      also: { label: 'Go on', run: () => this.host.goOn() },
-    });
+    this.over = end ? sim.state.goal! : null;
+    if (end || told) this.refresh(sim); // at once: the panels are drawn up to a quarter of a second later
+    if (end) this.host.stop(`${end.won ? 'Goal reached.' : 'Goal missed.'} ${end.why} Buttons: Try again, ${end.won ? 'Go on' : 'Go on without it'}.`);
+  }
+
+  /** The end of the goal stands on the map and waits for an answer. */
+  get ended(): boolean {
+    return this.map.classList.contains('end') && !this.map.hidden;
   }
 
   /** One click: the world goes on without the goal. */
@@ -123,7 +147,7 @@ export class Goals {
     if (!g) return;
     this.line.closest<HTMLElement>('.pane')?.focus(); // the line goes away with its button
     delete sim.state.goal;
-    this.hush();
+    this.refresh(sim);
     this.host.changed();
     if (g.end) return;
     this.host.say('You left the goal. The world goes on.', {

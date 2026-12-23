@@ -167,17 +167,27 @@ export async function openKept(id: string, options: LoadOptions = {}): Promise<S
   return simFromClone(state, options);
 }
 
-/** Remove a kept world from this device. */
-export async function forgetKept(id: string): Promise<void> {
+/** Remove a kept world from this device. Resolves to what puts it back exactly as it was (null: nothing was removed). */
+export async function forgetKept(id: string): Promise<(() => Promise<void>) | null> {
   const d = await db();
-  if (!d) return;
+  if (!d) return null;
   try {
     const tx = d.transaction([META, WORLDS], 'readwrite');
+    const gone = done(tx);
+    const meta = result(tx.objectStore(META).get(id));
+    const world = result(tx.objectStore(WORLDS).get(id));
     tx.objectStore(META).delete(id);
     tx.objectStore(WORLDS).delete(id);
-    await done(tx);
+    const [m, w] = await Promise.all([meta, world]);
+    if (!(await gone) || !m || !w) return null;
+    return async () => {
+      const back = (await db())?.transaction([META, WORLDS], 'readwrite');
+      back?.objectStore(META).put(m);
+      back?.objectStore(WORLDS).put(w, id);
+      if (back) await done(back);
+    };
   } catch {
-    /* nothing to remove */
+    return null;
   }
 }
 

@@ -145,6 +145,20 @@ describe('marks and names close up', () => {
     expect(moon()).toBe(false);
   });
 
+  it('in a crowd a name is written only where it covers nobody, unless it is a favorite', () => {
+    const sim = Simulation.create({ scenario: getScenario('eden'), seed: 42 });
+    const { renderer, a, b, texts, look } = closeUp(sim, { showCamps: false });
+    Object.assign(a, { x: 500, y: 400, name: 'Above' });
+    Object.assign(b, { x: 500, y: 405, name: 'Below' }); // stands where the other name would be
+    renderer.camera.setZoom(5, false);
+    Object.assign(renderer.camera, { x: 500, y: 400 });
+    look(2);
+    expect(texts).toEqual(['Below']);
+    sim.state.favorites = [a.id];
+    look(2);
+    expect(texts).toContain('Above');
+  });
+
   it('no name of a creature covers the hut of a camp', () => {
     const sim = Simulation.create({ scenario: getScenario('two-civs'), seed: 42 });
     const { renderer, view, a, b, texts, look } = closeUp(sim);

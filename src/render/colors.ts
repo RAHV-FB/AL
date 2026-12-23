@@ -223,18 +223,29 @@ const MARK_CLIP: Record<TribeMark, string> = {
   cross: 'clip-path:polygon(32% 0,68% 0,68% 32%,100% 32%,100% 68%,68% 68%,68% 100%,32% 100%,32% 68%,0 68%,0 32%,32% 32%)',
 };
 
+/** A tribe colour too dark for the panels has the light outline there that it has on the map (3:1 at least), along the inside of its shape. */
+function swatchFill(hue: number): string {
+  const color = tribeColor(hue);
+  if (isLight(SLOT_RGB[tribeSlot(hue)])) return color;
+  const mark = tribeMark(hue);
+  const shape = /polygon\((.*)\)/.exec(MARK_CLIP[mark]);
+  const line = shape ? `<polygon points='${shape[1].replace(/%/g, '')}'` : mark === 'circle' ? "<circle cx='50' cy='50' r='50'" : "<path d='M0 0h100v100H0z'";
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'>${line} fill='none' stroke='${tribeOutline(hue)}' stroke-width='${mark === 'cross' ? 17 : 21}'/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 0 0/100% 100% ${color}`;
+}
+
 /** Inline CSS for an HTML tribe swatch: the tribe colour cut to the tribe's marker shape. */
 export function tribeSwatchStyle(hue: number): string {
-  return `background:${tribeColor(hue)};${MARK_CLIP[tribeMark(hue)]}`;
+  return `background:${swatchFill(hue)};${MARK_CLIP[tribeMark(hue)]}`;
 }
 
 /** Colour an HTML swatch element as a tribe (colour and marker shape); writes only on change. */
 export function paintTribeSwatch(el: HTMLElement, hue: number): void {
-  const key = tribeSwatchStyle(hue);
+  const key = `t${tribeSlot(hue)}`;
   if (el.dataset.tribeSw === key) return;
   el.dataset.tribeSw = key;
   const clip = MARK_CLIP[tribeMark(hue)];
-  el.style.background = tribeColor(hue);
+  el.style.background = swatchFill(hue);
   el.style.borderRadius = clip.startsWith('border-radius:') ? clip.slice(14) : '0';
   el.style.clipPath = clip.startsWith('clip-path:') ? clip.slice(10) : '';
 }

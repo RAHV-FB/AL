@@ -5,7 +5,7 @@
 //    severity and by the lives it names, so new kinds of log entries find their way in by themselves.
 //  - Nothing is guessed: what the state does not record is left out.
 import { placeName } from '../sim/logtext';
-import { NONE, type DeathCause, type Disaster, type DisasterKind, type SimEvent, type StatsSample, type Tribe } from '../sim/types';
+import { NONE, type DeathCause, type Disaster, type DisasterKind, type SimEvent, type StatsSample, type Tribe, type TribeId } from '../sim/types';
 import type { Simulation } from '../sim/simulation';
 import { theTribe } from '../sim/social';
 import { dayOfTick } from './analytics';
@@ -23,6 +23,12 @@ export interface Beat {
   afterPeak?: string;
   /** The same as news of this very moment, for the headline of a picture (headlineNow). */
   news?: string;
+  /** The tribes whose end this tells. */
+  gone?: TribeId[];
+  /** The text without the end of a tribe, for when an event of its own tells of it. */
+  bare?: { gone: TribeId; text: string };
+  /** Disasters: the entry of the log it begins with, which says what came first of several in one moment. */
+  entry?: number;
   /** Disasters and diseases: what it was, how many it cost (null: not known), and whether the user started it. */
   kind?: DisasterKind;
   dead?: number | null;
@@ -74,9 +80,11 @@ function populationBeats(r: Reading): Beat[] {
   const to = fall?.to.population ?? 0;
   const big = fall !== null && from >= 20 && from - to >= Math.max(8, 0.35 * from);
 
-  if (n.start !== null && n.peak >= 1.1 * n.start && n.peak - n.start >= 5 && n.peakTick > 0) {
+  const now = n.now === n.peak || (n.now >= 0.97 * n.peak && sim.state.tick - n.peakTick < dl / 4);
+  // in its first days a growing world has a new record every hour: none of them is an event
+  const fresh = now && sim.state.tick < 3 * dl && n.peak < sim.config.maxAgents;
+  if (!fresh && n.start !== null && n.peak >= 1.1 * n.start && n.peak - n.start >= 5 && n.peakTick > 0) {
     const times = n.peak / Math.max(1, n.start);
-    const now = n.now === n.peak || (n.now >= 0.97 * n.peak && sim.state.tick - n.peakTick < dl / 4);
     const than = timesAsMany(times);
     out.push({
       tick: n.peakTick,
@@ -149,7 +157,7 @@ function inSpans<T>(items: readonly T[], tickOf: (x: T) => number, span: number)
   return out;
 }
 
-const names = (ts: readonly Tribe[]): string => (ts.length <= 5 ? listOf(ts.map(theTribe)) : `${listOf(ts.slice(0, 3).map(theTribe)).replace(' and ', ', ')} and ${count(ts.length - 3)} more`);
+const names = (ts: readonly Tribe[]): string => (ts.length <= 5 ? listOf(ts.map(theTribe)) : `${ts.slice(0, 3).map(theTribe).join(', ')} and ${count(ts.length - 3)} more`);
 
 function tribeBeats(r: Reading): Beat[] {
   const { sim, n, events, used, family } = r;
@@ -206,7 +214,7 @@ function tribeBeats(r: Reading): Beat[] {
     for (const x of g) {
       tell(x, x.foundedTick);
       // a tribe and its daughter begin as allies: that is part of the split
-      for (const e of events) if (e.category === 'tribe' && /^Alliance\b/i.test(e.message) && e.message.includes(x.name) && e.tick >= x.foundedTick && e.tick - x.foundedTick < dl / 2) used.add(e);
+      for (const e of events) if (e.category === 'tribe' && /^Alliance\b/i.test(e.message) && (e.tribeId === x.id || (e.tribes ? e.tribes.includes(x.id) : e.message.includes(theTribe(x)))) && e.tick >= x.foundedTick && e.tick - x.foundedTick < dl / 2) used.add(e);
     }
   }
 
@@ -242,7 +250,7 @@ function tribeBeats(r: Reading): Beat[] {
       text = `${cap(theTribe(t))} ${how === 'broke up' ? 'broke up when the last members left' : (how ?? 'came to an end')}. `;
       text += t.foundedTick === 0 ? `They had been there from the start${size ? ` and had ${size}` : ''}.` : `They had lasted ${spanText(sim, t.extinctTick - t.foundedTick)}${size ? ` and had ${size}` : ''}.`;
     }
-    out.push({ tick: g[0].extinctTick, group: 'gone', weight: 20 + 6 * Math.min(5, g.length - 1) + 60 * share(g) + (g.some((x) => x.foundedTick === 0) ? 10 : 0), text });
+    out.push({ tick: g[0].extinctTick, group: 'gone', weight: 20 + 6 * Math.min(5, g.length - 1) + 60 * share(g) + (g.some((x) => x.foundedTick === 0) ? 10 : 0), text, gone: g.map((x) => x.id) });
     for (const x of g) tell(x, x.extinctTick);
   }
   return out;
@@ -250,70 +258,97 @@ function tribeBeats(r: Reading): Beat[] {
 
 // ------------------------------------------------------------------ wars
 
-const WAR = /^War: (.+?) and (.+?) (?:are now at war|went to war|have gone to war)\b/i;
-const PEACE = /^Peace: (.+?) and (.+?) (?:have ended|ended|made peace|have made peace)\b/i;
+const WAR = /^War: (.+) (?:are now at war|went to war|have gone to war)\b/i;
+const PEACE = /^Peace: (.+?) (?:have ended|ended|made peace|have made peace)\b/i;
 const pairKey = (a: number, b: number): number => Math.min(a, b) * 1048576 + Math.max(a, b);
+
+/** A tribe in a log entry: known by its number, or by its name where there is none (older saves number only the first). */
+interface Side {
+  key: TribeId | string;
+  name: string;
+  t: Tribe | undefined;
+}
+/**
+ * The two tribes of "War: the Reeds and the Fens are now at war" (`pair`: "the Reeds and the Fens"). The numbers count:
+ * a name is what somebody typed, may hold " and " itself, and two tribes may bear the same one.
+ */
+function sidesOf(sim: Simulation, e: SimEvent, pair: string): [Side, Side] {
+  const ids = [e.tribeId, e.tribes?.[0]];
+  const [a, b] = ids.map((id) => (id === undefined ? undefined : sim.getTribe(id)));
+  // names of tribes the world no longer lists, or that have no number here: what the text holds beside the other one
+  const [first, ...rest] = pair.split(/ and (?=the )/i);
+  const nameA = a ? theTribe(a) : b && pair.endsWith(` and ${theTribe(b)}`) ? pair.slice(0, -theTribe(b).length - 5) : first;
+  const nameB = b ? theTribe(b) : pair.startsWith(`${nameA} and `) ? pair.slice(nameA.length + 5) : rest.join(' and ');
+  const called = (name: string, not?: Tribe): Tribe | undefined => sim.state.tribes.find((t) => t !== not && theTribe(t).toLowerCase() === name.toLowerCase() && t.foundedTick <= e.tick && (t.extinctTick === -1 || t.extinctTick >= e.tick));
+  const side = (id: TribeId | undefined, t: Tribe | undefined, name: string): Side => ({ key: id ?? t?.id ?? name.toLowerCase(), name, t });
+  const ta = a ?? (ids[0] === undefined ? called(nameA, b) : undefined);
+  return [side(ids[0], ta, nameA), side(ids[1], b ?? (ids[1] === undefined ? called(nameB, ta) : undefined), nameB)];
+}
 
 function warBeats(r: Reading): Beat[] {
   const { sim, n, events, used } = r;
   const day = (t: number) => dayOfTick(sim, t);
   interface War {
-    a: string;
-    b: string;
+    a: Side;
+    b: Side;
     tick: number;
     /** Tick of the peace, or -1. */
     peace: number;
   }
   const wars: War[] = [];
-  const same = (w: War, a: string, b: string) => (w.a === a && w.b === b) || (w.a === b && w.b === a);
+  const same = (w: War, [a, b]: [Side, Side]) => (w.a.key === a.key && w.b.key === b.key) || (w.a.key === b.key && w.b.key === a.key);
   for (const e of events) {
     if (e.category !== 'conflict') continue;
     const w = WAR.exec(e.message);
     const p = w ? null : PEACE.exec(e.message);
     if (w) {
-      const before = wars.find((x) => same(x, w[1], w[2]) && (x.peace === -1 || e.tick - x.peace < dayLength(sim)));
+      const [a, b] = sidesOf(sim, e, w[1]);
+      const before = wars.find((x) => same(x, [a, b]) && (x.peace === -1 || e.tick - x.peace < dayLength(sim)));
       if (before) before.peace = -1; // it broke out again at once: one war
-      else wars.push({ a: w[1], b: w[2], tick: e.tick, peace: -1 });
+      else wars.push({ a, b, tick: e.tick, peace: -1 });
       used.add(e);
     } else if (p) {
-      const open = wars.find((x) => same(x, p[1], p[2]) && x.peace === -1);
+      const sides = sidesOf(sim, e, p[1]);
+      const open = wars.find((x) => same(x, sides) && x.peace === -1);
       if (open) {
         open.peace = e.tick;
         used.add(e);
       }
     }
   }
-  const tribe = (label: string): Tribe | undefined => sim.state.tribes.find((t) => theTribe(t).toLowerCase() === label.toLowerCase());
-  const size = (w: War): number => Math.min(1, ((tribe(w.a)?.peakMembers ?? 0) + (tribe(w.b)?.peakMembers ?? 0)) / Math.max(1, n.peak));
+  const size = (w: War): number => Math.min(1, ((w.a.t?.peakMembers ?? 0) + (w.b.t?.peakMembers ?? 0)) / Math.max(1, n.peak));
   const now = new Set(sim.state.diplomacy?.wars ?? []);
-  /** What became of a war, as far as it is known. */
-  const ending = (w: War): string => {
-    const a = tribe(w.a);
-    const b = tribe(w.b);
-    const lost = [a, b].filter((t): t is Tribe => t !== undefined && t.extinctTick !== -1).sort((x, y) => x.extinctTick - y.extinctTick)[0];
-    if (w.peace !== -1) return day(w.peace) === day(w.tick) ? ' They made peace the same day.' : ` They made peace on day ${day(w.peace)}.`;
-    if (lost) return ` It lasted until day ${day(lost.extinctTick)}, when ${theTribe(lost)} were gone.`;
-    return a && b && now.has(pairKey(a.id, b.id)) ? (w.tick === 0 ? ' They still are.' : ' They are still at war.') : '';
+  const end = n.now === 0 ? lastOnes(r).tick : Infinity; // a tribe that ended with its world is no news of its own
+  const over = (t: Tribe | undefined): t is Tribe => t !== undefined && t.extinctTick !== -1 && t.extinctTick < end;
+  /** What became of a war, as far as it is known, and which tribe's end it tells. */
+  const ending = (w: War): { text: string; gone?: TribeId } => {
+    const { a: { t: a }, b: { t: b } } = w;
+    const lost = [a, b].filter(over).sort((x, y) => x.extinctTick - y.extinctTick)[0];
+    if (w.peace !== -1) return { text: day(w.peace) === day(w.tick) ? ' They made peace the same day.' : ` They made peace on day ${day(w.peace)}.` };
+    if (lost) return { text: day(lost.extinctTick) === day(w.tick) ? ` It ended the same day, when ${theTribe(lost)} were gone.` : ` It lasted until day ${day(lost.extinctTick)}, when ${theTribe(lost)} were gone.`, gone: lost.id };
+    return { text: a && b && now.has(pairKey(a.id, b.id)) ? (w.tick === 0 ? ' They still are.' : ' They are still at war.') : '' };
   };
+  const tell = (weight: number, w: War, text: string, last: { text: string; gone?: TribeId }) =>
+    out.push({ tick: w.tick, group: 'war', weight, text: text + last.text, ...(last.gone === undefined ? {} : { bare: { gone: last.gone, text } }) });
   const out: Beat[] = [];
   const left = [...wars];
   while (left.length) {
     // one tribe at war with several others is one story
-    const foes = new Map<string, number>();
-    for (const w of left) for (const x of [w.a, w.b]) foes.set(x, (foes.get(x) ?? 0) + 1);
+    const foes = new Map<Side['key'], number>();
+    for (const w of left) for (const x of [w.a, w.b]) foes.set(x.key, (foes.get(x.key) ?? 0) + 1);
     const [hub, k] = [...foes].sort((x, y) => y[1] - x[1])[0];
-    const mine = k > 1 ? left.filter((w) => w.a === hub || w.b === hub) : [left[0]];
+    const mine = k > 1 ? left.filter((w) => w.a.key === hub || w.b.key === hub) : [left[0]];
     for (const w of mine) left.splice(left.indexOf(w), 1);
     const [w] = mine;
     if (mine.length > 1) {
-      const h = tribe(hub);
-      const foe = (x: War) => (x.a === hub ? x.b : x.a);
+      const { name, t: h } = w.a.key === hub ? w.a : w.b;
+      const foe = (x: War): string => (x.a.key === hub ? x.b : x.a).name;
       const first = mine.filter((x) => day(x.tick) === day(w.tick));
       const later = mine.filter((x) => !first.includes(x));
       const more = !later.length ? '' : later.length <= 3 ? `, and later with ${listOf(later.map((x) => `${foe(x)} (day ${day(x.tick)})`))}` : `, and later with ${count(later.length)} other tribes`;
-      const until = h && h.extinctTick !== -1 ? ` By day ${day(h.extinctTick)} ${theTribe(h)} were gone.` : '';
-      out.push({ tick: w.tick, group: 'war', weight: 34 + 24 * Math.max(...mine.map(size)) + 3 * Math.min(4, mine.length), text: `${cap(hub)} ${w.tick === 0 ? `were at war with ${listOf(first.map(foe))} from the start` : `went to war with ${listOf(first.map(foe))}`}${more}.${until}` });
-    } else out.push({ tick: w.tick, group: 'war', weight: 30 + 34 * size(w), text: `${cap(w.a)} and ${w.b} ${w.tick === 0 ? 'were at war from the start' : 'went to war'}.${ending(w)}` });
+      const until = over(h) ? { text: ` By day ${day(h.extinctTick)} ${name} were gone.`, gone: h.id } : { text: '' };
+      tell(34 + 24 * Math.max(...mine.map(size)) + 3 * Math.min(4, mine.length), w, `${cap(name)} ${w.tick === 0 ? `were at war with ${listOf(first.map(foe))} from the start` : `went to war with ${listOf(first.map(foe))}`}${more}.`, until);
+    } else tell(30 + 34 * size(w), w, `${cap(w.a.name)} and ${w.b.name} ${w.tick === 0 ? 'were at war from the start' : 'went to war'}.`, ending(w));
   }
   return out;
 }
@@ -410,7 +445,8 @@ export function disasterBeats(r: Reading): DisasterBeat[] {
     let text: string;
     if (kind === 'meteor') {
       const hurt = d?.injured ?? numberIn(/(\d[\d,]*) injured/i.exec(e.message)?.[1]);
-      const cost = dead === null ? '' : dead > 0 ? ` It killed ${plural(dead, 'creature')}${hurt > 0 ? ` and injured ${fmtInt(hurt)}` : ''}.` : hurt > 0 ? ` It killed nobody, but it injured ${fmtInt(hurt)}.` : ' It hurt nobody.';
+      const whom = /\bkilled \(([^)]+)\)/i.exec(e.message)?.[1];
+      const cost = dead === null ? '' : dead > 0 ? ` It killed ${plural(dead, 'creature')}${whom ? ` (${whom})` : ''}${hurt > 0 ? ` and injured ${fmtInt(hurt)}` : ''}.` : hurt > 0 ? ` It killed nobody, but it injured ${fmtInt(hurt)}.` : ' It hurt nobody.';
       text = `${you ? 'You dropped a meteor in' : 'A meteor struck'} ${place}.${cost}`;
     } else {
       const until = end ? `it ended on day ${dayOfTick(sim, end.tick)}` : '';
@@ -424,7 +460,7 @@ export function disasterBeats(r: Reading): DisasterBeat[] {
     }
     const weight = dead || toll.beside ? (e.severity === 'major' ? 20 : 14) + tollWeight(dead, pop) + 0.6 * tollWeight(toll.beside, pop) : kind === 'bloom' ? 9 : you ? 12 : whole ? 14 : 8;
     const away = /(?:^|, and |\. )((?:all \d[\d,]*|\d[\d,]* of the \d[\d,]*) creatures there moved away)/i.exec(end?.message ?? '')?.[1];
-    out.push({ tick: e.tick, group: 'disaster', weight, text, kind, dead, you, times: 1, end: end?.tick ?? null, ...(away ? { away: `${cap(away)}.` } : {}) });
+    out.push({ tick: e.tick, group: 'disaster', weight, text, kind, dead, you, times: 1, entry: e.id, end: end?.tick ?? null, ...(away ? { away: `${cap(away)}.` } : {}) });
   }
   // an end whose beginning the log no longer holds is told when it cost lives
   for (const e of list) {
@@ -511,9 +547,11 @@ export function epidemicBeats(r: Reading): DisasterBeat[] {
 
 /** Actions that belong among the events: they explain a step in the numbers (disasters are told above). */
 function userBeats(r: Reading): Beat[] {
-  const { n, events, used } = r;
+  const { sim, n, events, used } = r;
   const out: Beat[] = [];
   const end = n.now === 0 ? lastOnes(r).tick : Infinity;
+  // groups added on one day are told together, with all their creatures
+  let group: { tick: number; beat: Beat; came: number; times: number; tribes: string[] } | null = null;
   for (const e of events) {
     if (e.category !== 'intervention' || used.has(e) || e.tick === 0 || e.tick >= end) continue; // the end itself is told by lastBeat
     const pop = populationAt(n.series, e.tick - 1) ?? populationAt(n.series, e.tick) ?? n.peak;
@@ -524,10 +562,19 @@ function userBeats(r: Reading): Beat[] {
     const trapped = num(/(\d[\d,]*) (?:creatures? )?(?:had nowhere to go|trapped and killed)/i);
     if (gone > 0) add(12 + tollWeight(gone, pop), `You removed ${plural(gone, 'creature')}.`);
     else if (came > 0) {
-      const tribe = / founding (the .+?)(?: \(|\.?$)/i.exec(e.message)?.[1];
-      add(12 + Math.min(60, (150 * came) / Math.max(1, pop)), `You added ${plural(came, 'creature')}${tribe ? `, and they founded ${tribe}` : ''}.`);
+      const t = / founding the /i.test(e.message) && e.tribeId !== undefined ? sim.getTribe(e.tribeId) : undefined;
+      if (!group || dayOfTick(sim, group.tick) !== dayOfTick(sim, e.tick)) {
+        add(0, '');
+        group = { tick: e.tick, beat: out[out.length - 1], came: 0, times: 0, tribes: [] };
+      }
+      group.came += came;
+      group.times++;
+      if (t && !group.tribes.includes(theTribe(t))) group.tribes.push(theTribe(t));
+      const { beat, times, tribes } = group;
+      beat.weight = Math.max(beat.weight, 12 + Math.min(60, (150 * group.came) / Math.max(1, pop)));
+      beat.text = `You added ${plural(group.came, 'creature')}${times > 1 ? ` in ${count(times)} groups` : ''}${tribes.length && tribes.length <= 3 ? `, and they founded ${listOf(tribes)}` : ''}.`;
     } else if (trapped > 0) add(12 + tollWeight(trapped, pop), `You changed the land, and ${plural(trapped, 'creature')} died because of it.`);
-    else if (/^(.+?) was (?:smitten|killed by you)/i.test(e.message)) add(13, `You killed ${/^(.+?) was /i.exec(e.message)![1]}.`);
+    else if (/ was (?:smitten|killed by you)/i.test(e.message)) add(13, `You killed ${/^(.+) was (?:smitten|killed by you)/i.exec(e.message)![1]}.`);
   }
   return out;
 }
@@ -546,15 +593,20 @@ const PAST: Record<string, string> = { appears: 'appeared', arrives: 'arrived', 
 const inPast = (t: string): string => t.replace(new RegExp(`\\b(?:${Object.keys(PAST).join('|')})\\b`), (v) => PAST[v]).replace(/\. They are (the [^.]+)\.$/, ': $1.');
 
 /** How known entries read in the story, and how much they weigh in a young world and later. */
-const RETELL: [RegExp, (m: RegExpExecArray) => string, number, number?][] = [
+const RETELL: [RegExp, (m: RegExpExecArray, e: SimEvent) => string, number, number?][] = [
   [/^First birth: (.+?) is born to (.+?) and (.+?), the first child\b/i, (m) => `The first child of this world was born: ${m[1]}, to ${m[2]} and ${m[3]}.`, 40, 15],
   [/^First birth\b/i, () => 'The first child of this world was born.', 40, 15],
   [/^First death from hunger: (.+?) starved/i, (m) => `${m[1]} starved, the first creature to die of hunger.`, 18, 9],
   [/^First death in a fight: (.+?) was killed/i, (m) => `${m[1]} was killed, the first to die in a fight.`, 18, 9],
   [/^First death from disease: (.+?) died/i, (m) => `${m[1]} was the first to die of disease.`, 16, 8],
-  [/^First killing between (the .+?) and (the .+?): (.+?) killed (.+?)\.$/i, (m) => `${m[3]} killed ${m[4]}, the first killing between ${m[1]} and ${m[2]}.`, 16, 11],
-  [/^First blood: (.+?) of (the .+?) killed (.+?) of (the .+?)\.?$/i, (m) => (m[2] === m[4] ? `${m[1]} killed ${m[3]}, the first to die in a fight. Both belonged to ${m[2]}.` : `${m[1]} of ${m[2]} killed ${m[3]} of ${m[4]}, the first killing between the two tribes.`), 16, 11],
-  [/^First blood: (.+?) killed (.+?)\.$/i, (m) => `${m[1]} killed ${m[2]}, the first to die in a fight.`, 18, 9],
+  // names of creatures are one word, those of tribes may be anything: a pair of them is passed on as it stands
+  [/^First killing between (the .+?): (\S+) killed (.+)\.$/i, (m) => `${m[2]} killed ${m[3]}. It was the first killing between ${m[1]}.`, 16, 11],
+  [/^First blood: (\S+) of (the .+) killed (\S+?)(, founder)? of (the .+?)\.?$/i, (m, e) => {
+    // (older saves have no numbers here, and there it was the first between two tribes)
+    if (e.agents ? !e.tribes : m[2] === m[5]) return `${m[1]} of ${m[2]} killed ${m[3]}${m[4] ? ', the founder' : ''} of the same tribe. It was the first killing in this world.`;
+    return `${m[1]} of ${m[2]} killed ${m[3]}${m[4] ?? ''} of ${m[5]}. It was the first killing ${e.agents ? 'in this world' : 'between the two tribes'}.`;
+  }, 16, 11],
+  [/^First blood: (\S+) killed (.+?)\.$/i, (m) => `${m[1]} killed ${m[2]}. It was the first killing in this world.`, 18, 9],
   [/^First blood: (.+?) died of wounds/i, (m) => `${m[1]} died of wounds, the first to die in a fight.`, 18, 9],
   [/^Generation 2\b/i, () => "The founders' first grandchildren were born.", 20, 8],
   [/^Generation (\d+) reached with the birth of (.+?), child of (.+?)\.?$/i, (m) => `${m[2]}, child of ${m[3]}, was the first of the ${ordinal(Number(m[1]))} generation.`, 15],
@@ -563,7 +615,7 @@ const RETELL: [RegExp, (m: RegExpExecArray) => string, number, number?][] = [
   [/^(.+?) has had (\d+) children/i, (m) => `${m[1]} had ${anOrdinal(Number(m[2]))} child.`, 13],
   // how many members or descendants it left was true on that day only
   [/^(?:First [a-z ]+: )?(.+?, founder of the .+?, (?:died|was killed)\b.*?)\.(?= \d+ living desc| The tribe has |$)(?: (\d+) living descendants)?/i, (m) => `${m[1]}.${m[2] ? ` It left ${m[2]} living descendants.` : ''}`, 10],
-  [/^(.+? (?:died|was killed)\b[^.]*, older than any creature before)\.(?: (\d+) living descendants)?/i, (m) => `${m[1]}.${m[2] ? ` It left ${m[2]} living descendants.` : ''}`, 9],
+  [/^(.+? (?:died|was killed)\b.*?, older than any creature before)\.(?: (\d+) living descendants)?/i, (m) => `${m[1]}.${m[2] ? ` It left ${m[2]} living descendants.` : ''}`, 9],
   [/^(.+?) are down to (\d+) members, from (\d+) on day (\d+)/i, (m) => `${cap(m[1])} were down to ${m[2]} members, from ${m[3]} on day ${m[4]}.`, 26],
   [/^Only (\d+) of (.+?) (?:is|are) left, from (\d+) on day (\d+)/i, (m) => `Only ${m[1]} of ${m[2]} ${m[1] === '1' ? 'was' : 'were'} left, from ${m[3]} on day ${m[4]}.`, 20],
   [/^(.+?) and (.+?) meet for the first time/i, (m) => `${cap(m[1])} and ${m[2]} met for the first time.`, 10],
@@ -594,7 +646,7 @@ function otherBeats(r: Reading): Beat[] {
   // raids: the log has one entry a day for each pair of tribes, so they are counted by day
   const raids = new Map<number, SimEvent[]>();
   for (const e of events) {
-    if (used.has(e) || e.tribeId === undefined || !/\b(?:plundered|raided|robbed)\b/i.test(e.message)) continue;
+    if (used.has(e) || e.category !== 'conflict' || e.tribeId === undefined || !/^The .+ (?:plundered|raided|robbed) the (?:stockpile|camp|stores?)\b/i.test(e.message)) continue;
     used.add(e);
     const list = raids.get(e.tribeId);
     if (list) list.push(e);
@@ -616,7 +668,7 @@ function otherBeats(r: Reading): Beat[] {
       const [re, say, early, late] = known;
       const group = e.category === 'record' || e.category === 'evolution' ? 'record' : e.category === 'population' ? 'first' : e.category;
       const more = (e.severity === 'major' && e.category === 'conflict' ? 8 : 0) + ([...grave].some((g) => g.test(e.message)) ? 14 : 0);
-      out.push({ tick: e.tick, group, weight: (young ? early : (late ?? early)) + more, text: say(re.exec(e.message)!) });
+      out.push({ tick: e.tick, group, weight: (young ? early : (late ?? early)) + more, text: say(re.exec(e.message)!, e) });
       continue;
     }
     const text = inPast(cleanLog(e.message));
@@ -650,9 +702,11 @@ export function chooseBeats(beats: readonly Beat[], min = EVENTS_MIN, max = EVEN
     taken.set(b.group, k + 1);
     out.push(b);
   }
+  // what one event tells the others leave out
   const peak = taken.has('peak');
+  const gone = new Set(out.flatMap((b) => b.gone ?? []));
   const last = (b: Beat): number => (b.group === 'end' ? 1 : 0);
-  return out.map((b) => (peak && b.afterPeak ? { ...b, text: b.afterPeak } : b)).sort((x, y) => x.tick - y.tick || last(x) - last(y) || y.weight - x.weight);
+  return out.map((b) => (peak && b.afterPeak ? { ...b, text: b.afterPeak } : b.bare && gone.has(b.bare.gone) ? { ...b, text: b.bare.text } : b)).sort((x, y) => x.tick - y.tick || last(x) - last(y) || y.weight - x.weight);
 }
 
 /** Everything that happened in a world as far as its state records it, each with its weight, in no order. */
