@@ -31,6 +31,11 @@ const MAX_GAP = 120;
  * of them in the first second of play, over after three): that is how it begins, not dozens of events.
  */
 const BEGIN_TICKS = 100;
+/**
+ * Rings of births at the same time. In a growing world dozens are born within the first minutes of every morning: a few
+ * rings say so, and the creatures stay visible.
+ */
+const MAX_BIRTHS = 6;
 /** Fights closer together than this (world units) share a mark. */
 const FIGHT_CELL = 22;
 
@@ -97,12 +102,16 @@ export class LifeMarks {
     if (follows && tick === this.tick && agents.length === this.n) return;
     if (!follows) this.marks.length = 0;
     const { ids } = this;
+    let births = this.count('birth');
     let i = 0;
     for (const a of agents) {
       if (!a.alive || !follows) continue;
       while (i < this.n && ids[i] < a.id) this.gone(i++, time);
       if (i < this.n && ids[i] === a.id) i++;
-      else if (tick >= BEGIN_TICKS && a.parents && a.parents[0] !== NONE) this.add('birth', a.x, a.y, agentRadius(a), time, time + BIRTH_MS);
+      else if (tick >= BEGIN_TICKS && a.parents && a.parents[0] !== NONE && births < MAX_BIRTHS) {
+        births++;
+        this.add('birth', a.x, a.y, agentRadius(a), time, time + BIRTH_MS);
+      }
       if (a.action === 'attack' && a.targetId !== NONE) {
         const t = sim.getAgent(a.targetId);
         const reach = t ? agentRadius(a) + agentRadius(t) + 4 : 0;

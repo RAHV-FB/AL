@@ -39,6 +39,7 @@ import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope, nearDe
 import { againText, createTimePanel, momentWords, type TimePanel } from './timeline';
 import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept } from './keep';
 import { LivingPreview } from './preview';
+import { ownDeeds } from './sender';
 import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
 import { openedWords } from './loadnote';
 import { StepBudget } from './budget';
@@ -1467,7 +1468,7 @@ export class App {
     const p = this.history.undoPoint;
     if (this.startOpen) return;
     if (!p) {
-      this.confirm('Nothing to undo: you have not changed this world yet.', { timeout: 2600 });
+      this.confirm(ownDeeds(this.sim) ? 'The moment before your last change is no longer kept, so it cannot be undone.' : 'Nothing to undo: you have not changed this world yet.', { timeout: 4000 });
       return;
     }
     const left = this.sim;
@@ -1710,7 +1711,7 @@ export class App {
   private updateUndo(): void {
     const p = this.history.undoPoint;
     this.offerTwin();
-    const label = p ? `Undo: ${inSentence(p.label)} (Ctrl+Z)` : 'Nothing to undo yet';
+    const label = p ? `Undo: ${inSentence(p.label)} (Ctrl+Z)` : ownDeeds(this.sim) ? 'Nothing left to undo' : 'Nothing to undo yet';
     if (this.text.undo === label) return;
     this.text.undo = label;
     const b = this.el.undo as HTMLButtonElement;

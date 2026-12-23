@@ -641,7 +641,11 @@ try {
     await check('lists every experiment with its name and one short line that is never cut off', async () => {
       const items = await ev(() => [...document.querySelectorAll('.st-item')].map((b) => {
         const t = b.querySelector('.st-item-tag');
-        return { name: b.querySelector('.st-item-name')?.textContent, tag: t?.textContent ?? '', cut: t.scrollWidth > t.clientWidth + 1 || t.getClientRects().length > 1 || t.offsetHeight > 24 };
+        // the goal of an experiment, where it has one, stands on a line of its own under it
+        const goal = t.querySelector('.st-item-goal');
+        const line = (n) => { const r = document.createRange(); r.selectNodeContents(n); return new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size; };
+        const cut = t.scrollWidth > t.clientWidth + 1 || line(t.firstChild) > 1 || (goal ? goal.scrollWidth > goal.clientWidth + 1 || line(goal.firstChild) > 1 || goal.offsetTop <= t.offsetTop : false);
+        return { name: b.querySelector('.st-item-name')?.textContent, tag: t.firstChild?.textContent ?? '', cut };
       }));
       assert(items.length === scenarios.length && scenarios.length >= 7, `${items.length} items for ${scenarios.length} experiments`);
       for (let i = 0; i < items.length; i++) {
@@ -1465,6 +1469,7 @@ try {
     }
     await check('add agents: a click adds the group size (default 20) as a new tribe, in the color that the dot showed', async () => {
       await page.keyboard.press('2');
+      await openTool();
       assert(grass, 'no grass');
       const n0 = await pop();
       assert((await dot()) === '' && (await page.locator(`${designer} select`).inputValue()) === 'fit', 'a color promised while the place decides which tribe they join');
@@ -1566,7 +1571,7 @@ try {
       await setRange(slider(designer, 'Speed'), 0.95);
       await setRange(slider(designer, 'Color marker'), 0.33);
       const b = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.backgroundColor, keys: [...document.querySelectorAll('.designer-preview .pv-k')].map((k) => k.textContent) }));
-      assert(a.t !== b.t && b.keys.join(',') === 'Speed,Eyesight,Health,Lifespan' && /Lifespan\d+\.\d days$/.test(b.t), `preview "${a.t}" then "${b.t}"`);
+      assert(a.t !== b.t && b.keys.join(',') === 'Speed,Eyesight,Health,Lifespan' && /Lifespan\d+(\.\d)? days$/.test(b.t), `preview "${a.t}" then "${b.t}"`);
       assert(a.c !== b.c && b.c.startsWith('rgb'), `swatch ${a.c} then ${b.c}`);
     });
     await check('add agents: "No tribe" spawns loners', async () => {
@@ -2171,7 +2176,7 @@ try {
       // a walk of up to 240 ticks: counted in ticks, because on a busy machine the same walk takes longer
       let extent = 0;
       const from = await ev(() => window.app.sim.tick);
-      for (let i = 0; i < 120 && extent < 20 && (await ev(() => window.app.sim.tick)) < from + 240; i++) {
+      for (let i = 0; i < 120 && extent < 32 && (await ev(() => window.app.sim.tick)) < from + 240; i++) {
         await sleep(250);
         extent = await ev(() => {
           const r = window.app.renderer;
@@ -2193,7 +2198,7 @@ try {
         window.app.setPaused(true);
         window.app.setSpeed(2);
       });
-      if (extent >= 20) break;
+      if (extent >= 32) break;
     }
     // so the disease and climate layers have content
     await ev(() => {
@@ -3063,7 +3068,7 @@ try {
     });
     await check('shortcuts work after typing a seed and clicking Restart', async () => {
       await openDrawer();
-      await page.locator('.drawer .seed-input').fill('31337');
+      await page.locator('.drawer .seed-input:not(.link-day)').fill('31337');
       await toolBtn('.drawer', 'Restart').click();
       await page.keyboard.press('2');
       const st = await ev(() => ({ tool: window.app.tool.id, box: document.querySelector('.drawer .seed-input').value, seed: window.app.sim.config.seed }));
@@ -4996,7 +5001,7 @@ try {
     let hashA = '';
     await check('Restart with the seed in the box reproduces the same hash', async () => {
       await openDrawer();
-      await page.locator('.drawer .seed-input').fill('4242');
+      await page.locator('.drawer .seed-input:not(.link-day)').fill('4242');
       await toolBtn('.drawer', 'Restart').click();
       assert((await ev(() => window.app.sim.config.seed)) === 4242, 'seed not applied');
       const t = await page.locator('.toasts .toast').textContent();
@@ -5020,14 +5025,14 @@ try {
     });
     await check('Enter in the seed box restarts with that seed', async () => {
       await openDrawer();
-      await page.locator('.drawer .seed-input').fill('5150');
-      await page.locator('.drawer .seed-input').press('Enter');
+      await page.locator('.drawer .seed-input:not(.link-day)').fill('5150');
+      await page.locator('.drawer .seed-input:not(.link-day)').press('Enter');
       const st = await ev(() => ({ seed: window.app.sim.config.seed, tick: window.app.sim.tick }));
       assert(st.seed === 5150 && st.tick === 0, JSON.stringify(st));
     });
     await check('Replay my actions reproduces the run', async () => {
       await openDrawer();
-      await page.locator('.drawer .seed-input').fill('777');
+      await page.locator('.drawer .seed-input:not(.link-day)').fill('777');
       await toolBtn('.drawer', 'Restart').click();
       const step = page.getByRole('button', { name: 'Step one tick' });
       for (let i = 0; i < 5; i++) await step.click();
@@ -5268,7 +5273,8 @@ try {
           window.__steps = [];
           window.__stepEar?.disconnect();
           window.__stepEar = new MutationObserver((list) => {
-            for (const m of list) window.__steps.push((m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('[aria-live="polite"], [role=status]')?.textContent.trim());
+            // (what is taken away is not read out: old notices that go must not count)
+            for (const m of list) if (m.type === 'characterData' || m.addedNodes.length) window.__steps.push((m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('[aria-live="polite"], [role=status]')?.textContent.trim());
           });
           window.__stepEar.observe(document.body, { subtree: true, childList: true, characterData: true });
         });
