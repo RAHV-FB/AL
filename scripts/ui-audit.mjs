@@ -714,6 +714,15 @@ try {
       assert(i1 === (i0 + 1) % n && i2 === i0, `${i0} then ${i1} then ${i2}`);
       await waitFor((id) => window.app.shownSim.state.scenarioId === id, scenarios[i0].id);
     });
+    await check('More options opens the seed and the numbers, and names a seed of one\'s own when closed', async () => {
+      const head = page.locator('.st-detail .fold-head');
+      assert(!(await page.locator('#st-seed').isVisible()) && (await head.textContent()) === 'More options', `closed at first: "${await head.textContent()}"`);
+      await head.click();
+      await page.locator('#st-seed').fill('5');
+      const text = await head.textContent();
+      const numbers = await page.locator('.st-detail .fold-body').innerText();
+      assert(text === 'More options (seed 5)' && /In numbers: \d+ creatures at the start/.test(numbers), JSON.stringify({ text, numbers }));
+    });
     await check('a typed seed regenerates the preview', async () => {
       await page.locator('#st-seed').fill('777');
       await waitFor(() => window.app.shownSim.config.seed === 777, null, 3000);
@@ -736,7 +745,7 @@ try {
       assert(st.v === '123456789012' && st.bad, JSON.stringify(st));
     });
     await check('New seed puts a random seed in the box and regenerates the preview', async () => {
-      await page.locator('.st-foot .seed-row .btn', { hasText: 'New seed' }).click();
+      await page.locator('.st-detail .seed-row .btn', { hasText: 'New seed' }).click();
       const v = Number(await page.locator('#st-seed').inputValue());
       assert(Number.isInteger(v) && v > 0 && v !== 777, `box "${v}"`);
       await waitFor((v) => window.app.shownSim.config.seed === v, v, 3000);
@@ -826,7 +835,26 @@ try {
       assert((await tick()) === t1, 'the run kept going behind the start screen');
       assert(st.sel === 'Two Civilizations' && st.seed === '4242', `selected ${st.sel}, seed box "${st.seed}"`);
     });
-    await check('Back to current run closes it without changes', async () => {
+    await check('opened from a running world, "Back to my world" is the one filled button, and the page says that the world is kept', async () => {
+      await page.locator('.st-kept .st-note').waitFor({ timeout: 5000 });
+      const st = await ev(() => ({ filled: [...document.querySelectorAll('.start .btn.primary')].map((b) => b.innerText.replace(/\s+/g, ' ')), note: document.querySelector('.st-kept .st-note').textContent }));
+      assert(st.filled.length === 1 && /^Back to my world Two Civilizations, day \d+, \d+ creatures$/.test(st.filled[0]) && st.note === 'Your world is kept, whatever you start here.', JSON.stringify(st));
+    });
+    await check('a small window says how many experiments are below the edge of the list, until they are in view', async () => {
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 664 });
+      await sleep(300);
+      const says = () => ev(() => (window.__ui.visible(document.querySelector('.st-below')) ? document.querySelector('.st-below').textContent : ''));
+      const top = await says();
+      await ev(() => (document.querySelector('.st-scroll').scrollTop = 1e6));
+      await sleep(300);
+      const end = await says();
+      await page.setViewportSize(size);
+      await sleep(300);
+      assert(/^(\d more|7 experiments) below$/.test(top) && end === '', `at the top "${top}", at the end "${end}"`);
+      return top;
+    });
+    await check('Back to my world closes it without changes', async () => {
       const back = page.locator('.st-back');
       await back.click({ trial: true }); // a person could click it: it is in view and nothing covers it
       const st = await back.evaluate((el) => {
@@ -912,6 +940,7 @@ try {
       await check(`start ${sc.name} from the start screen`, async () => {
         await ev(() => window.app.startOpen || window.app.openStart());
         await page.locator('.st-item', { has: page.locator('.st-item-name', { hasText: exact(sc.name) }) }).click();
+        await ev(() => (document.querySelector('.st-detail .fold').open = true));
         await page.locator('#st-seed').fill('');
         const def = Number(/^(\d+)/.exec(await page.locator('#st-seed').getAttribute('placeholder'))?.[1]);
         await waitFor(({ id, def }) => window.app.shownSim.state.scenarioId === id && window.app.shownSim.config.seed === def, { id: sc.id, def }, 3000);
@@ -999,7 +1028,7 @@ try {
       assert(a.i === 3 && a.l === '2x' && b.i === 1 && b.l === '1/2x' && c === 0 && d.i === 9 && d.l === 'Max', JSON.stringify({ a, b, c, d }));
       return `${a.l}, ${b.l}, ${SPEED_LABELS[c]}, ${d.l}`;
     });
-    const labels = await ev(() => [...document.querySelectorAll('.speed-menu .menu-item')].map((b) => b.firstElementChild.textContent));
+    const labels = await ev(() => [...document.querySelectorAll('.speed-menu .menu-item[data-i]')].map((b) => b.firstElementChild.textContent));
     await check('the speed menu lists 1/4x to 64x and Max with their tick rates', async () => {
       await page.locator('.speed-label').click();
       const st = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.speed-menu')), subs: [...document.querySelectorAll('.speed-menu .menu-sub')].map((s) => s.textContent) }));
@@ -3383,7 +3412,7 @@ try {
       await press('9', 'n');
       await sleep(200);
       await once(['Shift+Enter'], /^Killed \S+\.$/);
-      await once(['Control+z'], /^Undone: killed [A-Z]\S+\. It is day 1, \d\d:\d\d again\.$/);
+      await once(['Control+z'], /^Undone: [A-Z]\S+ is alive again\. It is day 1, \d\d:\d\d again\.$/);
       await press('Escape', 'Escape', 'n');
       await sleep(200);
       await once(['f'], /^Following [A-Z]\S+\.$/);
@@ -4851,7 +4880,7 @@ try {
       await frames(3);
       const back = await look();
       assert(back.hash === before.hash && back.pop === before.pop && back.acts === 0, `after Undo: ${back.pop} creatures, tick ${back.tick}, ${back.acts} interventions; before: ${before.pop}, tick ${before.tick}`);
-      assert(back.off && /^Undone: meteor/.test(back.notice), `button disabled ${back.off}, notice "${back.notice}"`);
+      assert(back.off && back.notice.startsWith(`Undone: all ${before.pop - hit.pop} are alive again. It is day 1, `) && !/once more/.test(back.notice), `button disabled ${back.off}, notice "${back.notice}"`);
       return `${before.pop} -> ${hit.pop} -> ${back.pop} creatures`;
     });
 
@@ -4981,7 +5010,81 @@ try {
       assert(end.tick === 1000 && end.hash === want.end, `returned to tick ${end.tick}`);
     });
 
-    await check('a mark on the timeline leads to shortly before what happened; an action can be taken back from the panel', async () => {
+    await check('the small steps of the timeline have words and are said; a step to an event says "just before", also in the label on the map', async () => {
+      await meteorRun();
+      await clockBtn.click();
+      const words = await ev(() => [...document.querySelectorAll('.tl-step')].map((b) => b.innerText.trim()));
+      assert(words.join() === 'Event before,Hour before,Hour after,Event after', `the buttons say "${words.join()}"`);
+      const said = async (name) => {
+        await ev(() => {
+          window.__steps = [];
+          window.__stepEar?.disconnect();
+          window.__stepEar = new MutationObserver((list) => {
+            for (const m of list) window.__steps.push((m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('[aria-live="polite"], [role=status]')?.textContent.trim());
+          });
+          window.__stepEar.observe(document.body, { subtree: true, childList: true, characterData: true });
+        });
+        await page.getByRole('button', { name, exact: true }).click();
+        await sleep(600);
+        return ev(() => (window.__stepEar.disconnect(), window.__steps.filter(Boolean).at(-1) ?? ''));
+      };
+      const hour = await said('Hour before');
+      assert(/^Day 2, \d\d:\d\d\. \d+ creatures/.test(hour), `an hour before says "${hour}"`);
+      const event = await said('Event before');
+      assert(/^Day 2, \d\d:\d\d, just before you dropped a meteor/.test(event), `the event before says "${event}"`);
+      const touching = await ev(() => {
+        const b = [...document.querySelectorAll('.tl-axis span')].map((s) => s.getBoundingClientRect()).sort((p, q) => p.left - q.left);
+        return b.some((r, i) => i && r.left < b[i - 1].right + 4);
+      });
+      assert(!touching, 'two labels of the axis touch');
+      return event;
+    });
+
+    await check('a way to another moment goes on when the panel is closed or Space is pressed; stopped, it says so and can be gone on with', async () => {
+      const want = await meteorRun();
+      await ev(() => {
+        const a = window.app;
+        a.jumpTo(520, null);
+        const { trip } = a;
+        trip.run = () => false; // a slow machine: it stays on the way until told otherwise
+        a.toggleBackMenu(true);
+      });
+      await page.keyboard.press('Escape');
+      await frames(3);
+      const label = page.locator('.stop-box');
+      const way = await label.textContent();
+      assert(/^On the way to day 2, \d\d:\d\d: \d+%Cancel$/.test(way), `label "${way}"`);
+      await page.keyboard.press(' ');
+      await frames(2);
+      assert(await ev(() => Boolean(window.app.trip)), 'Space cut it short');
+      await page.locator('.pill-go', { hasText: 'Cancel' }).click();
+      await frames(2);
+      const toast = page.locator('.toast', { hasText: 'Stopped on the way to day 2' });
+      const words = await toast.textContent();
+      assert(/You are still on day 2, \d\d:\d\d\./.test(words) && (await tick()) === 1000, `notice "${words}"`);
+      await ev(() => delete window.app.halted.trip.run);
+      await toast.getByRole('button', { name: 'Go on' }).click();
+      await arrived();
+      const there = await look();
+      assert(there.tick === 520 && there.hash === want.early, `arrived at tick ${there.tick}, or in another world`);
+      return words;
+    });
+
+    await check('Undo after more than an hour says that what came after is gone too, and leads back there', async () => {
+      const want = await meteorRun();
+      await page.locator('.undo-btn').click();
+      const toast = page.locator('.toast', { hasText: 'Undone: ' });
+      const all = await toast.textContent();
+      assert(/^Undone: all \d+ are alive again\. It is day 2, \d\d:\d\d once more: what came after is gone too\./.test(all), `notice "${all}"`);
+      assert((await tick()) === 700, `tick ${await tick()}`);
+      await toast.getByRole('button', { name: /^Back to / }).click();
+      await frames(3);
+      const end = await look();
+      assert(end.tick === 1000 && end.hash === want.end, `back at tick ${end.tick}, or in another world`);
+      return all;
+    });
+
+    await check('a mark on the timeline leads to just before what happened; an action can be taken back from the panel', async () => {
       await meteorRun();
       await clockBtn.click();
       const mark = page.locator('.tl-mark[aria-label*="You dropped a meteor"]');
@@ -4990,7 +5093,7 @@ try {
       await arrived();
       const at = await look();
       const label = await page.locator('.stop-box').textContent();
-      assert(at.tick === 625 && /shortly before this: You dropped a meteor/.test(label), `tick ${at.tick}, label "${label}"`);
+      assert(at.tick === 625 && /just before you dropped a meteor/.test(label), `tick ${at.tick}, label "${label}"`);
       assert(!(await page.locator('.back-menu').isVisible()), 'the panel hides the place');
       await page.locator('.pill-go', { hasText: 'Back to my run' }).click();
       await frames(3);
@@ -5008,6 +5111,10 @@ try {
       await fresh('eden', 12345, 0);
       await clockBtn.click();
       const day = page.getByRole('spinbutton', { name: 'Pause on day' });
+      await page.keyboard.press('Escape');
+      await page.locator('.speed-label').click();
+      await page.getByRole('menuitem', { name: /^Pause on a day/ }).click();
+      assert(await day.evaluate((d) => d === document.activeElement), 'the speed menu does not lead to the day');
       const set = page.locator('.back-menu.show').getByRole('button', { name: 'Set', exact: true });
       await day.fill('1');
       await set.click();
@@ -5333,8 +5440,16 @@ try {
         await p.reload();
         const go = p.locator('.st-kept .st-kept-go').first();
         await go.waitFor({ timeout: 15_000 });
-        const text = await go.innerText();
-        assert(/Garden of Eden, day 2/.test(text) && /creatures/.test(text), `row "${text}"`);
+        const text = (await go.innerText()).replace(/\s+/g, ' ');
+        const filled = await p.locator('.start .btn.primary').count();
+        assert(/^Continue: Garden of Eden, day 2 \d+ creatures, /.test(text) && filled === 1 && (await go.getAttribute('class')).includes('primary'), `button "${text}", ${filled} filled buttons`);
+        // removed by a small link away from it, and put back as it was
+        await p.locator('.st-kept .link', { hasText: 'Remove' }).click();
+        await p.locator('.st-undo').waitFor({ timeout: 5000 });
+        const without = { shown: await go.count(), start: await p.locator('.st-start.primary').count(), says: await p.locator('.st-kept').innerText() };
+        assert(!without.shown && without.start === 1 && /^Removed: Garden of Eden, day 2\. Undo$/.test(without.says.trim()), JSON.stringify(without));
+        await p.locator('.st-undo').click();
+        await go.waitFor({ timeout: 5000 });
         await p.evaluate(() => {
           const run = window.app.setPaused.bind(window.app);
           window.app.setPaused = () => run(true); // hold it still to compare
@@ -5605,6 +5720,7 @@ try {
     await check('the choice about random disasters on the start screen survives a save and a replay', async () => {
       await page.locator('.exp-btn').click();
       await page.locator('.st-item', { has: page.locator('.st-item-name', { hasText: exact('Survival of the Fittest') }) }).click();
+      await ev(() => (document.querySelector('.st-detail .fold').open = true));
       await page.locator('#st-seed').fill('5');
       const sw = page.locator('.st-disasters input').first(); // the second one is "Start paused"
       assert(await sw.isChecked(), 'this experiment starts with random disasters');
@@ -6284,8 +6400,30 @@ try {
       const title = await ev(() => document.querySelector('.paper h2').textContent);
       await ctx.close();
       assert(pages.every((n) => n >= 1 && n <= 2), `pages: ${pages}`);
-      assert(png.readUInt32BE(16) >= 1200 && png.readUInt32BE(20) > 1200, `${png.readUInt32BE(16)} x ${png.readUInt32BE(20)}`);
+      const [wide, high] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+      assert(wide >= 1200 && high > 1200 && high <= 2.55 * wide, `${wide} x ${high}: a chat shows a picture that is much taller as a stripe`);
       assert(text.startsWith(title) && text.includes('What happened') && text.includes('#run=two-civs&seed=77'), text.slice(0, 600));
+    });
+    await check('a name on it opens that creature or tribe, and the browser\'s own print prints it from the main screen', async () => {
+      const ctx = await opened();
+      await ev(() => window.app.openStory());
+      const person = page.locator('.paper-people .name-link[data-who^=a]').first();
+      const who = Number((await person.getAttribute('data-who')).slice(1));
+      await person.click();
+      await waitFor(() => !document.querySelector('.story'));
+      const agent = await ev(() => ({ id: window.app.view.selectedId, tab: window.app.tab }));
+      await ev(() => window.app.openStory());
+      const tribe = page.locator('.paper-tribes .name-link[data-who^=t]').first();
+      const name = await tribe.textContent();
+      await tribe.click();
+      const seen = await ev(() => ({ open: !!document.querySelector('.story'), tab: window.app.tab, text: document.querySelector('.tri-root, .tribe-page, [data-pane=tribe], .pane.on')?.innerText ?? '' }));
+      await ev(() => window.addEventListener('beforeprint', () => (window.__printed = { story: !!document.querySelector('.story .paper-map.on-paper'), title: document.querySelector('.paper h2')?.textContent })));
+      await page.pdf({ format: 'A4' });
+      const print = await ev(() => ({ ...window.__printed, after: !!document.querySelector('.story'), running: window.app.running }));
+      await ctx.close();
+      assert(agent.id === who && agent.tab === 'inspector', JSON.stringify({ who, agent }));
+      assert(!seen.open && seen.tab === 'tribe' && seen.text.includes(name), JSON.stringify({ name, ...seen, text: seen.text.slice(0, 200) }));
+      assert(print.story && !print.after && print.running, JSON.stringify(print));
     });
     await check('a picture of this moment: the map on screen with the latest news, saved as a large PNG, with the map left as it was', async () => {
       const ctx = await opened();
