@@ -21,9 +21,11 @@
 import type { Simulation } from './simulation';
 import { LIMITS, TERRAIN_INFO } from './constants';
 import { tileCapacity } from './ecology';
-import { infect } from './disease';
+import { infect, infectedCount, noteOutbreak } from './disease';
+import { logLife } from './lifelog';
 import { DISASTER_DETAIL_SALT, Rng } from './rng';
 import { DISASTER_KINDS, TERRAIN, type Agent, type DeathCause, type Disaster, type DisasterKind, type TerrainType } from './types';
+import { cap, count, listText, placeName, sizeText } from './logtext';
 
 /** Human-readable explanations (shown in the UI). */
 export const DISASTER_INFO: Record<DisasterKind, { label: string; icon: string; help: string }> = {
@@ -168,8 +170,7 @@ function forEachTile(sim: Simulation, x: number, y: number, r: number, fn: (idx:
 }
 
 function pushHistory(sim: Simulation, a: Agent, text: string): void {
-  a.history.push({ tick: sim.state.tick, text });
-  if (a.history.length > LIMITS.history) a.history.splice(0, a.history.length - LIMITS.history);
+  logLife(sim, a, text);
 }
 
 function addDanger(a: Agent, x: number, y: number, value: number, tick: number): void {
@@ -408,7 +409,10 @@ function meteorImpact(sim: Simulation, d: Disaster): [number, number] {
     addDanger(a, d.x, d.y, 1, s.tick);
   }
   // Kill after the scan: outside a tick killAgent compacts s.agents immediately.
-  for (const v of victims) sim.killAgent(v, 'disaster');
+  for (const v of victims) {
+    pushHistory(sim, v, 'Killed by a meteor');
+    sim.killAgent(v, 'disaster');
+  }
 
   // Crater: rock core, sand rim, scorched surroundings. Water is left as water.
   let changed = false;
@@ -465,18 +469,15 @@ function article(d: Disaster, noun: string): string {
 /** Who started a disaster: the user (an intervention), or the world (random, or a scenario script). */
 export type DisasterOrigin = 'user' | 'world';
 
-/** Rough compass name of a map position: "north-west", "east", "centre", … */
-function placeName(sim: Simulation, x: number, y: number): string {
-  const fx = sim.worldW > 0 ? x / sim.worldW : 0.5;
-  const fy = sim.worldH > 0 ? y / sim.worldH : 0.5;
-  const ns = fy < 1 / 3 ? 'north' : fy > 2 / 3 ? 'south' : '';
-  const ew = fx < 1 / 3 ? 'west' : fx > 2 / 3 ? 'east' : '';
-  return ns && ew ? `${ns}-${ew}` : ns || ew || 'centre';
-}
-
-/** Where a disaster is, for the event log: " across the whole world" or " in the north-west (radius 80 units)". */
+/**
+ * Where a disaster is, for the event log: " across the whole world" or " in the north-west (20 tiles wide)". One the
+ * user started also says how long it will last, as set in the tool: " in the north-west (20 tiles wide, for 2 days)".
+ */
 function areaText(sim: Simulation, d: Disaster): string {
-  return d.radius <= 0 ? ' across the whole world' : ` in the ${placeName(sim, d.x, d.y)} (radius ${Math.round(d.radius)} units)`;
+  const days = Number((d.duration / dayLength(sim)).toFixed(2));
+  const time = d.origin === 'user' && d.kind !== 'meteor' ? `for ${days} ${days === 1 ? 'day' : 'days'}` : '';
+  if (d.radius <= 0) return ` across the whole world${time && ` ${time}`}`;
+  return ` in the ${placeName(sim, d.x, d.y)} (${sizeText(d.radius, sim.state.world.tileSize)}${time && `, ${time}`})`;
 }
 
 /**
@@ -490,9 +491,10 @@ function startText(sim: Simulation, d: Disaster, origin: DisasterOrigin, noun: s
   if (note) {
     sim.scriptNote = null;
     const n = note.trim();
-    const size = d.radius > 0 ? ` (radius ${Math.round(d.radius)} units)` : '';
+    const size = d.radius > 0 ? ` (${sizeText(d.radius, sim.state.world.tileSize)})` : '';
     const head = /[.!?]$/.test(n) ? `${n.slice(0, -1)}${size}${n.slice(-1)}` : `${n}${size}.`;
-    return `${head} ${effect}`;
+    // the note tells it in its own words ("the rain fails"): give the disaster the name its end entry uses, too
+    return n.toLowerCase().includes(noun) ? `${head} ${effect}` : `${head} ${cap(noun)}: ${effect.charAt(0).toLowerCase()}${effect.slice(1)}`;
   }
   if (origin === 'user') return `You started ${article(d, noun).replace(/^A /, 'a ')}${where}. ${effect}`;
   return `${article(d, noun)} begins${where}. ${effect}`;
@@ -522,6 +524,7 @@ function applyImmediate(sim: Simulation, d: Disaster, origin: DisasterOrigin): v
     case 'plague': {
       const n = plagueOutbreak(sim, d);
       d.infected = n;
+      noteOutbreak(sim, d, n);
       const v = Math.min(1, d.intensity * configVirulence(sim));
       const effect = n > 0 ? `${n} infected (virulence ${v.toFixed(2)}).` : 'It infects no one.';
       const where = areaText(sim, d);
@@ -557,16 +560,27 @@ function deathCauseOf(kind: DisasterKind): DeathCause | null {
   return kind === 'plague' ? 'disease' : kind === 'drought' || kind === 'blight' || kind === 'coldsnap' ? 'starvation' : null;
 }
 
+/** Whether a death of this cause at (x, y) falls to disaster d: active, of the kind, and there. */
+function answersFor(d: Disaster, cause: DeathCause, x: number, y: number): boolean {
+  return d.active && deathCauseOf(d.kind) === cause && inside(d, x, y);
+}
+
 /**
- * Called by Simulation.killAgent: count the death against every active disaster of the matching kind whose
- * area holds the agent (starvation for droughts, blights and cold snaps; disease for plagues).
+ * Called by Simulation.killAgent: credit the death (starvation for droughts, blights and cold snaps; disease for
+ * plagues) to the strongest active disaster of the matching kind whose area holds the agent (ties: the latest), so
+ * that the counts of overlapping disasters add up. The others note that it was counted there.
  */
 export function noteDisasterDeath(sim: Simulation, a: Agent, cause: DeathCause): void {
   const list = sim.state.disasters;
   if (!Array.isArray(list) || list.length === 0) return;
+  let best: Disaster | null = null;
+  for (const d of list) if (answersFor(d, cause, a.x, a.y) && (!best || d.intensity >= best.intensity)) best = d;
+  if (!best) return;
+  best.deaths = deathsOf(best) + 1;
   for (const d of list) {
-    if (!d.active || deathCauseOf(d.kind) !== cause || !inside(d, a.x, a.y)) continue;
-    d.deaths = deathsOf(d) + 1;
+    if (d === best || !answersFor(d, cause, a.x, a.y)) continue;
+    const kind = !d.shared || d.shared.kind === best.kind ? best.kind : null;
+    d.shared = { n: (d.shared?.n ?? 0) + 1, kind };
   }
 }
 
@@ -576,44 +590,131 @@ function deathsOf(d: Disaster): number {
   return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
+/** What the event log calls each kind. */
+const NOUN: Record<DisasterKind, string> = { drought: 'drought', blight: 'blight', bloom: 'abundance', plague: 'plague', meteor: 'meteor strike', coldsnap: 'cold snap' };
+
+/** What the end of a disaster brings back, true unless another disaster of those listed still reaches the area. */
+const RELIEF: Partial<Record<DisasterKind, { text: string; unless: DisasterKind[] }>> = {
+  drought: { text: ' Plant regrowth is back to normal.', unless: ['drought', 'blight', 'bloom', 'coldsnap'] },
+  blight: { text: ' The soil can recover now.', unless: ['blight'] },
+  coldsnap: { text: ' Temperatures rise again.', unless: ['coldsnap'] },
+};
+
+/** Whether two disaster areas have any ground in common (a radius of 0 covers the whole map). */
+function overlap(a: Disaster, b: Disaster): boolean {
+  if (a.radius <= 0 || b.radius <= 0) return true;
+  return Math.hypot(a.x - b.x, a.y - b.y) < a.radius + b.radius;
+}
+
+/**
+ * "The drought in the west is over", and what goes on there all the same: another disaster of the kind that covers
+ * the middle of this one, or, when this one covered the whole world, the places that are still in one.
+ */
+function overText(sim: Simulation, d: Disaster): string {
+  const noun = NOUN[d.kind];
+  const who = d.origin === 'user' ? 'Your' : 'The';
+  const same = sim.state.disasters.filter((o) => o !== d && o.active && o.kind === d.kind);
+  if (d.radius <= 0) {
+    if (same.some((o) => o.radius <= 0)) return `${who} ${noun} is over, but another one goes on across the whole world.`;
+    if (!same.length) return `${who} ${noun} is over.`;
+    const places = [...new Set(same.map((o) => `the ${placeName(sim, o.x, o.y)}`))];
+    return `${who} ${noun} is over, but ${same.length > 1 ? 'others go on' : 'another one goes on'} in ${listText(places)}.`;
+  }
+  const head = `${who} ${noun} in the ${placeName(sim, d.x, d.y)} is over`;
+  const here = same.filter((o) => inside(o, d.x, d.y));
+  if (!here.length) return `${head}.`;
+  if (here.every((o) => o.radius <= 0)) return `${head}, but the one across the whole world goes on.`;
+  return here.length === 1 ? `${head}, but another one there goes on.` : `${head}, but ${here.length} others there go on.`;
+}
+
+/** What a hunger disaster cost: every death counted once, with a pointer to the disaster that others were counted with. */
+function starvedText(d: Disaster, span: string): string {
+  const n = deathsOf(d);
+  const m = d.shared?.n ?? 0;
+  const other = d.shared?.kind ? `the ${d.shared.kind === d.kind ? 'other ' : ''}${NOUN[d.shared.kind]}` : 'other disasters';
+  if (n > 0) return ` ${count(n)} starved ${span}${m > 0 ? `, besides ${m} counted with ${other}` : ''}.`;
+  if (m > 0) return ` The ${m > 1 ? `${m} creatures` : 'one creature'} that starved ${span} ${m > 1 ? 'are' : 'is'} counted with ${other}.`;
+  return ` No one starved ${span}.`;
+}
+
+/** The answer to a disaster the user started in a circle: who starved, who moved away, or that everyone got through. */
+function outcomeText(sim: Simulation, d: Disaster, there: number[]): string {
+  let away = 0;
+  let gone = 0;
+  for (const id of there) {
+    const a = sim.getAgent(id);
+    if (!a || !a.alive) gone++;
+    else if (!inside(d, a.x, a.y)) away++;
+  }
+  const n = deathsOf(d);
+  if (!there.length && n === 0 && !d.shared) return ' No creature was there when it began, and no one starved.';
+  const all = there.length;
+  const moved = away === 0 ? '' : all === 1 ? 'the one creature there moved away' : `${away === all ? `all ${all}` : `${away} of the ${all}`} creatures there moved away`;
+  if (d.shared) return `${starvedText(d, 'there')}${moved && ` ${cap(moved)}.`}`;
+  if (n > 0) return ` ${count(n)} starved there${moved ? `, and ${moved}` : ''}.`;
+  return ` ${gone === 0 ? 'Everyone got through it' : 'No one starved there'}${moved ? `, and ${moved}` : ''}.`;
+}
+
+/** How the population fared over a disaster the user started on the whole map. */
+function populationText(sim: Simulation, before: number): string {
+  const now = sim.population;
+  return now === before ? ` The population is ${now}, as when it began.` : ` The population went from ${before} to ${now}.`;
+}
+
 /** The single end entry: the disaster is over, and what it cost. */
 function logEnd(sim: Simulation, d: Disaster): void {
   const at = { x: d.x, y: d.y };
-  const n = deathsOf(d);
-  const where = d.radius <= 0 ? '' : ` in the ${placeName(sim, d.x, d.y)}`;
-  const span = d.radius <= 0 ? 'while it lasted' : 'in the area while it lasted';
-  const starved = n > 0 ? ` ${n === 1 ? '1 creature' : `${n} creatures`} starved ${span}.` : ` No one starved ${span}.`;
-  const sev = n >= 10 ? 'bad' : 'good';
+  const over = overText(sim, d);
   switch (d.kind) {
     case 'drought':
-      sim.log('disaster', sev, `The drought${where} is over. Plant regrowth is back to normal.${starved}`, at);
-      break;
     case 'blight':
-      sim.log('disaster', sev, `The blight${where} is over. The soil starts to recover.${starved}`, at);
+    case 'coldsnap': {
+      const r = RELIEF[d.kind];
+      const relief = r && !sim.state.disasters.some((o) => o !== d && o.active && r.unless.includes(o.kind) && overlap(d, o)) ? r.text : '';
+      const cost = d.there ? outcomeText(sim, d, d.there) : starvedText(d, d.radius <= 0 ? 'while it lasted' : 'in the area while it lasted');
+      const pop = d.before !== undefined ? populationText(sim, d.before) : '';
+      sim.log('disaster', deathsOf(d) + (d.shared?.n ?? 0) >= 10 ? 'bad' : 'good', `${over}${relief}${cost}${pop}`, at);
       break;
-    case 'bloom':
-      sim.log('disaster', 'info', `The abundance${where} is over.`, at);
+    }
+    case 'bloom': {
+      let gain = d.before !== undefined ? populationText(sim, d.before) : '';
+      if (d.there) {
+        let now = 0;
+        for (const a of sim.state.agents) if (a.alive && inside(d, a.x, a.y)) now++;
+        const was = d.there.length;
+        gain = was || now ? ` ${count(now)} ${now === 1 ? 'is' : 'are'} there now; when it began there ${was === 1 ? 'was' : 'were'} ${was || 'none'}.` : ' No creature was there when it began, and none is there now.';
+      }
+      sim.log('disaster', 'info', `${over}${gain}`, at);
       break;
-    case 'coldsnap':
-      sim.log('disaster', sev, `The cold snap${where} is over. Temperatures rise again.${starved}`, at);
-      break;
-    case 'plague':
-      if (d.radius > 0) {
-        const died = n > 0 ? ` ${n === 1 ? '1 creature' : `${n} creatures`} died of disease in the area while it lasted.` : ' No one died of disease in the area.';
-        sim.log('disease', n >= 10 ? 'bad' : 'info', `The plague area${where} is no longer contagious.${died}`, at);
+    }
+    case 'plague': {
+      // what it cost is told when the last of the sick is well or dead (disease.ts)
+      const still = sim.state.disasters.some((o) => o !== d && o.active && o.kind === 'plague' && inside(o, d.x, d.y));
+      const ill = d.radius > 0 && !still ? infectedCount(sim) : 0;
+      if (ill > 0) {
+        const where = `${d.origin === 'user' ? 'Your' : 'The'} plague area in the ${placeName(sim, d.x, d.y)}`;
+        sim.log('disease', 'info', `${where} is no longer contagious, but ${count(ill)} ${ill === 1 ? 'is' : 'are'} still ill and can pass it on.`, at);
       }
       break;
+    }
     default:
       break;
   }
 }
 
-/** Keep the disaster list bounded: drop the oldest finished ones first, then the oldest active. */
-function enforceCap(list: Disaster[]): void {
+/**
+ * Keep the disaster list bounded: drop the oldest finished ones first. When all are active, the oldest of the user's
+ * ends early (its effects stop now, and its end entry says so), never one of the world's while the user has any.
+ */
+function enforceCap(sim: Simulation): void {
+  const list = sim.state.disasters;
   while (list.length > T.maxDisasters) {
     let idx = list.findIndex((d) => !d.active);
-    if (idx < 0) idx = 0;
-    list.splice(idx, 1);
+    if (idx < 0) idx = Math.max(0, list.findIndex((d) => d.origin === 'user'));
+    const [d] = list.splice(idx, 1);
+    if (!d.active) continue;
+    d.active = false;
+    logEnd(sim, d);
   }
 }
 
@@ -649,8 +750,15 @@ export function startDisaster(
   if (kind === 'meteor') dur = T.meteorDuration;
 
   const d: Disaster = { id: s.nextDisasterId++, kind, x: cx, y: cy, radius: r, startTick: s.tick, duration: dur, intensity: I, active: true };
+  if (origin === 'user') {
+    d.origin = 'user';
+    if (kind !== 'meteor' && kind !== 'plague') {
+      if (r > 0) d.there = s.agents.filter((a) => a.alive && inside(d, a.x, a.y)).map((a) => a.id);
+      else d.before = sim.population;
+    }
+  }
   s.disasters.push(d);
-  enforceCap(s.disasters);
+  enforceCap(sim);
   applyImmediate(sim, d, origin);
   refreshClimate(sim);
   s.env.tempOffset = coldOffset(sim, s.tick);
@@ -664,17 +772,20 @@ export function updateDisasters(sim: Simulation): void {
   const list = s.disasters;
   const tick = s.tick;
 
-  // 1. expire finished disasters; drop them after the render fade-out window
+  // 1. expire finished disasters; drop them after the render fade-out window. The end entries come after all
+  //    of them are marked, so that two that end together do not each say that the other goes on.
   let w = 0;
+  let over: Disaster[] | null = null;
   for (let i = 0; i < list.length; i++) {
     const d = list[i];
     if (d.active && tick >= d.startTick + d.duration) {
       d.active = false;
-      logEnd(sim, d);
+      (over ??= []).push(d);
     }
     if (d.active || tick - (d.startTick + d.duration) < T.fadeTicks) list[w++] = d;
   }
   list.length = w;
+  if (over) for (const d of over) logEnd(sim, d);
 
   // 2. random disasters
   maybeRandomDisaster(sim);
