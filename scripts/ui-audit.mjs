@@ -2548,6 +2548,7 @@ try {
   await section('keyboard only', async () => {
     /** The map with keyboard focus, as after Tab or the start screen (no mouse in the way). */
     const mapFocus = async () => {
+      await page.mouse.move(700, 4);
       await ev(() => document.activeElement?.blur());
       await page.keyboard.press('Shift'); // the keyboard is in use, nothing else happens
       await page.locator('canvas.world').focus();
@@ -2594,6 +2595,21 @@ try {
       await waitFor((t) => [...document.querySelectorAll('.stage > .sr-only[aria-live]')].some((e) => e.textContent === t), said, 3000);
       assert(!r.notice && r.folded && (await page.locator('.undo-btn.fresh').count()) === 1, `notice "${r.notice}" over the map, options folded ${r.folded}`);
       return said;
+    });
+
+    await check('N puts the circle on a creature: Enter strikes there, even while the map is still gliding to it', async () => {
+      await fresh('eden', 12345, 40);
+      await mapFocus();
+      await page.keyboard.press('8');
+      await page.keyboard.press('n');
+      await page.keyboard.press('Enter');
+      const r = await ev(() => {
+        const a = window.app.sim.getAgent(window.app.view.selectedId);
+        const iv = window.app.sim.state.interventionLog.at(-1)?.intervention;
+        return { far: iv ? Math.hypot(iv.x - a.x, iv.y - a.y) : -1, r: iv?.radius };
+      });
+      assert(r.far >= 0 && r.far < 5, `struck ${r.far.toFixed(1)} units from the creature (circle ${r.r})`);
+      await page.keyboard.press('Escape');
     });
 
     await check('holding Enter with a brush paints on while the arrow keys move the map; one Undo takes it all back', async () => {
@@ -2647,6 +2663,339 @@ try {
       return `${healed} ${killed}`;
     });
 
+    /** What has the keyboard focus, in a few words, and whether its ring shows. */
+    const focusNow = () =>
+      ev(() => {
+        const a = document.activeElement;
+        const ring = a.matches(':focus-visible') && getComputedStyle(a.matches('.ctl-toggle input') ? a.nextElementSibling : a).outlineStyle !== 'none';
+        return { name: a === document.body ? 'nothing' : a.matches('canvas.world') ? 'map' : (a.getAttribute('aria-label') ?? a.textContent).trim().replace(/\s+/g, ' '), ring };
+      });
+    const press = async (...keys) => {
+      for (const k of keys) await page.keyboard.press(k);
+      await frames(2);
+    };
+    /** Put the keyboard on a control, as Tab would. */
+    const go = async (sel) => {
+      await page.keyboard.press('Shift');
+      await page.locator(sel).first().focus();
+    };
+
+    await check('Escape goes back one step: a menu or panel closes, then the map, then the tool goes, then the selection; the focus is never lost', async () => {
+      await fresh('eden', 12345, 40);
+      await page.mouse.move(700, 4); // a mouse on the map keeps the tool options folded
+      const steps = [];
+      const expect = async (what, focus, more = () => true) => {
+        await frames(2);
+        const f = await focusNow();
+        const s = await ev(() => ({ tool: window.app.tool.id, sel: window.app.view.selectedId !== -1, tab: window.app.tab }));
+        assert(f.name === focus && f.ring, `${what}: the focus is on "${f.name}" (ring ${f.ring}), expected "${focus}"`);
+        assert(more(s), `${what}: ${JSON.stringify(s)}`);
+        steps.push(what);
+      };
+      await go('.layers-btn');
+      await press('Enter');
+      await expect('Layers opened', 'None');
+      await press('ArrowDown', 'Escape');
+      await expect('Layers closed', 'Layers');
+      await go('.speed-label');
+      await press('Enter', 'ArrowDown');
+      const speed = await focusNow();
+      assert(/^2x/.test(speed.name), `the arrow keys in the speed menu went to "${speed.name}"`);
+      await press('Escape');
+      const back = await ev(() => document.activeElement === document.querySelector('.speed-label') && !document.querySelector('.speed-menu').classList.contains('show'));
+      assert(back, 'closing the speed menu did not give the focus back to its button');
+      await go('.mk-x');
+      await press('Escape');
+      await expect('map key hidden', 'Map key');
+      await press('Enter');
+      await go('button[aria-label="Settings"]');
+      await press('Enter', 'Tab', 'Escape');
+      await expect('Settings closed', 'Settings');
+      await press('m', 'n', '4', 'Tab');
+      await go('.tool-panel input[type=range]');
+      await press('Escape');
+      await expect('from the tool panel to the map', 'map', (s) => s.tool === 'addFood' && s.sel);
+      await press('Escape');
+      await expect('tool put away', 'map', (s) => s.tool === 'inspect' && s.sel);
+      await press('Enter', 'Tab', 'Tab', 'Escape');
+      await expect('from the creature panel to the map', 'map', (s) => s.sel && s.tab === 'inspector');
+      await press('Escape');
+      await expect('deselected', 'map', (s) => !s.sel);
+      return steps.length + ' steps';
+    });
+
+    await check('after Heal, Show on map, Kill, a stopped comparison, Undo and a notice the focus has a place', async () => {
+      await fresh('eden', 12345, 40);
+      await go('canvas.world');
+      const act = (n) => `.insp-btns .insp-btn >> nth=${n}`;
+      const out = [];
+      for (const [what, sel] of [['Show on map', act(1)], ['Heal', act(2)], ['Kill', act(3)]]) {
+        await press('n', 'Enter');
+        const name = (await focusNow()).name;
+        assert(name === (await page.locator('.insp-name').textContent()), `Enter on the map put the focus on "${name}", not on the creature's name`);
+        await go(sel);
+        await press('Enter');
+        const f = await focusNow();
+        assert(f.name === 'map' && f.ring, `after ${what} the focus is on "${f.name}"`);
+        out.push(what);
+      }
+      await go('.toast-act');
+      await press('Enter'); // Undo in the notice about the kill
+      assert((await focusNow()).name === 'map', `after Undo in the notice: "${(await focusNow()).name}"`);
+      await go('.undo-btn');
+      await press('Enter'); // the last thing to undo: the button switches off
+      const last = await focusNow();
+      assert(last.name === 'Go back in time' && last.ring, `after the last Undo: "${last.name}"`);
+      await go('canvas.world');
+      await press('3', 'Enter');
+      await go('.toast-x');
+      await press('Enter');
+      assert((await focusNow()).name === 'map', `after a notice was dismissed: "${(await focusNow()).name}"`);
+      // names under "Knows" and "Family" lead on to the next creature
+      await fresh('eden', 12345, 1800);
+      await go('canvas.world');
+      const id = await ev(() => window.app.sim.state.agents.filter((a) => a.alive && a.offspring > 0)[0]?.id);
+      await ev((id) => window.app.select(id), id);
+      await go('.insp-person');
+      const next = (await focusNow()).name;
+      await press('Enter');
+      const f = await focusNow();
+      assert(f.name === next && (await page.locator('.insp-name').textContent()) === next, `the name "${next}" led to "${f.name}"`);
+      return out.join(', ');
+    });
+
+    await check('V, C, E and M go to the tabs of the side panel and to the map; there the arrow keys scroll and Space still pauses', async () => {
+      await fresh('eden', 12345, 40);
+      await ev(() => window.app.showSide(false));
+      await go('canvas.world');
+      const r = [];
+      for (const [k, tab] of [['v', 'stats'], ['c', 'inspector'], ['e', 'events']]) {
+        await press(k);
+        const s = await ev(() => ({ tab: window.app.tab, at: document.activeElement.id, side: window.__ui.visible(document.querySelector('.side')) }));
+        assert(s.tab === tab && s.at === `pane-${tab}` && s.side, `${k}: ${JSON.stringify(s)}`);
+        r.push(k.toUpperCase());
+      }
+      await press('v');
+      const y = await ev(() => window.app.camera.y);
+      const paused = await ev(() => window.app.running);
+      await press('ArrowDown', 'ArrowDown', ' ');
+      await sleep(250);
+      const s = await ev(() => ({ y: window.app.camera.y, top: document.querySelector('.pane-stats').scrollTop, run: window.app.running }));
+      assert(s.top > 0 && s.y === y && s.run !== paused, `scrolled ${s.top}, map ${y} to ${s.y}, running ${paused} to ${s.run}`);
+      await press('m');
+      assert((await focusNow()).name === 'map', 'M did not go to the map');
+      return r.join(', ');
+    });
+
+    await check('with Settings open, Tab reaches nothing that lies behind it', async () => {
+      const bad = [];
+      for (const side of [true, false]) {
+        await fresh('eden', 12345, 0);
+        await ev((side) => window.app.showSide(side), side);
+        await go('button[aria-label="Settings"]');
+        await press('Enter');
+        const seen = [];
+        for (let i = 0; i < 60; i++) {
+          await page.keyboard.press('Tab');
+          const f = await ev(() => {
+            const a = document.activeElement;
+            if (a === document.body) return null;
+            const r = a.getBoundingClientRect();
+            const d = document.querySelector('.drawer').getBoundingClientRect();
+            const under = r.left < d.right && r.right > d.left && r.top < d.bottom && r.bottom > d.top && !a.closest('.drawer') && !a.matches('canvas');
+            return { name: a.getAttribute('aria-label') ?? a.textContent.trim().slice(0, 30), under };
+          });
+          if (!f) break;
+          seen.push(f.name);
+          if (f.under) bad.push(f.name);
+        }
+        assert(seen.length > 6, `only ${seen.length} stops`);
+        await press('Escape');
+        assert(!(await ev(() => document.querySelector('[inert]'))), 'something stayed switched off after Settings closed');
+      }
+      assert(!bad.length, `behind Settings: ${bad.join(', ')}`);
+    });
+
+    await check('the focus ring belongs to the keyboard: none at load, none for a mouse user who presses Space, and Enter then presses no hidden control', async () => {
+      const { ctx, p } = await openPage(1280, 800, 'ring');
+      const ring = () => p.evaluate(() => document.activeElement.matches('.st-item') && getComputedStyle(document.activeElement).outlineStyle !== 'none');
+      const load = await ring();
+      await p.keyboard.press('ArrowDown');
+      const key = await ring();
+      await ctx.close();
+      assert(!load && key, `ring at load ${load}, after an arrow key ${key}`);
+      await fresh('eden', 12345, 0);
+      const c = await ev(() => window.__ui.canvasRect());
+      await page.mouse.click(c.x + c.w * 0.5, c.y + c.h * 0.5);
+      await press(' ', 'w', ' ');
+      const mouse = await focusNow();
+      assert(mouse.name === 'map' && !mouse.ring, `after a click and Space: "${mouse.name}", ring ${mouse.ring}`);
+      await go('button[aria-label="Faster"]');
+      await page.locator('.layers-btn').click();
+      const idx = await ev(() => window.app.speedIdx);
+      await press('Enter');
+      assert((await ev(() => window.app.speedIdx)) === idx, 'Enter pressed a button that had lost its ring');
+      await press('Escape');
+    });
+
+    /** Everything the hidden live regions say while `run` goes on (and shortly after). */
+    const heard = async (run, wait = 600) => {
+      await ev(() => {
+        window.__heard = [];
+        window.__ear?.disconnect();
+        window.__ear = new MutationObserver((list) => {
+          for (const el of new Set(list.map((m) => (m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('[aria-live], [role=status], [role=alert]')))) {
+            const t = el?.textContent.trim();
+            if (t) window.__heard.push(t);
+          }
+        });
+        window.__ear.observe(document.body, { subtree: true, childList: true, characterData: true });
+      });
+      await run();
+      await sleep(wait);
+      return ev(() => (window.__ear.disconnect(), window.__heard));
+    };
+
+    await check('pause, play, speed, a kill, Undo and going back are each said once, briefly; the speed button says its value and the map says what it is', async () => {
+      await fresh('eden', 12345, 40);
+      await go('canvas.world');
+      const said = [];
+      const once = async (keys, want) => {
+        const h = await heard(() => press(...keys));
+        assert(h.length === 1 && want.test(h[0]), `${keys.join(', ')}: heard ${JSON.stringify(h)}, expected ${want} once`);
+        said.push(h[0]);
+      };
+      await once([' '], /^Playing\.$/);
+      await once([' '], /^Paused\.$/);
+      await once(['.'], /^Paused, day 1, \d\d:\d\d\.$/);
+      await once(['>', '>', '>'], /^Speed 8x\.$/);
+      const name = await page.locator('.speed-label').getAttribute('aria-label');
+      assert(name === 'Speed: 8x', `the speed button is called "${name}"`);
+      await press('9', 'n');
+      await sleep(200);
+      await once(['Shift+Enter'], /^Killed \S+\.$/);
+      await once(['Control+z'], /^Undone: killed [A-Z]\S+\. It is day 1, \d\d:\d\d again\.$/);
+      await press('Escape', 'Escape', 'n');
+      await sleep(200);
+      await once(['f'], /^Following [A-Z]\S+\.$/);
+      await once(['f'], /^No longer following\.$/);
+      await ev(() => window.app.toggleBackMenu(true));
+      await frames(2);
+      await go('.back-menu .menu-item');
+      await once(['Enter'], /^It is day 1, \d\d:\d\d again\./);
+      const map = await ev(() => {
+        const c = document.querySelector('canvas.world');
+        return [c.getAttribute('role'), c.getAttribute('aria-roledescription'), c.getAttribute('aria-label'), document.getElementById(c.getAttribute('aria-describedby')).textContent.length > 40].join();
+      });
+      assert(map === 'application,map,The world,true', `the map: ${map}`);
+      return said.join(' ');
+    });
+
+    await check('a held key toggles once; Alt combinations are left to the browser; a digit between press and release of the mouse waits', async () => {
+      await fresh('eden', 12345, 40);
+      await go('canvas.world');
+      const now = () => ev(() => JSON.stringify([window.app.running, window.app.followId !== -1, window.app.view.overlay, window.app.helpOpen, window.app.tool.id, window.app.tab, window.app.view.selectedId]));
+      const hold = async (key) => {
+        for (let i = 0; i < 12; i++) await page.keyboard.down(key);
+        await page.keyboard.up(key);
+        await frames(2);
+      };
+      await hold(' ');
+      assert(await ev(() => window.app.running), 'Space held down did not end in playing');
+      await hold(' ');
+      await press('n');
+      await hold('f');
+      assert(await ev(() => window.app.followId !== -1), 'F held down did not end in following');
+      const layer = await ev(() => window.app.view.overlay);
+      await press('o');
+      const one = await ev(() => window.app.view.overlay);
+      await press('Shift+O');
+      await hold('o');
+      const held = await ev(() => window.app.view.overlay);
+      assert(one !== layer && held === one, `O held down went from "${layer}" to "${held}", one press to "${one}"`);
+      const before = await now();
+      for (const k of ['f', 'h', 'n', 'o', 'v', 'c', 'e', 'm', '8']) await press(`Alt+${k}`);
+      assert((await now()) === before, `Alt combinations changed ${before} to ${await now()}`);
+      await press('1');
+      const c = await ev(() => window.__ui.canvasRect());
+      await page.mouse.move(c.x + c.w * 0.5, c.y + c.h * 0.5);
+      await page.mouse.down();
+      await press('8');
+      await page.mouse.up();
+      const r = await ev(() => ({ tool: window.app.tool.id, log: window.app.sim.state.interventionLog.length }));
+      assert(r.tool === 'inspect' && r.log === 0, `a click with a digit in the middle: ${JSON.stringify(r)}`);
+    });
+
+    await check('Settings stays open beside the map: a click on the map uses the tool, and closing a notice closes only the notice; an open menu takes the click', async () => {
+      await fresh('eden', 12345, 40);
+      await page.keyboard.press('2');
+      await page.locator('button[aria-label="Settings"]').click();
+      const c = await ev(() => window.__ui.canvasRect());
+      const at = [c.x + c.w * 0.55, c.y + c.h * 0.5];
+      const state = () => ev(() => ({ open: window.app.drawer.isOpen, pop: window.app.sim.population, notice: Boolean(document.querySelector('.toast')) }));
+      const a = await state();
+      await page.mouse.click(...at);
+      await frames(3);
+      const b = await state();
+      assert(b.open && b.pop > a.pop, `after a click on the map: ${JSON.stringify(b)}, before ${JSON.stringify(a)}`);
+      await ev(() => window.app.confirm('A notice.', { timeout: 20000 }));
+      await page.locator('.toast-x').click();
+      await frames(2);
+      const d = await state();
+      assert(d.open && !d.notice, `after closing the notice: ${JSON.stringify(d)}`);
+      await page.locator('.drawer-head button').click();
+      await page.locator('.layers-btn').click();
+      await page.mouse.click(...at);
+      await frames(3);
+      const e = await state();
+      assert(e.pop === d.pop && !(await ev(() => window.app.layers.isOpen)), `a click beside the open Layers menu: ${JSON.stringify(e)}`);
+      await page.keyboard.press('Escape');
+    });
+
+    await check('the Follow button says Stop following; Kill stands apart from Heal; small targets are at least 24 px; control outlines reach 3:1', async () => {
+      await fresh('eden', 12345, 1800);
+      const id = await ev(() => window.app.sim.state.agents.filter((a) => a.alive && a.offspring > 0)[0]?.id);
+      await ev((id) => window.app.showAgent(id, false), id);
+      await frames(3);
+      const row = () => ev(() => [...document.querySelectorAll('.insp-btns .insp-btn')].map((b) => ({ t: b.textContent, on: b.getAttribute('aria-pressed'), x: b.getBoundingClientRect().left, r: b.getBoundingClientRect().right, y: b.getBoundingClientRect().top, h: b.getBoundingClientRect().height })));
+      const off = await row();
+      await go('.insp-btns .insp-btn');
+      await press('Enter');
+      const on = await row();
+      assert(off[0].t === 'Follow' && off[0].on === 'false' && on[0].t === 'Stop following' && on[0].on === 'true', `${off[0].t} (${off[0].on}), then ${on[0].t} (${on[0].on})`);
+      assert(on.every((b, i) => b.x === off[i].x && b.y === off[i].y), `the buttons moved: ${JSON.stringify(on)}`);
+      await press('Enter');
+      assert(await ev(() => window.app.followId === -1), 'Stop following went on following');
+      const [heal, kill] = off.slice(-2);
+      assert(kill.t === 'Kill' && kill.x - heal.r >= 10 && kill.h >= 24, `Kill is ${(kill.x - heal.r).toFixed(0)} px from Heal and ${kill.h.toFixed(0)} px high`);
+      const small = await ev(() => [...document.querySelectorAll('.pane-inspector button')].filter((b) => window.__ui.visible(b) && b.getBoundingClientRect().height < 24).map((b) => b.textContent));
+      assert(!small.length, `lower than 24 px: ${small.join(', ')}`);
+      await page.locator('button[aria-label="Settings"]').click();
+      await frames(2);
+      const faint = await ev(() => {
+        const lum = (c) => {
+          const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const ground = (e) => {
+          for (let p = e.parentElement; p; p = p.parentElement) {
+            const c = getComputedStyle(p).backgroundColor;
+            if (!/, 0\)$|transparent/.test(c)) return c;
+          }
+          return 'rgb(0, 0, 0)';
+        };
+        const out = [];
+        for (const e of document.querySelectorAll('.drawer .box, .drawer .text, .drawer .select, .tool-panel .select, .st-list + * .box')) {
+          const [a, b] = [lum(getComputedStyle(e).borderTopColor), lum(ground(e))];
+          const k = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          if (k < 3) out.push(`${e.className} ${k.toFixed(2)}`);
+        }
+        return out;
+      });
+      assert(!faint.length, `outlines under 3:1: ${[...new Set(faint)].join(', ')}`);
+      await page.keyboard.press('Escape');
+    });
+
     await check('the mouse takes the circle back as soon as it moves over the map', async () => {
       await page.keyboard.press('4');
       const c = await ev(() => window.__ui.canvasRect());
@@ -2670,7 +3019,7 @@ try {
         const e = document.querySelector('.pane-inspector .insp-empty');
         return e && window.__ui.visible(e) ? e.textContent : '';
       });
-      assert(t === 'Click a creature on the map to see what it is doing and why.', `empty state "${t}"`);
+      assert(t === 'Click a creature on the map, or press N, to see what it is doing and why.', `empty state "${t}"`);
     });
     const fam = await ev(() => {
       const sim = window.app.sim;

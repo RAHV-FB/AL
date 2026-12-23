@@ -233,7 +233,14 @@ export function installTooltips(): void {
   document.addEventListener('pointerover', (e) => showFor(e.target as Element | null, 350, e.pointerType === 'touch'));
   // keyboard focus shows the same tip (icon-only buttons have no visible name otherwise)
   let keyed = false;
-  document.addEventListener('keydown', () => (keyed = true), true);
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      keyed = true;
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') hide(); // used, or not wanted
+    },
+    true,
+  );
   document.addEventListener('pointerdown', () => (keyed = false), true);
   document.addEventListener('focusin', (e) => {
     if (keyed) showFor(e.target as Element | null, 0);
@@ -269,8 +276,12 @@ export class Toaster {
   /** performance.now() of the last show(). */
   lastShown = -Infinity;
 
-  constructor(parent: HTMLElement) {
-    this.el = h('div', { class: 'toasts', 'aria-live': 'polite' });
+  /** `say` reads a notice to screen readers (`error`: at once). The notices themselves are not live, so each is said once. */
+  constructor(
+    parent: HTMLElement,
+    private readonly say: (text: string, error: boolean) => void,
+  ) {
+    this.el = h('div', { class: 'toasts' });
     parent.append(this.el);
   }
 
@@ -284,7 +295,7 @@ export class Toaster {
     const close = h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss' }, icon('x', 14));
     const el = h(
       'div',
-      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}`, role: kind === 'error' ? 'alert' : 'status' },
+      { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}`, role: 'group', 'aria-label': 'Notice' },
       h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
       opts.action
         ? h(
@@ -348,6 +359,9 @@ export class Toaster {
     });
     this.el.append(el);
     this.cur = el;
+    // Undo has its key; any other button is worth a mention
+    const button = opts.action && opts.action.label !== 'Undo' ? `Button: ${opts.action.label}.` : '';
+    this.say([opts.title, message, button].filter(Boolean).join(' '), kind === 'error');
     this.lastShown = performance.now();
     this.timer = window.setTimeout(dismiss, ms);
   }
@@ -387,6 +401,7 @@ export function slider(o: SliderOpts): SliderCtl {
   const paint = () => {
     const v = Number(input.value);
     val.textContent = fmt(v);
+    input.setAttribute('aria-valuetext', fmt(v)); // "10 tiles wide", not "40"
     const p = o.max > o.min ? ((v - o.min) / (o.max - o.min)) * 100 : 0;
     input.style.setProperty('--p', `${p.toFixed(1)}%`);
   };
