@@ -1446,12 +1446,16 @@ export class App {
       if (mark.x !== undefined && mark.y !== undefined) this.flyTo(mark.x, mark.y, true);
     }
     if (!end) return;
-    // the "Paused" label says what is possible now; to look for a moment, the panel stays, unless it hides the map
-    this.stopped = { text: againText(this.sim, end, mark, true), go: { label: 'Back to my run', run: () => this.goBackTo(end.id) } };
-    this.updateTransport();
+    this.sayAgain(end, mark); // to look for a moment, the panel stays, unless it hides the map
     if (mark || mediaMatches(COMPACT_QUERY)) this.toggleBackMenu(false);
     else this.timePanel.open();
     this.speaker.say(againText(this.sim, end, mark));
+  }
+
+  /** An earlier moment of a run is on screen (again): the "Paused" label says so, and what is possible now. */
+  private sayAgain(end: RestorePoint, mark: ChartMark | null = null): void {
+    this.stopped = { text: againText(this.sim, end, mark, true), go: { label: 'Back to my run', run: () => this.goBackTo(end.id) } };
+    this.updateTransport();
   }
 
   /** "day 6, 14:20" */
@@ -1486,6 +1490,7 @@ export class App {
     this.runId = this.history.slot ??= this.runId;
     holdSlot(this.runId);
     this.keptTick = -1;
+    if (this.history.end) this.sayAgain(this.history.end); // also after Undo of what had begun another run
     this.updateUndo();
   }
 
