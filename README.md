@@ -95,6 +95,7 @@ The tools sit on a rail at the left edge of the map, and keys `1` to `9` select 
 
 - `1` Inspect: select a creature to see what it is doing and why, or double-click it to follow it. The creature a click would select has a light ring under the pointer.
 - `2` Add creatures: place a group of adult creatures inside the circle. The options set the group size, the tribe (found a new one, join a living one or none; with 64 living tribes no new one is founded and the group joins the nearest tribe), and the genes, from a few ready-made types or gene by gene with an amount of variation.
+  The dot beside Tribe has the color the group will really have on the map: the one the new tribe gets, that of the tribe it joins, or the pale one of creatures without a tribe. The line under the genes says how fast, sharp-eyed, healthy and long-lived (in days) an average creature of the group is.
 - `3` Remove creatures: remove every creature inside the circle. They count as removed in the death statistics.
 - `4` Add food: add food to every tile under the circle.
 - `5` Remove food: strip all standing food from the tiles under the circle. Plants grow back over time.
@@ -360,6 +361,7 @@ Replays are bit-exact within the same build and JavaScript engine. World generat
 | --- | --- |
 | `tests/<module>.test.ts` | unit tests for brain, genetics, lifecycle, ecology, social, disease, disasters, world, interventions, stats, persistence and presets |
 | `tests/tribe-books.test.ts`, `tests/tribe-page.test.ts`, `tests/name-links.test.ts` | the books of a tribe balance at every look, its page adds up with them and says why a tribe ended, and a name leads to the right creature or tribe or stays plain text |
+| `tests/designer-color.test.ts` | the color promised in the options of Add creatures is the one the new group gets |
 | `tests/smoke.test.ts` | every preset runs 1,500 ticks without throwing or producing NaN |
 | `tests/preset-dynamics.test.ts` | experiments do what they promise: Civilization Collapse booms below its cap, starves after the drought of day 9 and recovers; Garden of Eden reaches its cap with old age as the main cause of death |
 | `tests/determinism.test.ts` | the same seed gives the same hashes and a different seed different ones; the intervention log replays; save, load and continue matches; no `Math.random` |

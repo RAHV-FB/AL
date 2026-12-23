@@ -1380,7 +1380,7 @@ try {
       await setRange(slider(designer, 'Speed'), 0.95);
       await setRange(slider(designer, 'Color'), 0.33);
       const b = await ev(() => ({ t: document.querySelector('.designer-preview').textContent, c: document.querySelector('.designer-swatch').style.background, keys: [...document.querySelectorAll('.designer-preview .pv-k')].map((k) => k.textContent) }));
-      assert(a.t !== b.t && b.keys.join(',') === 'Speed,Vision,Health,Lifespan', `preview "${a.t}" then "${b.t}"`);
+      assert(a.t !== b.t && b.keys.join(',') === 'Speed,Vision,Health,Lifespan' && /Lifespan\d+\.\d days$/.test(b.t), `preview "${a.t}" then "${b.t}"`);
       assert(a.c !== b.c && b.c.startsWith('rgb'), `swatch ${a.c} then ${b.c}`);
     });
     await check('add agents: "No tribe" spawns loners', async () => {
@@ -1395,10 +1395,16 @@ try {
       await openTool();
       await page.locator(`${designer} select`).selectOption('new');
       await page.locator(`${designer} input[type=text]`).fill('Audit Clan');
+      const dot = () => ev(() => document.querySelector('.designer-swatch').style.background);
+      const promised = await dot();
       const r = await spawnAt(grass.x + 40, grass.y - 30);
       assert(r.newTribes.length === 1 && r.newTribes[0].name === 'Audit Clan', `new tribes ${JSON.stringify(r.newTribes)}`);
       assert(r.tribeIds.length === 1 && r.tribeIds[0] === r.newTribes[0].id, 'members not in the new tribe');
       await openTool();
+      await ev(() => window.app.designer.refreshTribes());
+      await page.locator(`${designer} select`).selectOption(String(r.newTribes[0].id));
+      assert(promised.startsWith('rgb') && (await dot()) === promised, `the dot showed ${promised}, the new tribe is ${await dot()}`);
+      await page.locator(`${designer} select`).selectOption('new');
       await page.locator(`${designer} input[type=text]`).fill('');
     });
     await check('add agents: "Join <tribe>" reinforces a living tribe', async () => {

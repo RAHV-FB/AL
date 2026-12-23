@@ -15,7 +15,7 @@ import { CROWDED, EMPTY, kill, living, splitAndEnd } from './crowded-world';
 
 const sum = (list: ArrayLike<number>): number => Array.from(list).reduce((p, v) => p + v, 0);
 
-const sentences = (f: TribeFacts): string[] => [...f.lead, ...f.size, ...f.deaths, ...f.food, ...(f.differ.length ? [f.differ] : [])].map(lineText).concat(f.tiesNote ? [f.tiesNote] : [], f.ties.map((r) => r.text), f.family.map((r) => r.text));
+const sentences = (f: TribeFacts): string[] => [...f.lead, ...f.size, ...f.deaths, ...f.food, ...[f.differ, f.tiesNote].filter((l) => l.length)].map(lineText).concat(f.ties.map((r) => r.text), f.family.map((r) => r.text));
 
 function checkSentence(s: string): void {
   expect(s, s).toMatch(/^[A-Z0-9]/);

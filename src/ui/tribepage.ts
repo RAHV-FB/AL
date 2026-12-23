@@ -230,8 +230,8 @@ export function createTribePage(root: HTMLElement, o: TribePageOptions): TribePa
 
     setText(friends.title, 'Friends and enemies');
     ties.update(f.ties, fresh);
-    setText(tiesNote, f.tiesNote);
-    tiesNote.hidden = !f.tiesNote;
+    writeLine(tiesNote, f.tiesNote, o);
+    tiesNote.hidden = !f.tiesNote.length;
 
     setText(family.title, 'Family of tribes');
     kin.update(f.family, fresh);

@@ -37,7 +37,7 @@ export interface TribeFacts {
   causes: { cause: DeathCause; n: number }[];
   ties: TieRow[];
   /** What is to say about the tribes that are not in `ties`. */
-  tiesNote: string;
+  tiesNote: Line;
   /** The tribe it split from, then those that split from it. */
   family: TieRow[];
   /** Notable members: "Founder", the name, and what follows it (", 9 days old", " died of old age on day 8"). */
@@ -353,7 +353,7 @@ function goneText(sim: Simulation, t: Tribe | undefined): string {
   return !t ? 'Gone long ago.' : t.extinctTick !== -1 ? `Gone since day ${dayOfTick(sim, t.extinctTick)}.` : '';
 }
 
-function tieRows(sim: Simulation, t: Tribe): { rows: TieRow[]; note: string } {
+function tieRows(sim: Simulation, t: Tribe): { rows: TieRow[]; note: Line } {
   const r = tribeRelations(sim).get(t.id);
   const books = t.books?.others ?? [];
   const list: (TieRow & { weight: number })[] = [];
@@ -371,16 +371,19 @@ function tieRows(sim: Simulation, t: Tribe): { rows: TieRow[]; note: string } {
     list.push({ id, name: id === NONE ? [{ text: 'Creatures without a tribe' }] : tribeName(sim, id, o?.name).slice(1), hue: other ? other.hue : null, text, weight });
   }
   list.sort((a, b) => b.weight - a.weight || a.id - b.id);
-  const notes: string[] = [];
+  const notes: (string | Line)[] = [];
   const own = books.find((o) => o.id === t.id)?.killedBy ?? 0;
   if (own) notes.push(own === 1 ? 'One died in a fight among themselves.' : `${fmt(own)} died in fights among themselves.`);
   if (r) {
     const rest = r.others - met;
     if (!r.others) notes.push('There is no other tribe now.');
     else if (!met) notes.push('At peace with everybody so far.');
-    else if (rest > 0) notes.push(rest === 1 ? 'At peace with the one other tribe.' : `At peace with the other ${rest} tribes.`);
+    else if (rest === 1) {
+      const quiet = sim.state.tribes.find((x) => x.extinctTick === -1 && x.id !== t.id && !list.some((l) => l.id === x.id));
+      if (quiet) notes.push(say`At peace with ${tribeName(sim, quiet.id)}.`);
+    } else if (rest > 0) notes.push(`At peace with the other ${rest} tribes.`);
   } else if (!list.length) notes.push('They never fought and had no allies.');
-  return { rows: list.map(({ weight: _w, ...row }) => row), note: notes.join(' ') };
+  return { rows: list.map(({ weight: _w, ...row }) => row), note: notes.flatMap((n, i) => say`${i ? ' ' : ''}${n}`) };
 }
 
 function familyRows(sim: Simulation, t: Tribe): TieRow[] {
