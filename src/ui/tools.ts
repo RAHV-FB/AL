@@ -33,7 +33,7 @@ export const TOOLS: ToolDef[] = [
   { id: 'removeFood', key: '5', name: 'Remove food', icon: 'nofood', mode: 'paint', brush: true, airbrush: true, color: 'rgba(214,166,72,0.95)', how: 'Click or drag to strip the land bare. Plants grow back over time.', what: 'Removes all standing food from the tiles under the circle.' },
   { id: 'fertilize', key: '6', name: 'Fertilize', icon: 'sprout', mode: 'paint', brush: true, airbrush: true, color: 'rgba(190,196,110,0.95)', how: 'Click or drag. Hold the button still to keep enriching the soil.', what: 'Makes the soil richer, so tiles hold more food and regrow faster. Repairs overgrazed land.' },
   { id: 'terrain', key: '7', name: 'Paint terrain', icon: 'terrain', mode: 'paint', brush: true, airbrush: false, color: 'rgba(232,227,216,0.95)', how: 'Click or drag to paint. A wall or deep water splits a population in two.', what: 'Changes the land under the circle to the chosen terrain.' },
-  { id: 'disaster', key: '8', name: 'Disaster', icon: 'bolt', mode: 'click', brush: true, airbrush: false, color: 'rgba(207,91,69,0.95)', how: 'Click the map to start it inside the circle, or start it on the whole map.', what: 'Starts a disaster with the chosen strength and length.' },
+  { id: 'disaster', key: '8', name: 'Disaster', icon: 'bolt', mode: 'click', brush: true, airbrush: false, color: 'rgba(207,91,69,0.95)', how: 'Click the map to start it inside the circle, or start it on the whole map. When you stop clicking, the tool goes back to Inspect.', what: 'Starts a disaster with the chosen strength and length.' },
   { id: 'bless', key: '9', name: 'Heal or kill', icon: 'hand', mode: 'click', brush: false, airbrush: false, color: '', how: 'Click a creature to heal and feed it (bless). Shift-click a creature to kill it (smite).', what: 'Healing fully heals, feeds and rests one creature. Killing removes it at once.' },
 ];
 
@@ -163,6 +163,9 @@ export function effectiveRadius(tool: ToolId, s: ToolSettings): number {
   return tool === 'disaster' && s.disaster === 'meteor' ? Math.min(s.radius, METEOR_MAX_RADIUS) : s.radius;
 }
 
+/** True when a circle at world point (x,y) reaches a world of w by h: beside it a tool would change nothing. */
+export const reachesWorld = (x: number, y: number, radius: number, w: number, h: number): boolean => x + radius > 0 && y + radius > 0 && x - radius < w && y - radius < h;
+
 /** Build the intervention a brush/click tool applies at world point (x,y). */
 export function brushIntervention(tool: ToolId, s: ToolSettings, x: number, y: number, dayLength: number): Intervention | null {
   const radius = effectiveRadius(tool, s);
@@ -204,6 +207,10 @@ export class Painter {
   private lx = 0;
   private ly = 0;
   private lt = 0;
+  /** Where a finger landed whose stroke has not begun: it may be the first one of a pinch. */
+  private waiting: { x: number; y: number } | null = null;
+  /** The pointer left the map: the stroke rests until it comes back. */
+  private off = false;
   /** Id of the current (or last) stroke; starts from a time-based value so ids stay distinct across page loads. */
   private strokeId: number;
 
@@ -228,7 +235,19 @@ export class Painter {
     this.strokeId = Math.max(this.strokeId, used);
   }
 
+  /** A finger landed at (x, y): nothing is painted until `go`. */
+  press(x: number, y: number): void {
+    this.waiting = { x, y };
+  }
+
+  /** The waiting press is a stroke after all: paint from where the finger landed. */
+  go(now: number): void {
+    if (this.waiting) this.begin(this.waiting.x, this.waiting.y, now);
+  }
+
   begin(x: number, y: number, now: number): void {
+    this.waiting = null;
+    this.off = false;
     this.active = true;
     this.strokeId = this.strokeId >= 2 ** 31 - 1 ? 1 : this.strokeId + 1;
     this.lx = x;
@@ -237,8 +256,23 @@ export class Painter {
     this.emit(x, y, this.strokeId);
   }
 
+  /** The pointer left the map: no stamps until `enter`. */
+  leave(): void {
+    this.off = true;
+  }
+
+  /** The pointer came back onto the map at (x, y): the same stroke goes on from there, with no paint in between. */
+  enter(x: number, y: number, now: number): void {
+    if (!this.active || !this.off) return;
+    this.off = false;
+    this.lx = x;
+    this.ly = y;
+    this.lt = now;
+    this.emit(x, y, this.strokeId);
+  }
+
   move(x: number, y: number, radius: number, now: number, airbrush: boolean, force = false): void {
-    if (!this.active) return;
+    if (!this.active || this.off) return;
     if (!force && now - this.lt < 40) return;
     const dx = x - this.lx;
     const dy = y - this.ly;
@@ -269,5 +303,6 @@ export class Painter {
   end(x?: number, y?: number, radius = 0, now = 0): void {
     if (this.active && x !== undefined && y !== undefined) this.move(x, y, radius, now, false, true);
     this.active = false;
+    this.waiting = null;
   }
 }

@@ -161,6 +161,7 @@ export function buildSettings(app: App): SettingsDrawer {
           h('button', { type: 'button', class: 'btn grow', onclick: () => app.restart(Math.floor(Math.random() * 1e9)), tip: 'Start this experiment again in a new world.' }, icon('dice', 15), 'New seed'),
         ),
         replayBtn,
+        h('button', { type: 'button', class: 'btn wide mt6', onclick: () => app.copyLink(), tip: 'A link to this run: the experiment, the seed, the settings you started with and everything you did. Whoever opens it gets the same world from day 1, with your changes at the same moments.' }, icon('link', 15), 'Copy a link to this run'),
       ),
       h(
         'section',
