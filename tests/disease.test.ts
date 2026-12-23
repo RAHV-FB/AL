@@ -239,8 +239,8 @@ describe('disease: progression', () => {
   });
 });
 
-describe('disease: epidemic tracking', () => {
-  it('logs when an epidemic takes off and when it burns out', () => {
+describe('disease: a plague that spreads', () => {
+  it('logs when it takes off and when it burns out', () => {
     const sim = makeSim();
     const pop: Agent[] = [];
     for (let i = 0; i < 15; i++) {
@@ -250,11 +250,11 @@ describe('disease: epidemic tracking', () => {
     }
     expect(infectedCount(sim)).toBe(15);
     diseaseTick(sim);
-    expect(sim.state.events.some((e) => e.category === 'disease' && e.message.startsWith('Epidemic spreading: 15'))).toBe(true);
+    expect(sim.state.events.some((e) => e.category === 'disease' && e.message === 'The plague spreads: 15 infected.')).toBe(true);
     for (const a of pop) a.infection = 1;
     diseaseTick(sim);
     expect(infectedCount(sim)).toBe(0);
-    expect(sim.state.events.some((e) => e.category === 'disease' && e.message === 'The epidemic is over. There were 15 cases: all recovered.')).toBe(true);
+    expect(sim.state.events.some((e) => e.category === 'disease' && e.message === 'The plague is over. There were 15 cases: all recovered.')).toBe(true);
   });
 
   it('is deterministic for identical seeds', () => {

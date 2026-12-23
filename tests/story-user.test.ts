@@ -67,7 +67,7 @@ describe('the world goes its own way', () => {
   it('a meteor that hits nobody is no major news', () => {
     const sim = makeSim();
     startDisaster(sim, 'meteor', 240, 240, 40, 0.7, 60);
-    expect([last(sim).severity, last(sim).message]).toEqual(['info', 'Meteor strike in the center (10 tiles wide): nobody was hit.']);
+    expect([last(sim).severity, last(sim).message]).toEqual(['info', 'A meteor strikes in the center (10 tiles wide): nobody was hit.']);
     applyIntervention(sim, { kind: 'disaster', disaster: 'meteor', x: 240, y: 240, radius: 40, intensity: 0.7, duration: 60 });
     expect(last(sim).message).toBe('You dropped a meteor in the center (10 tiles wide): nobody was hit.');
   });

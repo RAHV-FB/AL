@@ -5,7 +5,7 @@ import { findScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { GENES } from '../src/sim/types';
 import type { GeneName, InterventionRecord } from '../src/sim/types';
-import { GENE_WORLDS, type LabRun, OUTCOMES, bandOf, changesText, geneHere, geneReading, geneRest, geneRows, geneText, labCsv, labSeeds, labVerdict, median, pointsOf, signChance, steered } from '../src/ui/lab-data';
+import { GENE_WORLDS, type LabRun, OUTCOMES, addsCreatures, bandOf, changesText, geneHere, geneReading, geneRest, geneRows, geneText, labCsv, labSeeds, labVerdict, median, pointsOf, signChance, steered } from '../src/ui/lab-data';
 import { LAB_EVERY, pointCollector } from '../src/ui/lab-run';
 
 const alive = OUTCOMES.find((o) => o.id === 'alive')!;
@@ -57,6 +57,12 @@ describe('repeated worlds', () => {
     expect(labVerdict([...same, run('mine', 99, [100, 500])], alive, 50, 'day 9', true).text).toContain('9 of 10');
   });
 
+  it('judges a small loss as it judges a small gain', () => {
+    const by = (step: number) => labVerdict(seeds(20).flatMap((s) => [run('plain', s, [100, 100]), run('mine', s, [100, 100 + (s < 10 ? step : 0)])]), alive, 50, 'day 9', true).text;
+    expect(by(1)).toBe('No clear difference. With your changes there were fewer creatures alive on day 9 in 0 of 20 other worlds and more in 10, typically no difference (from no difference to 1 more). What you saw in this world may have been luck.');
+    expect(by(-1)).toBe('No clear difference. With your changes there were fewer creatures alive on day 9 in 10 of 20 other worlds and more in 0, typically no difference (from 1 fewer to no difference). What you saw in this world may have been luck.');
+  });
+
   it('says "no clear difference", never "no effect", and leaves ties out of the test', () => {
     const mixed = seeds(10).flatMap((s) => [run('plain', s, [100, 100]), run('mine', s, [100, s % 2 ? 90 : 110])]);
     expect(labVerdict(mixed, alive, 50, 'day 9', true).text).toMatch(/^No clear difference\. .* fewer creatures alive on day 9 in 5 of 10 other worlds and more in 5, typically no difference/);
@@ -93,8 +99,12 @@ describe('repeated worlds', () => {
     expect(all[0].plain).toMatchObject({ same: 10, of: 10, clear: true });
     expect(geneText(all[0], 'plain')).toBe('+6 in all 10');
     expect(geneText(all[1], 'plain')).toBe('\u22124 to +4');
-    // the table says what it leaves out
-    expect(geneRest(all)).toBe('The other 10 genes showed no clear change; their averages are under "Numbers (CSV)".');
+    // the table says what it leaves out, and why
+    expect(geneRest(all)).toBe(
+      'The table leaves out body size, eyesight, hunger rate, aggression, friendliness, generosity, breeding drive, lifespan, immunity and food per bite: they did not move the same way in nearly every world, or no further than the color marker does by chance. Their averages are under "Numbers (CSV)".',
+    );
+    expect(geneRest(GENES.slice(1).map((gene) => ({ ...all[0], gene })))).toMatch(/^The table leaves out speed: it did not .+\. Its averages/);
+    expect(geneRest(GENES.map((gene) => ({ ...all[0], gene })))).toBe('');
     // 9 of 10 is clear for one number chosen before, but not for the best of eleven genes
     expect(geneRows(seeds(10).map((s) => run('plain', s, [100, 90], { speed: s ? 0.56 : 0.45, hue: drift(s) }))).map((r) => r.gene)).toEqual(['hue']);
     // steady but smaller than what chance does to the neutral gene: no finding
@@ -115,7 +125,13 @@ describe('repeated worlds', () => {
   it('does not call it selection when a whole people gained or lost: then the neutral gene moves too', () => {
     const drift = (s: number) => (s % 2 ? 0.54 : 0.46);
     const chance = geneRows(seeds(10).map((s) => run('plain', s, [100, 90], { speed: 0.6, hue: drift(s) })));
-    expect(geneReading(chance)).toMatch(/natural selection at work/);
+    expect(geneReading(chance)).toMatch(/^What moves the same way in nearly every world is natural selection at work\./);
+    // creatures the user adds bring genes of their own: that is no selection
+    const more = seeds(10).flatMap((s) => [run('plain', s, [100, 90], { hue: drift(s) }), run('mine', s, [100, 160], { speed: 0.7, hue: drift(s) })]);
+    expect(addsCreatures(more)).toBe(false);
+    for (const r of more) if (r.group === 'mine') r.points[1].added = 60;
+    expect(addsCreatures(more)).toBe(true);
+    expect(geneReading(geneRows(more), true)).toMatch(/in nearly every untouched world is natural selection at work\..+ With your changes, the creatures you added count as well: they came with genes of their own\.$/);
     const group = geneRows(seeds(10).flatMap((s) => [run('plain', s, [100, 90], { hue: drift(s) }), run('mine', s, [100, 60], { aggression: 0.57, hue: 0.47 })]));
     expect(geneReading(group)).toMatch(/^Even the .+ gene moved the same way nearly everywhere with your changes/);
     expect(geneReading(group)).not.toContain('natural selection');

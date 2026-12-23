@@ -36,11 +36,11 @@ describe('one day numbering (Day 1 is the first day, as on the clock)', () => {
 
   it('the latest event in "Now" carries its day once', () => {
     const sim = Simulation.create({ scenario: scenario('fittest'), seed: 42 });
-    sim.run(3 * 600 + 20); // just past the scripted dry season, logged on Day 4
+    sim.run(3 * 600 + 20); // just past the scripted drought, logged on Day 4
     const lines = describeNow(sim);
     for (const l of lines) expect(l, l).not.toMatch(/^Day \d+: Day \d+/);
-    const ev = lines.find((l) => /dry season/.test(l));
-    if (ev) expect(ev).toMatch(/^Day 4: a dry season/);
+    const ev = lines.find((l) => /a drought slows/.test(l));
+    if (ev) expect(ev).toMatch(/^Day 4: a drought/);
   });
 });
 
@@ -78,7 +78,7 @@ describe('births and deaths agree between "Now" and Key numbers', () => {
 });
 
 describe('a plague with nobody sick', () => {
-  it('is not an outbreak "under way"; a local plague area is said to stay contagious', () => {
+  it('is not "under way"; a local plague area is said to stay contagious', () => {
     for (const radius of [0, 200]) {
       const sim = Simulation.create({ scenario: scenario('eden'), seed: 3 });
       sim.run(30);
@@ -87,7 +87,7 @@ describe('a plague with nobody sick', () => {
       for (const a of sim.state.agents) a.infection = 0;
       expect(sim.state.disasters.some((d) => d.kind === 'plague' && d.active)).toBe(true);
       const lines = describeNow(sim);
-      expect(lines.join(' ')).not.toMatch(/plague outbreak[^.]*under way/i);
+      expect(lines.join(' ')).not.toMatch(/plague[^.]*under way/i);
       if (radius > 0) expect(lines.join(' ')).toMatch(/plague area stays contagious .*nobody is sick now/);
     }
   });

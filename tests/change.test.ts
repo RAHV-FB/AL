@@ -66,14 +66,22 @@ describe('how far luck alone goes', () => {
     expect(driftSpread(sim, 0)).toBeNull();
   });
 
-  it('decides what is called a change', () => {
+  it('decides what is called a change, by the whole points a table shows', () => {
     const means = (speed: number) => new Array<number>(GENE_COUNT).fill(0.5).map((v, i) => (i === G.speed ? speed : v));
     const std = new Array<number>(GENE_COUNT).fill(0.2);
     const a = { population: 400, geneMeans: means(0.5), geneStd: std };
     const b = { population: 400, geneMeans: means(0.6), geneStd: std }; // half a standard deviation
     expect(geneChanges(a, b, { luck: 0.1 }).map((c) => c.gene)).toEqual(['speed']);
     expect(geneChanges(a, b, { luck: 0.2 })).toEqual([]); // luck alone does that easily
-    expect(geneShift(a, b, G.speed, { luck: 0.2 })!.chance).toBeCloseTo(3 * 0.2 * 0.2);
+    expect(geneShift(a, b, G.speed, { luck: 0.2 })).toMatchObject({ points: 10, upTo: 12, clear: false });
+    expect(geneShift(a, b, G.speed, { luck: 0.15 })).toMatchObject({ points: 10, upTo: 9, clear: true });
+    // the change is the difference of the two averages shown, and one point is never a finding
+    const at = (speed: number) => ({ population: 4000, geneMeans: means(speed), geneStd: std });
+    expect(geneShift(at(0.454), at(0.496), G.speed, { luck: 0.07 })).toMatchObject({ points: 5, upTo: 4, clear: true });
+    expect(geneShift(at(0.446), at(0.484), G.speed, { luck: 0.07 })).toMatchObject({ points: 3, upTo: 4, clear: false });
+    expect(geneShift(at(0.5), at(0.51), G.speed, { luck: 0.001 })).toMatchObject({ points: 1, upTo: 1, clear: false });
+    // two groups side by side (a tribe and the others) differ by the luck of the draw
+    expect(geneShift(a, b, G.speed)!.chance).toBeCloseTo(3 * 0.2 * Math.sqrt(2 / 400));
   });
 });
 
@@ -132,18 +140,21 @@ describe('inside the tribes, or the mix of tribes', () => {
     expect(mixReason(sim, all)).toBeNull();
   });
 
-  it('chance is judged inside the tribes: a changed mix is named for what it is, not as more than chance', () => {
-    const then = [row(1, 150, 0.83), row(2, 150, 0.07)];
-    const now = [row(1, 50, 0.83), row(2, 307, 0.07)];
+  it('one rule wherever a change came from: larger than chance, and then named with its reason', () => {
     const at = (rows: [TribeId, number, number[]][]) => {
       const n = rows.reduce((s, r) => s + r[1], 0);
       const mean = rows.reduce((s, r) => s + (r[1] / n) * r[2][G.aggression], 0);
       const between = rows.reduce((s, r) => s + (r[1] / n) * (r[2][G.aggression] - mean) ** 2, 0);
       return { population: n, geneMeans: genes(mean), geneStd: new Array<number>(GENE_COUNT).fill(Math.sqrt(between + 0.05 ** 2)) };
     };
-    const context = { luck: 0.1, mix: (i: number) => tribeMix(tribes, then, now, i) };
-    const [c] = geneChanges(at(then), at(now), context);
-    expect(c).toMatchObject({ gene: 'aggression', source: 'mix' });
-    expect(c.chance).toBeCloseTo(3 * 0.1 * 0.05); // creatures of one tribe differ by 0.05, not by 0.38
+    const then = [row(1, 150, 0.83), row(2, 150, 0.07)];
+    const look = (now: [TribeId, number, number[]][]) => geneChanges(at(then), at(now), { luck: 0.1, mix: (i) => tribeMix(tribes, then, now, i) });
+    // the raiders shrink from a half to 14% of everybody: far more than luck with single creatures explains
+    expect(look([row(1, 50, 0.83), row(2, 307, 0.07)])).toMatchObject([{ gene: 'aggression', points: -27, upTo: 10, source: 'mix' }]);
+    // from a half to 40%: the same reason, but no more than chance
+    expect(look([row(1, 120, 0.83), row(2, 180, 0.07)])).toEqual([]);
+    // both tribes changed as well: a good part of it from each, or mostly inside
+    expect(look([row(1, 120, 0.7), row(2, 180, 0)])[0].source).toBe('both');
+    expect(look([row(1, 145, 0.6), row(2, 155, 0)])[0].source).toBe('tribes');
   });
 });

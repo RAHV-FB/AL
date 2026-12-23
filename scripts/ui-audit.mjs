@@ -1170,7 +1170,7 @@ try {
       const sick = await under('disease');
       const gene = await under('gene');
       const plain = await under('none');
-      assert(sick.rows.includes('Disease: healthy to outbreak') && !sick.rows.includes('Plenty of food') && !sick.cut, `disease layer: ${JSON.stringify(sick)}`);
+      assert(sick.rows.includes('Disease: healthy to many sick') && !sick.rows.includes('Plenty of food') && !sick.cut, `disease layer: ${JSON.stringify(sick)}`);
       assert(gene.rows.some((r) => /^Creature, colored by (?!tribe)/.test(r)) && !gene.rows.includes('Creature, colored by tribe') && !gene.cut, `gene layer: ${JSON.stringify(gene)}`);
       assert(plain.rows.join() === far.rows.join(), `after the layers: ${plain.rows.join(', ')}`);
       return `${far.rows.length} signs, ${near.rows.length} close up`;
@@ -4313,6 +4313,7 @@ try {
     const evolution = () =>
       ev(() => ({
         text: document.querySelector('.pane-stats .an-evo-text').textContent,
+        named: document.querySelectorAll('.pane-stats .an-evo-text .an-evo-link').length,
         rows: [...document.querySelectorAll('.pane-stats .an-evo-table tbody tr')].map((r) => [...r.children].map((c) => c.textContent)),
         button: document.querySelector('.pane-stats .an-evo-actions button').textContent,
         layer: window.app.view.overlay,
@@ -4328,8 +4329,12 @@ try {
       await page.locator('.pane-stats .an-evo-numbers summary').click();
       const st = await evolution();
       assert(/^Since day 1, creatures are \d+% faster/.test(st.text), `headline "${st.text}"`);
-      assert(st.rows.length >= 2 && st.rows[0][0] === 'Speed' && st.rows[st.rows.length - 1][0] === 'Color marker', JSON.stringify(st.rows));
-      assert(/^\+\d+ \(\d\.\d SD\)$/.test(st.rows[0][3]) && /^(up to \d+|mix of tribes)$/.test(st.rows[0][4]), JSON.stringify(st.rows[0]));
+      assert(st.rows.length === 12 && st.rows[0][0] === 'Speed' && st.rows[11][0] === 'Color marker', JSON.stringify(st.rows));
+      assert(/^\+\d+ \(\d\.\d SD\)$/.test(st.rows[0][3]) && st.rows.every((r) => /^up to \d+$/.test(r[4])), JSON.stringify(st.rows));
+      // the sentence names (or counts) exactly the rows that moved by more than chance could move them
+      const clear = st.rows.filter((r) => r[0] !== 'Color marker' && Math.abs(parseInt(r[3], 10)) > Number(r[4].slice(6))).length;
+      const others = st.text.match(/ (One|\d+) other traits? ha/)?.[1].replace('One', '1') ?? 0;
+      assert(clear === st.named + Number(others), `${clear} rows are larger than chance, the sentence has ${st.named} and ${others} more: ${st.text}`);
       await page.locator('.pane-stats .an-evo-actions button').first().focus();
       await page.keyboard.press('Enter');
       const on = await evolution();
@@ -4939,7 +4944,7 @@ try {
       assert(first.scope === 'mine' && (await pick('For my tribe and favorites').getAttribute('aria-checked')) === 'true', JSON.stringify(first));
       await pick('For everybody').click();
       const all = await seen();
-      assert(all.scope === 'all' && /epidemic/.test(all.note) && (await ev(() => Object.values(localStorage).includes('all'))), JSON.stringify(all));
+      assert(all.scope === 'all' && /when a plague spreads/.test(all.note) && (await ev(() => Object.values(localStorage).includes('all'))), JSON.stringify(all));
       await pick('For everybody').press('ArrowUp');
       assert((await seen()).scope === 'mine', 'the arrow keys do not move the choice');
     });
@@ -6452,6 +6457,56 @@ try {
       }
     });
 
+    await check('a finger that only rests on the map lifts without doing anything, with every tool, and hears what a tap does; a slow tap counts', async () => {
+      const wrong = [];
+      for (const id of TOOL_IDS) {
+        const holds = id === 'addFood' || id === 'fertilize'; // they say: hold your finger still to keep adding
+        // a thumb at the edge of the screen for 0.7 s, a finger in the middle for 2.5 s, and a slow tap there
+        for (const [x, held, acts] of [[12, 0.7, false], [195, 2.5, holds], [195, 0.9, true]]) {
+          const who = await bring(x, 300);
+          assert(who !== -1, `${x},300 is not on the map`);
+          await ev((id) => {
+            window.app.setTool(id);
+            window.app.toolPanel.fold(true);
+          }, id);
+          const at = Date.now() / 1000;
+          await touch('touchStart', [[x, 300]], at);
+          await sleep(260); // (a brush that starts under a still finger has started by now)
+          await touch('touchEnd', [], at + held);
+          await sleep(220);
+          const st = await seen();
+          const note = await ev(() => document.querySelector('.toast')?.textContent ?? '');
+          const did = id === 'inspect' ? st.selected === who : st.edits.length > 0;
+          if (did !== acts || st.pressed.length || /^That was a long press\. Tap /.test(note) === acts) wrong.push(`${id} at ${x} for ${held} s: ${did ? 'acted' : 'nothing'}, "${note}" ${st.pressed}`);
+          if (st.edits.length) await ev(() => window.app.undo());
+        }
+      }
+      await ev(() => window.app.setTool('inspect'));
+      assert(!wrong.length, wrong.join(' | '));
+      return `${TOOL_IDS.length} tools`;
+    });
+
+    await check('a button works once under a second finger while a thumb rests on the map, and that thumb lifts without a tap', async () => {
+      const who = await bring(12, 300);
+      const b = await page.locator('.zoom [aria-label="Zoom in"]').boundingBox();
+      const plus = [b.x + b.width / 2, b.y + b.height / 2];
+      const zoom = async () => (await seen()).zoom;
+      const z = [await zoom()];
+      await touch('touchStart', [[12, 300, 9]]);
+      await sleep(600);
+      for (let i = 0; i < 2; i++) {
+        await touch('touchStart', [[12, 300, 9], [...plus, 1]]);
+        await touch('touchEnd', [[...plus, 1]]); // (the point named here lifts)
+        await sleep(200);
+        z.push(await zoom());
+      }
+      await touch('touchEnd', []);
+      await sleep(300);
+      const st = await seen();
+      assert(Math.abs(z[1] / z[0] - 1.5) < 0.01 && Math.abs(z[2] / z[1] - 1.5) < 0.01 && st.zoom === z[2], `zoom ${z.map((v) => v.toFixed(2)).join(', ')}, then ${st.zoom.toFixed(2)}`);
+      assert(st.selected !== who && !st.edits.length, `the thumb lifted: ${JSON.stringify(st)}`);
+    });
+
     await check('two fingers zoom the map and never paint, with every brush', async () => {
       await ev(() => {
         window.__down = [];
@@ -6721,6 +6776,55 @@ try {
       await friend.ctx.close();
       assert(/They dropped a meteor on it on day 1\. Watch what happens\./.test(box) && !/12345/.test(box), box);
       assert(/The sender dropped a meteor here(: \d+ killed|\. Nobody was killed)\./.test(got.text) && got.x > 0.2 && got.x < 0.8 && got.y > 0.2 && got.y < 0.8, JSON.stringify(got));
+    });
+    await check('until the next change of a link a label names its day and leads there, and after the last one the world is yours', async () => {
+      const { ctx, p } = await openPage(390, 664, 'url', '#run=eden&seed=12345', { hasTouch: true, isMobile: true });
+      page = p;
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+      const at = await ev(() => {
+        const { app } = window;
+        const s = app.sim;
+        app.setPaused(true);
+        while (s.tick < 60) s.step();
+        app.enqueue({ kind: 'spawn', x: 420, y: 380, count: 9, radius: 40, tribe: 'new' });
+        while (s.tick < 1100) s.step();
+        const a = s.state.agents.filter((x) => x.alive).sort((x, y) => y.y - x.y)[0];
+        app.enqueue({ kind: 'disaster', disaster: 'meteor', x: a.x, y: a.y, radius: 90, intensity: 1, duration: 60 });
+        s.step();
+        app.copyLink();
+        return [a.x, a.y];
+      });
+      await waitFor(() => /Link copied/.test(document.querySelector('.toast')?.textContent ?? ''));
+      const link = await ev(() => navigator.clipboard.readText());
+      await ctx.close();
+      const friend = await openPage(390, 664, 'url', link.slice(link.indexOf('#')), { hasTouch: true, isMobile: true });
+      page = friend.p;
+      await page.locator('.modal.confirm .btn.primary').click();
+      await waitFor(() => window.app.sim.tick > 0);
+      await ev(() => { while (window.app.sim.tick < 58) window.app.sim.step(); });
+      const label = page.locator('.next-box');
+      await label.waitFor({ timeout: 30_000 });
+      const st = await ev(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect();
+        const [n, go, z, map] = [box('.next-box'), box('.next-go'), box('.zoom'), box('canvas.world')];
+        return { text: document.querySelector('.next-box').textContent, told: document.querySelector('.toast')?.textContent ?? '', high: go.height, wide: go.width, apart: n.right <= z.left || n.top >= z.bottom, low: n.top > map.top + map.height * 0.75 && n.bottom <= map.bottom };
+      });
+      await label.locator('button').click();
+      await waitFor(() => window.app.sim.tick >= 1100 - 90, null, 60_000);
+      await sleep(300);
+      const near = await ev(() => ({ shown: window.__ui.visible(document.querySelector('.next-box')), running: window.app.running, speed: window.app.el.speedLabel.textContent }));
+      await waitFor(() => /The sender dropped/.test(document.querySelector('.toast')?.textContent ?? ''), null, 30_000);
+      const got = await ev(([x, y]) => {
+        const { app } = window;
+        const q = app.camera.worldToScreen(x, y);
+        return { text: document.querySelector('.toast').innerText, x: q.x / app.camera.viewW, y: q.y / app.camera.viewH, tick: app.sim.tick };
+      }, at);
+      await page.locator('.toast .toast-x').click();
+      await waitFor(() => /The world is yours now/.test(document.querySelector('.toast')?.textContent ?? ''), null, 15_000);
+      await friend.ctx.close();
+      assert(st.text === 'Next change: day 3Go there' && /The sender added 9 creatures/.test(st.told) && st.high >= 44 && st.wide >= 44 && st.apart && st.low, JSON.stringify(st));
+      assert(!near.shown && near.running && near.speed === '1x', `shortly before it ${JSON.stringify(near)}`);
+      assert(/The sender dropped a meteor here/.test(got.text) && got.x > 0.2 && got.x < 0.8 && got.y > 0.2 && got.y < 0.8 && got.tick < 1300, JSON.stringify(got));
     });
     await check('"Start paused" and "Stop on day" come with a link', async () => {
       const { ctx, p } = await openPage(1280, 720, 'url', '#run=eden&seed=9&rules=2&paused=1&stop=3');
@@ -7893,12 +7997,12 @@ function layoutAudit() {
     add('data legend', window.app.renderer.legendRect);
     add('connections legend', window.app.renderer.connectionsLegendRect);
   }
-  const hud = [...document.querySelectorAll('.rail, .tool-panel, .pills .pill, .map-tr > .layers-btn, .zoom, .hint-box')].filter(vis);
+  const hud = [...document.querySelectorAll('.rail, .tool-panel, .pills .pill, .next-box, .map-tr > .layers-btn, .zoom, .hint-box')].filter(vis);
   // the options panel of a tool stays open while it is used: it must not cover the map's own controls
   for (const tp of document.querySelectorAll('.tool-panel')) {
     if (!vis(tp)) continue;
     const a = tp.getBoundingClientRect();
-    for (const e of document.querySelectorAll('.pills .pill, .map-tr > .layers-btn, .zoom, .hint-box, .rail')) {
+    for (const e of document.querySelectorAll('.pills .pill, .next-box, .map-tr > .layers-btn, .zoom, .hint-box, .rail')) {
       if (!vis(e)) continue;
       const b = e.getBoundingClientRect();
       if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0) out.push(`the tool options panel covers ${name(e)}`);
