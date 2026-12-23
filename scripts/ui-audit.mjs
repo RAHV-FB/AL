@@ -2159,7 +2159,7 @@ try {
     await openLayers();
     await chip('.layers-menu .rows.radio', 'Food').click();
     const TOGGLES = [
-      ['Vision radius', 'showVision'],
+      ['How far it can see', 'showVision'],
       ['Trails and routes', 'showTrails'],
       ['Connections', 'showConnections'],
       ['Tribe camps', 'showCamps'],
