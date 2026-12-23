@@ -1098,6 +1098,9 @@ try {
       await page.getByRole('button', { name: 'Close settings' }).click();
       const c = await page.locator('.drawer').isVisible();
       assert(a && !b && !c, `open ${a}, after second click ${b}, after close ${c}`);
+      // each way of closing it gives the page behind it back (the x once left the side panel dead)
+      const left = await ev(() => ({ off: document.querySelectorAll('[inert]').length, on: document.querySelector('.settings-open, .topbar .btn[aria-label="Settings"].on') !== null }));
+      assert(!left.off && !left.on, `after the x: ${JSON.stringify(left)}`);
     });
     await check('top bar: clock in words with a sun or moon, agent count, no TPS or FPS', async () => {
       await frames(4);
