@@ -14,13 +14,15 @@
 .gl-short { appearance: none; display: block; min-height: 28px; padding: 4px 11px; border: 0; border-radius: var(--r); background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-align: center; cursor: pointer; }
 .gl-short:hover { background: var(--raised); }
 .gl-short:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
-.gl-map.end { z-index: 7; padding: 10px 12px 12px; box-shadow: var(--pop-shadow); }
+.gl-map.end { z-index: 7; max-height: calc(100% - var(--goal-y, 10px) - 8px); padding: 10px 12px 12px; overflow-y: auto; box-shadow: var(--pop-shadow); }
+.gl-map.waits { display: none; }
 .gl-map.end p { margin: 0 0 10px; text-wrap: pretty; }
 .gl-ways { display: flex; flex-wrap: wrap; gap: 8px; }
 /* with a tool in hand, a press on the line is meant for the map under it */
 .stage.tool-open .gl-map:not(.end) { pointer-events: none; }
 /* a phone with the panel open has the line in the Overview */
 .stage.shallow .gl-map:not(.end) { display: none; }
+.stage.shallow .gl-map.end ~ .pills { display: none; } /* it says why time stands still, and has the button to go on */
 /* notices at the top of a narrow map come under it */
 .stage .toasts.toasts.high { margin-top: max(0px, var(--goal-foot, 0px) - 48px); }
 

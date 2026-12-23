@@ -146,6 +146,23 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: 0; }
 }
 .link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 
+/* What a press can hit: a small link is only as high as its words, so an area around them takes the press as well, at
+   least 24 px each way and 44 px under a finger. It is laid over the page and moves nothing. */
+:root { --hit: 24px; }
+.link, .name-link, .an-link, .an-seg, .an-chip, .insp-person, .insp-find, .insp-more, .insp-fav, .find-back, .needs-go, .st-hello, .mk-x { position: relative; }
+button:is(.link, .name-link, .an-link, .an-seg, .an-chip, .insp-person, .insp-find, .insp-more, .insp-fav, .find-back, .needs-go, .st-hello, .mk-x):enabled::after, summary.an-link::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, (100% - var(--hit)) / 2);
+}
+/* In a sentence or a list another link may stand in the line above or below. The words of each lie above all areas, so
+   none takes a press from another, and each area is large enough with room on one side only. Under a finger, a press
+   between two of them goes to the nearer one (dom.ts: nearestPress). */
+.link-words { position: relative; z-index: 1; padding-block: 0.15em; } /* (as high as the line; beside words, padding above and below moves nothing) */
+@media not all and (pointer: coarse) {
+  button:is(.name-link, .an-evo-link, .needs-go):enabled::after, .insp-story button.insp-person::after { inset: min(0px, 100% - var(--hit) - 1px); }
+}
+
 kbd {
   display: inline-block;
   min-width: 20px;
@@ -798,7 +815,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 }
 /* touch screens: every control at least 44 px (Apple's minimum touch target) */
 @media (pointer: coarse) {
-  :root { --top-h: max(56px, 3.5rem); }
+  :root { --top-h: max(56px, 3.5rem); --hit: 44px; }
   .btn, .select, .text, .exp-btn, .pill { height: max(44px, 2.75rem); }
   .select, .text { font-size: max(16px, 1rem); } /* a phone zooms the page in on a field with smaller text */
   .btn.icon, .zoom .btn { width: 44px; }

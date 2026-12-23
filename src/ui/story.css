@@ -41,6 +41,7 @@
 
 /* the sheet */
 .paper {
+  isolation: isolate; /* the names' levels (.link-words) count in here only */
   box-sizing: border-box;
   width: 100%;
   max-width: 860px;
@@ -107,7 +108,7 @@
 .paper-people dt { color: var(--soft); }
 .paper-you li + li { margin-top: 10px; }
 .paper footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--rule); color: var(--soft); font-size: 14px; }
-.paper-link a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.paper-link a { position: relative; padding-block: calc((var(--hit) - 16px) / 2); color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; overflow-wrap: anywhere; } /* (the padding takes a press and moves nothing) */
 /* names open that creature or tribe */
 .paper .name-link { text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .paper .name-link:hover { color: var(--leaf); }

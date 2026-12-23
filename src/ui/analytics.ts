@@ -40,7 +40,7 @@ import { BarChart, COLORS, Heatmap, LineChart, Sparkline, StackedAreaChart, esc,
 import { GENE_WORDS, describeEvolution, type EvolutionRow, type EvolutionSummary } from './evolution';
 import { lastDeaths } from '../sim/chronicle';
 import { CAUSE_WORDS } from '../sim/words';
-import { store } from './dom';
+import { linkWords, store } from './dom';
 import { buildDownload, downloadBlob, exportFileName, runInWords } from './export';
 import { createChoice, createFigures } from './figures';
 import { createMarkList, renderMarkKey, type EventMark } from './marklist';
@@ -143,7 +143,7 @@ export function tribeColor(hue: number): string {
 
 // ------------------------------------------------------------------ calendar
 
-function dayLenOf(sim: Simulation): number {
+function dayLenOf(sim: Pick<Simulation, 'config'>): number {
   return Math.max(1, Math.round(sim.config.dayLength || 600));
 }
 
@@ -152,7 +152,7 @@ function dayLenOf(sim: Simulation): number {
  * day, and the clock starts DAY_START into it (same formula as ecology's clock), so the event log,
  * inspector and stats never label a moment with a different day than the clock showed.
  */
-export function dayOfTick(sim: Simulation, tick: number): number {
+export function dayOfTick(sim: Pick<Simulation, 'config'>, tick: number): number {
   const dl = dayLenOf(sim);
   return Math.floor((Math.max(0, tick) + Math.round(DAY_START * dl)) / dl) + 1;
 }
@@ -850,8 +850,9 @@ function createEvolutionView(body: HTMLElement, genBody: HTMLElement, onGene: (g
           continue;
         }
         const gi = GENES.indexOf(p.gene);
-        const b = h('button', 'an-link an-evo-link', p.text);
+        const b = h('button', 'an-link an-evo-link');
         b.type = 'button';
+        b.append(linkWords(p.text));
         b.dataset.tip = `${GENE_WORDS[p.gene].name}: open its chart under More charts, Genes.`;
         b.addEventListener('click', () => onGene(gi));
         head.append(b);

@@ -5,7 +5,7 @@ import { SCENARIOS } from '../sim/presets';
 import { DEFAULT_CONFIG } from '../sim/config';
 import { LIMITS, SEASON_NAMES, TERRAIN_INFO } from '../sim/constants';
 import { deserializeState, loadFailure, MAX_SAVE_CHARS, saveFileName, serializeSim, simFromClone, tooLarge, type LoadOptions } from '../sim/persistence';
-import type { Agent, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, TerrainType, Tribe } from '../sim/types';
+import type { Agent, Intervention, InterventionRecord, ScenarioDef, SimConfig, SimEvent, SimState, TerrainType, Tribe } from '../sim/types';
 import { Renderer, type OverlayKind, type ViewOptions } from '../render/renderer';
 import type { Camera } from '../render/camera';
 import { DETAIL_ZOOM, actionText } from '../render/agents';
@@ -21,7 +21,7 @@ import { createInspector, describeAction, nowLines, type Inspector, type Inspect
 import type { NameOpener } from './namelinks';
 import { createTribePage, type TribePage } from './tribepage';
 import { createEventLog, type EventLogPanel } from './eventlog';
-import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, plural, store, Toaster, touchWording, type ToastOpts } from './dom';
+import { COMPACT_QUERY, SHEET_QUERY, UPRIGHT_QUERY, fill, fmtInt, forPointer, h, icon, installTooltips, isCoarsePointer, mediaMatches, nearestPress, plural, store, Toaster, touchWording, type ToastOpts } from './dom';
 import { pinchStep, type Pt } from './pinch';
 import { atEdge, BRUSH_WAIT_MS, BUTTON_BIT, CLICK_WAIT_MS, clipToMap, Glide, isPressBeside, isSecondTap, MOUSE_SLOP, onlyRested, PINCH_GAP_MS, STRIKE_REST_MS, TapGuard, TOUCH_REACH, TOUCH_SLOP, wheelZoom, type FingerAt, type TapAt } from './gesture';
 import { DEFAULT_SETTINGS, Painter, TOOLS, brushColor, brushIntervention, effectiveRadius, reachesWorld, readyText, setSize, takeSize, tapText, toolById, type ToolDef, type ToolId, type ToolSettings } from './tools';
@@ -38,10 +38,10 @@ import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSen
 import type { ChartMark } from './marks';
 import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope, nearDeath } from './moments';
 import { againText, createTimePanel, momentWords, type TimePanel } from './timeline';
-import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept } from './keep';
+import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept, type KeptMeta, type WorldNumbers } from './keep';
 import { LivingPreview } from './preview';
 import { ownDeeds } from './sender';
-import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
+import { OLDER_RULES, countActions, firstMoment, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
 import { openedWords } from './loadnote';
 import { StepBudget } from './budget';
 import { carryFavorites, isFavorite, setFavorite } from './favorites';
@@ -106,6 +106,10 @@ const ZOOM_STEP = 1.5;
 const CLOSE_ZOOM = 5;
 /** The running world is kept on this device this often (ms), and whenever the page is hidden or left. */
 const KEEP_EVERY_MS = 20_000;
+/** Sooner when a day has passed since (at 16x that is a second), the user did something, or nothing of this world is kept yet. */
+const KEEP_SOON_MS = 5_000;
+/** But a copy holds the picture for a moment, longer in a crowded world: this many times as long goes by before the next. */
+const KEEP_REST = 200;
 /** Runs shorter than this (ticks) that nobody touched are not worth keeping. */
 const KEEP_MIN_TICKS = 150;
 /** Least time between two notices about simulation events (ms). */
@@ -183,6 +187,27 @@ const quoteShort = (t: string): string => `"${t.length > 40 ? `${t.slice(0, 40)}
 
 /** A link's seed that was given but is not a seed (empty counts as not given). */
 const badHashSeed = (hash: { seed: number | undefined; seedText: string | null }): boolean => hash.seed === undefined && (hash.seedText ?? '').trim() !== '';
+
+/** The world that is kept beside the one on screen, because there is a way back to it: the end of the same run (`own`), or a run that was left for this one. */
+interface Beside {
+  world: Simulation | RestorePoint;
+  own: boolean;
+}
+
+/** A world that another one replaced: its slot, a sentence about it, the world itself at its end, and the run that had been left for it and is kept beside it. */
+interface LeftRun {
+  id: string;
+  about: string;
+  world: () => Simulation;
+  beside: RestorePoint | null;
+}
+
+const numbersOf = (s: SimState): WorldNumbers => ({
+  tick: s.tick,
+  day: dayOfTick(s, s.tick),
+  creatures: s.agents.filter((a) => a.alive).length,
+  tribes: s.tribes.filter((t) => t.extinctTick === -1).length,
+});
 
 /** A world as its experiment begins: nothing has happened in it and nobody has changed it. */
 const untouched = (s: Simulation): boolean => s.tick === 0 && !touched(s.state);
@@ -357,7 +382,9 @@ export class App {
   /** The part of the way last shown by the label on the map (percent). */
   private tripShown = -1;
   /** A trip that was stopped on the way, and the world it set out from: to choose the same moment again goes on from there. */
-  private halted: { trip: Trip; mark: ChartMark | null; from: Simulation; done: string } | null = null;
+  private halted: { trip: Trip; mark: ChartMark | null; undo: string; from: Simulation; done: string } | null = null;
+  /** What the user is on the way to take back (empty: only to look). */
+  private tripUndo = '';
   /** Puts away the notice that says how far a trip is. */
   private tripNote: (() => void) | null = null;
   /** The event the user went back to watch, until it has happened. */
@@ -380,9 +407,13 @@ export class App {
   private keptTick = -1;
   private keptKey = '';
   private lastKept = 0;
+  /** The world that was kept beside it (a restore point's id, 0: none), and the one that is known to lie in the slot; what the last copy cost (ms). */
+  private keptBeside = 0;
+  private besideThere = 0;
+  private keepCost = 0;
   private keeping: Promise<boolean> = Promise.resolve(true);
   /** The run that the current one replaced (null: nothing was left behind): its slot, and the world itself, since not every browser keeps worlds. */
-  private leftRun: { id: string; about: string; world: () => Simulation } | null = null;
+  private leftRun: LeftRun | null = null;
   /** One waiting notice about a simulation event (newest wins). */
   private pendingEvent: { ev: SimEvent; at: number } | null = null;
   private lastEventToast = -Infinity;
@@ -1342,18 +1373,16 @@ export class App {
       if (sim !== this.sim) {
         void this.keepNow();
         const was = this.sim;
-        const { end } = this.history; // an earlier moment is on screen: the run goes on to its end
+        const { end, beside } = this.history; // an earlier moment is on screen: the run goes on to its end
         const left = end ?? was;
         const many = left.population ? ` with ${plural(left.population, 'creature')}` : ', when nobody was left';
-        if (end || this.keptTick !== -1) this.leftRun = { id: this.runId, about: `You left ${this.scenario.name} on day ${fmtInt(dayOfTick(was, left.tick))}${many}.`, world: () => (end ? simFromClone(end.state) : was) };
+        if (end || this.keptTick !== -1) this.leftRun = { id: this.runId, about: `You left ${this.scenario.name} on day ${fmtInt(dayOfTick(was, left.tick))}${many}.`, world: () => (end ? simFromClone(end.state) : was), beside };
       }
       this.history.start(sim);
       this.speaker.clear();
       this.linked = 0;
       this.show = null;
-      this.runId = slot;
-      holdSlot(slot);
-      this.keptTick = -1;
+      this.useSlot(slot);
     }
     // the page stays open when time goes back in the same run and the tribe was there already
     const open = this.sim?.getTribe(this.tribeId);
@@ -1516,6 +1545,8 @@ export class App {
     const fromStart = this.startOpen;
     if (fromStart) this.leaveStart();
     this.setSim(sim, sc, false, slot);
+    const first = firstMoment(sim.state, known);
+    if (first) this.history.startsWith(first);
     this.runConfig = { ...sim.state.startConfig };
     this.hasRun = true;
     this.forgetLink();
@@ -1558,6 +1589,7 @@ export class App {
     const p = this.history.point(id);
     if (!p || this.startOpen) return;
     this.trip = null;
+    if (p.kind === 'left' && p !== this.history.end) void this.keepNow(); // the run that is left for that one stays on this device as it is now
     this.travel(p, this.history.goTo(p, this.sim));
     this.toggleBackMenu(false);
     this.confirm(p.kind === 'left' ? `Back where you were, ${this.clockWords(p.tick)}.` : `It is ${this.clockWords(p.tick)} again. What happened after it is gone, unless you choose to return.`, { timeout: 5500 });
@@ -1567,9 +1599,9 @@ export class App {
    * Go to exactly a moment of this run: from the nearest restore point before it the world runs forward, with
    * what the user did, a slice in every frame (rideOn). `mark`: the user wants to watch that event.
    */
-  jumpTo(tick: number, mark: ChartMark | null = null): void {
+  jumpTo(tick: number, mark: ChartMark | null = null, undo = ''): void {
     const { end } = this.history;
-    if (this.startOpen || this.trip || tick === this.sim.tick) return;
+    if (this.startOpen || this.trip || (tick === this.sim.tick && !undo)) return;
     if (end && tick >= end.tick) {
       this.goBackTo(end.id);
       return;
@@ -1584,11 +1616,17 @@ export class App {
     try {
       this.trip = known ? halted.trip : new Trip(route);
       this.tripMark = mark;
+      this.tripUndo = undo;
       this.tripSaid = performance.now() + 1000;
     } catch (err) {
       this.onSimError(err);
     }
     this.timePanel.update();
+  }
+
+  /** Take back something for which no point is kept (TimeHost). */
+  takeBack(tick: number, label: string): void {
+    this.jumpTo(tick, null, label);
   }
 
   /** Close the panel (TimeHost). */
@@ -1603,7 +1641,7 @@ export class App {
     this.trip = null;
     // a change at an earlier moment begins a new branch: a later one lies in the world that is left, so nothing to go on to
     const gone = why !== '' && trip.route.tick > this.sim.tick;
-    this.halted = gone ? null : { trip, mark: this.tripMark, from: this.sim, done: userKey(this.sim.state) };
+    this.halted = gone ? null : { trip, mark: this.tripMark, undo: this.tripUndo, from: this.sim, done: userKey(this.sim.state) };
     this.tripNote?.();
     this.updateTransport();
     this.timePanel.update();
@@ -1615,7 +1653,7 @@ export class App {
   }
 
   goOnTrip(): void {
-    if (this.halted) this.jumpTo(this.halted.trip.route.tick, this.halted.mark);
+    if (this.halted) this.jumpTo(this.halted.trip.route.tick, this.halted.mark, this.halted.undo);
   }
 
   sayMoment(text: string): void {
@@ -1661,6 +1699,10 @@ export class App {
     } catch (err) {
       this.trip = null;
       this.onSimError(err);
+      return;
+    }
+    if (this.tripUndo) {
+      this.goBackTo(this.history.beforeDeed(trip.sim, this.tripUndo).id);
       return;
     }
     const mark = this.tripMark;
@@ -1716,9 +1758,7 @@ export class App {
       this.updatePanel('inspector', true);
     }
     if (followed !== -1) this.follow(followed);
-    this.runId = this.history.slot ??= this.runId;
-    holdSlot(this.runId);
-    this.keptTick = -1;
+    this.useSlot(this.history.slot ?? this.runId);
     if (this.history.end) this.sayAgain(this.history.end); // also after Undo of what had begun another run
     this.updateUndo();
   }
@@ -1727,8 +1767,17 @@ export class App {
   private branched(): void {
     this.toWatch = this.stopped = null;
     this.updateTransport();
-    this.runId = this.history.slot = `${this.runId.replace(/\+$/, '')}+`;
-    holdSlot(this.runId);
+    const end = this.history.left[0]; // the world left behind stays in its slot, to its end
+    void keepWorld(null, this.keptAs(end.state), end.id !== this.besideThere ? end.state : undefined);
+    this.useSlot(`${this.runId.replace(/\+$/, '')}+`);
+  }
+
+  /** From now on the world on screen is kept in this slot. */
+  private useSlot(id: string): void {
+    if (id !== this.runId) this.besideThere = 0;
+    this.runId = this.history.slot = id;
+    this.keptTick = -1;
+    holdSlot(id);
   }
 
   /** Short notice of what the user just did and what came of it, with an Undo button. */
@@ -1810,37 +1859,55 @@ export class App {
    */
   private keepNow(): Promise<boolean> {
     const sim = this.sim;
-    if (!this.hasRun || (sim.tick < KEEP_MIN_TICKS && !touched(sim.state))) return Promise.resolve(true);
-    // an earlier moment is only looked at so far: the run to its end is what stays kept (see jumpTo)
-    if (this.history.end) return this.keeping;
+    // What is on screen must come back, also when it is an earlier moment or a world in which something was undone. Beside
+    // it stays the world that there is a way back to: the end of this run, or the run that was left for it.
+    const beside = this.history.end ?? this.history.beside;
+    if (!this.hasRun || (sim.tick < KEEP_MIN_TICKS && !touched(sim.state) && !beside)) return Promise.resolve(true);
     const done = userKey(sim.state);
-    if (sim.tick === this.keptTick && done === this.keptKey) return this.keeping;
+    const second = beside?.id ?? 0;
+    if (sim.tick === this.keptTick && done === this.keptKey && second === this.keptBeside) return this.keeping;
     this.lastKept = performance.now();
     this.keptTick = sim.tick;
     this.keptKey = done;
-    const s = sim.state;
-    let creatures = 0;
-    for (const a of s.agents) if (a.alive) creatures++;
+    this.keptBeside = second;
+    const slot = this.runId;
+    const meta = this.keptAs(sim.state);
+    if (beside) meta.beside = { ...numbersOf(beside.state), left: beside !== this.history.end };
+    this.keeping = keepWorld(sim, meta, second !== this.besideThere ? beside?.state : undefined).then((kept) => {
+      if (kept && slot === this.runId) this.besideThere = second;
+      return kept;
+    });
+    this.keepCost = performance.now() - this.lastKept;
+    return this.keeping;
+  }
+
+  /** What the start screen will show about a world of this run in its slot. */
+  private keptAs(s: SimState): Omit<KeptMeta, 'at'> {
     const cam = this.camera;
-    this.keeping = keepWorld(sim, {
+    return {
       id: this.runId,
       scenarioId: s.scenarioId,
       name: this.scenario.name,
-      seed: sim.config.seed,
-      tick: sim.tick,
-      day: dayOfTick(sim, sim.tick),
-      creatures,
-      tribes: s.tribes.filter((t) => t.extinctTick === -1).length,
+      seed: s.config.seed,
+      ...numbersOf(s),
       // behind the start screen the camera shows the preview: the run's own view waits in resumeState
       view: this.startOpen ? (this.resumeState ?? undefined) : { x: cam.x, y: cam.y, zoom: cam.targetZoom },
-    });
-    return this.keeping;
+    };
+  }
+
+  /** Is it time for the next copy? Leaving the page makes one of its own: these are for a browser that ends without a word. */
+  private keepDue(now: number): boolean {
+    const since = now - this.lastKept;
+    if (since >= KEEP_EVERY_MS) return true;
+    if (since < Math.max(KEEP_SOON_MS, this.keepCost * KEEP_REST)) return false;
+    const { sim } = this;
+    return this.keptTick === -1 || Math.abs(sim.tick - this.keptTick) >= sim.config.dayLength || userKey(sim.state) !== this.keptKey;
   }
 
   /** A "Back to my world" button for the notice about a world that just replaced it (none: there was no run worth keeping). */
   private backToLeftRun(): ToastOpts['action'] {
     const left = this.leftRun;
-    return left ? { label: 'Back to my world', about: left.about, run: () => void this.continueKept(left.id, left.world) } : undefined;
+    return left ? { label: 'Back to my world', about: left.about, run: () => void this.continueKept(left.id, left) } : undefined;
   }
 
   /** The other button of that notice: read what happened in the run that was left. */
@@ -1862,23 +1929,29 @@ export class App {
     this.start.setKept(others, ok ? others.length < all.length || undefined : false);
   }
 
-  /** Continue a world kept on this device, in its own slot (or in a new one while another tab goes on with it). `world`: it was left just now and is still in memory. */
-  async continueKept(id: string, world?: () => Simulation): Promise<void> {
+  /** Continue a world kept on this device, in its own slot (or in a new one while another tab goes on with it). `left`: it was left just now and is still in memory. */
+  async continueKept(id: string, left?: LeftRun): Promise<void> {
     if (this.loading) return; // pressed twice
     this.loading = true;
     try {
-      await this.continueNow(id, world);
+      await this.continueNow(id, left);
     } finally {
       this.loading = false;
     }
   }
 
-  private async continueNow(id: string, world?: () => Simulation): Promise<void> {
+  private async continueNow(id: string, left?: LeftRun): Promise<void> {
     const meta = (await keptWorlds()).find((m) => m.id === id);
     let sim: Simulation;
+    let beside: Beside | null | undefined;
     const read: LoadOptions = { warnings: [] };
     try {
-      sim = world ? world() : await openKept(id, read);
+      if (left) [sim, beside] = [left.world(), left.beside && { world: left.beside, own: false }];
+      else {
+        const kept = await openKept(id, read);
+        sim = kept.sim;
+        beside = kept.beside && { world: kept.beside, own: !meta?.beside?.left };
+      }
     } catch (err) {
       console.info('Kept world refused:', errMsg(err));
       this.toaster.show(sentence(errMsg(err).replace(/^Cannot load: /, '')), { kind: 'error', title: 'This world cannot be opened.', timeout: 9000 });
@@ -1887,9 +1960,16 @@ export class App {
     }
     const twice = await openElsewhere(id);
     this.showLoaded(sim, twice ? undefined : id);
-    if (!twice && !world) {
+    if (beside) this.history.resume(beside.world, beside.own);
+    if (this.history.end) {
+      // it was left at an earlier moment of its run: there it is again, with the way forth
+      this.setPaused(true);
+      this.sayAgain(this.history.end);
+    }
+    if (!twice && !left) {
       this.keptTick = sim.tick;
       this.keptKey = userKey(sim.state);
+      this.keptBeside = this.besideThere = (this.history.end ?? this.history.beside)?.id ?? 0;
     }
     if (meta?.view) {
       this.camera.setZoom(meta.view.zoom, false);
@@ -3009,10 +3089,12 @@ export class App {
     if (!this.toolsFolded && !rail.offsetWidth) return;
     const x = this.toolsFolded ? 8 : Math.round(rail.offsetLeft + rail.offsetWidth + 8);
     this.stage.style.setProperty('--rail-r', `${x}px`);
-    // a tablet held upright with the panel open: no room beside the buttons at the top right, so the options stand
-    // below them; so they do where the tools are behind a button, which stands at the left
+    // a tablet held upright with the panel open: no room beside the buttons at the top right, so the options stand below them
     const { mapTr: tr, zoom } = this.el;
-    this.optionsLow = !mediaMatches(SHEET_QUERY) && (this.toolsFolded || x + OPTIONS_W > tr.offsetLeft - 6);
+    const sheet = mediaMatches(SHEET_QUERY);
+    this.optionsLow = !sheet && x + OPTIONS_W > tr.offsetLeft - 6;
+    // where they take the place of the button that opens the tools, it comes back when the tool is put away
+    this.rail.fold.style.visibility = this.toolsFolded && !sheet && !this.optionsLow && this.toolPanel.el.offsetWidth ? 'hidden' : '';
     const y = tr.offsetTop + tr.offsetHeight + 8;
     this.stage.style.setProperty('--tool-y', this.optionsLow ? `${y}px` : '10px');
     // on a very low map the buttons for zooming reach up to them
@@ -3050,6 +3132,7 @@ export class App {
     document.addEventListener('pointerdown', (e) => this.notePress(e), true);
     for (const t of ['pointerup', 'pointercancel'] as const) document.addEventListener(t, (e) => this.clickBeside(e), true);
     document.addEventListener('click', (e) => this.guardClick(e), true);
+    nearestPress();
     document.addEventListener('dblclick', (e) => this.onDoubleClick(e), true);
     // a finger's tap acts on its click, when what it lands on is settled: acting on the lift opened the
     // side panel first, and the click then pressed whatever had come up under the finger
@@ -4014,7 +4097,7 @@ export class App {
       this.frames = 0;
       this.ticksCounted = 0;
       this.lastPerf = now;
-      if (now - this.lastKept >= KEEP_EVERY_MS && !this.startOpen && !this.drag) this.keepNow();
+      if (this.keepDue(now) && !this.startOpen && !this.drag) this.keepNow();
     }
     this.restMs = performance.now() - began - this.stepMs;
   };
@@ -4477,7 +4560,9 @@ export class App {
     // would cover whom it talks about (but not when the user asked for it in Help)
     const fold = tight || (mediaMatches(COMPACT_QUERY) && !this.root.classList.contains('no-side'));
     this.el.hint.classList.toggle('fold', fold);
-    this.el.hint.classList.toggle('squeezed', hintW < 220 || (!fold && !this.welcome.wanted && ((vh < 360 && !flat) || waits)));
+    // (nor is there room for that line between a legend and the status pills on the map above a phone's sheet)
+    const crowded = upright && fold && data.visible && vh < tr.offsetTop + tr.offsetHeight + data.h + 84 + 2 * tr.offsetHeight;
+    this.el.hint.classList.toggle('squeezed', hintW < 220 || crowded || (!fold && !this.welcome.wanted && ((vh < 360 && !flat) || waits)));
     this.el.hint.classList.toggle('flat', !fold && flat);
     this.el.hint.classList.toggle('narrow', !fold && (flat || hintW < 500));
     this.el.hint.classList.toggle('stack', !fold && (flat || (hintW < 500 && (hintW < 370 || isCoarsePointer()))));
@@ -4545,17 +4630,33 @@ export class App {
     const vw = this.camera.viewW;
     const w = el.offsetWidth;
     const fits = !upright && x1 - x0 >= 270;
-    // (one row lower the tools and their options are still on the left)
-    const right = fits ? x1 : upright ? vw - 8 : this.pillsRight(tr);
+    // under the options of a tool where a narrow map has no room beside them. Open on a low map they leave none under
+    // them either: the line waits, for the Overview has it; how the goal ended is told at once, and folds them
+    const options = this.toolPanel;
+    const low = !fits && options.el.offsetWidth > 0 && !upright && (this.optionsLow || this.pillsRight(tr) - x0 < 200);
+    const above = low ? options.el : tr;
+    const y = fits ? 10 : above.offsetTop + above.offsetHeight + 6;
+    if (el.offsetHeight) this.goalH = el.offsetHeight;
+    const full = low && y + this.goalH > this.stage.clientHeight - 8;
+    const news = this.goals.ended && !this.endTold;
+    this.endTold = this.goals.ended;
+    if (full && news && !options.folded) return options.fold(true); // (once: they can be opened again)
+    el.classList.toggle('waits', full);
+    // (one row lower the tools and their options are still on the left, and on a low map the zoom buttons on the right)
+    const { zoom } = this.el;
+    const beside = upright && zoom.offsetHeight > 0 && y + el.offsetHeight > zoom.offsetTop - 4;
+    const right = fits ? x1 : upright ? (beside ? zoom.offsetLeft : vw) - 8 : this.pillsRight(tr);
     const left = upright || right - x0 < 200 ? 8 : x0;
     const st = this.stage.style;
     st.setProperty('--goal-x', `${Math.round(Math.max(left + w / 2, Math.min(right - w / 2, vw / 2)))}px`);
-    st.setProperty('--goal-y', fits ? '10px' : `${tr.offsetTop + tr.offsetHeight + 6}px`);
+    st.setProperty('--goal-y', `${y}px`);
     st.setProperty('--goal-w', `${right - left}px`);
     this.goalFoot = w ? el.offsetTop + el.offsetHeight + 6 : 0;
     st.setProperty('--goal-foot', `${this.goalFoot}px`);
   }
   private goalFoot = 0;
+  private goalH = 44;
+  private endTold = false;
 
   /**
    * The status pills stand at the top in the middle of the map, or as near to it as the tools on the left (with
@@ -4565,9 +4666,11 @@ export class App {
   private placePills(upright: boolean): void {
     const shown = ([...this.el.pills.children] as HTMLElement[]).filter((p) => p.offsetWidth);
     const tr = this.stage.querySelector<HTMLElement>('.map-tr');
+    const { pills } = this.el;
+    pills.style.visibility = '';
     if (upright || !shown.length || !tr) return;
     const w = shown.reduce((sum, p) => sum + p.offsetWidth + 8, -8);
-    const x0 = this.toolsRight() + 8;
+    let x0 = this.toolsRight() + 8;
     // a label that says why time stopped is taller than the buttons: it stays clear of the map key too, and
     // wraps rather than moving down a row
     const why = this.el.stop.classList.contains('why') && this.el.stop.offsetWidth > 0;
@@ -4575,11 +4678,16 @@ export class App {
     const keyX = k.offsetWidth ? k.offsetLeft - 8 : Infinity;
     const x1 = Math.min(tr.offsetLeft - 8, why ? keyX : Infinity);
     const fits = x1 - x0 >= (why ? Math.min(w, 250) : w);
-    // a second row ends before the open map key, or comes under it where that leaves too little
+    // a second row has no room beside a tool's options on a narrow map: it stands under them
+    const options = this.toolPanel.el;
+    const low = !fits && options.offsetWidth > 0 && (this.optionsLow || this.pillsRight(tr) - x0 < 200);
+    if (low && !this.optionsLow) x0 = 8;
+    // it ends before the open map key, or comes under it where that leaves too little
     const under = !fits && keyX - x0 < 200 && k.offsetTop + k.offsetHeight + 50 < (this.hintArea.x1 ? this.hintArea.y : this.stage.clientHeight);
-    const above = under ? k : this.optionsLow && this.toolPanel.el.offsetWidth ? this.toolPanel.el : tr;
+    const above = under ? k : low ? options : tr;
     const y = Math.max(this.goalFoot, fits ? 10 : above.offsetTop + above.offsetHeight + 6);
     const right = Math.min(this.pillsRight(tr), fits || under ? Infinity : keyX);
+    if (low && y + pills.offsetHeight > this.stage.clientHeight) pills.style.visibility = 'hidden'; // (until the options fold)
     const key = `${w}|${x0}|${x1}|${right}|${this.camera.viewW}|${y}`;
     if (key === this.pillsKey) return;
     this.pillsKey = key;
@@ -4620,13 +4728,15 @@ export class App {
     const railR = this.toolsFolded ? 8 : rail.offsetLeft + rail.offsetWidth + 8;
     let l = mini.visible && mini.x < vw / 2 ? mini.x + mini.w + 12 : 14;
     if (rail.offsetTop + rail.offsetHeight > vh - 90) l = Math.max(l, railR);
+    const options = this.toolPanel.el; // (they may reach down to the bottom of a low map)
+    if (!upright && options.offsetWidth && options.offsetTop + options.offsetHeight > vh - 90) l = Math.max(l, options.offsetLeft + options.offsetWidth + 8);
     let r = legend.visible ? vw - legend.x + 12 : ZOOM_COL + 8;
     const low = !upright && vw - l - r >= 300;
     if (low && vw - 2 * Math.max(l, r) >= 480) l = r = Math.max(l, r);
     if (!low) {
       const beside = upright ? railR : this.toolsRight() + 8;
       l = vw - beside >= 210 ? beside : railR;
-      r = 10;
+      r = !upright && vh < 360 ? ZOOM_COL + 8 : 10; // (on a low map the zoom buttons reach up to it)
     }
     const key = `${low}|${Math.round(l)}|${Math.round(r)}`;
     if (key === this.toastsKey) return;

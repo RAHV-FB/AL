@@ -20,7 +20,7 @@ export const SERIF = '"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiq
 // ------------------------------------------------------------------ the map
 
 /** What a picture needs of a creature. */
-type Sitter = Pick<Agent, 'id' | 'alive' | 'x' | 'y' | 'heading' | 'age' | 'traits' | 'health' | 'carried' | 'action' | 'infection' | 'tribeId'>;
+type Sitter = Pick<Agent, 'id' | 'name' | 'alive' | 'x' | 'y' | 'heading' | 'age' | 'traits' | 'health' | 'carried' | 'action' | 'infection' | 'tribeId'>;
 
 /** The same world with nobody in it but `who`. Everything else is read from the simulation itself. */
 function alone(sim: Simulation, who: Sitter): Simulation {
@@ -81,7 +81,7 @@ export function sitterOf(sim: Simulation, id: AgentId): { who: Sitter; known: Li
   // without its genes: a grown body of middling size, in the color that is on record for everybody
   const traits = kept ? expressTraits(kept.genes) : { ...expressTraits([]), hue: rec.hue };
   const age = kept ? rec.deathTick - rec.birthTick : traits.maturityAge;
-  return { who: { ...POSE, id, traits, age, health: traits.maxHealth, tribeId: rec.tribeId, x: kept?.x ?? 0, y: kept?.y ?? 0 }, known: kept ? 'kept' : 'color' };
+  return { who: { ...POSE, id, name: rec.name, traits, age, health: traits.maxHealth, tribeId: rec.tribeId, x: kept?.x ?? 0, y: kept?.y ?? 0 }, known: kept ? 'kept' : 'color' };
 }
 
 /**

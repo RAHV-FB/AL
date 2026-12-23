@@ -25,8 +25,11 @@ export function whoDid(sim: Simulation, ev: Pick<SimEvent, 'tick'>, text: string
   return /^You (?!have\b)/.test(text) && sent.get(sim)?.has(ev.tick) ? `The sender ${text.slice(4)}` : text;
 }
 
+/** Did whoever watches this world do what was done at this tick (and not the maker of its link)? */
+export const isOwn = (sim: Simulation, tick: number): boolean => !sent.get(sim)?.has(tick);
+
 /** Did whoever watches this world do something in it (and not only the maker of its link)? */
 export function ownDeeds(sim: Simulation): boolean {
   const { interventionLog, interventionLogDropped } = sim.state;
-  return Boolean(interventionLogDropped) || interventionLog.some((r) => !sent.get(sim)?.has(r.tick));
+  return Boolean(interventionLogDropped) || interventionLog.some((r) => isOwn(sim, r.tick));
 }

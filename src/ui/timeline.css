@@ -17,6 +17,8 @@
 }
 .tl-head { margin: 0 -6px 6px 0; color: var(--text); font-size: 0.875rem; font-weight: 600; }
 .back-note { margin: 2px 0 6px; color: var(--muted); font-size: 0.75rem; line-height: 1.5; text-wrap: pretty; }
+.tl-opened { margin: 6px 0; color: var(--muted); font-size: 0.75rem; line-height: 1.5; text-wrap: pretty; }
+.tl-opened:empty { display: none; }
 .no-line .tl-line, .no-line .tl-foot, .no-line .tl-key, .back-menu:not(.no-line) > .back-note { display: none; }
 
 /* notices of the map would otherwise lie on it, and the "Paused" label stick out behind it */

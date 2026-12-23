@@ -7,7 +7,7 @@
  */
 import './analytics.css';
 import { keyboardIn, redrawn, usingPointer } from './a11y';
-import { icon } from './dom';
+import { icon, linkWords } from './dom';
 import { isFavorite } from './favorites';
 import type { Query } from './find';
 import { createFinder } from './finder';
@@ -347,7 +347,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       el.dataset.who = String(p.id);
       el.dataset.tip = tip ?? personTip(p);
     }
-    el.textContent = p.alive || inSentence || p.name === FORGOTTEN ? p.name : `${p.name} (dead)`;
+    el.append(inSentence ? linkWords(p.name) : p.alive || p.name === FORGOTTEN ? p.name : `${p.name} (dead)`);
     return el;
   };
 

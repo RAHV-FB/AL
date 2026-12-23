@@ -187,16 +187,13 @@ button.tri-row:focus-visible {
     align-items: center;
   }
   /* in a list, the whole row is the name's button */
-  .tri-row .name-link::after,
-  .tri-person .name-link::after {
-    content: '';
-    position: absolute;
-    inset: 0;
+  .tri-row .name-link,
+  .tri-person .name-link {
+    position: static;
   }
-  /* taller to the finger, without pushing the lines of the sentence apart */
-  .name-link {
-    margin: -6px 0;
-    padding: 6px 0;
+  .tri-row button.name-link:enabled::after,
+  .tri-person button.name-link:enabled::after {
+    inset: 0;
   }
 }
 

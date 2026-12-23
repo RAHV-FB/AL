@@ -5951,6 +5951,144 @@ try {
       }
     });
 
+    /**
+     * Leave the page as a user does, without asking the app to keep the world first, then press "Continue" and compare:
+     * the moment that was on screen has to come back, to the tick, and the button has to name its day.
+     */
+    const leaveAndContinue = async (p, how, leave = (page) => page.reload().then(() => page)) => {
+      await p.evaluate(() => {
+        const a = window.app;
+        window.addEventListener('pagehide', () => localStorage.setItem('left', JSON.stringify({ tick: a.sim.tick, day: Math.floor(a.sim.state.env.day) + 1, hash: a.sim.hash() })));
+      });
+      p = await leave(p);
+      const go = p.locator('.st-kept .st-kept-go').first();
+      const there = await go.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+      const left = await p.evaluate(() => JSON.parse(localStorage.getItem('left')));
+      assert(there, `${how}: left on day ${left.day}, and nothing is offered to go on with`);
+      const text = (await go.innerText()).replace(/\s+/g, ' ');
+      await p.evaluate(() => {
+        const a = window.app;
+        const set = a.setPaused;
+        a.setPaused = () => set.call(a, true); // hold it still to compare
+      });
+      await go.click();
+      await p.waitForFunction(() => !window.app.startOpen, null, { timeout: 15_000 });
+      const back = await p.evaluate(() => (delete window.app.setPaused, { tick: window.app.sim.tick, hash: window.app.sim.hash() }));
+      assert(text.includes(`, day ${left.day} `) && back.tick === left.tick && back.hash === left.hash, `${how}: left on day ${left.day}, tick ${left.tick}; the button says "${text}" and leads to tick ${back.tick}`);
+      return left;
+    };
+    /** Run the world on `p` by `n` ticks, without the clock. */
+    const stepOn = (p, n) => p.evaluate((n) => (window.app.setPaused(true), window.app.safeStep(n), { tick: window.app.sim.tick, hash: window.app.sim.hash() }), n);
+    /** Go to an earlier moment as the time panel does, and wait until it is on screen. */
+    const goBackTo = (p, tick) =>
+      p.evaluate(async (tick) => {
+        const a = window.app;
+        a.jumpTo(tick);
+        for (let i = 0; i < 400 && (a.trip || !a.history.end); i++) await new Promise((r) => setTimeout(r, 25));
+        return a.sim.tick;
+      }, tick);
+    const wallAt = (p, dx) => p.evaluate((dx) => window.app.enqueue({ kind: 'paintTerrain', x: 300 + dx, y: 300, radius: 14, terrain: 7, stroke: 50 + dx }), dx);
+
+    await check('what is on screen when the page is left comes back, to the tick: after a reload, a closed tab, and at an earlier moment', async () => {
+      let { ctx, p } = await openPage(1280, 800, 'leave', '#run=predators&seed=7');
+      try {
+        const running = async (n) => {
+          await stepOn(p, n);
+          await p.evaluate(() => (window.app.setSpeed(6), window.app.setPaused(false))); // it runs while the page is left
+          await p.waitForTimeout(300);
+        };
+        await running(700);
+        await p.evaluate(() => history.replaceState(null, '', location.pathname));
+        await leaveAndContinue(p, 'reload');
+
+        await running(100);
+        await leaveAndContinue(p, 'closed tab', async (old) => {
+          p = await ctx.newPage();
+          const gone = old.waitForEvent('close');
+          await old.close({ runBeforeUnload: true });
+          await gone;
+          await p.goto(url);
+          return p;
+        });
+
+        // back to just before something the user did, and away without pressing Play
+        const at = (await stepOn(p, 0)).tick;
+        await p.evaluate(() => {
+          const c = window.app.sim.state.agents[0];
+          window.app.enqueue({ kind: 'disaster', disaster: 'plague', x: c.x, y: c.y, radius: 150, intensity: 0.8, duration: 300 });
+        });
+        const end = await stepOn(p, 250);
+        await goBackTo(p, at - 40);
+        const left = await leaveAndContinue(p, 'earlier moment');
+        const label = (await p.locator('.stop-box').innerText()).replace(/\s+/g, ' ');
+        assert(left.tick < end.tick && /^You are on day \d+ again, /.test(label), `label "${label}"`);
+        await p.locator('.stop-box button', { hasText: 'Back to my world' }).click();
+        const forth = await stepOn(p, 0);
+        assert(forth.tick === end.tick && forth.hash === end.hash, `the way forth leads to tick ${forth.tick}, the world had got to ${end.tick}`);
+        return `left on day ${left.day}, came back there, and on to its end`;
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    await check('a world that was left for an earlier moment stays on this device, and after "Continue" everything before can still be gone to and taken back', async () => {
+      const { ctx, p } = await openPage(1280, 800, 'way back', '#run=eden&seed=12345');
+      try {
+        const rows = async (cls) => {
+          await p.evaluate(() => window.app.toggleBackMenu(true));
+          return p.locator(`.back-menu .${cls}`);
+        };
+        // Undo at an earlier moment: what came later was in memory only, and the copy of it was written over
+        const at = (await stepOn(p, 200)).tick;
+        await wallAt(p, 0);
+        const first = await stepOn(p, 500);
+        await goBackTo(p, at + 250);
+        await p.evaluate(() => (history.replaceState(null, '', location.pathname), window.app.undo()));
+        let left = await leaveAndContinue(p, 'after Undo at an earlier moment');
+        assert(left.tick === at, `Undo led to tick ${left.tick}, the wall was built at ${at}`);
+        await (await rows('back-left')).first().click();
+        let there = await stepOn(p, 0);
+        assert(there.hash === first.hash, `the way back leads to tick ${there.tick}, that world had got to ${first.tick}`);
+
+        // the same with a branch of a branch, which has the slot of the first one
+        await goBackTo(p, at + 200);
+        await wallAt(p, 60);
+        const second = await stepOn(p, 250);
+        await goBackTo(p, at + 320);
+        await wallAt(p, 120);
+        await stepOn(p, 20);
+        left = await leaveAndContinue(p, 'branch of a branch');
+        const kept = await p.evaluate(() => new Promise((done) => {
+          const open = indexedDB.open('artificial-life');
+          open.onsuccess = () => {
+            const all = open.result.transaction('meta').objectStore('meta').getAll();
+            all.onsuccess = () => (open.result.close(), done(all.result.map((m) => m.tick).sort((a, b) => a - b)));
+          };
+        }));
+        assert(JSON.stringify(kept) === JSON.stringify([left.tick, first.tick]), `worlds kept at the ticks ${kept}, expected ${left.tick} and ${first.tick}`);
+        await (await rows('back-left')).first().click();
+        there = await stepOn(p, 0);
+        assert(there.hash === second.hash, `the way back leads to tick ${there.tick}, that branch had got to ${second.tick}`);
+
+        // nothing earlier was kept, but it can be made anew: the panel says so, and the wall can be taken back
+        await leaveAndContinue(p, 'again');
+        const walls = await rows('back-action');
+        const note = await p.locator('.back-menu .tl-opened').innerText();
+        assert(/^Earlier moments are kept only while a world is on screen\. You opened this one on day 2, \d\d:\d\d: any moment before that is worked out again from day 1/.test(note), `note "${note}"`);
+        const range = p.locator('.back-menu input[type=range]');
+        assert((await range.getAttribute('min')) === '0', `the line begins at ${await range.getAttribute('min')}`);
+        await p.locator('.back-menu details summary', { hasText: 'Take back what you did' }).click();
+        const said = await walls.allInnerTexts();
+        assert(said.length === 2 && said.every((t) => t.startsWith('Before: Built a wall')), `"Take back what you did" lists ${JSON.stringify(said)}`);
+        await walls.last().click();
+        await p.waitForFunction((at) => !window.app.trip && window.app.sim.tick === at, at, { timeout: 15_000 });
+        assert(await p.evaluate(() => window.app.sim.state.interventionLog.length === 0 && !window.app.history.end), 'the first wall is still there');
+        return `${said.length} walls to take back, 2 worlds kept`;
+      } finally {
+        await ctx.close();
+      }
+    });
+
     await check('a reload loses nothing: the start screen offers to continue the world', async () => {
       const { ctx, p } = await openPage(1280, 800, 'keep', '#run=eden&seed=12345');
       try {
@@ -6966,13 +7104,17 @@ try {
       try {
         await waitFor(() => document.querySelector('.modal.confirm') && history.state === 'over the map');
         await ev(() => history.back());
-        await waitFor(() => !document.querySelector('.modal.confirm') && window.app.running);
-        const now = () => ev(() => ({ waiting: window.app.sim.state.pendingReplay?.length, running: window.app.running, rush: window.app.rushTo > 0, label: document.querySelector('.next-box').textContent }));
+        // (the step comes as soon as it is on its way: a quick computer would be there before a second look)
+        const way = await (await page.waitForFunction(() => {
+          const a = window.app;
+          const label = document.querySelector('.next-box').textContent;
+          if (document.querySelector('.modal.confirm') || !a.running || !(a.rushTo > 0) || !/Stop here$/.test(label)) return null;
+          const at = { waiting: a.sim.state.pendingReplay?.length, rush: true, label };
+          a.stepOnce();
+          return at;
+        })).jsonValue();
         await sleep(400);
-        const way = await now();
-        await ev(() => window.app.stepOnce());
-        await sleep(400);
-        const step = await now();
+        const step = await ev(() => ({ running: window.app.running, rush: window.app.rushTo > 0, label: document.querySelector('.next-box').textContent }));
         assert(way.waiting === 1 && way.rush && /Stop here$/.test(way.label), JSON.stringify(way));
         assert(!step.running && !step.rush && /Go there$/.test(step.label), JSON.stringify(step));
       } finally {
