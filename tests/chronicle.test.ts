@@ -91,6 +91,20 @@ describe('daily entries', () => {
   });
 });
 
+describe('a steady rise after two weeks', () => {
+  it('is not told anew every day', () => {
+    const w = fake();
+    w.founders(100);
+    for (let d = 1; d <= 14; d++) w.sampleAt(600 * d, { births: 2, deaths: { old_age: 2 } });
+    w.log.length = 0;
+    for (let d = 15; d <= 20; d++) w.sampleAt(600 * d, { births: 15 });
+    expect(w.said(/^The past/)).toEqual([
+      'The past 2 days: 30 born, 0 died. Population from 100 to 130 (+30).',
+      'The past 3 days: 45 born, 0 died. Population from 130 to 175 (+45).',
+    ]);
+  });
+});
+
 describe('milestones and falls', () => {
   it('a size reached and a doubling in one go are one entry, and added creatures are not called growth', () => {
     const w = fake();

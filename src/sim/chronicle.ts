@@ -40,8 +40,8 @@ export const CHRONICLE = {
   /** Every one of the first days gets its summary; later one covers this many days, unless much changes. */
   dailyDays: 14,
   summaryDays: 5,
-  /** Much changes when the population moves by more than this share since the last summary. */
-  bigChange: 0.1,
+  /** Much changes when the population moves by more than this share since the last summary (a tenth is an ordinary day in a small old world). */
+  bigChange: 0.25,
 };
 
 const F_BIRTH = 1; // (2, 4 and 8 stood for the first deaths, in older saves)
