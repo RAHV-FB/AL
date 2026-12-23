@@ -49,8 +49,8 @@ import {
   stockpileCapacity,
   withdrawFood,
 } from './social';
-import { canMate, geneticDistance, reproduce } from './genetics';
-import { growthFactor, isAdult } from './lifecycle';
+import { basalBurn, canMate, geneticDistance, reproduce } from './genetics';
+import { VITALS, growthFactor, isAdult } from './lifecycle';
 import { temperatureAt } from './disasters';
 import { clearPath, escapeImpassable, halt, moveToward, stepDir } from './steering';
 import { sameRegion } from './pathfinding';
@@ -105,6 +105,12 @@ const RAID_SEE_STORE = 100;
 const ALIKE_DIST = 0.3;
 /** Distance a fleeing agent aims for (its escape point must be open ground). */
 const FLEE_DIST = 80;
+/** Pull of sleep in the dark: above anything but danger, exhaustion and real hunger. */
+const NIGHT_SLEEP = 1;
+/** Time of day by which a creature wants to have slept (ecology.daylightAt: it is getting light). */
+const SUNRISE = 0.25;
+/** Largest distance from the middle of the camp at which its members sleep (they are sheltered up to there). */
+const BED_MAX = VITALS.shelterRadius;
 
 const N_ACTIONS = ACTIONS.length;
 const I_IDLE = ACTIONS.indexOf('idle');
@@ -166,6 +172,11 @@ const P = {
   adult: true,
   /** Healthy enough to fight (actAttack breaks off below FIGHT_MIN_HP). */
   fit: true,
+  /** The one I am fighting right now (NONE when I am not), and whether I am running from someone. */
+  foe: NONE as number,
+  fleeing: false,
+  /** The odds (its strength / mine) up to which I take on an enemy for the sake of others; wounds lower it. */
+  dare: 1.3,
   matingReady: false,
   mateChecks: 0,
   surplus: 0,
@@ -314,6 +325,15 @@ export function raidLeg(a: Agent): 'out' | 'home' | null {
 /** "the Varn-kin", but scenario names such as "The Wolf Pack" are used as they are. */
 function theName(t: Tribe): string {
   return /^the\s/i.test(t.name) ? `the ${t.name.slice(4)}` : `the ${t.name}`;
+}
+
+/**
+ * Where in its camp a member beds down: its own distance from the middle, so that a big tribe sleeps spread out over
+ * the camp and not in one heap (an even spread over a disc that grows with the tribe).
+ */
+function bedDistance(a: Agent, t: Tribe): number {
+  const spread = (a.id * 0.6180339887498949) % 1;
+  return Math.min(BED_MAX, 4 * Math.sqrt(t.members)) * Math.sqrt(spread);
 }
 
 function hungerOf(b: Agent): number {
@@ -467,13 +487,43 @@ function dangerAt(a: Agent, x: number, y: number, tick: number): number {
 }
 
 // ------------------------------------------------------------------ food choice
+/**
+ * How this think weighs a patch (weighFood): the walk at which it is worth half as much, the most food that counts,
+ * and how far the creature can still walk before it starves to death. A fed creature takes a longer walk for a
+ * rich patch; for a starving one the walk decides, and a first meal is a meal.
+ */
+let fcHalf = 60;
+let fcMeal = Infinity;
+let fcReach = Infinity;
+
+/** Set the food weights for a creature this hungry; returns its urgency, 0 (can choose) .. 1 (starving). */
+function weighFood(sim: Simulation, a: Agent, hunger: number, hp: number): number {
+  const urgency = clamp01((hunger - 0.7) / 0.2);
+  fcHalf = 60 - 40 * urgency;
+  fcMeal = urgency > 0 ? 4 / urgency : Infinity;
+  fcReach = Infinity;
+  if (urgency > 0) {
+    const hard = sim.config.difficulty > 0 ? sim.config.difficulty : 0;
+    // ticks until its food is burned, then until an empty stomach has used up its health
+    const left = hard > 0 ? ((a.food + a.carried) / (1.2 * basalBurn(a.traits)) + hp / VITALS.starveRate) / hard : Infinity;
+    fcReach = Math.max(12, pace(a) * left);
+  }
+  return urgency;
+}
+
+/** Ground covered per tick (world units) at a brisk walk over mixed ground, a little more tired than now. */
+function pace(a: Agent): number {
+  return 0.65 * a.traits.speed * growthFactor(a) * (0.35 + 0.65 * clamp01(a.energy - 0.1));
+}
+
 /** Offer a food target; the FOOD_CANDS best (food / distance, minus remembered danger) are kept, best first. */
 function considerFood(a: Agent, x: number, y: number, food: number, bonus: number, fromMemory: boolean, tick: number): void {
   if (!(food >= 0.75) || !Number.isFinite(x) || !Number.isFinite(y)) return;
   const dx = x - a.x;
   const dy = y - a.y;
   const d = Math.sqrt(dx * dx + dy * dy);
-  let sc = (food * bonus) / (1 + d / 60);
+  let sc = (Math.min(food, fcMeal) * bonus) / (1 + d / fcHalf);
+  if (d > fcReach) sc *= 0.1; // it would die on the way: only when there is nothing nearer
   const worst = fcLen < FOOD_CANDS ? 0 : fcScore[FOOD_CANDS - 1];
   if (!(sc > worst)) return; // danger can only lower the score
   if (a.memory.danger.length) sc *= 1 - 0.8 * dangerAt(a, x, y, tick);
@@ -636,8 +686,11 @@ function perceive(sim: Simulation, a: Agent, b: Agent, pw: number): void {
     const ratio = powB / P.myPow;
     const hostile = attackingMe || grudge || isHostile(sim, a, b);
     if ((hostile || (b.action === 'attack' && b.targetId !== NONE)) && aggressors.length < 8) aggressors.push(b);
-    // ratio below which I stand my ground when attacked
-    const brave = 0.8 + 0.6 * Math.min(1.5, P.aggEff) + 0.3 * P.skCombat - 0.7 * (1 - P.hp);
+    // ratio below which I stand my ground when attacked. Whoever has gone into a fight stays in it: the one it is
+    // fighting does not scare it off again unless its own wounds do
+    let brave = 0.8 + 0.6 * Math.min(1.5, P.aggEff) + 0.3 * P.skCombat - 0.7 * (1 - P.hp);
+    const myFoe = b.id === P.foe && P.adult && P.fit;
+    if (myFoe && brave < P.dare) brave = P.dare;
     // fight back against whoever is attacking me — or a fresh enemy (deep grudge) close by
     if ((attackingMe || (grudge && aff < SOCIAL_TUNING.grudge && prox > 0.5)) && P.adult && P.fit && ratio < brave) {
       const sc = (attackingMe ? 1.5 : 0.8) * (0.5 + 0.5 * prox) * (brave - ratio + 0.2);
@@ -646,16 +699,18 @@ function perceive(sim: Simulation, a: Agent, b: Agent, pw: number): void {
         P.avenge = b;
       }
       if (attackingMe) P.attacked = true;
-    } else {
+    } else if (!(myFoe && ratio < brave)) {
       let w = 0;
+      // whoever runs keeps running until it is well away, not just out of arm's reach
+      const nearBy = P.fleeing ? 0.2 : 0.45;
       const bAgg = clamp(b.traits.aggression * P.aggBias, 0, 2);
       if (attackingMe || (!P.adult && hostile && prox > 0.3)) {
         w = clamp(ratio, 0.3, 3) * (0.25 + 0.75 * prox) * (attackingMe ? 1.6 : 1);
-      } else if (hostile && ratio > Math.max(1.1, brave - 0.2) && prox > 0.45) {
+      } else if (hostile && ratio > Math.max(1.1, brave - 0.2) && prox > nearBy) {
         // a clearly stronger enemy (war, feud, old attacker) close by: keep away — more so the fiercer it
         // is; bold agents only give way to enemies well above their own strength
         w = clamp(ratio, 0.3, 3) * prox * (0.4 + 0.6 * Math.min(1, bAgg)) * (b.action === 'attack' ? 1.3 : 1);
-      } else if (P.timid > 0 && prox > 0.5 && kin === 0) {
+      } else if (P.timid > 0 && prox > nearBy + 0.05 && kin === 0) {
         // timid agents give aggressive, stronger strangers a wide berth (wider while they are fighting)
         const menace = bAgg * ratio * (b.action === 'attack' ? 1.5 : 1);
         if (menace > 0.7 + 0.8 * (1 - P.timid)) w = clamp(ratio, 0.3, 3) * prox * 0.4 * P.timid;
@@ -1144,6 +1199,9 @@ export function think(sim: Simulation, a: Agent): void {
   // (choosing 'attack' here would be cancelled by act every tick, freezing the agent mid-fight)
   const fit = !(a.health < tr.maxHealth * FIGHT_MIN_HP);
   P.fit = fit;
+  P.foe = a.action === 'attack' ? a.targetId : NONE;
+  P.fleeing = a.action === 'flee';
+  P.dare = 1.3 + 0.5 * Math.min(1.5, aggEff) + 0.3 * Math.min(1, altEff) - 1.1 * (1 - hp);
   P.surplus = a.carried + Math.max(0, a.food - maxFood * 0.55);
   // (no courting while away on a raid: children born on the march were left behind there, far from camp)
   P.matingReady =
@@ -1195,7 +1253,7 @@ export function think(sim: Simulation, a: Agent): void {
     for (let i = 0; i < aggressors.length; i++) {
       const h = aggressors[i];
       const ratio = combatPower(h) / P.myPow;
-      if (ratio > 1.3 + 0.5 * Math.min(1.5, aggEff) + 0.3 * Math.min(1, altEff)) continue; // too strong to take on
+      if (ratio > P.dare) continue; // too strong to take on
       let victim: Agent | null = null;
       let isChild = false;
       if (h.action === 'attack' && h.targetId !== a.id) {
@@ -1257,10 +1315,11 @@ export function think(sim: Simulation, a: Agent): void {
   }
   zoneDanger = clamp01(zoneDanger);
 
-  // ---- fear (smoothed)
+  // ---- fear: rises fast and wears off slowly (over 2 to 3 seconds at normal speed), so a scare outlasts the danger
   const threatNow = clamp01(P.threatLevel / 1.2);
   const prevFear = Number.isFinite(a.fear) ? (a.fear as number) : 0;
-  const fear = clamp01(prevFear * 0.5 + Math.max(threatNow, zoneDanger) * 0.5 + (P.attacked ? 0.15 : 0));
+  const alarm = Math.max(threatNow, zoneDanger);
+  const fear = clamp01((alarm > prevFear ? 0.5 * (prevFear + alarm) : Math.max(alarm, 0.8 * prevFear)) + (P.attacked ? 0.15 : 0));
   a.fear = fear;
   if (P.threat && threatNow > 0.25) rememberDanger(a, P.threat.x, P.threat.y, threatNow, tick);
   else if (P.attacked) rememberDanger(a, a.x, a.y, 0.6, tick);
@@ -1278,6 +1337,7 @@ export function think(sim: Simulation, a: Agent): void {
         (1 - 0.6 * night)
       : 0;
   const wantFood = hunger > 0.12 || gatherDrive > 0;
+  const urgency = weighFood(sim, a, hunger, hp);
   fcLen = 0;
   localFood = 0;
   // continuity: keep heading to the current forage target while it still has food
@@ -1339,6 +1399,27 @@ export function think(sim: Simulation, a: Agent): void {
       const dx = mother.x - a.x;
       const dy = mother.y - a.y;
       motherDist = Math.sqrt(dx * dx + dy * dy);
+    }
+  }
+
+  const trekking = a.trek !== undefined;
+  // ---- the night: everyone sleeps from dusk to dawn unless real hunger or danger keeps it up. Members of a tribe
+  // walk to their place at camp first (the more sociable, the farther), but only when they get there in good time:
+  // anyone too far out sleeps where it is. A child goes to its mother instead.
+  let sleepy = 0;
+  let homeForNight = false;
+  let bed = 0;
+  if (night > 0) {
+    const disturbed = P.threat !== null || P.attacked || defend !== null || zoneDanger > 0.05;
+    if (!disturbed) sleepy = night * clamp01((0.72 - hunger) / 0.12);
+    if (sleepy > 0 && a.energy > 0.15 && (a.action !== 'rest' || night < 0.6)) {
+      const sunrise = (((SUNRISE - env.timeOfDay) % 1) + 1) % 1 * cfg.dayLength;
+      const limit = a.action === 'gohome' || a.action === 'wander' ? 0.9 * sunrise : (0.25 + 0.35 * soc) * sunrise;
+      if (mother) homeForNight = motherDist > 40 && motherDist - 30 < pace(a) * limit;
+      else if (tribe && !trekking) {
+        bed = bedDistance(a, tribe);
+        homeForNight = campDist > bed + 5 && campDist - bed < pace(a) * limit;
+      }
     }
   }
 
@@ -1564,23 +1645,24 @@ export function think(sim: Simulation, a: Agent): void {
 
   // rest: fatigue, night (sleep), cold, sickness, wounds — but a starving agent with food at hand eats first
   {
-    // away from camp a sociable agent would rather walk home for the night; a raider on the march sleeps where it is
-    const awayFromCamp = tribe && campDist > 60 && !raidTrek ? 1 - 0.6 * soc : 1;
-    // ...but not standing in a ford: caught in the shallows at nightfall it wades on to the bank first
+    // ...but not standing in a ford: caught in the shallows at nightfall a raider wades on to the bank first
     const inShallows = raidTrek !== null && a.energy >= 0.12 && sim.terrainAt(a.x, a.y) === TERRAIN.Water ? 0.15 : 1;
-    const foodAtHand = hereFood >= 1 || (haveFoodTarget && fDist < 24);
+    // the hungrier it is, the farther it gets up for food (lying down on an empty stomach is certain death)
+    const foodAtHand = hereFood >= 1 || (haveFoodTarget && fDist < Math.max(24, 120 * urgency));
     U[I_REST] = Math.max(
       0.005,
       Math.pow(fatigue, 1.5) * 1.3 +
         (a.energy < 0.12 ? 0.5 : 0) +
-        night * (0.16 + 0.3 * fatigue) * awayFromCamp * inShallows +
         0.08 * chill +
         sick * 0.3 +
         (hp < 0.6 ? (0.6 - hp) * 0.8 : 0) -
-        hunger * hunger * (foodAtHand ? 1.6 : 0.5) -
+        hunger * hunger * (foodAtHand ? 1.6 : 0.5) * (1 - sleepy) +
+        sleepy * NIGHT_SLEEP * inShallows -
         fear * 0.4,
     );
   }
+
+  if (mother && homeForNight) U[I_WANDER] = Math.max(U[I_WANDER], U[I_REST] + 0.12);
 
   // flee: threats (smoothed fear) and dangerous disaster zones
   if (P.threat) {
@@ -1595,6 +1677,10 @@ export function think(sim: Simulation, a: Agent): void {
   let attackWhy = 0; // 1 fight back, 2 defend, else rivalWhy
   {
     let best = 0;
+    // A fight of its own choosing takes strength and nerve: the exhausted rest first (whoever is in a fight goes on
+    // until it is spent), and whoever is frightened does not turn back into the fight it has just run from.
+    const vigor = P.foe !== NONE ? clamp01(a.energy / 0.1) : clamp01((a.energy - 0.12) / 0.18);
+    const nerve = P.foe !== NONE ? 0 : 0.6 * fear;
     if (P.avenge) {
       const u = 0.35 + 0.45 * Math.min(1.5, aggEff) + 0.2 * skCombat + (role === 'warrior' ? 0.08 : 0) - (1 - hp) * 0.4;
       if (u > best) {
@@ -1605,7 +1691,8 @@ export function think(sim: Simulation, a: Agent): void {
     }
     if (defend) {
       const u =
-        (defendChild ? 0.55 : 0.3) + 0.3 * Math.min(1.5, aggEff) + 0.25 * Math.min(1, altEff) + 0.15 * skCombat + (role === 'warrior' ? 0.1 : 0);
+        ((defendChild ? 0.55 : 0.3) + 0.3 * Math.min(1.5, aggEff) + 0.25 * Math.min(1, altEff) + 0.15 * skCombat + (role === 'warrior' ? 0.1 : 0)) * vigor -
+        (defendChild ? 0.5 : 1) * nerve;
       if (u > best) {
         best = u;
         attackTarget = defend;
@@ -1616,10 +1703,11 @@ export function think(sim: Simulation, a: Agent): void {
       // temperament turns a worthwhile fight into an actual one: gentle agents almost never start one
       const temper = 0.15 + 1.3 * Math.min(1.5, aggEff);
       const u =
-        rivalScore * temper * (0.4 + 0.6 * hp) -
+        rivalScore * temper * (0.4 + 0.6 * hp) * vigor -
         (rivalWhy === 3 ? 0 : 0.12 * Math.min(1, altEff)) -
-        0.2 * fatigue +
-        (role === 'warrior' ? 0.06 : 0);
+        0.2 * fatigue -
+        nerve +
+        (role === 'warrior' ? 0.06 * vigor : 0);
       if (u > best) {
         best = u;
         attackTarget = rival;
@@ -1656,7 +1744,7 @@ export function think(sim: Simulation, a: Agent): void {
   }
 
   if (tribe) {
-    // go home: night (if sociable), cold, fear, wounds, homesickness
+    // go home: for the night (when there in good time), cold, fear, wounds, homesickness
     const far = clamp01((campDist - 35) / 150);
     // a raider out on a raid does not turn back for the night (it sleeps where it is), and one on its way home
     // keeps walking by day however far it is (deposit, below, when it carries loot)
@@ -1664,8 +1752,10 @@ export function think(sim: Simulation, a: Agent): void {
       ? homeward && daylight > 0.3 && !(a.carried >= Math.min(6, cap * 0.3))
         ? (0.3 + 0.2 * fear + (hp < 0.45 ? 0.1 : 0)) * (1 - 0.5 * hunger) + RAID_COMMIT
         : 0
-      : ((night * (0.2 + 0.6 * soc) + chill * 0.12 * soc) * (1 - 0.7 * hunger) + fear * 0.3 + (hp < 0.45 ? 0.15 : 0)) * far +
+      : (chill * 0.12 * soc * (1 - 0.7 * hunger) + fear * 0.3 + (hp < 0.45 ? 0.15 : 0)) * far +
         soc * 0.1 * clamp01((campDist - 250) / 400);
+    // at nightfall the place to lie down is the one at camp
+    if (homeForNight && !mother) U[I_HOME] = Math.max(U[I_HOME], U[I_REST] + 0.12);
     // deposit carried surplus into the stockpile (only while the store has room); a raider bringing loot home
     // keeps walking by day however far it is
     if (a.carried >= Math.min(6, cap * 0.3) && storeRoom > Math.min(a.carried, 5)) {
@@ -1755,14 +1845,23 @@ export function think(sim: Simulation, a: Agent): void {
       if (a.energy < 0.15) thought = `Exhausted (energy ${pct(a.energy)}%), resting`;
       else if (sick > 0) thought = 'Feeling sick, resting to recover';
       else if (hp < 0.5) thought = `Wounded (${pct(hp)}% health), resting`;
-      else if (night > 0.5)
-        thought = homeward
-          ? 'Night, sleeping on the way home from a raid'
-          : raidTrek
-            ? `Night, sleeping on the way to raid ${theName(raidTrek)}`
-            : tribe && campDist < 60
-              ? 'Night, sleeping at camp'
-              : 'Night, sleeping';
+      else if (sleepy > 0 && (night > 0.5 || sleepy * NIGHT_SLEEP > Math.pow(fatigue, 1.5) * 1.3))
+        thought =
+          night <= 0.5
+            ? env.timeOfDay > 0.5
+              ? 'Evening, lying down to sleep'
+              : 'Early morning, still dozing'
+            : homeward
+              ? 'Night, sleeping on the way home from a raid'
+              : raidTrek
+                ? `Night, sleeping on the way to raid ${theName(raidTrek)}`
+                : tribe && campDist < 60
+                  ? 'Night, sleeping at camp'
+                  : tribe && !mother && !trekking
+                    ? 'Night, too far from camp to walk home, sleeping here'
+                    : mother && motherDist < 40
+                      ? `Night, sleeping near my ${mother.id === a.parents[0] ? 'mother' : 'father'}`
+                      : 'Night, sleeping';
       else if (chill > 0.5) thought = 'Cold, huddling to save energy';
       else thought = `Tired (energy ${pct(a.energy)}%), resting`;
       break;
@@ -1877,8 +1976,10 @@ export function think(sim: Simulation, a: Agent): void {
           : 'Heading home after a raid'
         : fear > 0.4
           ? 'Shaken, retreating to camp'
-          : night > 0.4
-            ? 'Night is falling, heading back to camp'
+          : homeForNight
+            ? env.timeOfDay > 0.5 && night < 1
+              ? 'Night is falling, heading back to camp'
+              : 'Night, heading back to camp to sleep'
             : chill > 0.5
               ? 'Cold, heading to the shelter of camp'
               : `Returning to the camp of ${theName(tb)}`;
@@ -2175,7 +2276,8 @@ function actForage(sim: Simulation, a: Agent): void {
   const here = foodAt(sim, a.x, a.y);
   const ti = sim.tileIndex(tx, ty);
   const onTarget = ti >= 0 && sim.tileIndex(a.x, a.y) === ti;
-  if ((onTarget && here >= 0.3) || (here >= 2 && hunger > 0.35)) {
+  // a hungry creature takes a good bite in passing, a starving one whatever there is
+  if ((onTarget && here >= 0.3) || (here >= 2 && hunger > 0.35) || (here >= 0.5 && hunger > 0.85)) {
     a.route = undefined;
     a.action = 'eat';
     a.actionTicks = 0;
@@ -2352,7 +2454,8 @@ function actCamp(sim: Simulation, a: Agent): void {
   const dy = tribe.homeY - a.y;
   const d = Math.sqrt(dx * dx + dy * dy);
   const kind = a.action;
-  const range = kind === 'gohome' ? CAMP_RANGE : CAMP_RANGE * 0.6;
+  const dark = sim.config.dayNight && sim.state.env.daylight < 0.35;
+  const range = kind === 'gohome' ? (dark ? bedDistance(a, tribe) + 4 : CAMP_RANGE) : CAMP_RANGE * 0.6;
   if (d > range) {
     moveToward(sim, a, tribe.homeX, tribe.homeY, kind === 'withdraw' ? 0.85 : 0.75, range * 0.5);
     if (a.actionTicks > 1500) a.decisionCooldown = 0;
@@ -2381,7 +2484,7 @@ function actCamp(sim: Simulation, a: Agent): void {
     a.decisionCooldown = 0;
   } else {
     // home: sleep if it is night, otherwise reconsider
-    if (sim.config.dayNight && sim.state.env.daylight < 0.35) {
+    if (dark) {
       a.action = 'rest';
       a.actionTicks = 0;
       a.thought = 'Home at camp, sleeping';
