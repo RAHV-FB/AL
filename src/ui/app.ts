@@ -3106,7 +3106,7 @@ export class App {
   private mapCovers(): number[] {
     const out: number[] = [];
     const o = this.canvas.getBoundingClientRect();
-    for (const e of this.stage.querySelectorAll(':scope > :not(canvas, .sr-only, .hover-card, .pills, .map-tr, .toasts), .pills > *, .map-tr > *, .toasts > *')) {
+    for (const e of this.stage.querySelectorAll(':scope > :not(canvas, .sr-only, .hover-card, .ripple, .pills, .map-tr, .toasts), .pills > *, .map-tr > *, .toasts > *')) {
       const r = e.getBoundingClientRect();
       if (r.width > 1 && r.height > 1) out.push(r.left - o.left - 2, r.top - o.top - 2, r.right - o.left + 2, r.bottom - o.top + 2);
     }
