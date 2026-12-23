@@ -99,6 +99,9 @@ The Creature tab tells a life. Under what the creature is doing now comes its st
 
 - **Find a creature:** with nobody selected, or after "Find another", the tab lists all creatures. Search by name (this also finds the dead), choose a tribe, who (hungry, ill, hurt, old, favorites, dead) and an order (age, children, living descendants, kills, food shared). Above the list stand your favorites and the records of this world, counted among the creatures still on record (the last 6,000; the kills and shared food of the dead only while their story is kept). The arrow keys move through it, and `Enter` opens a creature.
 - **Favorites:** the star makes a creature a favorite. It has a small gold star on the map, a notice tells what happens to it (a child, a fight, hunger, an illness, its death), and when it dies you can go on with one of its living children, straight from the notice or from the "Paused" label. Favorites belong to their world and are saved with it. They change nothing in the simulation.
+- **By name in Events:** the search box there also offers the creatures and tribes with that name, living and dead, above the events. A click opens them.
+- **Without a star:** when the first creature you met, or one of the last three you healed, has died, a notice says so once. Time does not stop for it.
+- **"Go on":** the "Paused" label lets time run again right where it says why it stopped. If you heal the creature it names, it no longer calls it close to death.
 - **Help:** feeding and healing are answered: "You brought food to 23 of the Simlyiarari. 10 of them were starving.", "Kru is healed and fed. Before: health 48%, hunger 75%." The food shows on the map where it falls and a healed creature glows for a moment. Both stay in the life story, with what came of them. "Who needs help", the last line of Now in the Overview, counts the starving, the ill and the badly hurt, and a click goes to the one worst off.
 
 ### Goals
