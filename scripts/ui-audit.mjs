@@ -484,6 +484,14 @@ async function setRange(locator, value) {
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }, value);
 }
+/** Click the button of a notice at once: on a busy machine the notice may be gone before the usual click has waited for it to stand still. */
+const clickNotice = (text) =>
+  page.locator('.toasts .toast-act', { hasText: text }).evaluate((b) => {
+    const r = b.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (!b.contains(top)) throw new Error(`"${b.textContent}" in the notice is covered by ${top?.className || top?.tagName}`);
+    b.click();
+  });
 const exact = (label) => new RegExp(`^${label.replace(/[()[\]/.+?*]/g, '\\$&')}$`);
 const slider = (scope, label) =>
   page
@@ -4653,7 +4661,8 @@ try {
       const hit = await look();
       assert(hit.pop < before.pop, `the meteor killed nobody (${before.pop} -> ${hit.pop})`);
       assert(!hit.off && hit.label === 'Undo: meteor', `button "${hit.label}", disabled ${hit.off}`);
-      assert(!hit.notice && (await page.locator('.undo-btn.fresh').count()) === 1, `notice "${hit.notice}" over the map, or the Undo button is not lit`);
+      // (that a whole tribe has died out by it is news of its own, and may be said)
+      assert(!/meteor|^You /i.test(hit.notice) && (await page.locator('.undo-btn.fresh').count()) === 1, `notice "${hit.notice}" over the map, or the Undo button is not lit`);
       await page.locator('.undo-btn').click();
       await frames(3);
       const back = await look();
@@ -4673,7 +4682,7 @@ try {
       await frames(3);
       const done = await look();
       assert(/^Enriched the soil of \d+ tiles\./.test(done.notice), `notice "${done.notice}"`);
-      await page.locator('.toast-act', { hasText: 'Undo' }).click();
+      await clickNotice('Undo');
       await frames(3);
       const back = await look();
       assert(back.hash === before.hash, 'the world is not the one from before');
@@ -4946,7 +4955,7 @@ try {
       await ev(() => window.app.restart());
       await frames(3);
       assert((await tick()) === 0, 'the world did not restart');
-      await page.locator('.toast-act', { hasText: 'Back to my run' }).click();
+      await clickNotice('Back to my run');
       await waitFor((t) => window.app.sim.tick === t, mine.tick, 10_000);
       assert((await look()).hash === mine.hash, 'another world came back');
     });
@@ -5366,7 +5375,7 @@ try {
       await page.locator('.toasts .toast', { hasText: who.name }).waitFor({ timeout: 4000 });
       const t = await page.locator('.toasts .toast').textContent();
       assert(/ old\./.test(t) && /Go on with \S+/.test(t), `notice "${t}"`);
-      await page.locator('.toasts .toast-act', { hasText: 'Go on with' }).click();
+      await clickNotice('Go on with');
       const next = await ev(() => ({ sel: window.app.view.selectedId, follow: window.app.followId, parents: window.app.sim.getAgent(window.app.view.selectedId)?.parents, kept: window.app.sim.state.favorites }));
       assert(next.parents?.includes(who.id) && next.follow === next.sel && next.kept.includes(next.sel), JSON.stringify(next));
       await ev(() => window.app.stopFollow());
