@@ -30,6 +30,7 @@ import { closeOnLeave, DialogFocus, FocusKeeper, keyboardIn, menuKeys, ownsActiv
 import { buildMapKey, helpGuide } from './help';
 import { History, HISTORY_LIMITS, HISTORY_LIMITS_TOUCH, Trip, actionLabel, inSentence, type RestorePoint } from './history';
 import type { ChartMark } from './marks';
+import { MomentWatch, STOP_SCOPES, stopsFor, type Moment, type StopScope } from './moments';
 import { againText, createTimePanel, momentWords, type TimePanel } from './timeline';
 import { forgetKept, holdSlot, keepWorld, keptWorlds, newRunId, openElsewhere, openKept } from './keep';
 import { OLDER_RULES, countActions, highestStroke, olderRules, replayLog, touched, userKey } from './replay';
@@ -288,8 +289,15 @@ export class App {
   stopDay = 0;
   /** The day of the last tick, as the clock counts it. */
   private today = 1;
-  /** What the "Paused" label on the map says when it was not the user who paused (null), and its button. */
-  private stopped: { text: string; go?: { label: string; run: () => void } } | null = null;
+  /** What the "Paused" label on the map says when it was not the user who paused (null), and its button. `at`: the events of this tick are told by it. */
+  private stopped: { text: string; go?: { label: string; run: () => void }; at?: number } | null = null;
+  /** Whose big moments stop time (Settings, Notices). */
+  stopScope: StopScope = STOP_SCOPES.find((s) => s === store.get('stops')) ?? 'mine';
+  private readonly moments = new MomentWatch();
+  /** Big moments of the tick that is just running. */
+  private readonly due: Moment[] = [];
+  /** Where the world stood after the last full tick. */
+  private stepped = -1;
   /** This run's slot among the worlds kept on this device, the tick and the user's doings it was last kept with, and when. */
   private runId = newRunId();
   private keptTick = -1;
@@ -385,6 +393,12 @@ export class App {
       say: (m, o) => this.confirm(m, o),
       notices: () => this.notices,
     });
+    this.mine.onNews = (n) => {
+      // (an edit while paused can be news too: then a notice says it, time stands still already)
+      if (this.sim.tick === this.stepped || !stopsFor(this.sim, n, this.stopScope)) return false;
+      this.due.push(n);
+      return true;
+    };
 
     // ---------------------------------------------------------- layout
     this.toolPanel = buildToolPanel(this, this.canvas);
@@ -941,7 +955,11 @@ export class App {
     this.forgetLink();
     store.set('lastScenario', sc.id);
     this.setSpeed(2);
-    this.setPaused(false);
+    this.setPaused(this.start.startPaused);
+    if (!this.running) {
+      this.stopped = { text: `Paused. It is ${this.clockWords(this.sim.tick)}, and nothing has happened yet.` };
+      this.updateTransport();
+    }
     this.maybeShowHint();
   }
 
@@ -1091,6 +1109,7 @@ export class App {
     this.toWatch = null;
     this.stopped = null;
     this.today = Math.floor(sim.state.env.day) + 1;
+    this.stepped = sim.tick;
     if (!sameRun || this.stopDay <= this.today) this.stopDay = 0;
     this.sim = sim;
     this.scenario = sc;
@@ -1587,7 +1606,7 @@ export class App {
       const newest = evs[evs.length - 1].id;
       if (newest > this.lastEventId) {
         for (let i = evs.length - 1; i >= 0 && evs[i].id > this.lastEventId; i--) {
-          if (this.notices && !this.startOpen && this.isMajor(evs[i]) && !this.ownDisaster(evs[i])) {
+          if (this.notices && !this.startOpen && this.isMajor(evs[i]) && !this.ownDisaster(evs[i]) && evs[i].tick !== this.stopped?.at) {
             if (!this.pendingEvent || this.pendingEvent.ev.id < evs[i].id) this.pendingEvent = { ev: evs[i], at: performance.now() };
             break;
           }
@@ -1820,6 +1839,7 @@ export class App {
   stepOnce(): void {
     if (this.startOpen) return;
     if (this.trip) this.cancelTrip();
+    this.stopped = null;
     if (this.running) this.running = false;
     this.simError = false;
     this.safeStep(1);
@@ -1836,23 +1856,42 @@ export class App {
 
   /** After every single tick, at any speed: a new day is kept as a restore point, and time may stop right here. */
   private afterStep(): void {
-    this.history.tick(this.sim);
-    const day = Math.floor(this.sim.state.env.day) + 1;
-    if (day === this.today) return;
-    this.today = day;
-    if (this.stopDay && day >= this.stopDay) {
-      this.stopDay = 0;
-      this.halt(`Paused: day ${fmtInt(day)} begins.`);
+    const { sim, due } = this;
+    this.stepped = sim.tick;
+    this.history.tick(sim);
+    for (const m of this.moments.step(sim, this.stopScope)) due.push(m);
+    const day = Math.floor(sim.state.env.day) + 1;
+    if (day !== this.today) {
+      this.today = day;
+      if (this.stopDay && day >= this.stopDay) {
+        this.stopDay = 0;
+        due.unshift({ text: `Day ${fmtInt(day)} begins.` });
+      }
     }
+    if (due.length) this.halt(due.splice(0));
   }
 
-  /** Time stops by itself: only a pause, the world is not touched. `go` shows what happened on the map. */
-  private halt(text: string, go?: () => void): void {
+  /** Time stops by itself: only a pause, the world is not touched. */
+  private halt(why: Moment[]): void {
     this.running = false;
     this.perfDirty = true;
-    this.stopped = { text, go: go && { label: 'Take me there', run: go } };
+    const text = why.slice(0, 2).map((m) => m.text).join(' ');
+    const at = why.find((m) => m.agentId !== undefined || m.x !== undefined);
+    const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : at && { label: 'Take me there', run: () => this.showMoment(at) };
+    this.stopped = { text: `Paused. ${text}`, go, at: this.sim.tick - 1 };
     this.updateTransport();
-    this.speaker.say(`${text} Space goes on.`);
+    this.speaker.say(`Paused. ${text} Space goes on.`);
+  }
+
+  private showMoment(m: Moment): void {
+    if (m.agentId !== undefined && this.sim.getAgent(m.agentId)) return this.showAgent(m.agentId, true);
+    if (m.agentId !== undefined) this.select(m.agentId); // dead: its story
+    if (m.x !== undefined && m.y !== undefined) this.goTo(m.x, m.y);
+  }
+
+  setStopScope(scope: StopScope): void {
+    this.stopScope = scope;
+    store.set('stops', scope);
   }
 
   setSpeed(i: number): void {
@@ -3271,7 +3310,7 @@ export class App {
         cam.y += (at.y(a) - cam.y) * k;
       } else {
         const rec = this.sim.lineageById.get(this.followId);
-        if (rec) this.confirm(`${rec.name} ${rec.deathCause ? DEATH_LABEL[rec.deathCause] : 'died'}. The camera stopped following.`, { timeout: 4000 });
+        if (rec && !this.stopped?.text.includes(rec.name)) this.confirm(`${rec.name} ${rec.deathCause ? DEATH_LABEL[rec.deathCause] : 'died'}. The camera stopped following.`, { timeout: 4000 });
         this.followId = -1;
         this.updateFollowChip();
       }
