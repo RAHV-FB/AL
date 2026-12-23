@@ -489,10 +489,10 @@ describe('what was told is remembered', () => {
     const a = tribe(sim, 10, 100, 100, 'Reeds');
     recount(sim);
     const raw = JSON.parse(serializeSim(sim)) as { state: { told: Record<string, unknown> } };
-    Object.assign(raw.state.told, { kids: -4, kills: 'many', met: [a.t.id, 99, null], high: { [a.t.id]: [10, 10, 0], 77: [1, 1, 1], x: 3 }, famine: 'yes', starved: Number.NaN });
+    Object.assign(raw.state.told, { kids: -4, kills: 'many', hunger: 'no', met: [a.t.id, 99, null], high: { [a.t.id]: [10, 10, 0], 77: [1, 1, 1], x: 3 }, famine: 'yes', starved: Number.NaN });
     expect(validateSave(JSON.stringify(raw)).warnings.join(' ')).toContain('told');
     const loaded = loadSim(JSON.stringify(raw));
-    expect(loaded.state.told).toEqual({ kids: 0, kills: 0, blood: false, age: BEATS.minAge - 1, line: 0, met: [a.t.id], high: { [a.t.id]: [10, 10, 0] }, starved: 0 });
+    expect(loaded.state.told).toEqual({ kids: 0, kills: 0, blood: false, hunger: true, ill: false, age: BEATS.minAge - 1, line: 0, met: [a.t.id], high: { [a.t.id]: [10, 10, 0] }, starved: 0 });
     loaded.run(3);
   });
 
