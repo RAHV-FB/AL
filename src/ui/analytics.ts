@@ -36,6 +36,8 @@ import { GENE_WORDS, describeEvolution } from './evolution';
 import { buildExportBar } from './export';
 import { createMarkList, renderMarkKey, type EventMark } from './marklist';
 import { collectMarks, shortText } from './marks';
+import { isMine } from './mytribe';
+import type { MineButton } from './mytribeview';
 
 export interface AnalyticsPanel {
   /** Refresh from the simulation (called a few times a second by the app; cheap when nothing changed). */
@@ -49,6 +51,8 @@ export interface AnalyticsPanelOptions {
   onShowGene?(gene: number): void;
   /** Short confirmation (e.g. after an export download). */
   onNotify?(message: string): void;
+  /** The button that makes the tribe of a row the user's own (mytribeview.ts). */
+  mineButton?(): MineButton;
 }
 
 // ------------------------------------------------------------------ shared labels and colours
@@ -632,6 +636,9 @@ interface TribeRow {
   name: HTMLElement;
   count: HTMLElement;
   rel: HTMLElement;
+  /** The row's own button and, beside it, the one that makes this tribe the user's. */
+  box: HTMLElement;
+  mine?: MineButton;
   pos: { x: number; y: number };
 }
 
@@ -785,7 +792,10 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const top = h('span', 'an-tribe-top');
     top.append(sw, name, count);
     el.append(top, rel);
-    const row: TribeRow = { el, sw, name, count, rel, pos: { x: NaN, y: NaN } };
+    const mine = opts.mineButton?.();
+    const box = h('div', 'an-tribe-row');
+    box.append(el, ...(mine ? [mine.el] : []));
+    const row: TribeRow = { el, sw, name, count, rel, box, mine, pos: { x: NaN, y: NaN } };
     el.addEventListener('click', () => {
       if (opts.onJump && Number.isFinite(row.pos.x) && Number.isFinite(row.pos.y)) opts.onJump(row.pos.x, row.pos.y);
     });
@@ -1074,13 +1084,14 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
       paintTribeSwatch(row.sw, t.hue);
       setText(row.name, t.name);
       setText(row.count, `${plural(t.members, 'member')}, ${fmtInt(t.stored)} food`);
-      setText(row.rel, t.relations);
+      setText(row.rel, `${isMine(s, t.id) ? 'My tribe. ' : ''}${t.relations}`);
+      row.mine?.update(s.getTribe(t.id));
       row.el.dataset.tip = `${t.name}: ${plural(t.members, 'member')}, ${fmtInt(t.stored)} food stored at the camp.${opts.onJump ? ' Click to show the camp on the map.' : ''}`;
-      if (triList.children[i] !== row.el) triList.insertBefore(row.el, triList.children[i] ?? null);
+      if (triList.children[i] !== row.box) triList.insertBefore(row.box, triList.children[i] ?? null);
     });
     for (const [id, row] of triRows) {
       if (!seen.has(id)) {
-        row.el.remove();
+        row.box.remove();
         triRows.delete(id);
       }
     }

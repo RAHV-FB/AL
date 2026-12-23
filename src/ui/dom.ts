@@ -119,6 +119,13 @@ const ICONS: Record<string, string> = {
   dice: `<rect x="4" y="4" width="16" height="16" rx="2.5"/>${dot(8.5, 8.5, 1.2)}${dot(12, 12, 1.2)}${dot(15.5, 15.5, 1.2)}`,
   save: '<path d="M12 4v10.5M7.5 10L12 14.5 16.5 10"/><path d="M4.5 16v3.5h15V16"/>',
   load: '<path d="M12 14.5V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4.5 16v3.5h15V16"/>',
+  link: '<path d="M10 14a4.2 4.2 0 0 0 6 0l3-3a4.24 4.24 0 0 0-6-6l-1.3 1.3"/><path d="M14 10a4.2 4.2 0 0 0-6 0l-3 3a4.24 4.24 0 0 0 6 6l1.3-1.3"/>',
+  book: '<path d="M12 6.5C10 5 7 4.5 3.5 4.7v13.6C7 18.1 10 18.6 12 20c2-1.4 5-1.9 8.5-1.7V4.7C17 4.5 14 5 12 6.5z"/><path d="M12 6.5V20"/>',
+  camera: '<path d="M4 7.5h3.6L9.2 5h5.6l1.6 2.5H20A1.5 1.5 0 0 1 21.5 9v9a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 18V9A1.5 1.5 0 0 1 4 7.5z"/><circle cx="12" cy="13" r="3.7"/>',
+  print: '<path d="M7 9V4h10v5"/><rect x="3.5" y="9" width="17" height="8" rx="1.5"/><path d="M7 14.5h10V20H7z"/>',
+  copy: '<rect x="8.5" y="8.5" width="11.5" height="12" rx="1.5"/><path d="M15.5 8.5V5A1.5 1.5 0 0 0 14 3.5H5.5A1.5 1.5 0 0 0 4 5v9a1.5 1.5 0 0 0 1.5 1.5h3"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><circle cx="8.8" cy="9.6" r="1.6"/><path d="M4 17l5-4.8 3.4 3.2 3.2-3.6L20.2 16"/>',
+  share: '<path d="M12 14.5V3.8M7.8 8L12 3.8 16.2 8"/><path d="M7.5 11H5.5v9.5h13V11h-2"/>',
   chart: '<path d="M4 4v16h16"/><path d="M7.5 15l3.5-4.5 3 2.5 4.5-6"/>',
   list: `<path d="M9 6.5h11M9 12h11M9 17.5h11"/>${dot(5, 6.5)}${dot(5, 12)}${dot(5, 17.5)}`,
   sliders: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
@@ -253,6 +260,8 @@ export type ToastKind = 'info' | 'good' | 'bad' | 'major' | 'error';
 export interface ToastOpts {
   kind?: ToastKind;
   title?: string;
+  /** A small mark before the title (a tribe's shape). */
+  mark?: HTMLElement;
   timeout?: number;
   onClick?: () => void;
   /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. */
@@ -287,7 +296,7 @@ export class Toaster {
     const el = h(
       'div',
       { class: `toast toast-${kind}${opts.onClick ? ' clickable' : ''}`, role: 'group', 'aria-label': 'Notice' },
-      h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
+      h('div', { class: 'toast-body' }, opts.title ? h('span', { class: 'toast-title' }, opts.mark, opts.title) : null, message ? h('span', { class: 'toast-msg' }, message) : null),
       opts.action
         ? h(
             'button',

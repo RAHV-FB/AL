@@ -9,6 +9,7 @@
 import './analytics.css';
 import { keyboardIn, redrawn, usingPointer } from './a11y';
 import { forPointer, isCoarsePointer } from './dom';
+import type { MineButton } from './mytribeview';
 import type { Simulation } from '../sim/simulation';
 import { GENES, NONE, type ActionKind, type Agent, type AgentId, type GeneName, type LineageRecord, type Relationship, type Traits } from '../sim/types';
 import { ACTION_LABELS, OPTION_LABELS, GENE_DESCRIPTIONS, GENE_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, plainText } from './analytics';
@@ -39,6 +40,8 @@ export interface InspectorHandlers {
   onShowOnMap?(id: number): void;
   /** A button did something to the creature: keyboard focus may go to the map, where that can be seen. */
   onActed?(): void;
+  /** The button that makes the creature's tribe the user's own (mytribeview.ts). */
+  mineButton?(): MineButton;
 }
 
 export interface Inspector {
@@ -374,7 +377,8 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
     const meta1 = h('div', 'insp-meta');
     const sw = h('i', 'insp-swatch');
     const tribeName = h('span', 'insp-tribe');
-    meta1.append(sw, tribeName);
+    const mine = handlers.mineButton?.();
+    meta1.append(sw, tribeName, ...(mine ? [mine.el] : []));
     const meta2 = h('div', 'insp-meta insp-meta-2');
     head.append(nameLine, meta1, meta2);
     root.append(head);
@@ -518,6 +522,7 @@ export function createInspector(container: HTMLElement, handlers: InspectorHandl
       if (tribe) paintTribeSwatch(sw, tribe.hue);
       else paintLonerSwatch(sw, hue);
       setText(tribeName, tribe ? tribe.name + (tribe.extinctTick !== -1 ? ' (died out)' : '') : 'No tribe');
+      mine?.update(tribe);
       tribeName.dataset.tip = tribe ? `${tribe.name}: ${tribe.members} members` : 'Not a member of any tribe';
       const role = a ? a.role : 'none';
       const birth = a ? a.birthTick : rec ? rec.birthTick : 0;
