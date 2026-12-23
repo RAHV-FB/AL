@@ -2,6 +2,7 @@
 // throttled drag-painting. Every world change goes through sim.enqueue().
 import { TERRAIN_INFO } from '../sim/constants';
 import { DISASTER_INFO } from '../sim/disasters';
+import { disasterOutlook } from './outlook';
 import * as ivModule from '../sim/interventions';
 import { TERRAIN, type DisasterKind, type Intervention, type TerrainType } from '../sim/types';
 
@@ -34,7 +35,7 @@ export const TOOLS: ToolDef[] = [
   { id: 'fertilize', key: '6', name: 'Fertilize', icon: 'sprout', mode: 'paint', brush: true, airbrush: true, color: 'rgba(190,196,110,0.95)', how: 'Click or drag. Hold the button still to keep enriching the soil.', what: 'Makes the soil richer, so tiles hold more food and regrow faster. Repairs overgrazed land.' },
   { id: 'terrain', key: '7', name: 'Paint terrain', icon: 'terrain', mode: 'paint', brush: true, airbrush: false, color: 'rgba(232,227,216,0.95)', how: 'Click or drag to paint. A wall or deep water splits a population in two.', what: 'Changes the land under the circle to the chosen terrain.' },
   { id: 'disaster', key: '8', name: 'Disaster', icon: 'bolt', mode: 'click', brush: true, airbrush: false, color: 'rgba(207,91,69,0.95)', how: 'Click the map to start it inside the circle, or start it on the whole map. When you stop clicking, the tool goes back to Inspect.', what: 'Starts a disaster with the chosen strength and length.' },
-  { id: 'bless', key: '9', name: 'Heal or kill', icon: 'hand', mode: 'click', brush: false, airbrush: false, color: '', how: 'Click a creature to heal and feed it (bless). Shift-click a creature to kill it (smite).', what: 'Healing fully heals, feeds and rests one creature. Killing removes it at once.' },
+  { id: 'bless', key: '9', name: 'Heal or kill', icon: 'hand', mode: 'click', brush: false, airbrush: false, color: '', how: 'Click a creature to heal and feed it. Shift-click a creature to kill it.', what: 'Healing fully heals, feeds and rests one creature. Killing removes it at once.' },
 ];
 
 export const toolById = (id: ToolId): ToolDef => TOOLS.find((t) => t.id === id) ?? TOOLS[0];
@@ -65,8 +66,14 @@ export function simHelpFor(tool: ToolId): string[] {
   return out;
 }
 
+/** Tools with a size of their own; the meteor has one apart from the other disasters. */
+export type SizeSlot = 'spawn' | 'remove' | 'addFood' | 'removeFood' | 'fertilize' | 'terrain' | 'disaster' | 'meteor';
+
 export interface ToolSettings {
+  /** Size (radius, world units) of the tool in hand; the other tools' sizes wait in `sizes`. */
   radius: number;
+  /** The size each tool was last used with, so that a huge disaster does not leave a huge eraser behind. */
+  sizes: Record<SizeSlot, number>;
   foodAmount: number;
   fertilizeAmount: number;
   terrain: TerrainType;
@@ -78,6 +85,7 @@ export interface ToolSettings {
 
 export const DEFAULT_SETTINGS: ToolSettings = {
   radius: 40,
+  sizes: { spawn: 40, remove: 40, addFood: 40, removeFood: 40, fertilize: 40, terrain: 40, disaster: 160, meteor: 100 },
   foodAmount: 6,
   fertilizeAmount: 0.3,
   terrain: TERRAIN.Wall,
@@ -147,16 +155,39 @@ export function choiceHelp(tool: ToolDef, s: ToolSettings): string {
     const speed = info.passable ? ` Walking speed ${Math.round(info.moveCost * 100)}%.` : '';
     return `${info.name}: ${info.description}${speed}`;
   }
-  if (tool.id === 'disaster') {
-    const d = DISASTER_INFO[s.disaster];
-    return `${d.label}: ${d.help}`;
-  }
+  if (tool.id === 'disaster') return `${DISASTER_INFO[s.disaster].label}: ${disasterOutlook(s.disaster, s.intensity, s.radius)}`;
   if (tool.id === 'remove') return 'Removed creatures count as removed in the death statistics.';
   return '';
 }
 
-/** Largest impact radius the Disaster tool requests for a meteor (world units). */
+/** Smallest and largest size of a brush, and the largest impact radius of a meteor (world units). */
+export const MIN_RADIUS = 6;
+export const MAX_RADIUS = 320;
 export const METEOR_MAX_RADIUS = 120;
+
+/** Which remembered size a tool uses (null for tools without a circle). */
+export function sizeSlot(tool: ToolId, s: ToolSettings): SizeSlot | null {
+  if (tool === 'inspect' || tool === 'bless') return null;
+  return tool === 'disaster' && s.disaster === 'meteor' ? 'meteor' : tool;
+}
+
+/** Largest size of the tool in hand. */
+export function maxRadius(tool: ToolId, s: ToolSettings): number {
+  return sizeSlot(tool, s) === 'meteor' ? METEOR_MAX_RADIUS : MAX_RADIUS;
+}
+
+/** The tool in hand (or the kind of disaster) changed: take up the size it was last used with. */
+export function takeSize(tool: ToolId, s: ToolSettings): void {
+  const slot = sizeSlot(tool, s);
+  if (slot) s.radius = s.sizes[slot];
+}
+
+/** Resize the tool in hand (within its limits) and remember the size for it alone. */
+export function setSize(tool: ToolId, s: ToolSettings, radius: number): void {
+  s.radius = Math.max(MIN_RADIUS, Math.min(maxRadius(tool, s), Math.round(radius)));
+  const slot = sizeSlot(tool, s);
+  if (slot) s.sizes[slot] = s.radius;
+}
 
 /** Radius the tool really affects: the brush preview must show this, not the raw slider value. */
 export function effectiveRadius(tool: ToolId, s: ToolSettings): number {

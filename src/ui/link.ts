@@ -10,7 +10,7 @@
 // every change goes through the same check as in a save file (normalizeIntervention). A link is taken whole or not
 // at all, because a run with one change missing is another run. No DOM in here, so it is tested in Node.
 import { DEFAULT_CONFIG } from '../sim/config';
-import { LIMITS } from '../sim/constants';
+import { LIMITS, SAVE_VERSION } from '../sim/constants';
 import { normalizeIntervention, type InterventionBounds } from '../sim/interventions';
 import { bytesToBase64, base64ToBytes } from '../sim/persistence';
 import { findScenario } from '../sim/presets';
@@ -285,10 +285,20 @@ export interface RunLink {
   short: 'too-long' | 'incomplete' | null;
 }
 
+/**
+ * A link promises the same world, and that holds only under the rules it was made with: their version (SAVE_VERSION)
+ * stands in it. A link without the number is from the release before links had one.
+ */
+export const linkRules = (text: string | null): number => (text !== null && /^\d{1,6}$/.test(text) ? Number(text) : 1);
+/** Do the rules of this version differ from those a link was made under? */
+export const otherRules = (rules: number): boolean => rules !== SAVE_VERSION;
+/** Said about such a link before its world goes on. */
+export const OTHER_RULES = 'This link was made with another version of the app, and the rules have changed since, so this world will go another way.';
+
 /** Address of the same world from its first day, without the user's changes. `page`: the address of this page. */
 export function plainLink(sim: Simulation, page: string = PUBLIC_URL): string {
   const base = /^https?:/i.test(page) ? page.replace(/[?#].*$/, '') : PUBLIC_URL;
-  return `${base}#run=${encodeURIComponent(sim.state.scenarioId)}&seed=${sim.config.seed}`;
+  return `${base}#run=${encodeURIComponent(sim.state.scenarioId)}&seed=${sim.config.seed}&rules=${sim.state.startVersion ?? SAVE_VERSION}`;
 }
 
 /** The link to a run, or null when this version does not know its experiment (its first day cannot be rebuilt). */

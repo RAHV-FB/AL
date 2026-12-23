@@ -10,7 +10,10 @@
  *    read by ecology, smooth falloff at the edge of the radius, gradual recovery
  *    over the last ~15% of the duration) and temperature: GLOBAL cold snaps set
  *    env.tempOffset (part of the world-wide env.temperature); LOCAL cold snaps only
- *    chill their own area — read them with temperatureAt(sim, x, y).
+ *    chill their own area — read them with temperatureAt(sim, x, y). Droughts, blights and
+ *    cold snaps also wither the standing plants (witherPlants), a drought makes bodies burn
+ *    more food (thirstAt) and abundance shortens the pause between births (plentyAt);
+ *    plague areas keep infecting (plagueReservoirs).
  *
  * Determinism: randomness only via sim.rng, except the random-disaster schedule, which draws
  * from its own stream sim.disasterRng (see maybeRandomDisaster). climateMod is a pure function of
@@ -29,12 +32,12 @@ import { cap, count, listText, placeName, sizeText } from './logtext';
 
 /** Human-readable explanations (shown in the UI). */
 export const DISASTER_INFO: Record<DisasterKind, { label: string; icon: string; help: string }> = {
-  drought: { label: 'Drought', icon: '', help: 'Plant regrowth in the area drops by up to 90% while it lasts.' },
-  blight: { label: 'Blight', icon: '', help: 'Destroys the standing food in the area and damages the soil. Plant regrowth there drops by up to 60% while it lasts.' },
-  bloom: { label: 'Abundance', icon: '', help: 'Fills the area with food, and plants regrow up to three times as fast while it lasts.' },
+  drought: { label: 'Drought', icon: '', help: 'Plants in the area grow up to 98% slower and, from half strength up, wither day by day. Thirsty creatures use up to twice as much food.' },
+  blight: { label: 'Blight', icon: '', help: 'Nearly all plants in the area rot at once and grow back up to 94% slower while it lasts. The soil loses up to 60% of its fertility and recovers only in part.' },
+  bloom: { label: 'Abundance', icon: '', help: 'Fills the area with food. While it lasts plants grow up to three times as fast, and parents there are ready for another child up to 2.5 times as fast.' },
   plague: { label: 'Plague', icon: '', help: 'Infects creatures in the area with a contagious disease. At 100% intensity more than half the creatures there catch it, at 30% about a third, and a stronger strain is also deadlier.' },
   meteor: { label: 'Meteor', icon: '', help: 'Kills every creature in the middle of the circle and wounds those around it, leaving a crater. At 100% intensity nobody in the inner four fifths of the circle survives; at 30%, a little under half of it.' },
-  coldsnap: { label: 'Cold snap', icon: '', help: 'The temperature drops (by up to 20°C at 100% intensity), so creatures burn more food to keep warm and plants grow half as fast.' },
+  coldsnap: { label: 'Cold snap', icon: '', help: 'The temperature drops (by up to 20°C at 100% intensity), so creatures burn more food to keep warm. Plants grow up to 93% slower and, from half strength up, freeze day by day.' },
 };
 
 /** Tunable disaster constants. */
@@ -67,6 +70,8 @@ export const DISASTER_TUNING = {
   randomRadius: [120, 350] as [number, number],
   randomMeteorRadius: [50, 130] as [number, number],
   randomIntensity: [0.4, 1] as [number, number],
+  /** The world's own droughts, blights and cold snaps are milder: they strike anywhere, often several in a few days. */
+  randomHunger: [0.4, 0.6] as [number, number],
   randomDays: [1, 3] as [number, number],
   /** Chance a random cold snap is global. */
   randomGlobalColdsnap: 0.3,
@@ -83,11 +88,37 @@ export const DISASTER_TUNING = {
   meteorBlastMin: 0.2,
   meteorBlastGain: 0.8,
   meteorDuration: 60,
-  plagueGlobalFrac: 0.06,
-  plagueGlobalMin: 3,
-  /** Local plague areas stay contagious: chance per check per susceptible agent inside (× intensity). */
+  /** A camp inside the lethal core loses this much of its stored food, plus as much again × intensity (less out to the blast edge). */
+  meteorStoreLoss: 0.5,
+  /** Blight: share of the soil's fertility lost × intensity, and the part of the natural fertility that never comes back. */
+  blightSoil: 0.6,
+  blightSoilForGood: 0.12,
+  /** Plague area: chance of an immune-less creature inside to catch it at once: plagueCatchMin + plagueCatchGain·I. */
+  plagueCatchMin: 0.3,
+  plagueCatchGain: 0.5,
+  /** Plague areas stay contagious: chance per check per susceptible agent inside (× intensity). */
   plagueReservoir: 0.025,
   reservoirInterval: 30,
+  /** A plague on the whole map has this share of both chances above (and infects at least plagueGlobalMin creatures). */
+  plagueGlobalShare: 0.25,
+  plagueGlobalMin: 3,
+  /**
+   * Droughts, blights and cold snaps also bite into what is there (bite): not at all up to biteFrom intensity, fully
+   * from biteFull on and rising smoothly in between, so that a mild one stays mild while one at the tool's 70% empties
+   * its circle. Slower regrowth alone cannot be felt: the standing plants feed a crowd for many days. Nobody can walk
+   * away from one that covers the whole map, so that one bites only biteGlobal as hard. A full bite means:
+   */
+  biteFrom: 0.4,
+  biteFull: 0.8,
+  biteGlobal: 0.5,
+  /** ... this share of the regrowth that is left is lost as well, */
+  biteGrowth: 0.85,
+  /** ... this share of the standing plants withers, rots or freezes per day, */
+  biteWither: 0.99,
+  /** ... and in a drought thirst makes a body use this much more food (1 = twice as much). */
+  biteThirst: 1,
+  /** Abundance: the pause between births passes 1 + plentyBirths·I times as fast. */
+  plentyBirths: 1.5,
 };
 const T = DISASTER_TUNING;
 
@@ -113,20 +144,100 @@ function immunityOf(a: Agent): number {
 }
 
 /** Regrowth multiplier of a disaster at full strength (1 = no climate effect). */
-function climateFactor(d: Disaster): number {
+function climateFactor(d: Force): number {
   switch (d.kind) {
     case 'drought':
-      return 1 - 0.9 * d.intensity;
+      return (1 - 0.9 * d.intensity) * (1 - T.biteGrowth * bite(d));
     case 'blight':
-      return 1 - 0.6 * d.intensity;
+      return (1 - 0.6 * d.intensity) * (1 - T.biteGrowth * bite(d));
     case 'bloom':
       return 1 + 2 * d.intensity;
     case 'coldsnap':
-      return 0.5;
+      return (1 - 0.5 * d.intensity) * (1 - T.biteGrowth * bite(d));
     default:
       return 1;
   }
 }
+
+/** The part of a disaster that sets how strong it is. */
+type Force = Pick<Disaster, 'kind' | 'intensity' | 'radius'>;
+
+/** How hard a drought, blight or cold snap bites into the standing plants, 0 (mild) .. 1: see DISASTER_TUNING.biteFrom. */
+function bite(d: Force): number {
+  if (d.kind !== 'drought' && d.kind !== 'blight' && d.kind !== 'coldsnap') return 0;
+  const t = clamp((d.intensity - T.biteFrom) / (T.biteFull - T.biteFrom), 0, 1);
+  return t * t * (3 - 2 * t) * (d.radius > 0 ? 1 : T.biteGlobal);
+}
+
+/** What a disaster does at full strength, in the simulation's own numbers, for the tool's text (radius 0 = the whole map). */
+export function disasterForce(kind: DisasterKind, intensity: number, radius: number) {
+  const d: Force = { kind, intensity, radius };
+  const b = bite(d);
+  return {
+    /** Speed of plant growth, 1 = normal. */
+    growth: climateFactor(d),
+    /** Share of the standing plants lost at once, and per day after that. */
+    lostAtOnce: kind === 'blight' ? 0.95 + 0.05 * intensity : 0,
+    lostPerDay: T.biteWither * b,
+    /** How much more food a body uses because of thirst. */
+    thirst: kind === 'drought' ? T.biteThirst * b : 0,
+    /** Temperature drop, °C. */
+    colder: kind === 'coldsnap' ? coldMagnitude(d) * intensity : 0,
+    /** Share of the soil's fertility lost, and the part of it that never comes back. */
+    soil: kind === 'blight' ? T.blightSoil * intensity : 0,
+    soilForGood: kind === 'blight' ? T.blightSoilForGood * intensity : 0,
+    /** How many times as fast the pause between births passes. */
+    births: kind === 'bloom' ? 1 + T.plentyBirths * intensity : 1,
+    /** Share of the creatures there that fall ill at once. */
+    caught: kind === 'plague' ? catchChance(d) : 0,
+    /** Share of the circle's radius inside which nobody survives, and the share of a camp's food that burns there. */
+    core: kind === 'meteor' ? clamp(T.meteorCoreMin + T.meteorCoreGain * intensity, 0, 1) : 0,
+    store: kind === 'meteor' ? storeLoss(intensity) : 0,
+  };
+}
+
+/** Droughts, cold snaps and blights keep taking standing plants while they last (every climateInterval ticks). */
+function witherPlants(sim: Simulation): void {
+  const s = sim.state;
+  const food = s.world.food;
+  for (const d of s.disasters) {
+    if (!d.active || (s.tick - d.startTick) % T.climateInterval !== 0) continue;
+    const perDay = T.biteWither * bite(d);
+    if (!(perDay > 0)) continue;
+    const loss = (1 - Math.pow(1 - perDay, T.climateInterval / dayLength(sim))) * envelope(d, s.tick);
+    forEachTile(sim, d.x, d.y, d.radius, (i, dist) => {
+      food[i] *= 1 - loss * edgeWeight(dist, d.radius);
+    });
+  }
+}
+
+/** The strongest active disaster of a kind at (x, y): strength(d) × fade-out × falloff at the edge, 0 where there is none. */
+function strongestAt(sim: Simulation, kind: DisasterKind, x: number, y: number, strength: (d: Disaster) => number): number {
+  const list = sim.state.disasters;
+  let most = 0;
+  for (let i = 0; i < list.length; i++) {
+    const d = list[i];
+    if (!d.active || d.kind !== kind) continue;
+    const dx = x - d.x;
+    const dy = y - d.y;
+    const wt = d.radius > 0 ? edgeWeight(Math.sqrt(dx * dx + dy * dy), d.radius) : 1;
+    if (wt > 0) most = Math.max(most, strength(d) * envelope(d, sim.state.tick) * wt);
+  }
+  return most;
+}
+
+/** How much more food a body uses at (x, y) because of thirst (0 outside droughts, 1 = twice as much). */
+export function thirstAt(sim: Simulation, x: number, y: number): number {
+  return strongestAt(sim, 'drought', x, y, thirstOf);
+}
+
+/** How much faster the pause between births passes at (x, y) (0 outside abundance, 1 = twice as fast). */
+export function plentyAt(sim: Simulation, x: number, y: number): number {
+  return strongestAt(sim, 'bloom', x, y, plentyOf);
+}
+
+const thirstOf = (d: Disaster): number => T.biteThirst * bite(d);
+const plentyOf = (d: Disaster): number => T.plentyBirths * d.intensity;
 
 /** 0..1 strength of an active disaster's ongoing effects at tick t (gradual recovery at the end). */
 function envelope(d: Disaster, t: number): number {
@@ -240,7 +351,7 @@ function refreshClimate(sim: Simulation): void {
 }
 
 /** Magnitude (°C at intensity 1) of a cold snap: global 20°, local 12–20° growing with radius. */
-function coldMagnitude(d: Disaster): number {
+function coldMagnitude(d: Force): number {
   return d.radius <= 0 ? 20 : 12 + 8 * Math.min(1, d.radius / 400);
 }
 
@@ -308,8 +419,8 @@ function blightArea(sim: Simulation, d: Disaster): void {
     if (wt <= 0) return;
     const f = w.food[i] * (1 - wt * (0.95 + 0.05 * I));
     w.food[i] = f > 0 ? f : 0;
-    w.fertility[i] *= 1 - 0.6 * I * wt;
-    w.baseFertility[i] *= 1 - 0.12 * I * wt;
+    w.fertility[i] *= 1 - T.blightSoil * I * wt;
+    w.baseFertility[i] *= 1 - T.blightSoilForGood * I * wt;
   });
 }
 
@@ -325,7 +436,12 @@ function bloomArea(sim: Simulation, d: Disaster): void {
   });
 }
 
-/** Infect agents in the area (global: a random ~6% of agents). Returns the number infected. */
+/** Chance of a creature without immunity to catch the plague when it breaks out in its area (see plagueGlobalShare). */
+function catchChance(d: Force): number {
+  return (T.plagueCatchMin + T.plagueCatchGain * d.intensity) * (d.radius > 0 ? 1 : T.plagueGlobalShare);
+}
+
+/** Infect agents in the area (whole map: a random share of all). Returns the number infected. */
 function plagueOutbreak(sim: Simulation, d: Disaster): number {
   const v = d.intensity * configVirulence(sim);
   if (!(v > 0)) return 0;
@@ -340,7 +456,7 @@ function plagueOutbreak(sim: Simulation, d: Disaster): number {
       alive++;
       if (a.infection <= 0 && !(a.immuneTicks > 0)) cands.push(a);
     }
-    const k = Math.min(cands.length, Math.max(T.plagueGlobalMin, Math.round(alive * T.plagueGlobalFrac)));
+    const k = Math.min(cands.length, Math.max(T.plagueGlobalMin, Math.round(alive * catchChance(d))));
     for (let i = 0; i < k; i++) {
       const j = i + rng.int(cands.length - i);
       const t = cands[j];
@@ -350,7 +466,7 @@ function plagueOutbreak(sim: Simulation, d: Disaster): number {
     }
     return n;
   }
-  const p0 = 0.3 + 0.5 * d.intensity;
+  const p0 = catchChance(d);
   let nearest: Agent | null = null;
   let nearestD2 = Infinity;
   const r2 = d.radius * d.radius;
@@ -371,8 +487,13 @@ function plagueOutbreak(sim: Simulation, d: Disaster): number {
   return n;
 }
 
-/** Kills, injuries, danger memories and crater. Returns [killed, injured]. */
-function meteorImpact(sim: Simulation, d: Disaster): [number, number] {
+/** Share of its stored food that a camp in the lethal core of a meteor loses. */
+function storeLoss(intensity: number): number {
+  return clamp(T.meteorStoreLoss * (1 + intensity), 0, 1);
+}
+
+/** Kills, injuries, danger memories, burned camp stores and crater. Returns [killed, injured, food burned]. */
+function meteorImpact(sim: Simulation, d: Disaster): [number, number, number] {
   const s = sim.state;
   const w = s.world;
   const r = d.radius;
@@ -412,6 +533,17 @@ function meteorImpact(sim: Simulation, d: Disaster): [number, number] {
   for (const v of victims) {
     pushHistory(sim, v, 'Killed by a meteor');
     sim.killAgent(v, 'disaster');
+  }
+
+  // A camp hit by it loses its store: half to all of it (by strength) inside the core, less out to the blast edge.
+  let burned = 0;
+  for (const t of s.tribes) {
+    if (t.extinctTick !== -1 || !(t.stockpile > 0)) continue;
+    const dist = Math.hypot(t.homeX - d.x, t.homeY - d.y);
+    if (!(dist < blastR)) continue;
+    const loss = t.stockpile * storeLoss(I) * (dist <= killR ? 1 : (blastR - dist) / (blastR - killR));
+    t.stockpile -= loss;
+    burned += loss;
   }
 
   // Crater: rock core, sand rim, scorched surroundings. Water is left as water.
@@ -458,7 +590,7 @@ function meteorImpact(sim: Simulation, d: Disaster): [number, number] {
   }
   if (changed) w.terrainVersion++;
   if (navChanged) w.navVersion = (w.navVersion ?? 0) + 1;
-  return [victims.length, injured];
+  return [victims.length, injured, Math.round(burned)];
 }
 
 function article(d: Disaster, noun: string): string {
@@ -527,8 +659,7 @@ function applyImmediate(sim: Simulation, d: Disaster, origin: DisasterOrigin): v
       const n = plagueOutbreak(sim, d);
       d.infected = n;
       noteOutbreak(sim, d, n);
-      const v = Math.min(1, d.intensity * configVirulence(sim));
-      const effect = n > 0 ? `${n} infected (virulence ${v.toFixed(2)}).` : 'It infects no one.';
+      const effect = n > 0 ? `${n} infected.` : 'It infects no one.';
       const where = areaText(sim, d);
       const msg = scripted
         ? startText(sim, d, origin, 'plague', effect)
@@ -541,15 +672,15 @@ function applyImmediate(sim: Simulation, d: Disaster, origin: DisasterOrigin): v
       break;
     }
     case 'meteor': {
-      const [killed, injured] = meteorImpact(sim, d);
+      const [killed, injured, burned] = meteorImpact(sim, d);
       d.deaths = killed;
       d.killed = killed;
       d.injured = injured;
       const hit = killed + injured > 0;
-      const effect = hit ? `${killed} killed, ${injured} injured.` : 'nobody was hit.';
+      const effect = `${hit ? `${killed} killed, ${injured} injured.` : 'nobody was hit.'}${burned > 0 ? ` ${burned} food stored at a camp burned.` : ''}`;
       const where = areaText(sim, d);
       const msg = scripted ? startText(sim, d, origin, 'meteor strike', effect) : origin === 'user' ? `You dropped a meteor${where}: ${effect}` : `Meteor strike${where}: ${effect}`;
-      sim.log('disaster', hit ? 'major' : 'info', msg, at);
+      sim.log('disaster', hit || burned > 0 ? 'major' : 'info', msg, at);
       break;
     }
     case 'coldsnap':
@@ -753,12 +884,11 @@ export function startDisaster(
   if (kind === 'meteor') dur = T.meteorDuration;
 
   const d: Disaster = { id: s.nextDisasterId++, kind, x: cx, y: cy, radius: r, startTick: s.tick, duration: dur, intensity: I, active: true };
-  if (origin === 'user') {
-    d.origin = 'user';
-    if (kind !== 'meteor' && kind !== 'plague') {
-      if (r > 0) d.there = s.agents.filter((a) => a.alive && inside(d, a.x, a.y)).map((a) => a.id);
-      else d.before = sim.population;
-    }
+  if (origin === 'user') d.origin = 'user';
+  // the end entry tells what came of a disaster that somebody waits for: the user's own, or one the experiment announced
+  if ((origin === 'user' || sim.scriptNote) && kind !== 'meteor' && kind !== 'plague') {
+    if (r > 0) d.there = s.agents.filter((a) => a.alive && inside(d, a.x, a.y)).map((a) => a.id);
+    else d.before = sim.population;
   }
   s.disasters.push(d);
   enforceCap(sim);
@@ -793,8 +923,9 @@ export function updateDisasters(sim: Simulation): void {
   // 2. random disasters
   maybeRandomDisaster(sim);
 
-  // 3. ongoing effects: local plague zones stay contagious
+  // 3. ongoing effects: plague areas stay contagious, plants wither
   plagueReservoirs(sim);
+  witherPlants(sim);
 
   // 4. regrowth modifiers (only when the active set changes, or periodically for fade-outs)
   const sig = climateSignature(list);
@@ -810,17 +941,17 @@ function plagueReservoirs(sim: Simulation): void {
   const cfgV = configVirulence(sim);
   if (cfgV <= 0) return;
   for (const d of s.disasters) {
-    if (!d.active || d.kind !== 'plague' || d.radius <= 0) continue;
+    if (!d.active || d.kind !== 'plague') continue;
     const age = s.tick - d.startTick;
     if (age <= 0 || age % T.reservoirInterval !== 0) continue;
-    const p = T.plagueReservoir * d.intensity;
+    const p = T.plagueReservoir * d.intensity * (d.radius > 0 ? 1 : T.plagueGlobalShare);
     const v = d.intensity * cfgV;
     const r2 = d.radius * d.radius;
     for (const a of s.agents) {
       if (!a.alive || a.infection > 0 || a.immuneTicks > 0) continue;
       const dx = a.x - d.x;
       const dy = a.y - d.y;
-      if (dx * dx + dy * dy > r2) continue;
+      if (r2 > 0 && dx * dx + dy * dy > r2) continue;
       if (sim.rng.next() < p * (1 - 0.8 * immunityOf(a))) infect(sim, a, v);
     }
   }
@@ -879,7 +1010,8 @@ function maybeRandomDisaster(sim: Simulation): void {
   const [r0, r1] = kind === 'meteor' ? T.randomMeteorRadius : T.randomRadius;
   let radius = rng.range(r0, r1);
   if (kind === 'coldsnap' && rng.next() < T.randomGlobalColdsnap) radius = 0;
-  const intensity = rng.range(T.randomIntensity[0], T.randomIntensity[1]);
+  const [i0, i1] = kind === 'drought' || kind === 'blight' || kind === 'coldsnap' ? T.randomHunger : T.randomIntensity;
+  const intensity = rng.range(i0, i1);
   const duration = Math.round(rng.range(T.randomDays[0], T.randomDays[1]) * dayLen);
   const pos = pickLocation(sim, radius, rng);
   startDisaster(sim, kind, pos.x, pos.y, radius, intensity, duration);

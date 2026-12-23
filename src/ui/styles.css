@@ -41,8 +41,11 @@
 @media (max-width: 1360px) {
   :root { --side-w: 320px; --start-w: 400px; }
 }
+@media (min-width: 1600px) {
+  :root { --side-w: 400px; }
+}
 @media (min-width: 1900px) {
-  :root { --side-w: 380px; }
+  :root { --side-w: 440px; }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -321,16 +324,10 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
   box-shadow: var(--pop-shadow);
 }
 .menu.show { display: block; }
-/* as tall as fits under the top bar (--menu-h is measured by the app), else they scroll inside */
-.speed-menu, .back-menu { top: calc(100% + 6px); left: 0; max-height: var(--menu-h, 460px); overflow-y: auto; overscroll-behavior: contain; }
-.speed-menu { min-width: 210px; }
-/* undo and the "go back in time" list */
+/* as tall as fits under the top bar (--menu-h is measured by the app), else it scrolls inside */
+.speed-menu { top: calc(100% + 6px); left: 0; min-width: 210px; max-height: var(--menu-h, 460px); overflow-y: auto; overscroll-behavior: contain; }
+/* undo and "go back in time" (its panel: timeline.css) */
 .time-travel { position: relative; display: flex; align-items: center; margin-left: 2px; }
-.back-menu { width: 290px; max-height: min(460px, var(--menu-h, 460px)); }
-.back-menu .menu-item > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.back-menu .menu-sub { flex: none; }
-.back-left > span:first-child { color: var(--accent); }
-.back-note { margin: 4px 8px 4px; color: var(--faint); font-size: 0.75rem; line-height: 1.45; }
 .menu-item {
   appearance: none;
   display: flex;
@@ -381,6 +378,8 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border: 0; bo
 .pane.on { visibility: visible; }
 
 /* ================================================================ settings drawer */
+/* "Saved" and the like are answers to what was pressed in there: over the panel, not behind it */
+.settings-open .toasts { z-index: 21; }
 .drawer {
   position: absolute;
   top: var(--top-h);
@@ -486,7 +485,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 
 /* designer (Add agents) */
 .designer .presets { margin-top: 2px; }
-.designer-swatch { width: 12px; height: 12px; border-radius: 50%; }
+.designer-swatch { display: inline-block; width: 12px; height: 12px; margin-left: 3px; border-radius: 50%; vertical-align: -1px; }
 .designer-preview { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 2px 10px; margin-top: 10px; padding: 7px 0 0; border-top: 1px solid var(--border); font-size: 0.75rem; }
 .designer-preview .pv { display: flex; flex-direction: column; }
 .pv-k { color: var(--faint); }
@@ -517,42 +516,21 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 .pill svg:first-child { color: var(--ochre); }
 .pill-x { color: var(--muted); }
 .pill-name { overflow: hidden; text-overflow: ellipsis; }
+/* time stopped by itself: the label says why, and a button leads there */
+.stop-box { display: flex; min-width: 0; max-width: 500px; }
+.stop-box.why .pill { align-items: flex-start; height: auto; min-height: 30px; padding-top: 6px; padding-bottom: 6px; line-height: 1.4; text-align: left; white-space: normal; }
+.stop-box.why .pill svg { flex: none; margin-top: 0.2em; }
+.stop-box.why .pill-name { text-wrap: pretty; }
+.pill-go { appearance: none; flex: none; margin-left: -1px; padding: 0 12px; border: 1px solid var(--border-2); border-radius: 0 var(--r) var(--r) 0; background: var(--panel); color: var(--accent); font-size: 0.8125rem; white-space: nowrap; cursor: pointer; }
+.pill-go:hover { background: var(--raised); }
 
 .map-tr { position: absolute; top: 10px; right: 10px; z-index: 5; }
 .map-btn { background: var(--panel); }
 .map-btn:hover { background: var(--raised); }
 .layers-btn.on { border-color: var(--accent); }
-.layers-menu, .map-key { top: calc(100% + 6px); max-height: var(--map-menu-h, 460px); overflow-y: auto; overscroll-behavior: contain; }
-.layers-menu { right: 0; width: 248px; padding: 6px 8px 8px; }
+.layers-menu { top: calc(100% + 6px); right: 0; width: 248px; max-height: var(--map-menu-h, 460px); padding: 6px 8px 8px; overflow-y: auto; overscroll-behavior: contain; }
 .layers-menu .rows .chip { height: 28px; }
 .map-tr { display: flex; gap: 6px; align-items: flex-start; }
-.mk-btn.on { border-color: var(--border-2); color: var(--accent); }
-/* room for the status pills: the key button shrinks to its icon when a tool's options are open or the window is narrow */
-.stage.tool-open .mk-btn > span { display: none; }
-@media (max-width: 1100px) { .mk-btn > span { display: none; } }
-.map-key { position: absolute; right: 0; z-index: -1; display: none; width: 196px; padding: 6px 8px 7px; border: 1px solid var(--border-2); border-radius: var(--r); background: rgba(28, 27, 24, 0.9); font-size: 0.75rem; }
-.map-key.show { display: block; }
-.mk-head { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-weight: 500; margin: 0 0 2px; }
-.mk-x { width: 22px; height: 22px; }
-.mk-rows { display: grid; gap: 1px; }
-.mk-row { display: flex; align-items: center; gap: 8px; min-height: 19px; }
-.mk-sw { display: inline-flex; flex: none; width: 28px; }
-.mk-label { color: var(--text); }
-.mk-more { margin: 4px 0 0; color: var(--faint); font-size: 0.71875rem; }
-.help-guide section { min-width: 0; }
-.help-cols { display: grid; grid-template-columns: 1.1fr 1fr; gap: 0 32px; }
-.help-h { margin: 14px 0 6px; font-size: 0.84375rem; color: var(--text); font-weight: 600; }
-.help-p { margin: 0 0 8px; line-height: 1.5; }
-.help-list { margin: 0; padding-left: 18px; line-height: 1.5; }
-.help-list li { margin: 0 0 4px; }
-.help-words { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; margin: 0; line-height: 1.45; }
-.help-words dt { color: var(--muted); }
-.help-words dd { margin: 0; }
-.mk-rows:not(.compact) { gap: 5px; }
-.mk-rows:not(.compact) .mk-row { align-items: flex-start; }
-.mk-text { line-height: 1.4; }
-.help-controls { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border); }
-@media (max-width: 700px) { .help-cols { grid-template-columns: 1fr; } }
 
 .zoom {
   position: absolute;
@@ -568,25 +546,6 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 .zoom .btn { width: 34px; height: 34px; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
 .zoom .btn:hover { background: var(--raised); color: var(--text); }
 .zoom .btn + .btn { border-top: 1px solid var(--border); }
-
-.hint-box {
-  position: absolute;
-  left: 14px;
-  bottom: 14px;
-  z-index: 3;
-  display: none;
-  align-items: center;
-  gap: 8px;
-  max-width: min(380px, calc(100% - 100px));
-  padding: 6px 6px 6px 12px;
-  border: 1px solid var(--border-2);
-  background: var(--panel);
-  color: var(--text);
-  font-size: 0.8125rem;
-}
-.hint-box.show { display: flex; }
-/* notices sit above the hint while it is shown */
-.stage.hint-on .toasts { bottom: 64px; }
 
 .hover-card {
   position: absolute;
@@ -675,6 +634,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 .twin-verdict { margin: 4px 0 8px; font-size: 0.875rem; line-height: 1.45; }
 .twin-note { margin: 0 0 8px; color: var(--muted); font-size: 0.78125rem; line-height: 1.45; }
 .twin-go, .lab-go { width: 100%; justify-content: center; }
+.twin-go + .twin-note { margin-top: 12px; }
 .twin-chart { margin: 0 0 8px; }
 .twin-table { width: 100%; border-collapse: collapse; margin: 0 0 10px; font-size: 0.8125rem; }
 .twin-table th { padding: 4px 0; border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 400; text-align: left; }
@@ -700,19 +660,13 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 /* ================================================================ help */
 .modal-back { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; background: rgba(12, 11, 10, 0.66); }
 .modal-back.show { display: grid; }
-.modal { width: min(820px, 94vw); max-height: 92vh; max-height: 92dvh; overflow: auto; padding: 16px 24px 18px; border: 1px solid var(--border-2); background: var(--panel); box-shadow: var(--pop-shadow); }
-.modal-head { display: flex; align-items: center; justify-content: space-between; }
+.modal { width: min(820px, 94vw); max-height: 92vh; max-height: 92dvh; overflow: auto; overscroll-behavior: contain; padding: 0 24px 18px; border: 1px solid var(--border-2); background: var(--panel); box-shadow: var(--pop-shadow); }
+.modal-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; margin: 0 -24px; padding: 12px 16px 8px 24px; background: var(--panel); }
 .modal-head h2 { font-size: 1.0625rem; }
-.key-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; }
-.key-grid h3 { margin: 14px 0 4px; font-size: 0.8125rem; color: var(--muted); font-weight: 500; }
-.key-row { display: flex; align-items: baseline; gap: 12px; padding: 2px 0; border-bottom: 1px solid var(--border); }
-.key-row .keys { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: none; width: 128px; }
-.key-sep { color: var(--faint); font-size: 0.75rem; }
-.modal-note { margin: 12px 0 0; color: var(--muted); font-size: 0.78125rem; }
 
 /* confirmation dialog (confirm.ts) */
 .confirm-back { z-index: 80; }
-.modal.confirm { width: min(460px, 92vw); }
+.modal.confirm { width: min(460px, 92vw); padding-top: 16px; }
 .confirm h2 { margin: 0; font-size: 1rem; }
 .confirm-msg { margin: 10px 0 0; color: var(--muted); font-size: 0.8125rem; line-height: 1.5; }
 .confirm-msg p { margin: 0; }
@@ -748,7 +702,6 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
   .day-ic svg { width: 14px; height: 14px; }
   .clock-text > span:first-child { padding-left: 19px; }
   .pop-text { margin: 0; }
-  .back-menu { left: auto; right: 0; }
 }
 /* one row in a short narrow window: what only decorates makes way */
 @media (max-width: 43.75em) {
@@ -772,7 +725,6 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 /* the side panel's own close button, shown when it is a sheet under the map */
 .side { position: relative; }
 .side-x { display: none; }
-.hint-box.show.squeezed { display: none; }
 
 /* narrow (a phone held upright, a desktop window at 200% zoom): the top bar takes two rows and
    the side panel becomes a sheet under the map, closed at first. SHEET_QUERY */
@@ -798,7 +750,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
   .status { order: 5; flex: 1 1 0; }
   /* the menus open under the bar, at its left end */
   .speed, .time-travel { position: static; }
-  .speed-menu, .back-menu { top: 100%; left: 8px; right: auto; max-width: calc(100% - 16px); }
+  .speed-menu { top: 100%; left: 8px; right: auto; max-width: calc(100% - 16px); }
 }
 /* the speed label opens every speed; the slower and faster arrows and the single step make way for the date,
    Undo and "go back in time" */
@@ -827,16 +779,19 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
   .tool-panel .rows.two { grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); }
   .pills { left: var(--rail-r, 62px); right: 60px; top: auto; bottom: 14px; justify-content: flex-start; gap: 6px; width: auto; max-width: none; transform: none; }
   .pill { min-width: 0; max-width: 100%; padding: 0 8px; }
-  .tool-panel.show ~ .hint-box, .tool-panel.show:not(.folded) ~ .pills, .tool-panel.show:not(.folded) ~ .zoom { display: none; }
+  .stop-box.why { flex-direction: column; max-width: 100%; }
+  .stop-box.why .pill { padding: 8px; }
+  .pill-go { min-height: 44px; margin: -1px 0 0; border-radius: 0 0 var(--r) var(--r); }
+  .tool-panel.show:not(.folded) ~ .pills, .tool-panel.show:not(.folded) ~ .zoom { display: none; }
   .tool-panel.show.folded ~ .pills, .tool-panel.show.folded ~ .zoom { bottom: calc(16px + var(--strip-h)); }
-  .stage.hint-on:not(.tool-open) .pills { bottom: 72px; }
 }
 /* touch screens: every control at least 44 px (Apple's minimum touch target) */
 @media (pointer: coarse) {
   :root { --top-h: max(56px, 3.5rem); }
   .btn, .select, .text, .exp-btn, .pill { height: max(44px, 2.75rem); }
   .select, .text { font-size: max(16px, 1rem); } /* a phone zooms the page in on a field with smaller text */
-  .btn.icon, .topbar .btn.ghost, .zoom .btn { width: 44px; }
+  .btn.icon, .zoom .btn { width: 44px; }
+  .topbar .btn.ghost { min-width: 44px; }
   .zoom .btn { height: 44px; }
   .rail { grid-template-rows: repeat(auto-fit, 44px); }
   .rail-btn { width: 44px; height: 44px; }
@@ -863,7 +818,6 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
   .toasts.high, .stage.hint-on .toasts.high { top: 62px; }
   .toast { align-items: center; padding-top: 5px; padding-bottom: 5px; }
   .toast-body { padding-top: 0; }
-  .hint-box { padding-top: 0; padding-bottom: 0; }
 }
 @media (pointer: coarse) and (max-width: 80em) {
   .exp-kicker { display: none; }
@@ -876,6 +830,11 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 }
 @media (pointer: coarse) and (max-width: 43.75em) and (min-height: 31.3125em), (pointer: coarse) and (max-width: 35em) {
   :root { --top-h: max(98px, 6.125rem); }
+}
+@media (max-width: 43.75em) {
+  /* a long notice takes the full width, with its button under it */
+  .toast-long { position: relative; flex-wrap: wrap; gap: 4px 10px; padding-right: 46px; }
+  .toast-long .toast-x { position: absolute; top: 0; right: 0; }
 }
 /* the narrowest phones */
 @media (max-width: 22.5em) {
@@ -894,7 +853,7 @@ canvas.world { -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
 canvas.world:focus-visible { outline: 2px solid var(--ochre); outline-offset: -2px; }
 .text:focus-visible, .select:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
-.pill:focus-visible, .toast-x:focus-visible, .toast-body[role='button']:focus-visible, .map-btn:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
+.pill:focus-visible, .pill-go:focus-visible, .toast-x:focus-visible, .toast-body[role='button']:focus-visible, .map-btn:focus-visible { outline: 2px solid var(--ochre); outline-offset: 1px; }
 .pane:focus { outline: none; }
 .pane:focus-visible { outline: 2px solid var(--ochre); outline-offset: -2px; }
 /* it shows while the keyboard moves the focus (html.keys, set in a11y.ts), not after a click; a text box always shows it */

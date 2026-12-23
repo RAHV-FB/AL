@@ -435,7 +435,7 @@ export interface Disaster {
   shared?: { n: number; kind: DisasterKind | null };
   /** Started by the user (absent: by the world itself or by the experiment). */
   origin?: 'user';
-  /** For the end entry of a disaster the user started: who was inside when it began (a circle)… */
+  /** For the end entry of a disaster the user started or the experiment announced: who was inside when it began (a circle)… */
   there?: AgentId[];
   /** …or how many were alive then (the whole map). */
   before?: number;
@@ -628,6 +628,17 @@ export interface StatsState {
   chronicle?: ChronicleState;
 }
 
+/** A goal the user plays for in this run (what it asks for: ui/goals.ts). */
+export interface GoalState {
+  id: string;
+  /** Creatures with an id from this one on came later than those that count (born, or added by the user). */
+  first: AgentId;
+  /** The tribe it is about, when that is one the user places. */
+  tribe?: TribeId;
+  /** How it ended (absent = it is still open): won or lost, when, and the reason in words. */
+  end?: { won: boolean; tick: number; why: string };
+}
+
 // ---------------------------------------------------------------- root state
 export interface SimState {
   version: number; // save format version
@@ -700,6 +711,8 @@ export interface SimState {
    * reads it and it is not part of the hash.
    */
   myTribe?: TribeId;
+  /** The goal the user chose for this run (absent = free play). Kept and ignored by the simulation like `myTribe`. */
+  goal?: GoalState;
   /**
    * Creatures the user marked as favorites, in the order they were marked (absent = none), at most
    * LIMITS.favorites. Kept with the world and in saves; the simulation keeps the stories of them and their families.
@@ -740,6 +753,9 @@ export interface ToldState {
   kids: number;
   kills: number;
   blood: boolean;
+  /** False until the first creature has starved, and until the first one has died of a disease (absent: unknown). */
+  hunger?: boolean;
+  ill?: boolean;
   /** Greatest age told, in whole days. */
   age: number;
   /** Most living descendants of a creature whose death was told. */
@@ -771,6 +787,12 @@ export interface WorldGenOptions {
   fertility?: number;
   /** 'none' | 'river' (vertical river with fords) | 'mountains' (vertical range with passes). */
   divide?: 'none' | 'river' | 'mountains';
+  /**
+   * An archipelago: one island around each of these points (world units), with deep water along every border between two
+   * of them. The first is the hub: one narrow, shallow crossing leads from it to each of the others, and there is no
+   * other way from island to island. At least two points; replaces `divide`.
+   */
+  islands?: { x: number; y: number }[];
   /** Fill the map edge with deep water (island). Default true. */
   island?: boolean;
   /** Initial food fill as fraction of capacity (0..1). Default 0.7. */

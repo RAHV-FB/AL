@@ -203,9 +203,9 @@ try {
   if (sel.tab !== 'Creature' || sel.name !== target.name) problems.push(`the Creature tab shows "${sel.name}" on tab "${sel.tab}"`);
   log(`  selected ${sel.name} at zoom ${sel.zoom.toFixed(2)}, tab ${sel.tab}`);
 
-  // a clean frame: no hint, no notice, the pointer off the map
-  const hint = page.locator('.hint-box button[aria-label="Dismiss hint"]');
-  if (await hint.isVisible()) await hint.click();
+  // a clean frame: no first steps, no notice, the pointer off the map
+  const steps = page.locator('.hint-box .wl-x');
+  if (await steps.isVisible()) await steps.click();
   await ev(() => window.app.toaster.clear());
   await page.mouse.move(1000, 24);
   await page.waitForTimeout(700);

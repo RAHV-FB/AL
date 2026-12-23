@@ -71,6 +71,43 @@ describe('the world goes its own way', () => {
     applyIntervention(sim, { kind: 'disaster', disaster: 'meteor', x: 240, y: 240, radius: 40, intensity: 0.7, duration: 60 });
     expect(last(sim).message).toBe('You dropped a meteor in the center (10 tiles wide): nobody was hit.');
   });
+
+  it('a plague says how many caught it, in plain words', () => {
+    const sim = makeSim();
+    add(sim, 20, 240, 240, 10);
+    applyIntervention(sim, { kind: 'disaster', disaster: 'plague', x: 240, y: 240, radius: 40, intensity: 1, duration: 600 });
+    expect(last(sim).message).toMatch(/^You started a plague in the center \(10 tiles wide, for 1 day\): \d+ infected\.$/);
+  });
+});
+
+describe('changed settings', () => {
+  it('tell from what to what, and a slider that is dragged slowly has one entry', () => {
+    const sim = makeSim({ foodRegen: 1 });
+    const set = (patch: Partial<SimConfig>) => applyIntervention(sim, { kind: 'setConfig', patch });
+    const said = () => log(sim, /^Settings changed/);
+    for (const foodRegen of [1.05, 1.1, 1.4]) {
+      set({ foodRegen });
+      sim.run(3);
+    }
+    expect(said()).toEqual(['Settings changed: Plant regrowth from 1 to 1.4.']);
+    set({ foodRegen: 1 }); // and back to where it was
+    expect(said()).toEqual(['Settings changed: Plant regrowth is 1 again.']);
+    set({ foodRegen: 2 }); // the same drag goes on
+    set({ difficulty: 1.5 }); // another setting is another change
+    set({ foodRegen: 2.5 });
+    sim.run(sim.config.dayLength / 2);
+    set({ foodRegen: 3 }); // and so is the same one hours later
+    set({ foodRegen: 1, tribesEnabled: false });
+    expect(said()).toEqual([
+      'Settings changed: Plant regrowth from 1 to 2.',
+      'Settings changed: Environmental harshness from 1 to 1.5.',
+      'Settings changed: Plant regrowth from 2 to 2.5.',
+      'Settings changed: Plant regrowth from 2.5 to 3.',
+      'Settings changed: Plant regrowth from 3 to 1, Tribes off.',
+    ]);
+    set({ foodRegen: 1 });
+    expect(said()).toHaveLength(5);
+  });
 });
 
 describe('healing', () => {
@@ -145,7 +182,7 @@ describe('arrivals', () => {
     const start = (id: string) => log(Simulation.create({ scenario: findScenario(id)!, seed: 42 }), /started/);
     expect(start('fittest')).toEqual(['Experiment "Survival of the Fittest" started (seed 42) with 180 creatures.']);
     expect(start('two-civs')).toEqual(['Experiment "Two Civilizations" started (seed 42) with 220 creatures in two tribes: the Verdant Foragers (110) and the Crimson Raiders (110).']);
-    expect(start('collapse')).toEqual(['Experiment "Civilization Collapse" started (seed 42) with 112 creatures in one tribe, the Golden Realm.']);
+    expect(start('collapse')).toEqual(['Experiment "Civilization Collapse" started (seed 42) with 90 creatures in one tribe, the Golden Realm.']);
     const wolves = Simulation.create({ scenario: findScenario('predators')!, seed: 42 });
     expect(wolves.state.events).toHaveLength(1);
     expect(wolves.state.events[0].message).toContain('and 60 without a tribe.');

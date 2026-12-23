@@ -38,7 +38,8 @@ if (typeof document !== 'undefined') {
     },
     true,
   );
-  document.addEventListener(
+  // on the window, before anything else: a question (confirm.ts) keeps its keys from the rest of the page
+  window.addEventListener(
     'keydown',
     (e) => {
       pointerLast = false;
@@ -81,6 +82,35 @@ export function ownsActivationKeys(t: EventTarget | null): boolean {
 export function ownsArrowKeys(t: EventTarget | null): boolean {
   if (!isEl(t) || t === document.body) return false;
   return !!t.closest(ARROW_WIDGETS) || (t !== pointerFocused && !!t.closest(PANELS));
+}
+
+/** The keys that scroll, and how far (px) in a box `h` px high. */
+const SCROLL_STEP: Record<string, ((h: number) => number) | undefined> = {
+  ArrowDown: () => 40,
+  ArrowUp: () => -40,
+  PageDown: (h) => h * 0.85,
+  PageUp: (h) => -h * 0.85,
+  Home: () => -1e6,
+  End: () => 1e6,
+};
+
+/**
+ * Scroll the box that has the keyboard. Browsers do it too, but with an animation that now and then gets lost while
+ * the running world redraws the panel: the key then does nothing. Fields and widgets keep their own use of these keys.
+ */
+export function scrollByKey(e: KeyboardEvent): void {
+  const step = SCROLL_STEP[e.key];
+  const t = e.target;
+  if (!step || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !isEl(t)) return;
+  if (t.matches('input:not([type=checkbox]), select, textarea') || t.closest(ARROW_WIDGETS)) return;
+  for (let el: HTMLElement | null = t; el; el = el.parentElement) {
+    if (el.scrollHeight <= el.clientHeight || !/auto|scroll/.test(getComputedStyle(el).overflowY)) continue;
+    const from = el.scrollTop;
+    el.scrollTop += step(el.clientHeight);
+    if (el.scrollTop === from) continue; // at its end: the box around it goes on
+    e.preventDefault();
+    return;
+  }
 }
 
 /** True when the keyboard (not a click) put the focus somewhere inside `root`. */

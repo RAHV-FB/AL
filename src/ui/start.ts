@@ -2,12 +2,13 @@
 // The map behind it shows a paused preview of the chosen world (App renders it in the room() this screen leaves free).
 // Large windows: the experiments on the left, the island beside them, and everything about the chosen experiment under
 // the island. Phones and small windows: the island on top or on the right, and the details open under the chosen row.
-import { DEFAULT_CONFIG } from '../sim/config';
+import { DEFAULT_CONFIG, PARAM_SPECS } from '../sim/config';
 import { SCENARIOS } from '../sim/presets';
 import type { DisasterKind, ScenarioDef } from '../sim/types';
-import { fill, h, icon, isCoarsePointer, mediaMatches, plural, toggle } from './dom';
+import { fill, fmtInt, fold, h, icon, isCoarsePointer, mediaMatches, plural, store, toggle } from './dom';
 import { plainText } from './analytics';
 import { rovingIndex } from './a11y';
+import { goalSwitch } from './goalview';
 import { agoText, type KeptMeta } from './keep';
 import './start.css';
 
@@ -19,19 +20,24 @@ export interface StartHandlers {
   onLoad(): void;
   /** Open Help, at its top or at the keyboard shortcuts. */
   onHelp(part?: 'keys'): void;
+  /** Read the story of the run it can go back to. */
+  onStory(): void;
   /** Continue a world kept on this device. */
   onContinue(id: string): void;
   /** Remove a kept world from this device. */
   onForget(id: string): void;
+  /** The details took more or less room: fit the island into what is left. */
+  onResize(): void;
 }
 
 export interface StartScreen {
   el: HTMLElement;
   /**
    * Show the screen with `sc` selected and the seed box set (null = default seed); the random-disasters
-   * switch shows `disasterRate` (the current run's) or, when undefined, the experiment's own.
+   * switch shows `disasterRate` (the current run's) or, when undefined, the experiment's own. `goal`: the current
+   * run is played for the experiment's goal.
    */
-  show(sc: ScenarioDef, seed: number | null, canGoBack: boolean, disasterRate?: number): void;
+  show(sc: ScenarioDef, seed: number | null, canGoBack: boolean, disasterRate?: number, goal?: boolean): void;
   readonly selected: ScenarioDef;
   /** Seed in the box, or undefined for the experiment's default seed (or when the box holds no valid seed). */
   readonly seed: number | undefined;
@@ -41,8 +47,12 @@ export interface StartScreen {
   focusSeed(): void;
   /** The experiment's own seed (used when the box is empty). */
   defaultSeed(sc: ScenarioDef): number;
+  /** The "Start paused" switch: a run then waits at its first moment (kept on this device). */
+  readonly startPaused: boolean;
   /** Random-disaster rate chosen with the "Random disasters" switch for the selected experiment. */
   readonly disasterRate: number;
+  /** The goal to play for (undefined: none, unless it is switched on). */
+  readonly goal: string | undefined;
   /** Worlds kept on this device that can be continued, newest first (none: the section is hidden). */
   setKept(worlds: readonly KeptMeta[]): void;
   /** The part of the window this screen leaves to the island, in CSS px. */
@@ -77,7 +87,7 @@ const listed = (words: string[], and = 'and'): string => (words.length > 1 ? `${
 
 /**
  * What an experiment always brings, whatever the random-disasters switch says, from its schedule: "a drought on day 4
- * and a plague on days 6 and 11", or "a drought or a cold snap every 2 days from day 3 on". Empty when nothing is scheduled.
+ * and a plague every 12 days from day 6 on", or "a drought or a cold snap every 2 days from day 3 on". Empty when nothing is scheduled.
  */
 export function scheduledText(sc: ScenarioDef): string {
   const len = sc.config.dayLength ?? DEFAULT_CONFIG.dayLength;
@@ -89,7 +99,9 @@ export function scheduledText(sc: ScenarioDef): string {
   if (evs.every((e) => e.repeat > 0 && e.repeat === evs[0].repeat)) return `${listed(kinds, 'or')} every ${plural(Math.round(evs[0].repeat / len / evs.length), 'day')} from day ${Math.min(...evs.map((e) => e.day))} on`;
   return listed(
     kinds.map((k) => {
-      const days = evs.filter((e) => e.what === k).map((e) => String(e.day));
+      const of = evs.filter((e) => e.what === k);
+      if (of.every((e) => e.repeat > 0 && e.repeat === of[0].repeat)) return `${k} every ${plural(Math.round(of[0].repeat / len / of.length), 'day')} from day ${Math.min(...of.map((e) => e.day))} on`;
+      const days = of.map((e) => String(e.day));
       return `${k} on ${days.length > 1 ? 'days' : 'day'} ${listed(days)}`;
     }),
   );
@@ -106,6 +118,17 @@ export function disasterNoteText(sc: ScenarioDef, on: boolean): string {
   ]
     .filter(Boolean)
     .join(' ');
+}
+
+/** The experiment in numbers, for those who look for them: every setting that is not as in an ordinary world, by its name in Settings. */
+export function numbersText(sc: ScenarioDef): string {
+  const cfg = { ...DEFAULT_CONFIG, ...sc.config };
+  const born = sc.populations.reduce((n, p) => n + p.count, 0);
+  const own = PARAM_SPECS.filter((p) => p.key !== 'disasterRate' && p.key !== 'maxAgents').flatMap((p) => {
+    const share = Math.round((100 * Number(cfg[p.key])) / Number(DEFAULT_CONFIG[p.key]));
+    return share === 100 ? [] : [`${p.label.toLowerCase()} ${share}%`];
+  });
+  return `${fmtInt(born)} creatures at the start, ${fmtInt(cfg.maxAgents)} at most.${own.length ? ` Compared with an ordinary world (100%): ${listed(own)}.` : ''}`;
 }
 
 /** Seed typed in a box or a link (digits only, up to 2^32 - 1), or undefined when empty or not a seed. The one seed parser. */
@@ -138,8 +161,11 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
   // details of the selected experiment (place() puts them where they are in view)
   const detail = h('div', { class: 'st-detail' });
   // no maxlength: a seed that is too long must be refused, not cut to another one
-  const seedInput = h('input', { type: 'text', inputmode: 'numeric', class: 'text seed-input', 'aria-label': 'Seed', id: 'st-seed', autocomplete: 'off', spellcheck: 'false' });
-  const seedNote = h('p', { class: 'st-note', role: 'status' });
+  const seedInput = h('input', { type: 'text', inputmode: 'numeric', class: 'text seed-input', 'aria-label': 'Seed', 'aria-describedby': 'st-seed-note', id: 'st-seed', autocomplete: 'off', spellcheck: 'false' });
+  // only the warning is read out by itself: the note moves with the details at every step through the list
+  const seedHint = h('span');
+  const seedWarn = h('span', { role: 'status' });
+  const seedNote = h('p', { class: 'st-note', id: 'st-seed-note' }, seedHint, seedWarn);
   const startName = h('span');
   const startBtn = h('button', { type: 'button', class: 'btn primary st-start', onclick: () => leave(handlers.onStart) }, icon('play', 16), startName);
   const disasterNote = h('p', { class: 'st-note st-dis-note' });
@@ -149,8 +175,21 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     help: 'Droughts, blights, plagues, cold snaps, meteors and times of abundance that come on their own. Each seed has its own fixed timetable of them, whatever you do. Switch them off for an experiment without surprises.',
     onChange: () => paintDisasterNote(),
   });
+  const paused = toggle({
+    label: 'Start paused',
+    value: store.get('startPaused') === '1',
+    help: 'The world waits early on day 1. Look around or change something before anything happens, then press Play.',
+    onChange: (v) => store.set('startPaused', v ? '1' : '0'),
+  });
   /** Settings of the experiment you are about to start: one row each, a switch with its sentence. */
-  const options = h('div', { class: 'st-options', role: 'group', 'aria-label': 'Options' }, h('div', { class: 'st-disasters' }, disasters.el, disasterNote));
+  const goal = goalSwitch(() => handlers.onResize());
+  const options = h(
+    'div',
+    { class: 'st-options', role: 'group', 'aria-label': 'Options' },
+    h('div', { class: 'st-disasters' }, disasters.el, disasterNote),
+    h('div', { class: 'st-disasters' }, paused.el, h('p', { class: 'st-note st-dis-note' }, 'The world waits at its first moment until you press Play.')),
+    goal.el,
+  );
   const paintDisasterNote = () => (disasterNote.textContent = disasterNoteText(selected, disasters.input.checked));
   const backBtn = h('button', { type: 'button', class: 'btn st-back', onclick: () => leave(handlers.onBack) }, 'Back to current run');
 
@@ -165,8 +204,11 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
   const paintSeedNote = () => {
     const raw = seedInput.value.trim();
     const v = readSeed();
-    seedInput.classList.toggle('bad', raw !== '' && v === undefined);
-    seedNote.textContent = raw !== '' && v === undefined ? SEED_RULE : "The world's recipe number: same seed, same world.";
+    const bad = raw !== '' && v === undefined;
+    seedInput.classList.toggle('bad', bad);
+    seedInput.setAttribute('aria-invalid', String(bad));
+    seedHint.textContent = bad ? '' : "The world's recipe number: same seed, same world.";
+    seedWarn.textContent = bad ? SEED_RULE : '';
   };
   seedInput.addEventListener('input', () => {
     paintSeedNote();
@@ -212,8 +254,15 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     'New seed',
   );
 
+  /** The numbers behind the words: closed until somebody looks for them, then open for every experiment. */
+  const numbers = fold('In numbers', 'start-numbers');
+  const numbersNote = h('p', { class: 'st-note' });
+  numbers.body.append(numbersNote);
+  numbers.el.addEventListener('toggle', () => handlers.onResize());
+
   const paintDetail = () => {
     const sc = selected;
+    numbersNote.textContent = numbersText(sc);
     const look = (sc.lookFor ?? []).slice(0, 4);
     fill(
       detail,
@@ -221,8 +270,10 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       h('p', { class: 'st-desc', id: 'st-desc' }, plainText(sc.description)),
       look.length ? h('div', { class: 'st-watch' }, h('h3', null, 'What to watch for'), h('ul', { class: 'st-look' }, ...look.map((l) => h('li', null, plainText(l))))) : null,
       options,
+      numbers.el,
     );
     paintDisasterNote();
+    goal.show(sc.id);
   };
 
   const small = () => mediaMatches(START_SMALL);
@@ -274,6 +325,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       entries.get(id)?.classList.toggle('on', on);
     }
     disasters.set(defaultDisasterRateOf(sc) > 0);
+    goal.set(false);
     paintDetail();
     place();
     startName.textContent = `Start ${sc.name}`; // the button says which one is chosen, wherever the list is scrolled to
@@ -298,7 +350,24 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
   // worlds kept on this device from an earlier visit (or another run): one press continues them
   const kept = h('section', { class: 'st-kept', 'aria-label': 'Continue a world', style: 'display:none' });
   let showAllKept = false;
+  // for people who never started a world here, in the place where the kept ones will be
+  const hello = h(
+    'button',
+    {
+      type: 'button',
+      class: 'st-kept-go st-hello',
+      style: 'display:none',
+      onclick: () => {
+        const eden = SCENARIOS.find((s) => s.id === 'eden');
+        if (eden && eden.id !== selected.id) pick(eden);
+        leave(handlers.onStart);
+      },
+    },
+    icon('play', 15),
+    h('span', { class: 'st-item-name' }, 'New here? Start with Eden and try four things'),
+  );
   const paintKept = (worlds: readonly KeptMeta[]) => {
+    hello.style.display = worlds.length || store.get('lastScenario') ? 'none' : '';
     kept.style.display = worlds.length ? '' : 'none';
     el.classList.toggle('st-has-kept', worlds.length > 0);
     // the newest one, the rest on request: the experiments stay in view
@@ -347,7 +416,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
 
   // keep the selected row in view; the first one scrolls to the top so the heading shows, and a row with its
   // details open below it goes to the top so that they show
-  const scroll = h('div', { class: 'st-scroll' }, kept, h('h3', { class: 'st-label' }, 'Experiments'), list);
+  const scroll = h('div', { class: 'st-scroll' }, hello, kept, h('h3', { class: 'st-label' }, 'Experiments'), list);
   const reveal = (sc: ScenarioDef) => {
     const entry = entries.get(sc.id);
     if (!entry || !scroll.isConnected) return;
@@ -401,6 +470,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       h('span', { class: 'st-lead-more' }, " Children inherit their parents' genes with small changes, so over the generations the whole population evolves."),
     ),
   );
+  const storyBtn = link('book', "Read this run's story", () => handlers.onStory());
   const foot = h(
     'div',
     { class: 'st-foot' },
@@ -408,6 +478,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
     h(
       'div',
       { class: 'st-links' },
+      storyBtn,
       link('load', 'Load a saved world', () => handlers.onLoad()),
       link('help', 'Help', () => handlers.onHelp()),
       isCoarsePointer() ? null : link('keyboard', 'Keyboard shortcuts', () => handlers.onHelp('keys')),
@@ -418,7 +489,7 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
 
   return {
     el,
-    show(sc, seed, canGoBack, disasterRate) {
+    show(sc, seed, canGoBack, disasterRate, withGoal = false) {
       window.clearTimeout(seedTimer);
       el.classList.remove('st-more');
       seedInput.value = seed === null ? '' : String(seed);
@@ -429,7 +500,9 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
         disasters.set(disasterRate > 0);
         paintDisasterNote();
       }
+      goal.set(withGoal);
       backBtn.style.display = canGoBack ? '' : 'none';
+      storyBtn.style.display = canGoBack ? '' : 'none';
     },
     get selected() {
       return selected;
@@ -446,8 +519,14 @@ export function buildStartScreen(handlers: StartHandlers): StartScreen {
       seedInput.select();
     },
     defaultSeed: defaultSeedOf,
+    get startPaused() {
+      return paused.input.checked;
+    },
     get disasterRate() {
       return disasterRateFor(selected, disasters.input.checked);
+    },
+    get goal() {
+      return goal.chosen;
     },
     setKept: paintKept,
     room() {

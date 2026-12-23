@@ -6,7 +6,8 @@ import type { App } from './app';
 import { CONFIG_TOGGLES } from './controls';
 import { exportActions } from './export';
 import { DialogFocus } from './a11y';
-import { fmtInt, fold, h, icon, slider, toggle, type SliderCtl, type ToggleCtl } from './dom';
+import { chips, fmtInt, fold, h, icon, slider, toggle, type SliderCtl, type ToggleCtl } from './dom';
+import type { StopScope } from './moments';
 import { countActions, replayKey, replayLog } from './replay';
 import { parseSeed, SEED_RULE } from './start';
 
@@ -33,10 +34,11 @@ export function buildSettings(app: App): SettingsDrawer {
     if (!keys.length) return;
     const patch = { ...pending } as Partial<SimConfig>;
     for (const k of keys) {
+      if (patch[k] === app.sim.config[k]) delete patch[k]; // letting go of a slider repeats its last value
       delete pending[k];
       pendingTick.set(k, app.sim.tick);
     }
-    app.enqueue({ kind: 'setConfig', patch });
+    if (Object.keys(patch).length) app.enqueue({ kind: 'setConfig', patch });
   };
   const queuePatch = (key: keyof SimConfig, value: number | boolean, immediate: boolean) => {
     (pending as Record<string, number | boolean>)[key] = value;
@@ -92,7 +94,8 @@ export function buildSettings(app: App): SettingsDrawer {
   );
 
   // ---------------------------------------------------------------- this run
-  const seedInput = h('input', { type: 'text', inputmode: 'numeric', class: 'text seed-input', 'aria-label': 'Seed', maxlength: 10, tip: "The seed is the world's recipe number: the same number always gives the same world, and without interventions the same history." });
+  // no maxlength: a seed that is too long must be refused, not cut to another one
+  const seedInput = h('input', { type: 'text', inputmode: 'numeric', class: 'text seed-input', 'aria-label': 'Seed', tip: "The seed is the world's recipe number: the same number always gives the same world, and if you change nothing the same history." });
   const seedNote = h('p', { class: 'note warn', style: 'display:none' }, SEED_RULE);
   /** The seed in the box (empty: the current one), or undefined when the box holds no valid seed. */
   const readSeed = (): number | undefined => (seedInput.value.trim() === '' ? app.sim.config.seed : parseSeed(seedInput.value));
@@ -120,13 +123,13 @@ export function buildSettings(app: App): SettingsDrawer {
       restartTyped();
     }
   });
-  const replayLabel = h('span', null, 'Replay my interventions');
+  const replayLabel = h('span', null, 'Replay my actions');
   const replayBtn = h(
     'button',
     {
       type: 'button',
       class: 'btn wide',
-      tip: 'Start again from the beginning with this seed and redo everything you did, each at its moment. With the same seed you get your run again; with another seed you see the same interventions in a different world.',
+      tip: 'Start again from the beginning with this seed and redo everything you did, each at its moment. With the same seed you get your run again; with another seed you do the same things in a different world.',
       onclick: withSeed((s) => app.replay(s)),
     },
     icon('replay', 15),
@@ -134,7 +137,35 @@ export function buildSettings(app: App): SettingsDrawer {
   );
 
   // ---------------------------------------------------------------- notices and performance
+  const files = exportActions({ getSim: () => app.sim, notify: (m) => app.confirm(m) }).map((a, i) =>
+    h('button', { type: 'button', class: i < 2 ? 'btn grow' : 'btn wide mt6', onclick: () => a.run(), tip: a.tip }, icon('chart', 15), a.label),
+  );
   const notices = toggle({ label: 'Pop-up notices', value: app.notices, help: 'Short notices for wars, tribes dying out, epidemics, big disasters, population crashes and what happens to your tribe.', onChange: (v) => app.setNotices(v) });
+  // ---------------------------------------------------------------- time stops by itself
+  const stopNote = h('p', { class: 'note', id: 'stops-note' });
+  const stopNotes: Record<StopScope, string> = {
+    never: 'Time runs on, whatever happens.',
+    mine: 'Time pauses when your tribe goes to war, splits, is about to die out or has died out, and when a favorite is close to death or has died. The label on the map says why. Nothing about the world changes.',
+    all: 'Time pauses for your tribe and favorites, and also when any other large tribe is about to die out or has died out, when an epidemic spreads and when nobody is left. The label on the map says why. Nothing about the world changes.',
+  };
+  const setStops = (v: StopScope) => {
+    app.setStopScope(v);
+    stops.set(v);
+    stopNote.textContent = stopNotes[v];
+  };
+  const stops = chips<StopScope>(
+    [
+      { value: 'never', label: 'Never' },
+      { value: 'mine', label: 'For my tribe and favorites' },
+      { value: 'all', label: 'For everybody' },
+    ],
+    app.stopScope,
+    setStops,
+    'rows',
+  );
+  stops.el.setAttribute('aria-labelledby', 'stops-label');
+  stops.el.setAttribute('aria-describedby', 'stops-note');
+  stopNote.textContent = stopNotes[app.stopScope];
   const tpsEl = h('span', { class: 'num' }, '0');
   const fpsEl = h('span', { class: 'num' }, '0');
   const limitEl = h('p', { class: 'note warn', style: 'display:none' }, 'Your computer cannot keep up with this speed, so the simulation runs as fast as it can.');
@@ -147,7 +178,7 @@ export function buildSettings(app: App): SettingsDrawer {
     h(
       'div',
       { class: 'drawer-body' },
-      h('section', { class: 'dsec' }, h('h3', null, 'World rules'), h('p', { class: 'note' }, 'Changes apply at once and are recorded as interventions, so a replay repeats them.'), rules, more.el),
+      h('section', { class: 'dsec' }, h('h3', null, 'World rules'), h('p', { class: 'note' }, 'Changes apply at once and count as something you did, so a replay repeats them.'), rules, more.el),
       h(
         'section',
         { class: 'dsec' },
@@ -157,7 +188,7 @@ export function buildSettings(app: App): SettingsDrawer {
         h(
           'div',
           { class: 'row gap6 mt10' },
-          h('button', { type: 'button', class: 'btn grow', onclick: restartTyped, tip: 'Start this experiment again from the beginning with the seed in the box. Your interventions are not repeated.' }, icon('restart', 15), 'Restart'),
+          h('button', { type: 'button', class: 'btn grow', onclick: restartTyped, tip: 'Start this experiment again from the beginning with the seed in the box. What you did is not repeated.' }, icon('restart', 15), 'Restart'),
           h('button', { type: 'button', class: 'btn grow', onclick: () => app.restart(Math.floor(Math.random() * 1e9)), tip: 'Start this experiment again in a new world.' }, icon('dice', 15), 'New seed'),
         ),
         replayBtn,
@@ -167,19 +198,15 @@ export function buildSettings(app: App): SettingsDrawer {
         'section',
         { class: 'dsec' },
         h('h3', null, 'Save and load'),
-        h('button', { type: 'button', class: 'btn wide', onclick: () => app.save(), tip: 'Download this world as a file: the land, every creature, the tribes, the history, the charts and your interventions (Ctrl+S).' }, icon('save', 15), 'Save this world'),
+        h('button', { type: 'button', class: 'btn wide', onclick: () => app.save(), tip: 'Download this world as a file: the land, every creature, the tribes, the history, the charts and what you did (Ctrl+S).' }, icon('save', 15), 'Save this world'),
         h('button', { type: 'button', class: 'btn wide mt6', onclick: () => app.openLoadDialog(), tip: 'Open a saved world and carry on where it left off (Ctrl+O).' }, icon('load', 15), 'Load a saved world'),
         h('p', { class: 'note' }, 'You can also drop a save file onto the window.'),
-        h(
-          'div',
-          { class: 'row gap6 mt10' },
-          ...exportActions({ getSim: () => app.sim, notify: (m) => app.confirm(m) }).map((a) =>
-            h('button', { type: 'button', class: 'btn grow', onclick: () => a.run(), tip: a.tip }, icon('chart', 15), a.label),
-          ),
-        ),
+        h('button', { type: 'button', class: 'btn wide mt10', onclick: () => app.openStory(), tip: 'One page about this world: what happened, who mattered and what you did. Read it, print it, save it as a picture or send it to someone.' }, icon('book', 15), 'The story of this world'),
+        h('div', { class: 'row gap6 mt10' }, ...files.slice(0, 2)),
+        ...files.slice(2),
         h('p', { class: 'note' }, 'Spreadsheet files for Excel, R or Python. The charts can be saved as an image from the Overview.'),
       ),
-      h('section', { class: 'dsec' }, h('h3', null, 'Notices'), notices.el),
+      h('section', { class: 'dsec' }, h('h3', null, 'Notices'), notices.el, h('div', { class: 'ctl-label mt10', id: 'stops-label' }, 'Stop time at big moments'), stops.el, stopNote),
       h(
         'section',
         { class: 'dsec' },
@@ -235,7 +262,7 @@ export function buildSettings(app: App): SettingsDrawer {
     if (log !== shownLog) {
       shownLog = log;
       const n = countActions(replayLog(sim.state));
-      replayLabel.textContent = n ? `Replay my interventions (${fmtInt(n)})` : 'Replay my interventions';
+      replayLabel.textContent = n > 1 ? `Replay my ${fmtInt(n)} actions` : n ? 'Replay my action' : 'Replay my actions';
       replayBtn.toggleAttribute('disabled', n === 0);
     }
     if (document.activeElement !== seedInput && seedInput.dataset.seed !== String(cfg.seed)) {

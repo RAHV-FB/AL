@@ -1,0 +1,174 @@
+/* OWNER: story page. A sheet of paper over the app (story-page.ts), and how it prints. */
+.story {
+  --sheet: #fdfcf9;
+  --ink: #24211c;
+  --soft: #5c564a;
+  --rule: #d8d2c4;
+  --leaf: #3f6d35;
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  background: #1a1916;
+}
+.story-bar { display: flex; align-items: center; gap: 12px; flex: none; padding: 9px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
+.story-name { display: flex; align-items: center; gap: 9px; margin-right: auto; font-size: 0.875rem; font-weight: 600; white-space: nowrap; }
+.story-name svg { color: var(--accent); }
+.story-acts { display: flex; gap: 8px; }
+.story-acts .short { display: none; }
+.story-x { margin-left: 6px; }
+.story-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 36px 16px 72px; }
+.story-scroll:focus-visible { outline: 2px solid var(--ochre); outline-offset: -3px; }
+.story .toasts { bottom: 24px; z-index: 2; }
+
+.story-open-btn { margin-top: 8px; }
+/* what to do next, under the page of a world where everyone is dead */
+.story-next { max-width: 860px; margin: 28px auto 0; text-align: center; }
+.story-next p { margin: 0 0 12px; font-size: 1rem; }
+.story-next div { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+
+/* the sheet */
+.paper {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 60px 76px 64px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 400 17px/1.58 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Cambria, 'Noto Serif', Georgia, serif;
+  font-variant-numeric: lining-nums;
+  -webkit-text-size-adjust: 100%;
+  overflow-wrap: break-word;
+}
+.paper p, .paper ul, .paper ol, .paper dl, .paper dd, .paper figure { margin: 0; padding: 0; }
+.paper ul, .paper ol { list-style: none; }
+.paper b { font-weight: 600; }
+.paper-top { display: flex; justify-content: space-between; gap: 16px; color: var(--soft); }
+.paper h2 { margin: 14px 0 0; font: inherit; font-size: 42px; font-weight: 600; line-height: 1.14; letter-spacing: -0.008em; text-wrap: balance; }
+.paper-lead { margin-top: 16px !important; font-size: 21px; line-height: 1.48; text-wrap: pretty; }
+.paper h3 { margin: 0 0 14px; font: inherit; font-size: 24px; font-weight: 600; line-height: 1.25; }
+.paper section { margin-top: 44px; }
+.paper figcaption, .paper-note { color: var(--soft); font-size: 16px; }
+.paper-note { margin-top: 12px !important; }
+/* the map runs from edge to edge of the sheet */
+.paper-figure { margin: 30px -76px 0 !important; }
+.paper-figure figcaption { padding: 10px 76px 0; }
+.paper-map { display: block; width: 100%; height: auto; }
+.paper-map.on-paper { display: none; }
+.paper-facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 20px; margin-top: 26px !important; padding: 16px 0 14px !important; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); color: var(--soft); }
+.paper-facts li { line-height: 1.35; }
+.paper-facts b { display: block; color: var(--ink); font-size: 30px; line-height: 1.15; }
+
+.paper-plot { position: relative; margin-top: 12px; }
+.paper-plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+.paper-plot text { fill: var(--soft); font-size: 14px; }
+.paper-plot .grid { stroke: var(--rule); stroke-width: 1; }
+.paper-plot .area { fill: rgba(63, 109, 53, 0.1); }
+.paper-plot .line { fill: none; stroke: var(--leaf); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.paper-plot .lead { fill: none; stroke: #a79f8d; stroke-width: 1; }
+.paper-plot .ring { fill: var(--sheet); }
+.paper-plot .dot { fill: var(--leaf); }
+.paper-plot circle.num { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.2; }
+.paper-plot text.num { fill: var(--ink); font-size: 13px; font-weight: 600; }
+.paper-plot .end { fill: var(--ink); font-size: 15px; font-weight: 600; }
+.paper-event.on circle.num { fill: var(--ink); }
+.paper-event.on text.num { fill: var(--sheet); }
+.paper-cross path { stroke: var(--ink); stroke-width: 1; }
+.paper-cross circle { fill: var(--ink); stroke: var(--sheet); stroke-width: 2; }
+.paper-cross { pointer-events: none; }
+.paper-tip { position: absolute; transform: translateX(-50%); padding: 3px 10px; background: var(--ink); color: #fff; font-size: 15px; white-space: nowrap; pointer-events: none; opacity: 0; }
+.paper-tip.on { opacity: 1; }
+
+.paper-events { margin-top: 22px !important; }
+.paper-events li { display: grid; grid-template-columns: 26px 62px 1fr; gap: 0 10px; padding: 7px 0; }
+.paper-num { display: grid; place-items: center; width: 24px; height: 24px; margin-top: 1px; border: 1.2px solid var(--ink); border-radius: 50%; font-size: 14px; font-weight: 600; line-height: 1; }
+.paper-events li.on .paper-num { background: var(--ink); color: var(--sheet); }
+.paper-tribes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 36px; }
+.paper-tribes li { display: grid; grid-template-columns: 16px 1fr; gap: 10px; }
+.paper-mark { width: 16px; height: 16px; margin-top: 5px; }
+.paper-mark path { stroke: var(--ink); stroke-width: 1; stroke-linejoin: round; }
+.paper-tribes b, .paper-people b { display: block; }
+.paper-people > div { display: grid; grid-template-columns: 178px 1fr; gap: 0 22px; padding: 7px 0; }
+.paper-people dt { color: var(--soft); }
+.paper-you li + li { margin-top: 10px; }
+.paper footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--rule); color: var(--soft); font-size: 16px; }
+.paper footer p + p { margin-top: 8px; }
+.paper-link a { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.paper a:focus-visible, .paper button:focus-visible { outline: 2px solid var(--leaf); outline-offset: 3px; }
+
+/* a life: one line for each thing that happened, its day in front of the first of a day */
+.paper-days { margin: 0; padding: 0; list-style: none; }
+.paper-days li { display: grid; grid-template-columns: 62px 1fr; gap: 0 10px; padding: 5px 0; }
+.paper-days .by-you span { font-weight: 600; }
+
+/* a moment: the map with its headline */
+.paper-moment { padding-top: 44px; padding-bottom: 40px; }
+.paper-moment h2 { margin: 0; font-size: 32px; line-height: 1.22; }
+.paper-moment .paper-top { margin-top: 18px; }
+
+@media (max-width: 60em) {
+  .story-name { overflow: hidden; }
+  .story-acts .long { display: none; }
+  .story-acts .short { display: inline; }
+}
+/* phones: the buttons at the bottom, in reach of the thumb */
+@media (max-width: 43.75em) {
+  .story-bar { flex-wrap: wrap; gap: 0; padding: 0 0 0 16px; min-height: 48px; }
+  .story-x { width: 48px; height: 48px; border: 0; background: none; }
+  .story-acts { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1; gap: 0; padding: 0 4px env(safe-area-inset-bottom); border-top: 1px solid var(--border); background: var(--panel); }
+  .story-acts .btn { flex: 1; flex-direction: column; gap: 3px; height: auto; min-height: 56px; padding: 6px 2px; border: 0; background: none; font-size: 0.75rem; color: var(--text); }
+  .story-acts .btn.primary svg { color: var(--accent); }
+  .story-scroll { padding: 0 0 calc(57px + env(safe-area-inset-bottom)); }
+  .story .toasts { left: 10px; right: 10px; bottom: calc(68px + env(safe-area-inset-bottom)); }
+  .paper { padding: 26px 20px 40px; }
+  .paper h2 { font-size: 32px; }
+  .paper-lead { font-size: 19px; }
+  .paper-figure { margin: 22px -20px 0 !important; }
+  .paper-figure figcaption { padding: 8px 20px 0; }
+  .paper-facts { grid-template-columns: 1fr 1fr; gap: 12px 20px; }
+  .paper-facts b { font-size: 26px; }
+  .paper-events li { grid-template-columns: 26px 1fr; padding: 8px 0; }
+  .paper-events li > span:last-child { grid-column: 2; }
+  .paper-tribes { grid-template-columns: 1fr; }
+  .paper-people > div { grid-template-columns: 1fr; }
+}
+
+@media print {
+  html.story-open, html.story-open body { height: auto; overflow: visible; background: #fff; }
+  html.story-open #app, .story-bar, .story-next, .story .toasts, .paper-tip, .paper-cross { display: none !important; }
+  .story { --sheet: #fff; --ink: #000; --soft: #333; --rule: #bbb; position: static; display: block; background: none; }
+  .story-scroll { overflow: visible; padding: 0; outline: none !important; }
+  .paper { max-width: none; padding: 0; font-size: var(--type, 10.5pt); line-height: 1.42; }
+  .paper h2 { margin-top: 4pt; font-size: 25pt; }
+  .paper-lead { margin-top: 7pt !important; font-size: 13pt; line-height: 1.4; }
+  .paper h3 { margin-bottom: 6pt; font-size: 14pt; break-after: avoid; }
+  .paper section { margin-top: 16pt; }
+  .paper figcaption, .paper-note, .paper footer { font-size: 9.5pt; }
+  .paper-figure { width: fit-content; margin: 11pt auto 0 !important; break-inside: avoid; }
+  .paper-figure figcaption { padding: 4pt 0 0; }
+  .paper-map { width: auto; max-width: 100%; max-height: var(--map-h, 104mm); }
+  .paper-map.on-screen { display: none; }
+  .paper-map.on-paper { display: block; }
+  .paper-facts { grid-template-columns: repeat(4, 1fr); margin-top: 9pt !important; padding: 7pt 0 6pt !important; }
+  .paper-facts b { font-size: 16pt; }
+  .paper-chart { break-inside: avoid; }
+  .paper-plot { margin-top: 5pt; }
+  .paper-days li { grid-template-columns: 42pt 1fr; gap: 0 6pt; padding: 1.5pt 0; break-inside: avoid; }
+  .paper-events { margin-top: 8pt !important; }
+  .paper-events li { grid-template-columns: 18pt 42pt 1fr; gap: 0 6pt; padding: 2.5pt 0; break-inside: avoid; }
+  .paper-events li > span:last-child { grid-column: 3; }
+  .paper-num { width: 14pt; height: 14pt; margin-top: 0; font-size: 9pt; }
+  .paper-tribes { grid-template-columns: 1fr 1fr; gap: 6pt 20pt; }
+  .paper-tribes li, .paper-people > div, .paper-you li { break-inside: avoid; }
+  .paper-mark { margin-top: 2pt; }
+  /* names in line with what is said about them: it saves a line each */
+  .paper-tribes b, .paper-people b { display: inline; }
+  .paper-tribes b::after, .paper-people b::after { content: '.'; }
+  .paper-people > div { grid-template-columns: 11em 1fr; gap: 0 1em; padding: 2.5pt 0; }
+  .paper-you li + li { margin-top: 3pt; }
+  .paper footer { margin-top: 16pt; padding-top: 7pt; break-inside: avoid; }
+  .paper a { color: #000; }
+}
+@page { margin: 14mm 15mm 13mm; }
