@@ -50,7 +50,7 @@ describe('one moment, told twice', () => {
     meteor(sim);
     sim.run(3);
     expect(headlineNow(sim)).toMatch(/^I dropped a meteor: \d+ killed\.$/);
-    markSent(sim, new Set([60]));
+    markSent(sim, sim.state.interventionLog);
     expect(headlineNow(sim)).toMatch(/^The sender dropped a meteor in the \S+\. It killed \d+ creatures/);
     sim.run(20);
     meteor(sim, 1);

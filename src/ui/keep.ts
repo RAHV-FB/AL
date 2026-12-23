@@ -3,7 +3,7 @@
 // kept. This is a convenience on this device, not a backup: "Save this world" still makes a file.
 import { simFromClone, type LoadOptions } from '../sim/persistence';
 import type { Simulation } from '../sim/simulation';
-import type { SimState } from '../sim/types';
+import type { InterventionRecord, SimState } from '../sim/types';
 
 /** What the start screen shows about a kept world (read without opening the world itself). */
 export interface KeptMeta {
@@ -22,6 +22,8 @@ export interface KeptMeta {
   tribes: number;
   /** Camera position, to come back to the same view. */
   view?: { x: number; y: number; zoom: number };
+  /** Of a world that came as a link: what the maker of that link did in it. */
+  sent?: readonly InterventionRecord[];
   /**
    * A second world is kept beside the one on screen (the numbers above are of that one), because there was a way back
    * to it: the end of the same run, of which an earlier moment was on screen, or a run that was `left` for this one.

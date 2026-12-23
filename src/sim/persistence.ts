@@ -8,8 +8,10 @@
  *     "version": SAVE_VERSION,
  *     "savedAt": "2026-11-05T12:00:00.000Z",   // informational only (never read back)
  *     "scenarioId": "...", "tick": 1234, "population": 321,   // informational header
+ *     "sent": [{ "tick": 380, "intervention": {...} }],   // only when the world came as a link: what the maker of the link did
  *     "state": SimState
  *   }
+ * Who did something changes nothing in a world, so `sent` stands beside the state, and files without it load as before.
  * Inside `state`, values plain JSON cannot represent are tagged:
  *   - typed arrays (world layers) → { "$typed": "Float32Array", "b64": "<base64 of the raw little-endian bytes>" }
  *   - NaN, ±Infinity and -0       → { "$num": "NaN" | "Infinity" | "-Infinity" | "-0" }
@@ -490,7 +492,7 @@ function reviver(key: string, value: unknown): unknown {
 // ---------------------------------------------------------------- public API
 
 /** The text of a save file for `state`, with the version the state itself names. */
-function stateToText(state: SimState, savedAt: string, pretty = false): string {
+function stateToText(state: SimState, savedAt: string, pretty = false, sent?: readonly InterventionRecord[]): string {
   const file = {
     format: SAVE_FORMAT,
     version: state.version,
@@ -498,17 +500,18 @@ function stateToText(state: SimState, savedAt: string, pretty = false): string {
     scenarioId: state.scenarioId,
     tick: state.tick,
     population: state.agents?.length,
+    ...(sent?.length ? { sent } : {}),
     state,
   };
   return JSON.stringify(file, replacer, pretty ? 1 : undefined);
 }
 
-/** Serialise a simulation to JSON text (typed arrays → base64). Take saves between ticks. */
-export function serializeSim(sim: Simulation, opts: { savedAt?: string; pretty?: boolean } = {}): string {
+/** Serialise a simulation to JSON text (typed arrays → base64). Take saves between ticks. `sent`: see the file format above. */
+export function serializeSim(sim: Simulation, opts: { savedAt?: string; pretty?: boolean; sent?: readonly InterventionRecord[] } = {}): string {
   // state.rngState is only refreshed at the end of step(); take the live generator state so a save made
   // after RNG use outside a tick (e.g. right after Simulation.create spawned the founders) is exact.
   const state: SimState = { ...sim.state, version: SAVE_VERSION, rngState: sim.rng.getState(), disasterRngState: sim.disasterRng.getState() };
-  return stateToText(state, opts.savedAt ?? new Date().toISOString(), opts.pretty);
+  return stateToText(state, opts.savedAt ?? new Date().toISOString(), opts.pretty, opts.sent);
 }
 
 export interface LoadOptions {
@@ -518,6 +521,19 @@ export interface LoadOptions {
   maxChars?: number;
   /** Set by the loader: the format version of the file. */
   version?: number;
+  /** Set by the loader: what the maker of the link this world came from did in it (undefined: it came from no link). */
+  sent?: readonly InterventionRecord[];
+}
+
+/** What the maker of a link did, out of a file: whatever cannot be a record of it is left out. */
+function readSent(raw: unknown, { world }: SimState): InterventionRecord[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const bounds = { worldW: world.width * world.tileSize, worldH: world.height * world.tileSize };
+  const out = raw.slice(0, LIMITS.interventionLog).flatMap((e): InterventionRecord[] => {
+    const intervention = isObj(e) && isInt(e.tick) && e.tick >= 0 ? normalizeIntervention(e.intervention, bounds) : null;
+    return intervention ? [{ tick: (e as Obj).tick as number, intervention }] : [];
+  });
+  return out.length ? out : undefined;
 }
 
 /** Parse + validate a save file. Throws Error with a human-readable message on invalid input. */
@@ -561,6 +577,7 @@ export function deserializeState(json: string, options: LoadOptions = {}): SimSt
   // a run that an older version started followed that version's rules from its first day: replay and restart say so
   if (version < SAVE_VERSION) state.startVersion ??= version;
   if (options.warnings) options.warnings.push(...r.list());
+  options.sent = readSent(root.sent, state);
   return state;
 }
 
@@ -599,10 +616,11 @@ export function loadSim(json: string, options: LoadOptions = {}): Simulation {
  * Cloned agents have other V8 hidden classes than live ones, which makes every tick markedly slower
  * (tests/agent-shape.test.ts), so the state is rebuilt through the save format. That also checks a state that
  * another version of the app stored, by the version it names. `state` itself is only read and can be used again;
- * its random streams must be up to date (history.copyState and keep.keepWorld see to that).
+ * its random streams must be up to date (history.copyState and keep.keepWorld see to that). `options.sent`: what was
+ * kept with it, which is checked in the same way.
  */
 export function simFromClone(state: SimState, options: LoadOptions = {}): Simulation {
-  return loadSim(stateToText(state, ''), options);
+  return loadSim(stateToText(state, '', false, options.sent), options);
 }
 
 /** Suggested download name, e.g. "artificial-life_two-civs_seed42_day4_t2100.json" (the clock's day: Day 1 is the first). */

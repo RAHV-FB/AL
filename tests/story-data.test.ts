@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { simFromClone } from '../src/sim/persistence';
 import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import { DEATH_CAUSES, TERRAIN, type SimConfig, type SimEvent, type Tribe } from '../src/sim/types';
 import { find, worldRecords } from '../src/ui/find';
+import { markSent } from '../src/ui/sender';
 import { buildStory, headlineNow, linkNote, storyLine, storyText, type WorldStory } from '../src/ui/story-data';
 import { chooseBeats, disasterBeats, epidemicBeats, EVENTS_MAX, worldBeats, type Beat } from '../src/ui/story-events';
 import { deepestFall, listOf, readWorld } from '../src/ui/story-base';
@@ -68,7 +70,7 @@ const touched = (): Simulation =>
   });
 
 /** Every sentence a story shows. */
-const sentences = (s: WorldStory): string[] => [s.headline, ...s.events.map((e) => e.text), ...(s.eventsNote ? [s.eventsNote] : []), ...s.tribes.map((t) => t.text), ...(s.tribesNote ? [s.tribesNote] : []), ...s.people.map((p) => p.text), ...(s.changed ? [s.changed] : []), ...s.you, `The same world from its first day${linkNote(s, null)}.`];
+const sentences = (s: WorldStory): string[] => [s.headline, ...s.events.map((e) => e.text), ...(s.eventsNote ? [s.eventsNote] : []), ...s.tribes.map((t) => t.text), ...(s.tribesNote ? [s.tribesNote] : []), ...s.people.map((p) => p.text), ...(s.changed ? [s.changed] : []), ...s.sender, ...s.you, `The same world from its first day${linkNote(s, null)}.`];
 
 /** The rules every text in the app keeps. */
 function checkWords(s: WorldStory): void {
@@ -181,6 +183,51 @@ describe('the story of a world', () => {
     expect(linkNote(s, { url: 'x', changes: 3, short: null })).toBe(', with its settings and your 3 changes');
     expect(linkNote(s, { url: 'x', changes: 1, short: null })).toBe(', with its settings and your change');
     expect(buildStory(short('eden')).you).toEqual(['You changed nothing. All of this happened by itself.']);
+  });
+
+  it('a world that came as a link: the story says what the sender did, what the reader did, or both', () => {
+    /** The same world, of which the first `n` changes came with a link. */
+    const from = (n: number): Simulation => {
+      const sim = simFromClone(touched().state);
+      if (n) markSent(sim, sim.state.interventionLog.slice(0, n));
+      return sim;
+    };
+    const log = touched().state.interventionLog;
+    const mine = buildStory(from(0));
+    expect(mine).toEqual(buildStory(touched()));
+    expect(mine.sender).toEqual([]);
+    expect(storyText(mine)).not.toMatch(/sender/i);
+    expect(linkNote(mine, null)).toMatch(/without .*what you did$/);
+
+    // only the sender did something: the same, and nothing of it is the reader's
+    const theirs = buildStory(from(log.length));
+    checkWords(theirs);
+    expect(theirs.you).toEqual([]);
+    expect(theirs.sender).toEqual(mine.you.map((t) => t.replace(/^You\b/, 'The sender').replace(/\byou\b/g, 'the sender')));
+    expect(theirs.events.some((e) => /^The sender dropped a meteor in /.test(e.text))).toBe(true);
+    expect(sentences(theirs).join(' ')).not.toMatch(/\byour?\b/i);
+    expect(storyText(theirs)).toContain('What the sender did\n');
+    expect(storyText(theirs)).toContain('This world came as a link. The sender is whoever made it. You have not changed anything in it.');
+    expect(storyText(theirs)).not.toContain('What you did');
+    expect(linkNote(theirs, null)).toMatch(/without .*what the sender did$/);
+    expect(linkNote(theirs, { url: 'x', changes: 7, short: null })).toMatch(/with .*the sender's 7 changes$/);
+
+    // both: each has a part, and what the statistics count together is told apart
+    const spawn = log.findIndex((r) => r.intervention.kind === 'spawn');
+    const both = buildStory(from(spawn - 1)); // (the last change of the setting is the reader's)
+    checkWords(both);
+    const [sent, own] = [both.sender.join(' '), both.you.join(' ')];
+    expect(sent).toMatch(/the sender dropped a meteor/);
+    expect(sent).toMatch(/the sender killed \S+, who was/);
+    expect(sent).toMatch(/the sender changed plant regrowth from [\d.]+ to 0\.3\./);
+    expect(own).toMatch(/you changed plant regrowth from 0\.3 to 0\.5\./);
+    expect(own).toMatch(/You added 14 creatures/);
+    expect(own).toMatch(/You removed \d+ creatures/);
+    expect(sent).toMatch(/the sender fed \S+, who lived for another [\d.]+ days and was removed by you on day 5/);
+    expect(sent.replace(/removed by you/, '')).not.toMatch(/\byou\b|added|removed/i);
+    expect(own).not.toMatch(/sender|meteor/i);
+    expect(storyText(both)).toMatch(/What the sender did\n[^]*The sender is whoever made it\.\n\nWhat you did\n/);
+    expect(linkNote(both, { url: 'x', changes: 7, short: null })).toMatch(/with .*the 7 changes made in it$/);
   });
 
   it('events are chosen by weight: a disaster that killed many is told however many small things happened', () => {
