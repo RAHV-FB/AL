@@ -285,7 +285,7 @@ export function applyIntervention(sim: Simulation, raw: Intervention): void {
       a.energy = 1;
       if (a.sinceMeal !== undefined) a.sinceMeal = 0;
       const cured = cure(sim, a);
-      if (!did && !cured) break; // it wanted for nothing: nothing to tell
+      if (!did.length && !cured) break; // it wanted for nothing: nothing to tell
       addHistory(sim, a, `${listed([...did, ...(cured ? ['cured'] : [])]).replace(/^./, (c) => c.toUpperCase())} by you`);
       const text = did.length ? `was ${listed(did)} by you${cured ? ' and is no longer ill' : ''}` : 'was cured by you';
       sim.log('intervention', 'good', `${fullName(sim, a)} ${text}.`, { x: a.x, y: a.y, agentId: a.id, tribeId: a.tribeId });
