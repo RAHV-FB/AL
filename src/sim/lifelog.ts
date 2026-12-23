@@ -54,35 +54,46 @@ export function keepStory(a: Agent): KeptStory {
 
 /** The favorites, their parents and their children: their stories and records are never let go. */
 export function storyKeepers(state: SimState): Set<AgentId> {
-  const keep = new Set<AgentId>(state.favorites ?? []);
+  const favorites = new Set<AgentId>(state.favorites ?? []);
+  const keep = new Set(favorites);
   if (!keep.size) return keep;
-  const favorites = [...keep];
-  const isFavorite = new Set(favorites);
-  for (const l of state.lineage) {
-    if (isFavorite.has(l.id)) for (const p of l.parents) if (p !== NONE) keep.add(p);
-    if (isFavorite.has(l.parents[0]) || isFavorite.has(l.parents[1])) keep.add(l.id);
+  for (const list of [state.remembered ?? [], state.lineage]) {
+    for (const l of list) {
+      if (favorites.has(l.id)) for (const p of l.parents) if (p !== NONE) keep.add(p);
+      if (favorites.has(l.parents[0]) || favorites.has(l.parents[1])) keep.add(l.id);
+    }
   }
   return keep;
 }
 
 /**
+ * The full registry lets go of `gone` (still in `state.lineage` when this is called): records of the favorites and their families are set aside in
+ * `state.remembered`, for the user only. The registry itself, which the event log reads and hash() covers, stays
+ * the same with and without favorites. Whoever was set aside and belongs to no favorite any more goes for good.
+ */
+export function rememberFamilies(state: SimState, gone: readonly LineageRecord[]): void {
+  const spared = storyKeepers(state);
+  const kept = spared.size ? [...(state.remembered ?? []), ...gone].filter((l) => spared.has(l.id)) : [];
+  state.remembered = kept.length ? kept : undefined;
+}
+
+/** What is on record about a creature, in the registry or set aside from it. */
+export function recordOf(sim: Simulation, id: AgentId): LineageRecord | undefined {
+  return sim.lineageById.get(id) ?? sim.state.remembered?.find((l) => l.id === id);
+}
+
+/**
  * Keep at most LIMITS.stories stories of the dead, besides those of the favorites and their families. The latest
- * dead stay longest, and every child a creature had is worth one more day. Returns how many are kept in all.
+ * dead stay longest, and every child a creature had is worth one more day. Returns how many of these are kept.
  */
 export function pruneStories(state: SimState, limit: number = LIMITS.stories): number {
   const spared = storyKeepers(state);
-  const told: LineageRecord[] = [];
-  let kept = 0;
-  for (const l of state.lineage) {
-    if (!l.story) continue;
-    if (spared.has(l.id)) kept++;
-    else told.push(l);
-  }
+  const told = state.lineage.filter((l) => l.story && !spared.has(l.id));
   const day = state.config.dayLength > 0 ? state.config.dayLength : 600;
   const until = (l: LineageRecord): number => l.deathTick + l.offspring * day;
   if (told.length > limit) {
     told.sort((p, q) => until(q) - until(p) || q.id - p.id);
     for (const l of told.splice(limit)) l.story = undefined;
   }
-  return kept + told.length;
+  return told.length;
 }

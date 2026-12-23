@@ -10,6 +10,7 @@ import { createAgent } from '../src/sim/lifecycle';
 import { deserializeState, loadSim, serializeSim, validateSave } from '../src/sim/persistence';
 import { Simulation } from '../src/sim/simulation';
 import { SOCIAL_TUNING, attack, changeTribeRelation, foundTribe, joinTribe, leaveTribe, updateSocial } from '../src/sim/social';
+import { worldBeats } from '../src/ui/story-events';
 import { NONE, TERRAIN, type Agent, type DeathCause, type ScenarioDef, type SimEvent, type Tribe } from '../src/sim/types';
 
 const EMPTY: ScenarioDef = { id: 'story-test', name: 'Story test', tagline: '', description: '', lookFor: [], config: {}, world: {}, populations: [], scheduled: [] };
@@ -399,6 +400,38 @@ describe('peoples', () => {
     const [, end] = log(sim, /[Ff]amine/);
     expect(end).toMatch(/^The famine is over after [\d.]+ days?\. 24 creatures starved, and 1 tribe came to an end\.$/);
     expect(log(sim, /[Ff]amine/)).toHaveLength(2);
+  });
+});
+
+describe('the story page retells these entries', () => {
+  it('in the past tense, with the size of a split and the lives the user cost', () => {
+    const sim = makeSim();
+    const { t, list } = tribe(sim, 40, 100, 100, 'Reeds');
+    const nt = foundTribe(sim, list[30], list.slice(31), 'Fens');
+    sim.state.tick += DAY;
+    Object.assign(nt, { parentTribeId: t.id, foundedTick: sim.tick });
+    const at = { x: 100, y: 100, tribeId: t.id };
+    sim.log('tribe', 'major', `The Fens split from the Reeds: 10 members follow ${list[30].name} and part as friends.`, { ...at, tribeId: nt.id });
+    sim.log('tribe', 'bad', 'The Reeds are down to 14 members, from 30 on day 1. 16 have died since, all of them in fights.', at);
+    sim.log('tribe', 'bad', 'Only 1 of the Reeds is left, from 14 on day 2. 13 have died since, all of them of hunger.', at);
+    sim.log('tribe', 'info', 'The Reeds and the Moor meet for the first time, in the north.', at);
+    sim.log('conflict', 'bad', 'First killing between the Reeds and the Moor: Kru killed Hin, founder of the Moor.', at);
+    sim.log('conflict', 'bad', 'Kru of the Reeds has killed 5 others, more than any other creature so far.', { ...at, agentId: list[1].id });
+    sim.log('population', 'bad', 'Famine: 61 creatures have starved in the past day, and 221 of the 1050 still alive have a stomach less than a quarter full.');
+    sim.log('population', 'good', 'The famine is over after 3.2 days. 812 creatures starved, and 9 tribes came to an end.');
+    sim.log('intervention', 'bad', 'Painted 12 tiles of wall. 3 creatures had to move. 5 creatures had nowhere to go and died.', { x: 100, y: 100 });
+    const texts = worldBeats(sim).map((b) => b.text);
+    for (const line of [
+      `A group of 10 left the Reeds and became a tribe of its own, the Fens, led by ${list[30].name}.`,
+      'The Reeds were down to 14 members, from 30 on day 1.',
+      'Only 1 of the Reeds was left, from 14 on day 2.',
+      'The Reeds and the Moor met for the first time.',
+      'Kru killed Hin, founder of the Moor, the first killing between the Reeds and the Moor.',
+      'Kru of the Reeds had now killed five others.',
+      'A famine began: 61 creatures had starved within a day, and 221 of the 1050 still alive were very hungry.',
+      'The famine was over after 3.2 days. 812 creatures starved, and 9 tribes came to an end.',
+      'You changed the land, and 5 creatures died because of it.',
+    ]) expect(texts).toContain(line);
   });
 });
 
