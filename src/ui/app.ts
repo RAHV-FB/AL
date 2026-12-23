@@ -56,7 +56,7 @@ import { askAboutLink, copyRunLink } from './share';
 import { openingView, type View } from './openview';
 import { ToolRail } from './toolrail';
 import { WhereMap } from './where';
-import { openWorldStory, storyButton } from './story-page';
+import { openWorldStory, printStory, storyButton } from './story-page';
 import { openMoment } from './moment';
 import { Sheet } from './sheet';
 import { sideEdge } from './sideedge';
@@ -547,6 +547,7 @@ export class App {
       if (document.hidden) this.keepNow();
     });
     window.addEventListener('pagehide', () => this.keepNow());
+    window.addEventListener('beforeprint', () => !this.startOpen && printStory(() => this.openStory()));
     try {
       window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => {
         this.reduceMotion = e.matches;

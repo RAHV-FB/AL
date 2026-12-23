@@ -120,13 +120,13 @@ Two experiments can be played for a goal. The switch "With a goal" stands in the
 
 ### The story of this world
 
-"Read the story of this world" in the Overview opens one page about the world on screen: a title and a headline, the map, what happened (the six to ten events that mattered most, each marked on a chart of the population), the tribes and what became of them, who is worth remembering, how the creatures changed, what you did and what came of it, and the address that starts the same world. It is also in Settings, on the start screen while a run is waiting, in the notice about a run that was just replaced, and offered when everyone has died. Every sentence comes from the world's own records; what is not on record is left out. The world stands still while the page is open.
+"Read the story of this world" in the Overview opens one page about the world on screen: a title and a headline, the map, what happened (the six to ten events that mattered most, each marked on a chart of the population), the tribes and what became of them (yours is always among them), who is worth remembering, how the creatures changed, what you did and what came of it, and in one small line at the foot the address that starts the same world. Every name on it opens that creature or tribe. It is also in Settings, on the start screen while a run is waiting, in the notice about a run that was just replaced, and offered when everyone has died. Every sentence comes from the world's own records; what is not on record is left out. The world stands still while the page is open.
 
 Print it or save it as a PDF (one or two pages of A4 or Letter), save it as a picture (PNG, 1,240 pixels wide), copy it as text, or copy the link to the run. On phones, Share hands a shorter picture to the system's share sheet.
 
 "Its life on one page" under the life story of a creature opens the same kind of page for one creature, alive or dead: who it is, a close look at it while it lives, its days in order from birth with what you did for it in bold, and its family.
 
-The camera button at the map takes a picture of this moment: the map as it is on screen, without the controls, with the latest news above it and the day below ("I dropped a meteor in the east. It killed 8 creatures and injured 32."). Save it, or on a phone share it.
+The camera button at the map takes a picture of this moment: the map as it is on screen, without the controls, by daylight, with the latest news above it and the day below ("I dropped a meteor: 67 killed."). Save it, or on a phone share it.
 
 ### Exporting data
 

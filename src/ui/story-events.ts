@@ -27,6 +27,8 @@ export interface Beat {
   gone?: TribeId[];
   /** The text without the end of a tribe, for when an event of its own tells of it. */
   bare?: { gone: TribeId; text: string };
+  /** Disasters: the entry of the log it begins with, which says what came first of several in one moment. */
+  entry?: number;
   /** Disasters and diseases: what it was, how many it cost (null: not known), and whether the user started it. */
   kind?: DisasterKind;
   dead?: number | null;
@@ -78,9 +80,11 @@ function populationBeats(r: Reading): Beat[] {
   const to = fall?.to.population ?? 0;
   const big = fall !== null && from >= 20 && from - to >= Math.max(8, 0.35 * from);
 
-  if (n.start !== null && n.peak >= 1.1 * n.start && n.peak - n.start >= 5 && n.peakTick > 0) {
+  const now = n.now === n.peak || (n.now >= 0.97 * n.peak && sim.state.tick - n.peakTick < dl / 4);
+  // in its first days a growing world has a new record every hour: none of them is an event
+  const fresh = now && sim.state.tick < 3 * dl && n.peak < sim.config.maxAgents;
+  if (!fresh && n.start !== null && n.peak >= 1.1 * n.start && n.peak - n.start >= 5 && n.peakTick > 0) {
     const times = n.peak / Math.max(1, n.start);
-    const now = n.now === n.peak || (n.now >= 0.97 * n.peak && sim.state.tick - n.peakTick < dl / 4);
     const than = timesAsMany(times);
     out.push({
       tick: n.peakTick,
@@ -455,7 +459,7 @@ export function disasterBeats(r: Reading): DisasterBeat[] {
     }
     const weight = dead || toll.beside ? (e.severity === 'major' ? 20 : 14) + tollWeight(dead, pop) + 0.6 * tollWeight(toll.beside, pop) : kind === 'bloom' ? 9 : you ? 12 : whole ? 14 : 8;
     const away = /(?:^|, and |\. )((?:all \d[\d,]*|\d[\d,]* of the \d[\d,]*) creatures there moved away)/i.exec(end?.message ?? '')?.[1];
-    out.push({ tick: e.tick, group: 'disaster', weight, text, kind, dead, you, times: 1, end: end?.tick ?? null, ...(away ? { away: `${cap(away)}.` } : {}) });
+    out.push({ tick: e.tick, group: 'disaster', weight, text, kind, dead, you, times: 1, entry: e.id, end: end?.tick ?? null, ...(away ? { away: `${cap(away)}.` } : {}) });
   }
   // an end whose beginning the log no longer holds is told when it cost lives
   for (const e of list) {
