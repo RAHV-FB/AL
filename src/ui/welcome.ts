@@ -3,6 +3,7 @@
 // afterwards one sentence says what came of it and what to look at next. firststeps.ts finds the places and the words
 // in the world as it is. The box only reads the world: what the user does goes through the same tools, and the same
 // Undo, as always, and a step also counts when it is done without the box.
+import './welcome.css';
 import { agentRadius } from '../render/agents';
 import { NONE, TERRAIN, type AgentId, type Intervention } from '../sim/types';
 import { usingPointer } from './a11y';

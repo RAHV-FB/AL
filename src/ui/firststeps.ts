@@ -112,23 +112,17 @@ export function pickSomeone(sim: Simulation, met: ReadonlySet<AgentId> = new Set
   const ranked = all.map((a) => {
     let story: Story = 'other';
     let score = 0;
+    // of what goes on with it, the best that was not told before, else the best
+    const can = (s: Story, points: number): void => {
+      const p = points + (told.has(s) ? 1000 : 2000);
+      if (p > score) [story, score] = [s, p];
+    };
     const child = isAdult(a) ? childNear(sim, a) : undefined;
-    if (a.trek?.kind === 'raid') {
-      story = 'raider';
-      score = a.trek.tribe === a.tribeId && a.carried >= 1 ? 100 : 80;
-    } else if (a.action === 'attack') {
-      story = 'fighter';
-      score = 70;
-    } else if (child) {
-      story = 'parent';
-      score = 50 + 10 * (1 - share(child.age, child.traits.maturityAge)) + (a.action === 'share' && a.targetId === child.id ? 15 : 0);
-    } else if (a === oldest) {
-      story = 'oldest';
-      score = 45;
-    }
-    if (a.action === 'rest') score -= 8;
-    if (told.has(story)) score -= 60;
-    if (met.has(a.id)) score -= 1000;
+    if (a.trek?.kind === 'raid') can('raider', a.trek.tribe === a.tribeId && a.carried >= 1 ? 100 : 80);
+    if (a.action === 'attack') can('fighter', 70);
+    if (child) can('parent', 50 + 10 * (1 - share(child.age, child.traits.maturityAge)) + (a.action === 'share' && a.targetId === child.id ? 15 : 0));
+    if (a === oldest) can('oldest', 45);
+    score -= (a.action === 'rest' ? 8 : 0) + (met.has(a.id) ? 5000 : 0);
     return { a, story, score };
   });
   ranked.sort((p, q) => q.score - p.score || p.a.id - q.a.id);
