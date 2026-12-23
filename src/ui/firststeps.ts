@@ -1,6 +1,7 @@
 // OWNER: welcome. The four first things to try (welcome.ts shows them): whom to meet, who needs help, where a
 // meteor or a wall would matter, and what to say about it afterwards. Everything is read from the world as it is,
 // and nothing here changes the world or draws from its random numbers. No DOM in here, so it is tested in Node.
+import { DISASTER_TUNING } from '../sim/disasters';
 import { isAdult } from '../sim/lifecycle';
 import { sameRegion } from '../sim/pathfinding';
 import { theTribe } from '../sim/social';
@@ -30,17 +31,22 @@ export function ageText(sim: Simulation, a: Agent): string {
 /** Thoughts that do not simply continue "It is …". */
 const TOLD: [RegExp, string][] = [
   [/^Night, sleeping at camp$/, 'It is asleep at the camp because it is night'],
-  [/^Night, sleeping (on .+)$/, 'It is asleep $1 because it is night'],
+  [/^Night, too far from camp to walk home, sleeping here$/, 'It is asleep out here because it is night and the camp is too far away'],
+  [/^Night, sleeping (near .+)$/, 'It is asleep $1 because it is night'],
+  [/^Night, sleeping (on .+)$/, 'It is night, and it is asleep $1'],
   [/^Night, sleeping$/, 'It is asleep because it is night'],
+  [/^Evening, lying down to sleep$/, 'It is lying down to sleep because it is evening'],
+  [/^Early morning, still dozing$/, 'It is still dozing because it is early in the morning'],
   [/^Home at camp, sleeping$/, 'It is asleep at the camp'],
   [/^Night is falling, heading back to camp$/, 'It is on its way back to the camp because night is falling'],
+  [/^Night, heading back to camp to sleep$/, 'It is on its way back to the camp to sleep'],
   [/^Patch grazed bare, moving to the next one$/, 'It is looking for food farther on because the ground here is eaten bare'],
-  [/^Gathering food for the stockpile at an? .+$/, "It is gathering food for its tribe's store"],
+  [/^Gathering food for the stockpile\b.*$/, "It is gathering food for its tribe's store"],
   [/^Full, gathering food for the tribe$/, 'It has eaten enough and is gathering food for its tribe'],
   [/^Arrived, (.+)$/, 'It is $1'],
 ];
 /** First words of a thought that can follow "It is". Any other thought is left out, and the plain action is told. */
-const STATE = /^(?:[A-Z][a-z]+ing|Hungry|Very hungry|Peckish|Sated|Starving|Full|Tired|Exhausted|Wounded|Cold|Shaken|Terrified|Uneasy|Restless|At war)\b/;
+const STATE = /^(?:[A-Z][a-z]+ing|Hungry|Very hungry|Peckish|Sated|Starving|Full|Tired|Exhausted|Wounded|Weak|Frail|Cold|Shaken|Terrified|Uneasy|Restless|At war)\b/;
 
 /** Its action alone: "It is eating." */
 export const actionText = (sim: Simulation, a: Agent): string => `It is ${lower(describeAction(sim, a))}`;
@@ -52,11 +58,18 @@ export const actionText = (sim: Simulation, a: Agent): string => `It is ${lower(
 export function doingText(sim: Simulation, a: Agent): string {
   const thought = plainText(a.thought ?? '')
     .replace(/ \d+ away\b/, '')
-    .replace(/ \(\d+\/\d+\)/, '');
+    .replace(/ \([^)]*\d[^)]*\)/g, '') // percentages and amounts: they run on, and the Creature tab has them
+    .replace(/(\S+) \((?:my )?(parent|child|sibling)\)/, 'my $2 $1')
+    .replace(/ \(much stronger\)(, who attacked)?/, (_, hit) => `, who is much stronger${hit ? ' and attacked' : ''}`)
+    .replace(/\bwith hungry friend\b/, 'with my hungry friend')
+    .replace(/\bwith hungry kin\b/, 'with my hungry relative')
+    .replace(/\ba remembered (\w+ patch)\b/, 'a $1 it remembers')
+    .replace(/\bat a shallows patch\b/, 'in the shallows')
+    .replace(/\bto a shallows patch\b/, 'to the shallows');
   let s = '';
   for (const [re, to] of TOLD) if (!s && re.test(thought)) s = thought.replace(re, to);
   if (!s && /^(Found|Became|Raided) /.test(thought)) s = `It ${lower(thought)}`;
-  if (!s && STATE.test(thought)) s = `It is ${lower(thought)}`.replace(/^(It is [a-z]+(?: [a-z]+)?(?: \(\d+%\))?), ([a-z]+ing)\b/, '$1 and $2');
+  if (!s && STATE.test(thought)) s = `It is ${lower(thought)}`.replace(/^(It is (?![a-z ]* and )[a-z ]+), ([a-z]+ing)\b/, '$1 and $2');
   if (!s) return actionText(sim, a);
   return `${s.replace(/\bmy\b/g, 'its').replace(/\bour land\b/, "its tribe's land").replace(/\battacked me\b/, 'attacked it').replace(/\bstockpile\b/g, 'store')}.`;
 }
@@ -235,6 +248,19 @@ export function pickCrowd(sim: Simulation, reach: number): { x: number; y: numbe
   return best;
 }
 
+/**
+ * How wide a meteor on (x, y) should be to kill about half of those around it, so that somebody is left to watch:
+ * smaller where they stand close together, as at night in the camp, and `max` at most.
+ */
+export function meteorRadius(sim: Simulation, x: number, y: number, intensity: number, max: number): number {
+  const far = living(sim)
+    .map((a) => Math.sqrt(dist2(a.x, a.y, x, y)))
+    .filter((d) => d <= max)
+    .sort((p, q) => p - q);
+  const core = DISASTER_TUNING.meteorCoreMin + DISASTER_TUNING.meteorCoreGain * intensity; // the part of the circle that kills
+  return far.length < 4 ? max : Math.round(Math.max(30, Math.min(max, far[far.length >> 1] / core)));
+}
+
 /** Can it walk to the camp of its tribe? (True without a tribe: nothing keeps it from home.) */
 function canGoHome(sim: Simulation, a: Agent): boolean {
   const t = aliveTribe(sim, a.tribeId);
@@ -378,11 +404,11 @@ export function wallText(sim: Simulation, tiles: ReadonlySet<number>, was: Roll)
   return { text, watch: most[0].id };
 }
 
-/** How the one to watch gets on: around the wall, and then a clear way home. */
+/** How the one to watch gets on: around the wall, and then a clear way home. (Goes on from wallText.) */
 export function pastWallText(sim: Simulation, tiles: ReadonlySet<number>, id: AgentId): string {
   if (id === NONE) return '';
   const a = sim.getAgent(id);
   if (!a) return `${sim.lineageById.get(id)?.name ?? 'The one behind it'}${fateText(sim, id).slice(2)}`;
   if (!between(sim, tiles, a)) return `${a.name} has a clear way home now.`;
-  return `Watch ${a.name}: ${canGoHome(sim, a) ? 'its way home leads around the wall now' : 'it cannot get home any more'}.`;
+  return `Watch ${a.name}: ${canGoHome(sim, a) ? 'its way home leads around it' : 'it cannot get home any more'}.`;
 }

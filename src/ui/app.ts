@@ -580,7 +580,7 @@ export class App {
       h('button', { type: 'button', class: 'btn icon map-btn', tip: 'Show the whole map (0)', 'aria-label': 'Show the whole map', onclick: () => this.fitWorld() }, icon('fit', 17)),
     );
     // four first things to try (bottom left); it puts itself right after the map, where Tab reaches it first
-    this.welcome = buildWelcome(this, { stage: this.stage, canvas: this.canvas, undoId: () => this.history.undoPoint?.id ?? -1, closeMapKey: () => mapKey.set(false), relayout: () => (this.hudKey = '') });
+    this.welcome = buildWelcome(this, { stage: this.stage, canvas: this.canvas, undoId: () => this.history.undoPoint?.id ?? -1, closeMapKey: () => mapKey.set(false) });
     el.hint = this.welcome.el;
     // hover card near the cursor
     el.hover = h('div', { class: 'hover-card', 'aria-hidden': 'true' });

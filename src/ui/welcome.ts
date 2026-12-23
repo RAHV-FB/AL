@@ -17,6 +17,7 @@ import {
   helpedText,
   laterText,
   metText,
+  meteorRadius,
   missing,
   needText,
   needsOf,
@@ -41,14 +42,14 @@ import type { ToolId, ToolSettings } from './tools';
 
 type StepId = 'meet' | 'help' | 'meteor' | 'wall';
 
-/** The meteor of the first try: big enough to matter, small enough to leave survivors to watch. */
+/** The meteor of the first try, at its largest: big enough to matter, small enough to leave somebody to watch. */
 const METEOR = { disaster: 'meteor', radius: 75, intensity: 0.7 } as const;
 
-const STEPS: readonly { id: StepId; name: string; short: string; icon: string; tool: ToolId; set?: Partial<ToolSettings> }[] = [
+const STEPS: readonly { id: StepId; name: string; short: string; icon: string; tool: ToolId }[] = [
   { id: 'meet', name: 'Meet someone', short: 'Meet', icon: 'person', tool: 'inspect' },
   { id: 'help', name: 'Help someone', short: 'Help', icon: 'hand', tool: 'bless' },
-  { id: 'meteor', name: 'Drop a meteor', short: 'Meteor', icon: 'meteor', tool: 'disaster', set: METEOR },
-  { id: 'wall', name: 'Build a wall', short: 'Wall', icon: 'wall', tool: 'terrain', set: { terrain: TERRAIN.Wall, radius: 10 } },
+  { id: 'meteor', name: 'Drop a meteor', short: 'Meteor', icon: 'meteor', tool: 'disaster' },
+  { id: 'wall', name: 'Build a wall', short: 'Wall', icon: 'wall', tool: 'terrain' },
 ];
 const stepOf = (id: StepId) => STEPS.find((s) => s.id === id)!;
 
@@ -75,8 +76,6 @@ export interface WelcomeHost {
   undoId(): number;
   /** Close the map key (on a small screen it covers the middle of the map). */
   closeMapKey(): void;
-  /** Place the controls on the map again (the box changed its size). */
-  relayout(): void;
 }
 
 export interface Welcome {
@@ -170,7 +169,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
   const circles = pair('circle');
   const lines = pair('line');
   canvas.after(svg, el);
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => host.relayout()).observe(el);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => app.toolPanelMoved()).observe(el);
 
   const paintSteps = (): void => {
     for (const s of STEPS) {
@@ -338,12 +337,15 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       app.showSide(false);
       host.closeMapKey();
     }
-    const { tool, set } = stepOf(id);
+    const { tool } = stepOf(id);
     const { sim } = app;
-    if (set) {
+    /** Take the tool with settings of the box's own; the user's come back with letGo(). */
+    const take = (set: Partial<ToolSettings>): void => {
       lent = { ...app.settings };
       Object.assign(app.settings, set);
-    }
+      app.setTool(tool);
+      Object.assign(app.settings, set); // (taking a tool may have brought its own last size)
+    };
     if (id === 'meet') {
       const p = pickSomeone(sim, met, told);
       if (!p) return nobody();
@@ -363,13 +365,14 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
       begin(id, () => `${needText(app.sim, p)} ${app.keyAim ? 'Press Enter' : forPointer(beside ? 'Click right on it' : 'Click it')} to ${verb} it.`, { id: p.id }, keys);
     } else if (id === 'meteor') {
       const c = pickCrowd(sim, METEOR.radius) ?? { x: sim.worldW / 2, y: sim.worldH / 2, n: 0 };
-      app.setTool(tool);
-      lookAt(c.x, c.y, 2 * METEOR.radius, 2 * METEOR.radius, keys);
+      const r = meteorRadius(sim, c.x, c.y, METEOR.intensity, METEOR.radius);
+      take({ ...METEOR, radius: r });
+      lookAt(c.x, c.y, 2 * r, 2 * r, keys);
       const crowd = c.n > 1;
-      begin(id, () => `${app.keyAim ? 'Press Enter to drop a meteor in the circle.' : forPointer(crowd && inView() ? 'Click the crowd to drop a meteor on it.' : 'Click anywhere to drop a meteor there.')} You can undo it.`, { x: c.x, y: c.y, r: METEOR.radius }, keys);
+      begin(id, () => `${app.keyAim ? 'Press Enter to drop a meteor in the circle.' : forPointer(crowd && inView() ? 'Click the crowd to drop a meteor on it.' : 'Click anywhere to drop a meteor there.')} You can undo it.`, { x: c.x, y: c.y, r }, keys);
     } else {
       const p = pickWallLine(sim, keys);
-      app.setTool(tool);
+      take({ terrain: TERRAIN.Wall, radius: 10 });
       if (p) {
         const l = p.line;
         // the keys draw from the middle of the map: the line starts there
@@ -426,7 +429,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     stage.classList.add('hint-on');
     paintSteps();
     idle();
-    host.relayout();
+    app.toolPanelMoved();
   };
 
   const close = (): void => {
@@ -438,7 +441,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     stage.classList.remove('hint-on');
     store.set('hint', 'done');
     if (focused) canvas.focus({ preventScroll: true });
-    host.relayout();
+    app.toolPanelMoved();
   };
 
   // ------------------------------------------------------------------ every frame
@@ -483,7 +486,7 @@ export function buildWelcome(app: App, host: WelcomeHost): Welcome {
     const hit = !!p && p.width > 0 && place.width > 0 && place.left < p.right && place.right > p.left && place.top < p.bottom && place.bottom > p.top;
     if (hit === away) return;
     el.classList.toggle('away', hit);
-    host.relayout();
+    app.toolPanelMoved();
   };
 
   return {

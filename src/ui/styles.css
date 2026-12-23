@@ -963,11 +963,11 @@ canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; display:
   .toast-body { padding-top: 0; }
   .wl-step { height: 44px; }
   /* a phone: short words under their pictures, and Undo (or its story) in the same row */
-  .hint-box.narrow { grid-template: 'say say x' auto 'act steps steps' auto / auto minmax(0, 1fr) auto; gap: 4px; padding: 4px 4px 5px 5px; font-size: 0.875rem; }
+  .hint-box.narrow { grid-template: 'say say x' auto 'act steps steps' auto / auto minmax(0, 1fr) auto; gap: 4px 0; padding: 4px 6px 6px; font-size: 0.875rem; }
   .hint-box.narrow .wl-say { padding-top: 6px; }
   .hint-box.narrow .wl-steps { gap: 4px; }
   .hint-box.narrow .wl-step, .hint-box.narrow .wl-act { flex-direction: column; gap: 1px; padding: 0; font-size: 0.75rem; line-height: 1.25; }
-  .hint-box.narrow .wl-act { width: 44px; }
+  .hint-box.narrow .wl-act { width: 44px; margin-right: 4px; }
 }
 @media (pointer: coarse) and (max-width: 43.75em) {
   :root { --top-h: max(106px, 6.625rem); --strip-h: max(48px, 3rem); }
