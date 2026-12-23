@@ -25,9 +25,11 @@ import {
   type Role,
   type SimEvent,
   type StatsSample,
+  type TerrainType,
   type Tribe,
   type TribeId,
 } from '../sim/types';
+import { TERRAIN_INFO } from '../sim/constants';
 import { ROLES, currentSummary } from '../sim/stats';
 import { DAY_START, estimateCarryingCapacity, tileCapacity } from '../sim/ecology';
 import { SOCIAL_TUNING } from '../sim/social';
@@ -309,6 +311,58 @@ function meanRelation(a: Tribe, b: Tribe): number {
   return Number.isFinite(v) ? v : 0;
 }
 
+/** How a tribe stands with the other living tribes: ids, the largest tribes first. `others`: how many there are. */
+export interface TribeRelations {
+  war: TribeId[];
+  /** Hostile without a declared war: members of the two tribes treat each other as enemies. */
+  hostile: TribeId[];
+  allied: TribeId[];
+  others: number;
+}
+
+/** Relations of every living tribe. */
+export function tribeRelations(sim: Simulation): Map<TribeId, TribeRelations> {
+  const { members } = census(sim);
+  const living = sim.state.tribes.filter((t) => t.extinctTick === -1 && (members.get(t.id) ?? 0) > 0);
+  const out = new Map(living.map((t): [TribeId, TribeRelations] => [t.id, { war: [], hostile: [], allied: [], others: living.length - 1 }]));
+  const { wars, alliances } = tribePairs(sim, new Set(out.keys()));
+  for (const [a, b] of wars) {
+    out.get(a)!.war.push(b);
+    out.get(b)!.war.push(a);
+  }
+  for (const [a, b] of alliances) {
+    out.get(a)!.allied.push(b);
+    out.get(b)!.allied.push(a);
+  }
+  const bySize = (a: TribeId, b: TribeId) => (members.get(b) ?? 0) - (members.get(a) ?? 0) || a - b;
+  for (const t of living) {
+    const r = out.get(t.id)!;
+    for (const o of living) if (o.id !== t.id && !r.war.includes(o.id) && !r.allied.includes(o.id) && meanRelation(t, o) <= SOCIAL_TUNING.warHostile) r.hostile.push(o.id);
+    for (const l of [r.war, r.hostile, r.allied]) l.sort(bySize);
+  }
+  return out;
+}
+
+const landTiles = new WeakMap<Simulation, { terrain: Uint8Array; version: number; n: number }>();
+
+/** The land a tribe holds: tiles, and their share of all tiles that creatures can walk on. */
+export function landShare(sim: Simulation, t: Tribe): { tiles: number; share: number; of: number } {
+  const w = sim.state.world;
+  let c = landTiles.get(sim);
+  if (!c || c.terrain !== w.terrain || c.version !== (w.navVersion ?? 0)) {
+    let n = 0;
+    for (let i = 0; i < w.terrain.length; i++) if (TERRAIN_INFO[w.terrain[i] as TerrainType]?.passable) n++;
+    landTiles.set(sim, (c = { terrain: w.terrain, version: w.navVersion ?? 0, n }));
+  }
+  const tiles = t.extinctTick === -1 && Number.isFinite(t.territory) ? Math.max(0, t.territory) : 0;
+  return { tiles, share: c.n ? Math.min(1, tiles / c.n) : 0, of: c.n };
+}
+
+/** "8%", "under 1%", "none". */
+export function shareText(share: number): string {
+  return share <= 0 ? 'none' : share < 0.01 ? 'under 1%' : `${Math.round(share * 100)}%`;
+}
+
 export interface TribeSummary {
   id: TribeId;
   name: string;
@@ -320,6 +374,9 @@ export interface TribeSummary {
   /** Camp position (world units). */
   x: number;
   y: number;
+  /** Tiles held, and their share of all land (0 to 1). */
+  tiles: number;
+  share: number;
   /** Relations to the other living tribes in words, e.g. "At war with Crimson Raiders". */
   relations: string;
 }
@@ -327,44 +384,21 @@ export interface TribeSummary {
 /** Living tribes, largest first, with their relations in words. */
 export function tribeSummaries(sim: Simulation): TribeSummary[] {
   const { members } = census(sim);
-  const living = sim.state.tribes.filter((t) => t.extinctTick === -1 && (members.get(t.id) ?? 0) > 0);
-  const ids = new Set(living.map((t) => t.id));
-  const { wars, alliances } = tribePairs(sim, ids);
-  const warWith = new Map<TribeId, TribeId[]>();
-  const allyWith = new Map<TribeId, TribeId[]>();
-  const note = (map: Map<TribeId, TribeId[]>, a: TribeId, b: TribeId) => {
-    let arr = map.get(a);
-    if (!arr) map.set(a, (arr = []));
-    arr.push(b);
-  };
-  for (const [a, b] of wars) {
-    note(warWith, a, b);
-    note(warWith, b, a);
-  }
-  for (const [a, b] of alliances) {
-    note(allyWith, a, b);
-    note(allyWith, b, a);
-  }
-  const bySize = (a: TribeId, b: TribeId) => (members.get(b) ?? 0) - (members.get(a) ?? 0) || a - b;
   const nameOf = (id: TribeId) => sim.getTribe(id)?.name ?? `Tribe ${id}`;
-  const out: TribeSummary[] = living.map((t) => {
-    const atWar = (warWith.get(t.id) ?? []).sort(bySize);
-    const allied = (allyWith.get(t.id) ?? []).sort(bySize);
-    // hostile without a declared war: members of the two tribes treat each other as enemies
-    const hostile = living
-      .filter((o) => o.id !== t.id && !atWar.includes(o.id) && !allied.includes(o.id) && meanRelation(t, o) <= SOCIAL_TUNING.warHostile)
-      .map((o) => o.id)
-      .sort(bySize);
+  const out: TribeSummary[] = [];
+  for (const [id, r] of tribeRelations(sim)) {
+    const t = sim.getTribe(id)!;
     const parts: string[] = [];
-    if (atWar.length) parts.push(`at war with ${listNames(atWar.map(nameOf))}`);
-    if (hostile.length) parts.push(`on bad terms with ${listNames(hostile.map(nameOf))}`);
-    if (allied.length) parts.push(`allied with ${listNames(allied.map(nameOf))}`);
+    if (r.war.length) parts.push(`at war with ${listNames(r.war.map(nameOf))}`);
+    if (r.hostile.length) parts.push(`on bad terms with ${listNames(r.hostile.map(nameOf))}`);
+    if (r.allied.length) parts.push(`allied with ${listNames(r.allied.map(nameOf))}`);
     let relations = parts.join('; ');
-    if (!relations) relations = living.length > 1 ? 'at peace' : 'the only tribe';
+    if (!relations) relations = r.others > 0 ? 'at peace' : 'the only tribe';
     relations = relations[0].toUpperCase() + relations.slice(1);
     const stored = Number.isFinite(t.stockpile) ? Math.max(0, t.stockpile) : 0;
-    return { id: t.id, name: t.name, hue: t.hue, members: members.get(t.id) ?? 0, stored, x: t.homeX, y: t.homeY, relations };
-  });
+    const { tiles, share } = landShare(sim, t);
+    out.push({ id, name: t.name, hue: t.hue, members: members.get(id) ?? 0, stored, x: t.homeX, y: t.homeY, tiles, share, relations });
+  }
   out.sort((a, b) => b.members - a.members || a.id - b.id);
   return out;
 }
