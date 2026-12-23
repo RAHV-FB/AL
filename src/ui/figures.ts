@@ -4,15 +4,16 @@
  * Every chart of the side panel gets a small "Enlarge" button. It moves the chart itself, with its legend, into a
  * dialog over nearly the whole window: the same line, readout, marks and time range, live while the world runs.
  * Closing puts it back where it was. The time range is one choice for all charts, with a copy of the control
- * wherever it is useful.
+ * wherever it is useful. "Save" next to it makes a picture of the chart for a report (picture.ts).
  */
 import { DialogFocus, trapTab, usingPointer } from './a11y';
+import type { LegendItem, PictureChart } from './picture';
 
-/** What the enlarged view needs from a chart (see charts.ts). */
-interface ChartLike {
+/** What the enlarged view and the picture need from a chart (see charts.ts). */
+type ChartLike = PictureChart['chart'] & {
   readonly el: HTMLElement;
   hideReadout(): void;
-}
+};
 
 export interface FigureInfo {
   /** Its title in full ("Genes: Speed. Average and spread"); read when the view opens. */
@@ -21,8 +22,12 @@ export interface FigureInfo {
   note?: string;
   /** Shown with the chart when it is large. */
   legend?: HTMLElement;
+  /** What the legend shows, for the picture. */
+  items?(): readonly LegendItem[];
   /** The chart has no free corner at its top right: the button gets a line of its own above it. */
   row?: boolean;
+  /** It shows this moment only: no time range, no marks. */
+  now?: boolean;
 }
 
 export interface Figures {
@@ -30,6 +35,8 @@ export interface Figures {
   add(chart: ChartLike, info: FigureInfo): void;
   /** Put an enlarged chart back. */
   close(): void;
+  /** The charts that are on the page and not folded away, for one picture of all of them. */
+  shown(): PictureChart[];
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = ''): HTMLElementTagNameMap[K] => {
@@ -49,8 +56,24 @@ const button = (cls: string, text: string, run: () => void): HTMLButtonElement =
 /** Keys that still reach the app from the enlarged view: pause, one step, slower and faster. */
 const TIME_KEYS = new Set([' ', '.', '<', '>']);
 
-/** `range`: a time range control for this view; `below`: what belongs under every chart (the key to the marks). */
-export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onClose?(): void }): Figures {
+/**
+ * `range`: a time range control for this view; `below`: what belongs under every chart (the key to the marks);
+ * `save`: make a picture of a chart, true when it was saved.
+ */
+export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onClose?(): void; save(c: PictureChart): Promise<boolean> }): Figures {
+  const all: { chart: ChartLike; info: FigureInfo }[] = [];
+  const pictureOf = (chart: ChartLike, info: FigureInfo): PictureChart => ({ chart, title: info.title(), legend: info.items?.() });
+  /** The button says when it is done: over an enlarged chart the notice on the map cannot be seen. */
+  const saveButton = (cls: string, text: string, chart: ChartLike, info: FigureInfo): HTMLButtonElement => {
+    const b = button(cls, text, () => {
+      void o.save(pictureOf(chart, info)).then((ok) => {
+        b.textContent = ok ? 'Saved' : text;
+        window.setTimeout(() => (b.textContent = text), 2500);
+      });
+    });
+    b.dataset.tip = 'Save this chart as a picture for a report or a slide: large, on white.';
+    return b;
+  };
   const focus = new DialogFocus();
   let back: HTMLElement | null = null;
   let restore: (() => void) | null = null;
@@ -85,7 +108,7 @@ export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onCl
     const title = el('h2', 'an-big-t', info.title());
     title.id = 'an-big-t';
     const head = el('div', 'an-big-h');
-    head.append(title, o.range, button('btn', 'Close', close));
+    head.append(title, ...(info.now ? [] : [o.range]), saveButton('btn', 'Save picture', chart, info), button('btn', 'Close', close));
     const stage = el('div', 'an-big-c');
     const box = el('div', 'an-big');
     box.setAttribute('role', 'dialog');
@@ -96,7 +119,7 @@ export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onCl
     box.append(stage);
 
     // the chart and what belongs to it move in, and a gap of the same height keeps their places in the panel
-    const parts = [chart.el, info.legend, o.below].filter((e): e is HTMLElement => !!e);
+    const parts = [chart.el, info.legend, info.now ? undefined : o.below].filter((e): e is HTMLElement => !!e);
     const gaps = parts.map((e) => {
       const gap = el('div', 'an-gap');
       gap.style.height = `${e.offsetHeight}px`;
@@ -131,15 +154,21 @@ export function createFigures(o: { range: HTMLElement; below?: HTMLElement; onCl
 
   return {
     close,
+    shown: () => all.filter((f) => f.chart.el.checkVisibility?.() ?? f.chart.el.getClientRects().length > 0).map((f) => pictureOf(f.chart, f.info)),
     add(chart, info) {
+      all.push({ chart, info });
       const fig = el('div', info.row ? 'an-fig an-fig-r' : 'an-fig');
       const bar = el('div', 'an-fig-b');
       const big = button('an-link', 'Enlarge', () => open(chart, info, big));
       big.dataset.tip = 'Show this chart large, over the map.';
-      const name = (): void => big.setAttribute('aria-label', `Enlarge: ${info.title()}`);
+      const save = saveButton('an-link', 'Save', chart, info);
+      const name = (): void => {
+        big.setAttribute('aria-label', `Enlarge: ${info.title()}`);
+        save.setAttribute('aria-label', `Save as a picture: ${info.title()}`);
+      };
       name();
-      big.addEventListener('focus', name);
-      bar.append(big);
+      bar.addEventListener('focusin', name);
+      bar.append(save, big);
       chart.el.before(fig);
       fig.append(bar, chart.el);
     },

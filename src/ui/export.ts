@@ -1,14 +1,21 @@
 // OWNER: data export. Client-side downloads for teaching and analysis: the stats history as a
-// time-series CSV, a snapshot of every living creature as CSV, and the open charts as one PNG.
+// time-series CSV, a snapshot of every living creature as CSV, the run's settings and actions as CSV
+// (runfile.ts), and the open charts as one PNG.
 // Files are built in the page (Blob + a temporary <a download>); nothing goes over the network.
-import { SCENARIOS } from '../sim/presets';
 import type { Simulation } from '../sim/simulation';
 import { DEATH_CAUSES, GENES, NONE, type Role } from '../sim/types';
-import { ACTION_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, dayPosOfTick } from './analytics';
+import { ACTION_LABELS, ROLE_LABELS, clockOfTick, dayOfTick, dayPosOfTick, overLastDay } from './analytics';
+import { runLink } from './link';
+import { chartsPicture, type PictureChart } from './picture';
+import { changesInName, changesInWords, experimentName, runColumns, runCsv, runHeader } from './runfile';
+import { samplesNow } from './samples';
 
 // ------------------------------------------------------------------ CSV (pure)
 
-/** One CSV field: numbers rounded to 4 decimals, text quoted when it holds a comma, quote or line break. */
+/**
+ * One CSV field: numbers rounded to 4 decimals, text quoted when it holds a comma, quote or line break. Text that
+ * a spreadsheet would run as a formula (a tribe named "=1+1") gets an apostrophe in front, as Excel itself writes it.
+ */
 export function csvField(v: unknown): string {
   if (v === null || v === undefined) return '';
   if (typeof v === 'number') {
@@ -16,7 +23,7 @@ export function csvField(v: unknown): string {
     return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(4)));
   }
   if (typeof v === 'boolean') return v ? '1' : '0';
-  const s = String(v);
+  const s = /^[=+\-@\t\r]/.test(String(v)) ? `'${String(v)}` : String(v);
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -51,10 +58,11 @@ export function timeSeriesBaseHeader(): string[] {
     'ticks_since_last_row',
     'population',
     'births_since_last_row',
+    'added_since_last_row',
     'deaths_since_last_row',
     ...DEATH_CAUSES.map((c) => `deaths_${CAUSE_COLUMN[c] ?? c}_since_last_row`),
-    'births_per_day',
-    'deaths_per_day',
+    'births_last_day',
+    'deaths_last_day',
     'avg_health_pct',
     'avg_energy_pct',
     'avg_hunger_pct',
@@ -62,6 +70,9 @@ export function timeSeriesBaseHeader(): string[] {
     'food_on_map_units',
     'avg_soil_fertility_pct',
     'infected',
+    'new_infections_since_last_row',
+    'recoveries_since_last_row',
+    'immune',
     'tribes',
     'mean_generation',
     'max_generation',
@@ -69,16 +80,23 @@ export function timeSeriesBaseHeader(): string[] {
     'food_shares_since_last_row',
     ...ROLES_ORDER.map((r) => `role_${r === 'none' ? 'unassigned' : r}`),
     ...GENES.flatMap((g) => [`gene_${g}_mean_0to1`, `gene_${g}_sd_0to1`]),
+    ...runHeader(),
   ];
 }
 
 /**
  * The stats history, one row per sample (every 30 ticks; older history is merged into longer rows,
- * see ticks_since_last_row). `day` is the position on the charts' calendar: floor(day) is the day the
- * clock shows ("Day 4"), the fraction is the time of day. One day is config.dayLength ticks.
+ * see ticks_since_last_row) and a last one for this very moment, as in the charts. `day` is the position
+ * on the charts' calendar: floor(day) is the day the clock shows ("Day 4"), the fraction is the time of
+ * day. One day is config.dayLength ticks. births_last_day and deaths_last_day are the counts over the last
+ * day that charts and key numbers show. A cell is empty where there is nothing to tell: averages while
+ * nobody is alive, and counts that a run from an older version did not record.
  */
 export function timeSeriesCsv(sim: Simulation): string {
-  const samples = sim.state.stats.samples;
+  const samples = samplesNow(sim);
+  const births = overLastDay(sim, samples, (s) => s.births);
+  const deaths = overLastDay(sim, samples, (s) => s.deaths);
+  const run = runColumns(sim, samples.map((s) => s.tick));
   const dl = Math.max(1, sim.config.dayLength || 600);
   // per-tribe columns, in order of tribe id, for every tribe that appears in the history
   const tribeIds = new Set<number>();
@@ -90,10 +108,10 @@ export function timeSeriesCsv(sim: Simulation): string {
 
   const rows: unknown[][] = [];
   let prevTick = 0;
-  for (const s of samples) {
+  for (const [i, s] of samples.entries()) {
     const span = Math.max(0, s.tick - prevTick);
     prevTick = s.tick;
-    const perDay = (n: number) => (span > 0 ? (n * dl) / span : '');
+    const avg = (v: number) => (s.population > 0 ? v : ''); // nobody alive has no average
     const roles = s.roles ?? ({} as Record<Role, number>);
     const tp = new Array<number>(tribes.length).fill(0);
     for (const [id, m] of s.tribePops) {
@@ -108,24 +126,29 @@ export function timeSeriesCsv(sim: Simulation): string {
       span,
       s.population,
       s.births,
+      s.added,
       s.deaths,
       ...DEATH_CAUSES.map((c) => s.deathsByCause?.[c] ?? 0),
-      perDay(s.births),
-      perDay(s.deaths),
-      s.avgHealth * 100,
-      s.avgEnergy * 100,
-      s.avgHunger * 100,
-      s.avgAge / dl,
+      births[i],
+      deaths[i],
+      avg(s.avgHealth * 100),
+      avg(s.avgEnergy * 100),
+      avg(s.avgHunger * 100),
+      avg(s.avgAge / dl),
       s.totalFood,
       s.avgFertility * 100,
       s.infected,
+      s.infections,
+      s.recoveries,
+      s.immune,
       s.tribeCount,
-      s.meanGeneration,
+      avg(s.meanGeneration),
       s.maxGeneration,
       s.fights,
       s.shares,
       ...ROLES_ORDER.map((r) => roles[r] ?? 0),
-      ...GENES.flatMap((_, i) => [s.geneMeans[i], s.geneStd[i]]),
+      ...GENES.flatMap((_, g) => [avg(s.geneMeans[g]), avg(s.geneStd[g])]),
+      ...run[i],
       ...tp,
     ]);
   }
@@ -169,6 +192,8 @@ export function creaturesHeader(): string[] {
     'strength',
     'stomach_size',
     'adult_at_days',
+    'tick',
+    ...runHeader(),
   ];
 }
 
@@ -177,6 +202,7 @@ export function creaturesCsv(sim: Simulation): string {
   const dl = Math.max(1, sim.config.dayLength || 600);
   const rows: unknown[][] = [];
   const living = sim.state.agents.filter((a) => a.alive).sort((a, b) => a.id - b.id);
+  const [run] = runColumns(sim, [sim.tick]);
   for (const a of living) {
     const t = a.traits;
     const tribe = a.tribeId !== NONE ? sim.getTribe(a.tribeId) : undefined;
@@ -216,15 +242,18 @@ export function creaturesCsv(sim: Simulation): string {
       t.strength,
       t.maxFood,
       t.maturityAge / dl,
+      sim.tick,
+      ...run,
     ]);
   }
   return toCsv(creaturesHeader(), rows);
 }
 
-/** "artificial-life_fittest_seed42_day16_timeseries.csv" */
+/** "artificial-life_fittest_plant-regrowth-0.30_2-actions_seed42_day16_timeseries.csv" */
 export function exportFileName(sim: Simulation, what: string, ext: string): string {
   const id = (sim.state.scenarioId || 'experiment').replace(/[^A-Za-z0-9_-]+/g, '-');
-  return `artificial-life_${id}_seed${sim.config.seed}_day${dayOfTick(sim, sim.tick)}_${what}.${ext}`;
+  const changes = changesInName(sim);
+  return `artificial-life_${id}_${changes ? `${changes}_` : ''}seed${sim.config.seed}_day${dayOfTick(sim, sim.tick)}_${what}.${ext}`;
 }
 
 // ------------------------------------------------------------------ downloads (browser)
@@ -239,151 +268,38 @@ export function downloadBlob(name: string, blob: Blob): void {
   document.body.append(a);
   a.click();
   a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
-
-/** Save CSV text; the byte order mark makes Excel read the names' accents as UTF-8. */
-export function downloadCsv(name: string, csv: string): void {
-  downloadBlob(name, new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' }));
-}
-
-// ------------------------------------------------------------------ charts as one image
-
-/** The first opaque background colour of an element or its ancestors. */
-function backgroundOf(el: Element | null): string {
-  for (let e = el; e; e = e.parentElement) {
-    const c = getComputedStyle(e).backgroundColor;
-    if (c && c !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(c)) return c;
-  }
-  return '#1b1a17';
-}
-
-/** Heading of a chart canvas: its block or section title, the picked gene, and its sub-title. */
-function chartTitle(canvas: HTMLCanvasElement): string {
-  const parts: string[] = [];
-  const sec = canvas.closest('.an-sec');
-  if (sec) {
-    const sum = sec.querySelector('summary');
-    if (sum?.textContent) parts.push(sum.textContent.trim());
-    const chip = sec.querySelector('.an-chip[aria-pressed="true"]');
-    if (chip?.textContent) parts[parts.length - 1] += `: ${chip.textContent.trim()}`;
-  } else {
-    const head = canvas.closest('.an-block')?.querySelector('.an-h');
-    const t = head?.firstChild?.textContent ?? head?.textContent;
-    if (t) parts.push(t.trim());
-  }
-  const sub = canvas.closest('.an-sub')?.querySelector('.an-sub-title')?.textContent;
-  if (sub) parts.push(sub.trim());
-  return parts.join(' - ');
-}
-
-/** Legend entries (colour and text) shown next to a chart, if any. */
-function chartLegend(canvas: HTMLCanvasElement): { color: string; text: string }[] {
-  const host = canvas.closest('.an-sub') ?? canvas.closest('.an-sec') ?? canvas.closest('.an-block');
-  if (!host) return [];
-  const legends = [...host.querySelectorAll('.an-legend')].filter((l) => (canvas.closest('.an-sub') ? true : !l.closest('.an-sub')));
-  const out: { color: string; text: string }[] = [];
-  for (const lg of legends) {
-    for (const it of lg.querySelectorAll('.an-leg-item')) {
-      const sw = it.querySelector('i') as HTMLElement | null;
-      out.push({ color: sw ? getComputedStyle(sw).backgroundColor : '#888', text: (it.textContent ?? '').replace(/\s+/g, ' ').trim() });
-    }
-  }
-  return out;
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari asks first and reads the file only then
 }
 
 /**
- * Draw every chart that is visible in `root` (not the small sparklines) into one PNG, each under its
- * title and legend, headed by the experiment, seed and day. Null when no chart is visible.
+ * CSV text as a file. Excel reads a file without a byte order mark in the computer's old local alphabet, which
+ * garbles accents ("ZoÃ«"); base R takes that mark for a part of the first column's name. So it is there only
+ * when a name needs it: a file in plain English letters starts with its first column.
  */
-export function chartsImage(root: HTMLElement, heading: string): Promise<Blob | null> {
-  const canvases = [...root.querySelectorAll('canvas.an-chart-base')].filter((c): c is HTMLCanvasElement => {
-    const cv = c as HTMLCanvasElement;
-    // a closed <details> hides its content without removing its boxes, so check the folds too
-    for (let d = cv.closest('details'); d; d = d.parentElement?.closest('details') ?? null) if (!d.open) return false;
-    return cv.width > 8 && cv.height > 8 && cv.getClientRects().length > 0;
-  });
-  if (!canvases.length) return Promise.resolve(null);
-  const dpr = Math.max(1, canvases[0].width / Math.max(1, canvases[0].getBoundingClientRect().width));
-  const pad = Math.round(14 * dpr);
-  const gap = Math.round(6 * dpr);
-  const titleH = Math.round(18 * dpr);
-  const legH = Math.round(16 * dpr);
-  const font = (px: number, weight = 400) => `${weight} ${Math.round(px * dpr)}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-  const fg = getComputedStyle(root).color || '#e8e4da';
-  const bg = backgroundOf(root);
-  const w = Math.max(...canvases.map((c) => c.width)) + pad * 2;
+export function csvBlob(csv: string): Blob {
+  return new Blob([/[^\x00-\x7f]/.test(csv) ? '\ufeff' : '', csv], { type: 'text/csv;charset=utf-8' });
+}
 
-  // measure legends (wrapped into rows) to size the image
-  const meas = document.createElement('canvas').getContext('2d');
-  if (!meas) return Promise.resolve(null);
-  meas.font = font(11);
-  const layout = canvases.map((c) => {
-    const items = chartLegend(c);
-    const rows: { color: string; text: string; x: number }[][] = [];
-    let row: { color: string; text: string; x: number }[] = [];
-    let x = 0;
-    for (const it of items) {
-      const iw = Math.round(14 * dpr) + meas.measureText(it.text).width + Math.round(12 * dpr);
-      if (row.length && x + iw > w - pad * 2) {
-        rows.push(row);
-        row = [];
-        x = 0;
-      }
-      row.push({ ...it, x });
-      x += iw;
-    }
-    if (row.length) rows.push(row);
-    return { c, title: chartTitle(c), rows };
-  });
-  let hgt = pad + Math.round(22 * dpr) + gap;
-  for (const l of layout) hgt += titleH + l.rows.length * legH + l.c.height + pad;
+export function downloadCsv(name: string, csv: string): void {
+  downloadBlob(name, csvBlob(csv));
+}
 
-  const out = document.createElement('canvas');
-  out.width = w;
-  out.height = hgt;
-  const ctx = out.getContext('2d');
-  if (!ctx) return Promise.resolve(null);
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, hgt);
-  ctx.textBaseline = 'top';
-  ctx.fillStyle = fg;
-  ctx.font = font(14, 600);
-  ctx.fillText(heading, pad, pad);
-  let y = pad + Math.round(22 * dpr) + gap;
-  for (const l of layout) {
-    ctx.fillStyle = fg;
-    ctx.font = font(12, 600);
-    ctx.fillText(l.title, pad, y);
-    y += titleH;
-    ctx.font = font(11);
-    for (const row of l.rows) {
-      for (const it of row) {
-        ctx.fillStyle = it.color;
-        ctx.fillRect(pad + it.x, y + Math.round(3 * dpr), Math.round(9 * dpr), Math.round(9 * dpr));
-        ctx.fillStyle = fg;
-        ctx.fillText(it.text, pad + it.x + Math.round(14 * dpr), y + Math.round(1 * dpr));
-      }
-      y += legH;
-    }
-    ctx.drawImage(l.c, pad, y);
-    y += l.c.height + pad;
-  }
-  return new Promise((resolve) => out.toBlob((b) => resolve(b), 'image/png'));
+/** The run a picture comes from: its name, and in sentences what was changed and when it was saved. */
+export function runInWords(sim: Simulation): { title: string; about: string } {
+  const changes = changesInWords(sim);
+  return {
+    title: `${experimentName(sim)}, seed ${sim.config.seed}`,
+    about: `${changes.length ? `Changed: ${changes.join(', ')}.` : 'Nothing was changed.'} Saved on ${clockOfTick(sim, sim.tick)}.`,
+  };
 }
 
 // ------------------------------------------------------------------ buttons
 
-function experimentName(sim: Simulation): string {
-  const id = sim.state.scenarioId;
-  return SCENARIOS.find((s) => s.id === id)?.name ?? id;
-}
-
 export interface ExportOptions {
   /** The run to export (null while none is shown). */
   getSim(): Simulation | null;
-  /** Where the charts are drawn (for the image); omit to leave out the image button. */
-  charts?: HTMLElement;
+  /** The charts on screen, for one picture of them; omit to leave out that button. */
+  charts?(): PictureChart[];
   /** Short confirmation after a download. */
   notify?(message: string): void;
   /** CSS class of the buttons. */
@@ -397,13 +313,13 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
     {
       label: 'Time series (CSV)',
       short: 'Time series CSV',
-      tip: 'Download the history behind the charts as a spreadsheet: one row per sample (every 30 ticks), with the day, population, births and deaths by cause, health, food, tribe sizes, and the mean and spread of every gene.',
+      tip: 'Download the history behind the charts as a spreadsheet: one row for every 30 ticks (days long past are averaged into longer rows), with the day, population, births and deaths by cause, illness, health, food, tribe sizes, the mean and spread of every gene, your settings and how many actions you had taken.',
       run() {
         const sim = o.getSim();
         if (!sim) return;
         const name = exportFileName(sim, 'timeseries', 'csv');
         downloadCsv(name, timeSeriesCsv(sim));
-        done(`Saved ${name} (${sim.state.stats.samples.length} rows).`);
+        done(`Saved ${name} (${samplesNow(sim).length} rows).`);
       },
     },
     {
@@ -419,19 +335,35 @@ export function exportActions(o: ExportOptions): { label: string; short: string;
         done(`Saved ${name} (${n} creatures).`);
       },
     },
-  ];
-  const root = o.charts;
-  if (root) {
-    acts.push({
-      label: 'Charts (PNG)',
-      short: 'Charts PNG',
-      tip: 'Save the charts shown in this panel as one image. Open sections under More charts first to include them.',
+    {
+      label: 'Settings and actions (CSV)',
+      short: 'Settings and actions CSV',
+      tip: 'Download what makes this run what it is: the experiment, the seed, every setting at the start, everything you did with its place and time, and a link that runs it again.',
       run() {
         const sim = o.getSim();
         if (!sim) return;
-        const heading = `${experimentName(sim)}, seed ${sim.config.seed}, ${clockOfTick(sim, sim.tick)}`;
+        const name = exportFileName(sim, 'settings-and-actions', 'csv');
+        const n = sim.state.interventionLog.length;
+        void runLink(sim, location.href).then((l) => {
+          const note = l?.short ? 'This link starts the run without your actions: they do not fit into a link. The rows below hold all of them.' : undefined;
+          downloadCsv(name, runCsv(sim, l && { url: l.url, note }));
+          done(`Saved ${name} (${n === 0 ? 'you changed nothing so far' : `${n} ${n === 1 ? 'action' : 'actions'}`}).`);
+        });
+      },
+    },
+  ];
+  const { charts } = o;
+  if (charts) {
+    acts.push({
+      label: 'Charts (PNG)',
+      short: 'Charts PNG',
+      tip: 'Save all charts that are open in this panel as one picture for a report: 1,200 pixels wide or more, on white, with the experiment, seed and day. Open sections under More charts first to include them. "Save" at a chart saves only that one.',
+      run() {
+        const sim = o.getSim();
+        if (!sim) return;
+        const { title, about } = runInWords(sim);
         const name = exportFileName(sim, 'charts', 'png');
-        void chartsImage(root, heading).then((blob) => {
+        void chartsPicture(title, about, charts()).then((blob) => {
           if (!blob) {
             done('No chart is open to save.');
             return;

@@ -647,6 +647,11 @@ details[open] > .insp-sec-title::before {
   height: 9px;
   border-radius: 1px;
 }
+.an-leg-item .an-leg-l {
+  width: 16px;
+  height: 0;
+  border-radius: 0;
+}
 .an-leg-item b {
   color: var(--_text);
   font-weight: 600;
