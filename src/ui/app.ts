@@ -1173,6 +1173,7 @@ export class App {
     const chosen = this.startOpen;
     if (chosen) this.leaveStart();
     if (sim !== this.sim) this.setSim(sim, sc);
+    if (chosen) this.setTab('stats'); // what this world is about, and its goal, not the list left open in the last one
     this.openView(chosen);
     this.runConfig = cfg;
     this.hasRun = true;
@@ -1184,6 +1185,8 @@ export class App {
       this.stopped = { text: `Paused. It is ${this.clockWords(this.sim.tick)}, and nothing has happened yet.`, untouched: true };
       this.updateTransport();
     }
+    const ask = this.goals.ask(this.sim);
+    if (ask) this.speaker.say(ask);
     this.welcome.open();
   }
 
@@ -1357,6 +1360,7 @@ export class App {
     this.tickAcc = 0;
     this.drag = null;
     this.painter.end();
+    if (!sameRun && this.tool.id !== 'inspect') this.setTool('inspect'); // the first tap in a new world must not remove or strike anybody
     this.painter.startAfter(highestStroke(sim.state));
     const evs = sim.state.events;
     this.lastEventId = evs.length ? evs[evs.length - 1].id : 0;
@@ -1507,7 +1511,10 @@ export class App {
     const p = this.history.undoPoint;
     if (this.startOpen) return;
     if (!p) {
-      this.confirm(ownDeeds(this.sim) ? 'The moment before your last change is no longer kept, so it cannot be undone.' : 'Nothing to undo: you have not changed this world yet.', { timeout: 4000 });
+      const { from, now } = this.history.span(this.sim);
+      if (!ownDeeds(this.sim)) this.confirm('Nothing to undo: you have not changed this world yet.', { timeout: 4000 });
+      else if (from < now) this.confirm(`Undo goes no further back. The clock beside it does, as far as ${this.clockWords(from)}.`, { timeout: 9000, action: { label: 'Go back in time', run: () => this.toggleBackMenu(true) } });
+      else this.confirm('Nothing left to undo: no earlier moment of this world is kept.', { timeout: 6000 });
       return;
     }
     const left = this.sim;

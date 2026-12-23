@@ -97,6 +97,15 @@ describe('inside the tribes, or the mix of tribes', () => {
     expect(mixReason(sim, m)).toBe('the Crimson Raiders shrank from 50% to 14% of all creatures');
   });
 
+  it('a tribe whose split-off tribes count with it is named together with them', () => {
+    // 50 foragers, and 150 of a tribe that left them: without those the sentence would not fit the list of tribes
+    const then = [row(1, 100, 0.4), row(2, 50, 0.9), row(NONE, 100, 0.4)];
+    const m = tribeMix(tribes, then, [row(1, 50, 0.4), row(2, 50, 0.9), row(9, 150, 0.9), row(NONE, 50, 0.4)], G.aggression)!;
+    expect(mixReason(sim, m)).toBe('the Verdant Foragers and the tribes that split from them grew from 20% to 67% of all creatures');
+    const alone = tribeMix(tribes, then, [row(1, 50, 0.4), row(2, 200, 0.9), row(NONE, 50, 0.4)], G.aggression)!;
+    expect(mixReason(sim, alone)).toBe('the Verdant Foragers grew from 20% to 67% of all creatures');
+  });
+
   it('a change inside the tribes has no such reason, and both parts always add up', () => {
     const m = tribeMix(tribes, [row(1, 100, 0.8), row(2, 100, 0.2)], [row(1, 90, 0.6), row(2, 130, 0.05)], G.aggression)!;
     expect(m.inside + m.mix).toBeCloseTo((90 * 0.6 + 130 * 0.05) / 220 - 0.5);

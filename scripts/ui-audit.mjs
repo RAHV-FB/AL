@@ -4654,6 +4654,22 @@ try {
       assert(above, 'the line is not above Now');
       return `${st.map} / ${st.line}`;
     });
+    await check('a new world begins with an empty hand, on the Overview, and says its goal', async () => {
+      await setTab('Creature');
+      await page.keyboard.press('3'); // Remove creatures
+      assert((await ev(() => window.app.tool.id)) === 'remove', 'the tool was not taken up');
+      const said = page.waitForFunction(() => [...document.querySelectorAll('[aria-live]')].some((e) => /^Goal: At least \d+ creatures/.test(e.textContent)), null, { timeout: 8000, polling: 50 }).then(() => true, () => false);
+      await start(true);
+      const st = await ev(() => ({ tool: window.app.tool.id, tab: document.querySelector('.tab.on').textContent.trim() }));
+      assert(st.tool === 'inspect' && st.tab === 'Overview', JSON.stringify(st));
+      assert(await said, 'the goal was not said');
+      await page.keyboard.press('3');
+      await openDrawer();
+      await page.getByRole('button', { name: 'Restart', exact: true }).click();
+      await frames(3);
+      assert((await ev(() => window.app.tool.id)) === 'inspect', 'after Restart the tool is still in the hand');
+      await page.keyboard.press('Escape');
+    });
     await check('one press leaves it, one press takes it back', async () => {
       const x = page.locator('.gl-line .mt-x');
       assert((await x.getAttribute('aria-label')).startsWith('Leave the goal'), await x.getAttribute('aria-label'));
