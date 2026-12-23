@@ -48,6 +48,8 @@ const HURT = 0.75;
 
 /** Color of the cross on the sick: a strong yellow-green, with a dark rim that sets it off from yellow and green tribes. */
 export const SICK_COLOR = '#eaff3b';
+/** Least width of that rim (CSS px). */
+export const SICK_EDGE_PX = 2.4;
 
 /** What an agent is doing, in two or three plain words (map labels, and the box "Following Kal: storing food"). */
 export const ACTION_TEXT: Record<ActionKind, string> = {
@@ -347,12 +349,8 @@ export class AgentPainter {
         ctx.fill();
       }
       // the crosses of the sick on top of all dots, larger than the smallest ones
-      for (const rim of [1.2 * px, 0]) {
-        ctx.beginPath();
-        for (let k = 0; k < n; k++) if (agents[vis[k]].infection > 0) addCross(ctx, xs[k], ys[k], rad[k], px, rim);
-        ctx.fillStyle = rim ? PAL.ink : SICK_COLOR;
-        ctx.fill();
-      }
+      const k0 = 1 - 0.3 * smallMap(zoom);
+      for (let k = 0; k < n; k++) if (agents[vis[k]].infection > 0) drawCross(ctx, xs[k], ys[k], rad[k], px * k0);
     } else {
       this.drawLoads(ctx, agents, px);
       const eyes = zoom >= EYE_ZOOM;
@@ -388,13 +386,8 @@ export class AgentPainter {
           ctx.fill();
           if (agents[vis[k]].infection > 0) {
             // on its body, before the next one covers it, and set back from the eyes
-            const back = eyes ? r * 0.22 : 0;
-            for (const rim of [1.5 * px, 0]) {
-              ctx.beginPath();
-              addCross(ctx, x - c * back, y - sn * back, r, px, rim);
-              ctx.fillStyle = rim ? PAL.ink : SICK_COLOR;
-              ctx.fill();
-            }
+            const back = eyes ? r * 0.34 : 0;
+            drawCross(ctx, x - c * back, y - sn * back, r, px);
           }
           ctx.beginPath();
           if (eyes) addEyes(ctx, x, y, c, sn, r, px, agents[vis[k]].action === 'rest');
@@ -616,6 +609,31 @@ export class AgentPainter {
     ctx.textBaseline = 'alphabetic';
   }
 
+  /**
+   * While `place` runs, the `huts` (boxes in CSS px) and these creatures are taken, each with its star or ring and the
+   * name under it: a sign may not cover them. Afterwards they are free again, for names and marks (see drawScreen).
+   */
+  around(sim: Simulation, ids: readonly number[], huts: readonly number[], zoom: number, toSX: (x: number) => number, toSY: (y: number) => number, place: () => void): void {
+    const at = this.motion.sync(sim);
+    const from = this.boxes.length;
+    for (const v of huts) this.boxes.push(v);
+    for (const id of ids) {
+      const a = sim.getAgent(id);
+      if (!a) continue;
+      const x = toSX(at.x(a));
+      const y = toSY(at.y(a));
+      const r = Math.max(MIN_DOT_PX, agentRadius(a) * zoom) + 7;
+      this.boxes.push(x - r * 0.72 - 11, y - r * 0.72 - 11, x + r, y + r);
+      if (zoom < NAME_ZOOM) continue;
+      const act = zoom >= ACTION_LABEL_ZOOM;
+      const half = Math.max((a.name.length || 14) * 6.5, act ? 90 : 0) / 2 + 2;
+      this.boxes.push(x - half, y + r - 4, x + half, y + r + (act ? 26 : 13));
+    }
+    const taken = this.boxes.length - from;
+    place();
+    this.boxes.splice(from, taken);
+  }
+
   /** Whether a box on screen lies over the body of a creature other than the `k`th on screen; `ox`, `oy`: where the corner of the world is. */
   private coversOther(k: number, zoom: number, ox: number, oy: number, x0: number, y0: number, x1: number, y1: number): boolean {
     for (let j = 0; j < this.visN; j++) {
@@ -651,9 +669,12 @@ export class AgentPainter {
       const rs = this.rad[k] * zoom;
       // glyph half-size grows a little with the body, within 4.6 to 11 px
       const s = Math.min(11, Math.max(4.6, rs * 0.3));
-      const gx = sx + rs * 0.74 + s * 0.9;
-      const gy = sy - rs * 0.74 - s * 0.9;
-      if (overlaps(this.boxes, gx - s, gy - s, gx + s, gy + s)) continue; // names stay readable
+      // up and to the right of the body; the lines of one that flees trail behind it
+      const back = act === 'flee' ? rs + 3 + s * 0.6 : 0;
+      const gx = back ? sx - Math.cos(this.hs[k]) * back : sx + rs * 0.74 + s * 0.9;
+      const gy = back ? sy - Math.sin(this.hs[k]) * back : sy - rs * 0.74 - s * 0.9;
+      const half = back ? Math.max(2.2, rs * 0.32) + s * 0.6 : s;
+      if (overlaps(this.boxes, gx - half, gy - half, gx + half, gy + half)) continue; // names stay readable
       switch (act) {
         case 'eat': {
           const p = (eat ??= new Path2D());
@@ -743,14 +764,21 @@ export class AgentPainter {
 }
 
 /**
- * Add the upright cross of a sick creature to the current path, `rim` wider on every side. A cross and not a ring: the
- * selected one has a ring, the dark tribes a light edge, and to weak eyes every rim is the same.
+ * The upright cross of a sick creature of radius `r`, with its dark edge. A cross and not a ring: the selected one has a
+ * ring, the dark tribes a light edge, and to weak eyes every rim is the same. The edge is as wide as that because a yellow
+ * tribe is nearly as bright as the cross: there the dark around it tells the sick apart. One after the other, so that a
+ * crowd stays many crosses and does not become one blot.
  */
-function addCross(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, px: number, rim: number): void {
-  const long = Math.max(r * 0.6, 4.5 * px) + rim;
-  const half = Math.max(r * 0.2, 1.5 * px) + rim;
-  ctx.rect(x - long, y - half, 2 * long, 2 * half);
-  ctx.rect(x - half, y - long, 2 * half, 2 * long);
+function drawCross(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, px: number): void {
+  const long = Math.max(r * 0.6, 4.5 * px);
+  const half = Math.max(r * 0.22, 1.7 * px);
+  const rim = Math.min(4 * px, Math.max(r * 0.16, SICK_EDGE_PX * px));
+  ctx.fillStyle = PAL.ink;
+  ctx.fillRect(x - long - rim, y - half - rim, 2 * (long + rim), 2 * (half + rim));
+  ctx.fillRect(x - half - rim, y - long - rim, 2 * (half + rim), 2 * (long + rim));
+  ctx.fillStyle = SICK_COLOR;
+  ctx.fillRect(x - long, y - half, 2 * long, 2 * half);
+  ctx.fillRect(x - half, y - long, 2 * half, 2 * long);
 }
 
 /**

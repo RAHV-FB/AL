@@ -20,14 +20,13 @@ export const SERIF = '"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiq
 // ------------------------------------------------------------------ the map
 
 /** What a picture needs of a creature. */
-type Sitter = Pick<Agent, 'id' | 'alive' | 'x' | 'y' | 'heading' | 'age' | 'traits' | 'health' | 'carried' | 'action' | 'infection' | 'tribeId'>;
+type Sitter = Pick<Agent, 'id' | 'name' | 'alive' | 'x' | 'y' | 'heading' | 'age' | 'traits' | 'health' | 'carried' | 'action' | 'infection' | 'tribeId'>;
 
-/** The same world with the sun up, and with nobody in it but `who`, if given, nor the numbers of a strike over it. Everything else is read from the simulation itself. */
-function byDay(sim: Simulation, who?: Sitter): Simulation {
-  const { state } = sim;
+/** The same world with nobody in it but `who`, nor the numbers of a strike over it. Everything else is read from the simulation itself. */
+function alone(sim: Simulation, who: Sitter): Simulation {
   return Object.create(sim, {
-    state: { value: { ...state, env: { ...state.env, daylight: 1 }, ...(who ? { agents: [who], disasters: [] } : {}) } },
-    ...(who ? { getAgent: { value: (id: AgentId) => (id === who.id ? who : undefined) } } : {}),
+    state: { value: { ...sim.state, agents: [who], disasters: [] } },
+    getAgent: { value: (id: AgentId) => (id === who.id ? who : undefined) },
   }) as Simulation;
 }
 
@@ -53,11 +52,11 @@ export function mapPicture(sim: Simulation, width: number, cssWidth: number, vie
     cam.x = at.who.x;
     cam.y = at.who.y;
   }
-  const day = byDay(sim, at?.who);
-  const v: ViewOptions = { overlay: 'none', selectedId: -1, hoverId: -1, showVision: false, showTrails: false, showRelations: false, showConnections: false, showCamps: true, showLabels: false, brush: null, showMinimap: false, showLegend: false, ...view };
+  const shown = at ? alone(sim, at.who) : sim;
+  const v: ViewOptions = { picture: true, overlay: 'none', selectedId: -1, hoverId: -1, showVision: false, showTrails: false, showRelations: false, showConnections: false, showCamps: true, showLabels: false, brush: null, showMinimap: false, showLegend: false, ...view };
   // twice: marks of disasters fade in after the first frame
-  r.render(day, v, 0);
-  r.render(day, v, 4000);
+  r.render(shown, v, 0);
+  r.render(shown, v, 4000);
   return canvas;
 }
 
@@ -82,7 +81,7 @@ export function sitterOf(sim: Simulation, id: AgentId): { who: Sitter; known: Li
   // without its genes: a grown body of middling size, in the color that is on record for everybody
   const traits = kept ? expressTraits(kept.genes) : { ...expressTraits([]), hue: rec.hue };
   const age = kept ? rec.deathTick - rec.birthTick : traits.maturityAge;
-  return { who: { ...POSE, id, traits, age, health: traits.maxHealth, tribeId: rec.tribeId, x: kept?.x ?? 0, y: kept?.y ?? 0 }, known: kept ? 'kept' : 'color' };
+  return { who: { ...POSE, id, name: rec.name, traits, age, health: traits.maxHealth, tribeId: rec.tribeId, x: kept?.x ?? 0, y: kept?.y ?? 0 }, known: kept ? 'kept' : 'color' };
 }
 
 /**
@@ -103,9 +102,9 @@ export function portraitOf(sim: Simulation, id: AgentId, width: number, cssWidth
   const px = width / across;
   ctx.setTransform(px, 0, 0, px, canvas.width / 2, canvas.height / 2);
   const painter = new AgentPainter();
-  const alone = byDay(sim, it.who);
-  painter.collect(alone, zoom, -across, -across, across, across);
-  painter.draw(ctx, alone, zoom);
+  const only = alone(sim, it.who);
+  painter.collect(only, zoom, -across, -across, across, across);
+  painter.draw(ctx, only, zoom);
   return canvas;
 }
 

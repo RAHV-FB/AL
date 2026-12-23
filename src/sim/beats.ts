@@ -365,7 +365,7 @@ export function tellEnds(sim: Simulation, gone: Ended[]): void {
 }
 
 /** " Your meteor killed 75 of them at once.": when one blow took (at least `last` of) a tribe, not only the last ones its books remember. */
-function blowText(sim: Simulation, t: Tribe, last: number): string {
+function blowOf(sim: Simulation, t: Tribe, last: number): { n: number; text: string } | null {
   let tick = -1;
   let n = 0;
   for (const l of sim.state.lineage) {
@@ -374,9 +374,9 @@ function blowText(sim: Simulation, t: Tribe, last: number): string {
     tick = l.deathTick;
     n++;
   }
-  if (n < Math.max(2, last)) return '';
+  if (n < Math.max(2, last)) return null;
   const d = sim.state.disasters.find((o) => o.kind === 'meteor' && o.startTick === tick);
-  return ` ${d ? (d.origin === 'user' ? 'Your meteor' : 'A meteor') : 'A disaster'} killed ${n} of them at once.`;
+  return { n, text: ` ${d ? (d.origin === 'user' ? 'Your meteor' : 'A meteor') : 'A disaster'} killed ${n} of them at once.` };
 }
 
 /**
@@ -391,7 +391,9 @@ function endText(sim: Simulation, { t, enemies }: Ended): { text: string; tribes
     if (!tribes.includes(o.id) && tribes.length < 12) tribes.push(o.id);
     return theTribe(o);
   };
-  const after = `after ${daysText(sim.state.tick - t.foundedTick, dayLength(sim))}`;
+  const lived = sim.state.tick - t.foundedTick;
+  const after = lived < dayLength(sim) ? 'on their first day' : `after ${daysText(lived, dayLength(sim))}`;
+  let struck = 0; // how many one blow took
   let text = `have come to an end ${after}.`; // the books hold no losses (an older save)
   let same: DeathCause | null = null;
   if (end && end.last.n > 0) {
@@ -400,9 +402,11 @@ function endText(sim: Simulation, { t, enemies }: Ended): { text: string; tribes
     const byOne = cause === 'combat' && killer !== undefined && killer.n > 1;
     // what they died of: said of the latest losses, because in earlier days most of any tribe dies of old age
     let why = '';
-    const blow = cause === 'disaster' ? blowText(sim, t, causeN) : '';
-    if (blow) why = blow;
-    else if (cause && total === 1) why = ` The last member ${CAUSE_WORDS[cause].one}.`;
+    const blow = cause === 'disaster' ? blowOf(sim, t, causeN) : null;
+    if (blow) {
+      why = blow.text;
+      struck = blow.n;
+    } else if (cause && total === 1) why = ` The last member ${CAUSE_WORDS[cause].one}.`;
     else if (cause && causeN === total) why = ` ${total === 2 ? 'Both of their last' : `All of their last ${total}`} members ${diedOf(cause)}.`;
     else if (cause && causeN > 1) why = ` ${causeN} of their last ${total} members ${diedOf(cause)}.`;
     if (byOne) why += ` ${cap(name(killer))} killed ${killer.n} of them in all.`;
@@ -415,7 +419,8 @@ function endText(sim: Simulation, { t, enemies }: Ended): { text: string; tribes
       if (causeN === total && total > 1 && !byOne && !blow && !enemies.length) same = cause;
     }
   }
-  if (t.peakMembers > 1) text += ` They were ${t.peakMembers} at their peak.`;
+  // (the peak is counted now and then: a blow can take more than were ever counted, and then its number says it)
+  if (t.peakMembers > Math.max(1, struck)) text += ` They were ${t.peakMembers} at their peak.`;
   if (enemies.length) {
     const names = enemies.slice(0, 3).map(name);
     if (enemies.length > 3) names.push(`${enemies.length - 3} others`);

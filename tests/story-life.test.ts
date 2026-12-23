@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { agentRadius } from '../src/render/agents';
+import { Renderer, type ViewOptions } from '../src/render/renderer';
 import { loadSim, serializeSim } from '../src/sim/persistence';
 import { getScenario } from '../src/sim/presets';
 import { Simulation } from '../src/sim/simulation';
 import type { Agent } from '../src/sim/types';
 import { lifeCaption, lifeFamily, lifeLead } from '../src/ui/life';
+import { setFavorite } from '../src/ui/favorites';
 import { creatureStory } from '../src/ui/story';
 import { PAPER, portraitOf, sitterOf, spread } from '../src/ui/story-draw';
-import { fakeDom, type FakeCanvas } from './fake-canvas';
+import { FakeCanvas, fakeDom } from './fake-canvas';
 
 const FS_MODULE = 'node:fs';
 const fs = (await import(/* @vite-ignore */ FS_MODULE)) as { readFileSync(path: URL, encoding: 'utf8'): string };
@@ -111,15 +113,16 @@ describe('the life of one creature on a page', () => {
     expect(sitterOf(world, 1e9)).toBeNull();
   });
 
-  it('leaves the numbers of a strike out of the portrait of its victim', () => {
+  it('leaves the numbers of a strike out of the portrait of its victim, also when that was a favorite', () => {
     const world = loadSim(serializeSim(sim));
     const { id, x, y } = world.state.agents[0];
+    setFavorite(world, id, true);
     world.enqueue({ kind: 'disaster', disaster: 'meteor', x, y, radius: 60, intensity: 1, duration: 60 });
     world.step();
     expect(world.getAgent(id)).toBeUndefined();
     expect(world.state.disasters).toHaveLength(1);
     fakeDom();
-    const drawn = () => (portraitOf(world, id, 200, 100, 0.36, 46) as unknown as FakeCanvas).context.ops;
+    const drawn = () => (portraitOf(world, id, 200, 100, 1, 14) as unknown as FakeCanvas).context.ops; // (as close as on its page, where names are written)
     const struck = drawn();
     world.state.disasters = [];
     expect(struck).toBe(drawn());
@@ -145,6 +148,20 @@ describe('the life of one creature on a page', () => {
     const { context } = portraitOf(old, dead[0].id, 200, 100, 0.36, 46) as unknown as FakeCanvas;
     expect(context.fills).toEqual([PAPER.ground]);
     expect(context.ops).toBeGreaterThan(5); // and somebody on it
+  });
+
+  it('has all of the ground on a picture at once, where the map paints it little by little', () => {
+    fakeDom();
+    const unfinished = (picture: boolean): boolean => {
+      const canvas = new FakeCanvas(720, 260);
+      const r = new Renderer(canvas as unknown as HTMLCanvasElement);
+      r.resize();
+      r.camera.setWorld(sim.worldW, sim.worldH);
+      Object.assign(r.camera, { zoom: 15, targetZoom: 15, x: sim.worldW / 2, y: sim.worldH / 2 });
+      r.render(sim, { overlay: 'none', selectedId: -1, picture } as unknown as ViewOptions, 0);
+      return (r as unknown as { terrain: { busy: boolean } }).terrain.busy;
+    };
+    expect([unfinished(false), unfinished(true)]).toEqual([true, false]);
   });
 
   it('keeps event numbers apart and inside the chart', () => {
