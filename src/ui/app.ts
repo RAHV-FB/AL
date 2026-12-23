@@ -2065,10 +2065,19 @@ export class App {
     this.perfDirty = true;
     const text = why.slice(0, 2).map((m) => m.text).join(' ');
     const at = why.find((m) => m.agentId !== undefined || m.x !== undefined);
-    const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : at && { label: 'Take me there', run: () => this.showMoment(at) };
+    const go = this.sim.population === 0 ? { label: 'Go back in time', run: () => this.toggleBackMenu(true) } : at && this.wayOn(at);
     this.stopped = { text: `Paused. ${text}`, go, at: this.sim.tick - 1 };
     this.updateTransport();
     this.speaker.say(`Paused. ${text}${isCoarsePointer() ? '' : ' Space goes on.'}`);
+  }
+
+  /** The button on that label: to the place or the creature; after the death of a favorite on to a living child, as its notice offers. */
+  private wayOn(m: Moment): { label: string; run: () => void } {
+    const id = m.agentId;
+    if (id === undefined || this.sim.getAgent(id)) return { label: 'Take me there', run: () => this.showMoment(m) };
+    const heir = creatureStory(this.sim, id)?.heir;
+    if (heir) return { label: `Go on with ${heir.name}`, run: () => this.goOnWith(id, heir.id) };
+    return { label: 'Read its story', run: () => { this.revealSide(); this.showMoment(m); } };
   }
 
   private showMoment(m: Moment): void {
