@@ -24,7 +24,7 @@ export interface RestorePoint {
    * is not a loss either.
    */
   readonly kind: 'action' | 'day' | 'moment' | 'left';
-  /** What the user did just after an 'action' point ("Meteor", "Added food"); empty for the others. */
+  /** What the user did just after an 'action' point ("Meteor", "Added food"), or last in a run that was left ('left'); empty for the others. */
   readonly label: string;
   readonly tick: number;
   readonly population: number;
@@ -122,6 +122,19 @@ export function undoneWords(left: Simulation, back: Simulation, label: string): 
   });
   if (!dead.length) return inSentence(label);
   return dead.length === 1 ? `${dead[0].name} is alive again` : `all ${dead.length.toLocaleString('en-US')} are alive again`;
+}
+
+/** What the user did last in a run: by that two runs that were left are told apart. */
+function lastDeed(pts: readonly RestorePoint[]): string {
+  let last = '';
+  for (const p of pts) if (p.kind === 'action') last = p.label;
+  return last;
+}
+
+/** The same of a world that was opened again: from the record of what the user did. */
+function lastOf(sim: Simulation): string {
+  const last = deedsOf(sim.state.interventionLog).reverse().find((r) => isOwn(sim, r.tick));
+  return last ? actionLabel(last.intervention, sim, last.tick) : '';
 }
 
 /**
@@ -256,6 +269,11 @@ export class History {
     return this.run.end;
   }
 
+  /** The latest run left behind that has the same slot as the one on screen (null: there is none): it has to be kept beside that one. */
+  get beside(): RestorePoint | null {
+    return this.others.find((r) => r.end && r.slot === this.run.slot)?.end ?? null;
+  }
+
   /** The ends of other runs that can be returned to, the latest first. */
   get left(): readonly RestorePoint[] {
     return this.others.flatMap((r) => (r.end ? [r.end] : []));
@@ -356,12 +374,16 @@ export class History {
   }
 
   /**
-   * The world on screen was closed at an earlier moment of its run, and is open again there: `end` is the run at its
-   * end. Until the user does something, everything happens as it did.
+   * The world on screen is open again as it was when it was closed, and so is what was kept beside it. `own`: that is
+   * the end of its run, and an earlier moment of it was on screen (until the user does something, everything happens
+   * as it did). Otherwise it is another run, which had been left for this one and can be returned to.
    */
-  resume(end: Simulation | RestorePoint): void {
-    this.run.end = 'kind' in end ? end : this.make('left', '', end);
-    this.repeats = true;
+  resume(world: Simulation | RestorePoint, own: boolean): void {
+    const end = 'kind' in world ? world : this.make('left', lastOf(world), world);
+    if (own) {
+      this.run.end = end;
+      this.repeats = true;
+    } else this.others.push({ id: this.nextId++, pts: this.run.pts.filter((p) => !p.tick), end, since: 0, acted: true, slot: this.run.slot });
     this.trim();
   }
 
@@ -521,7 +543,7 @@ export class History {
   arrive(trip: Trip, leaving: Simulation): Simulation {
     const { route, sim } = trip;
     leaving.applyPending(); // what the user did just now belongs to the run being left
-    this.run.end ??= this.make('left', '', leaving);
+    this.run.end ??= this.make('left', lastDeed(this.run.pts), leaving);
     setReplay(sim, route.later);
     this.repeats = true;
     this.show(sim);
@@ -552,7 +574,7 @@ export class History {
     if (!r.end) {
       if (!r.acted && sim.tick - r.since < sim.config.dayLength / 2) return;
       sim.applyPending();
-      r.end = this.make('left', '', sim);
+      r.end = this.make('left', lastDeed(r.pts), sim);
     }
     this.others.unshift(r);
   }

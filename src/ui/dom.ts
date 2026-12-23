@@ -297,8 +297,8 @@ export interface ToastOpts {
   /** How long it stays (ms). Infinity: until it is closed, one of its buttons is used or another notice comes. */
   timeout?: number;
   onClick?: () => void;
-  /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. */
-  action?: { label: string; run: () => void };
+  /** A button in the notice ("Undo"); pressing it runs the action and closes the notice. `about`: a sentence on where it leads. */
+  action?: { label: string; run: () => void; about?: string };
   /** A second button beside it. */
   also?: { label: string; run: () => void };
   /** Screen readers have heard it already: it is only shown. */
@@ -329,6 +329,8 @@ export class Toaster {
   /** Show a notice in place of the one there is. Returns how to close it again (nothing happens once it is gone). */
   show(message: string, opts: ToastOpts = {}): () => void {
     const kind = opts.kind ?? 'info';
+    const about = opts.action?.about;
+    if (about) message = message ? `${message} ${about}` : about;
     this.clear();
     const close = h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss' }, icon('x', 14));
     const el = h(
@@ -380,7 +382,7 @@ export class Toaster {
       });
     }
     // a notice being read (pointer over it or keyboard focus inside) does not time out under the reader
-    const ms = opts.timeout ?? (kind === 'error' ? 8000 : 4000);
+    const ms = (opts.timeout ?? (kind === 'error' ? 8000 : 4000)) + (about ? 3000 : 0);
     const hold = () => window.clearTimeout(this.timer);
     const resume = () => {
       if (ms === Infinity || this.cur !== el || el.matches(':hover') || el.contains(document.activeElement)) return;

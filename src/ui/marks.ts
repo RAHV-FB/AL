@@ -9,6 +9,7 @@ import type { Simulation } from '../sim/simulation';
 import { theTribe } from '../sim/social';
 import { NONE, type Intervention, type SimEvent } from '../sim/types';
 import { actionLabel } from './history';
+import { whoDid } from './sender';
 
 /** In order of weight: the first kind present in a group of marks leads it. */
 export const MARK_KINDS = ['you', 'disaster', 'war', 'illness', 'plan', 'plenty', 'gone', 'split'] as const;
@@ -19,9 +20,9 @@ export const MARK_LABELS: Record<MarkKind, string> = {
   you: 'your action',
   disaster: 'disaster',
   war: 'war',
-  illness: 'illness',
+  illness: 'plague',
   plan: 'planned event',
-  plenty: 'time of plenty',
+  plenty: 'abundance',
   gone: 'tribe gone',
   split: 'new tribe',
 };
@@ -63,7 +64,7 @@ export interface ChartMarks {
 /** Entries that close a story ("The drought is over") rather than begin one. */
 const ENDS = /\b(?:is|are) over\b|\bno longer\b|\bgoes on\b|\bended\b|\bany ?more\b/i;
 
-/** A time of plenty: the simulation handles it like a disaster, but it is a gift. (The log says "Abundance: " after the note of an experiment, or names it before any other.) */
+/** Abundance: the simulation handles it like a disaster, but it is a gift. (The log says "Abundance: " after the note of an experiment, or names it before any other.) */
 export const isPlenty = (e: SimEvent): boolean =>
   e.category === 'disaster' && (/(?:^|[.!?] )Abundance: /.test(e.message) || /^(?:(?!\b(?:drought|blight|plague|meteor|cold snap)\b).)*\babundance\b/is.test(e.message));
 
@@ -159,7 +160,7 @@ export function collectMarks(sim: Simulation): ChartMarks {
       told.add(entry);
       const list = byTick.get(entry.tick)!; // out of the search: thousands of actions at one moment stay quick
       list.splice(list.indexOf(entry), 1);
-      marks.push({ tick: entry.tick, kind: 'you', text: entry.message, x: entry.x, y: entry.y });
+      marks.push({ tick: entry.tick, kind: 'you', text: whoDid(sim, entry, entry.message), x: entry.x, y: entry.y });
       // the other entries of a dragged slider are steps on the way
       if (a.iv.kind === 'setConfig') for (const p of a.at) for (const e of byTick.get(p.tick) ?? []) if (fits(e)) told.add(e);
     } else if (logFrom !== null && a.at[0].tick <= logFrom) {

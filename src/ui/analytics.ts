@@ -143,7 +143,7 @@ export function tribeColor(hue: number): string {
 
 // ------------------------------------------------------------------ calendar
 
-function dayLenOf(sim: Simulation): number {
+function dayLenOf(sim: Pick<Simulation, 'config'>): number {
   return Math.max(1, Math.round(sim.config.dayLength || 600));
 }
 
@@ -152,7 +152,7 @@ function dayLenOf(sim: Simulation): number {
  * day, and the clock starts DAY_START into it (same formula as ecology's clock), so the event log,
  * inspector and stats never label a moment with a different day than the clock showed.
  */
-export function dayOfTick(sim: Simulation, tick: number): number {
+export function dayOfTick(sim: Pick<Simulation, 'config'>, tick: number): number {
   const dl = dayLenOf(sim);
   return Math.floor((Math.max(0, tick) + Math.round(DAY_START * dl)) / dl) + 1;
 }
@@ -169,6 +169,12 @@ export function dayPosOfTick(sim: Simulation, tick: number): number {
 /** "Day 3, 14:00": the calendar day and the clock time (to 10 minutes) of a tick. */
 export function clockOfTick(sim: Simulation, tick: number): string {
   return clockOfDayPos(dayPosOfTick(sim, tick));
+}
+
+/** The season (0 spring to 3 winter) and the year (from 1) of a calendar day, counted as the simulation does. */
+export function seasonOfDay(sim: Simulation, day: number): { season: number; year: number } {
+  const quarter = Math.max(1, Math.round(sim.config.daysPerSeason || 3));
+  return { season: Math.floor((day - 1) / quarter) % 4, year: Math.floor((day - 1) / (4 * quarter)) + 1 };
 }
 
 /** "14:00": the clock time (to 10 minutes, truncated) of a calendar position (dayPosOfTick). */
@@ -426,17 +432,17 @@ export function tribeSummaries(sim: Simulation): TribeSummary[] {
 const DISASTER_NOUN: Record<DisasterKind, string> = {
   drought: 'a drought',
   blight: 'a blight',
-  bloom: 'a period of abundance',
-  plague: 'a plague outbreak',
-  meteor: 'a meteor strike',
+  bloom: 'abundance',
+  plague: 'a plague',
+  meteor: 'a meteor',
   coldsnap: 'a cold snap',
 };
 const DISASTER_NOUNS: Record<DisasterKind, string> = {
   drought: 'droughts',
   blight: 'blights',
-  bloom: 'periods of abundance',
-  plague: 'plague outbreaks',
-  meteor: 'meteor strikes',
+  bloom: 'times of abundance',
+  plague: 'plagues',
+  meteor: 'meteors',
   coldsnap: 'cold snaps',
 };
 
@@ -625,14 +631,14 @@ export function nowSentences(sim: Simulation): NowSentence[] {
       // half a day ago, to tell a wave that still grows from one that is over its peak
       const before = s.stats.samples[s.stats.samples.length - 1 - Math.round(dl / 2 / s.stats.sampleInterval)]?.infected ?? 0;
       const fading = infected < ep.peak / 2 || (infected < ep.peak && infected < before * 0.9);
-      let text = `${ep.pandemic ? 'A pandemic' : 'An epidemic'} is ${fading ? 'fading' : 'spreading'}: ${fmtInt(infected)} infected now${fading ? `, down from ${fmtInt(ep.peak)} at its peak` : ''}`;
+      let text = `A plague is ${fading ? 'fading' : 'spreading'}: ${fmtInt(infected)} infected now${fading ? `, down from ${fmtInt(ep.peak)} at its peak` : ''}`;
       if (ep.cases !== undefined && ep.cases > infected) text += `; ${fmtInt(ep.cases)} have caught it so far and ${ep.deaths > 0 ? `${fmtInt(ep.deaths)} of them died` : 'nobody has died of it'}`;
       else if (ep.deaths > 0) text += `, ${fmtInt(ep.deaths)} dead so far`;
       add(4, 3, `${text}.`);
     } else add(4, 3, `${plural(infected, 'creature')} ${infected === 1 ? 'is' : 'are'} sick.`);
   }
 
-  // 6. disasters (and abundance) under way; meteor strikes are instant, the event log reports them
+  // 6. disasters (and abundance) under way; meteors are instant, the event log reports them
   // A plague is an outbreak only while someone is sick: a map-wide plague infects once at its start, so with
   // nobody infected it is over; a local plague area stays contagious for its duration, which is said as such.
   const running = s.disasters.filter((d) => d.active && d.kind !== 'meteor' && d.startTick <= tick && d.startTick + d.duration > tick);
@@ -828,7 +834,7 @@ function createEvolutionView(body: HTMLElement, genBody: HTMLElement, onGene: (g
       const top = e.changes[0];
       view.changes = e.changes.length;
       const shown = geneShown?.() ?? -1;
-      const table = e.rows.map((r) => evolutionRow(r).join('|')).join('/');
+      const table = `${e.rows.map((r) => evolutionRow(r).join('|')).join('/')}|${e.notes.join('|')}`;
       const k = `${e.text}|${e.yardstick}|${table}|${e.generation}|${top ? top.index : -1}|${shown}`;
       if (k === key) return;
       key = k;
@@ -882,9 +888,8 @@ function createEvolutionView(body: HTMLElement, genBody: HTMLElement, onGene: (g
 }
 
 /** One row of the numbers behind the headline: trait, then, now, change, and what chance alone could do. */
-function evolutionRow(r: EvolutionRow): string[] {
-  const d = Math.round(r.to) - Math.round(r.from);
-  return [GENE_WORDS[r.gene].name, String(Math.round(r.from)), String(Math.round(r.to)), `${d > 0 ? '+' : ''}${d} (${Math.abs(r.sd).toFixed(1)} SD)`, r.source === 'mix' && Math.abs(r.to - r.from) > r.chance ? 'mix of tribes' : `up to ${Math.round(r.chance)}`];
+export function evolutionRow(r: EvolutionRow): string[] {
+  return [GENE_WORDS[r.gene].name, String(r.from), String(r.to), `${r.points > 0 ? '+' : ''}${r.points} (${Math.abs(r.sd).toFixed(1)} SD)`, `up to ${r.upTo}`];
 }
 
 function evolutionTable(e: EvolutionSummary): HTMLElement[] {
@@ -899,7 +904,7 @@ function evolutionTable(e: EvolutionSummary): HTMLElement[] {
   headPart.append(headRow);
   const rows = h('tbody');
   for (const r of e.rows) {
-    const tr = h('tr');
+    const tr = h('tr', r.clear && r.gene !== 'hue' ? '' : 'an-evo-weak');
     evolutionRow(r).forEach((t, i) => {
       const cell = i === 0 ? h('th', '', t) : h('td', '', t);
       if (cell instanceof HTMLTableCellElement && i === 0) cell.scope = 'row';
@@ -908,12 +913,7 @@ function evolutionTable(e: EvolutionSummary): HTMLElement[] {
     rows.append(tr);
   }
   table.append(headPart, rows);
-  const note = h(
-    'p',
-    'an-evo-gen',
-    'Averages of the living, from 0 to 100. By chance: who has children and who dies is partly luck, so an average moves even when nothing favors it, in about 99 of 100 cases by no more than this. That was measured here, by passing made-up genes that do nothing down the real family tree. Only larger changes are named above. SD: standard deviations, which measure a change by how much the creatures differ from each other.',
-  );
-  return [table, note];
+  return [table, ...e.notes.map((t) => h('p', 'an-evo-gen', t))];
 }
 
 // ------------------------------------------------------------------ panel
@@ -1532,7 +1532,7 @@ export function createAnalyticsPanel(container: HTMLElement, opts: AnalyticsPane
     const n = samples.length;
     const x = start > 0 ? xAll.slice(start) : xAll;
     const gone = logFrom !== null && logFrom > samples[0].tick;
-    renderMarkKey(markKey, onAxis.filter((m) => m.pos >= x[0]), gone ? `Disasters, wars and illness are marked from day ${dayOfTick(s, logFrom)} on. Older entries are no longer kept.` : '');
+    renderMarkKey(markKey, onAxis.filter((m) => m.pos >= x[0]), gone ? `Disasters, wars and plagues are marked from day ${dayOfTick(s, logFrom)} on. Older entries are no longer kept.` : '');
     view = { samples, x, key };
     const series = (get: (x: StatsSample) => number) => {
       const out = new Float64Array(n);

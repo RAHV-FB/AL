@@ -133,14 +133,14 @@ describe('a world that is opened again', () => {
     w = h.arrive(ride(h, w, 60), w);
     const there = w.hash();
     const next = reopen(w);
-    next.h.resume(simFromClone(h.end!.state));
+    next.h.resume(simFromClone(h.end!.state), true);
     expect(next.w.hash()).toBe(there);
     expect(next.h.span(next.w)).toEqual({ from: 60, to: 200, now: 60 });
     // what was done later happens again, and the way forth leads to the very same end
     go(next.h, next.w, 140);
     expect(next.w.hash()).toBe(end);
     const other = reopen(w);
-    other.h.resume(simFromClone(h.end!.state));
+    other.h.resume(simFromClone(h.end!.state), true);
     expect(other.h.goTo(other.h.end!, other.w).hash()).toBe(end);
     expect(other.h.end).toBeNull();
   });
@@ -182,6 +182,37 @@ describe('a world that is opened again', () => {
     expect(ride(next.h, without, 80).sim.hash()).toBe(before);
     // the world with the wall can be returned to
     expect(next.h.goTo(next.h.left[0], without).hash()).toBe(closed);
+  });
+
+  it('leads back to the run that was left for it: that one shares its slot, and is kept beside it', () => {
+    let w = small();
+    const h = new History();
+    h.start(w);
+    h.slot = 'x';
+    expect(h.beside).toBeNull();
+    go(h, w, 60);
+    act(h, w, wall(1, 200), 0);
+    go(h, w, 100);
+    const left = w.hash();
+    w = h.arrive(ride(h, w, 100), w);
+    expect(h.beside).toBeNull(); // the way forth is the end of the same run
+    w = h.goTo(h.undoPoint!, w);
+    h.slot ??= 'x'; // as the app does: a run without a slot takes that of the one before
+    expect([w.tick, h.beside?.tick, h.beside?.label]).toEqual([60, 160, 'Built a wall']);
+    const next = reopen(w);
+    next.h.slot = 'x';
+    next.h.startsWith(firstMoment(next.w.state, findScenario('eden'))!);
+    next.h.resume(simFromClone(h.beside!.state), false);
+    expect(next.h.end).toBeNull();
+    expect(next.h.left.map((p) => [p.tick, p.label])).toEqual([[160, 'Built a wall']]);
+    expect(next.h.beside).toBe(next.h.left[0]);
+    const back = next.h.goTo(next.h.left[0], next.w);
+    expect(back.hash()).toBe(left);
+    // and there everything since day 1 can be gone to again
+    expect(next.h.span(back)).toEqual({ from: 0, to: 160, now: 160 });
+    // a branch with a slot of its own is kept there, not beside this one
+    h.slot = 'x+';
+    expect(h.beside).toBeNull();
   });
 
   it('has no first moment where the same world would not come out of it', () => {
