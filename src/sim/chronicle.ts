@@ -2,8 +2,8 @@
  * Chronicle: the event-log entries that keep a run readable from its first minute (OWNER: Analytics).
  *
  * Called by stats.updateStats with every new sample. It logs, rate-limited:
- *   - firsts: the first child born, the first grandchildren (generation 2), the first death from
- *     starvation, from a fight and from disease;
+ *   - firsts: the first child born, the first grandchildren (generation 2); the first deaths from hunger,
+ *     in a fight and from disease are told at their moment by beats.ts and social.ts;
  *   - population milestones: sizes reached for the first time, doubled / quadrupled / … since the start
  *     (each once; one entry when both come together), and a fall to half of a high or less (not within
  *     CHRONICLE.dropGapDays of a crash entry, and plain halvings at least CHRONICLE.halveGapDays apart);
@@ -19,7 +19,7 @@
  */
 import type { Simulation } from './simulation';
 import { baselineIndex, changeContext, changeParts, geneChanges, mixReason, sinceText, type GeneChange } from './change';
-import { DEATH_CAUSES, GENE_COUNT, NONE, type Agent, type ChronicleState, type DeathCause, type LineageRecord, type StatsSample } from './types';
+import { DEATH_CAUSES, GENE_COUNT, NONE, type Agent, type ChronicleState, type LineageRecord, type StatsSample } from './types';
 import { deathsText } from './words';
 
 export const CHRONICLE = {
@@ -44,13 +44,10 @@ export const CHRONICLE = {
   bigChange: 0.1,
 };
 
-const F_BIRTH = 1;
-const F_STARVE = 2;
-const F_COMBAT = 4;
-const F_DISEASE = 8;
+const F_BIRTH = 1; // (2, 4 and 8 stood for the first deaths, in older saves)
 const F_GEN2 = 16;
 const F_EARLY = 32;
-const F_ALL = F_BIRTH | F_STARVE | F_COMBAT | F_DISEASE | F_GEN2 | F_EARLY;
+const F_ALL = 63;
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
@@ -115,13 +112,6 @@ function firstChild(sim: Simulation): Agent | undefined {
   return best;
 }
 
-/** Name of the creature that died of `cause` first (from the lineage records), or ''. */
-function firstDeadOf(sim: Simulation, cause: DeathCause): string {
-  let first: LineageRecord | undefined;
-  for (const r of sim.state.lineage) if (r.deathCause === cause && (!first || r.deathTick < first.deathTick)) first = r;
-  return first?.name ?? '';
-}
-
 /** Everybody who died in the very last tick that anybody died in (from the lineage records). */
 export function lastDeaths(sim: Simulation): LineageRecord[] {
   let out: LineageRecord[] = [];
@@ -133,17 +123,6 @@ export function lastDeaths(sim: Simulation): LineageRecord[] {
     out.push(r);
   }
   return out;
-}
-
-/** True when the log already told of this death since the last sample ("First blood: ..."). */
-function alreadyTold(sim: Simulation, name: string): boolean {
-  const evs = sim.state.events;
-  const samples = sim.state.stats.samples;
-  const since = samples.length ? samples[samples.length - 1].tick : -1;
-  for (let i = evs.length - 1; i >= 0 && evs[i].tick > since; i--) {
-    if ((evs[i].category === 'conflict' || evs[i].message.startsWith('Extinction:')) && name !== '' && evs[i].message.includes(name)) return true;
-  }
-  return false;
 }
 
 /** A fall in percent; never "100%" while somebody is alive. */
@@ -208,19 +187,6 @@ export function updateChronicle(sim: Simulation, cur: StatsSample): void {
     c.firsts |= F_GEN2;
     budget--;
     sim.log('evolution', 'good', "Generation 2: the founders' first grandchildren are born. Their genes have now been mixed twice.");
-  }
-  const firstDeaths: [number, DeathCause, (name: string) => string][] = [
-    [F_STARVE, 'starvation', (n) => `First death from hunger: ${n || 'a creature'} starved. Food is short somewhere.`],
-    [F_COMBAT, 'combat', (n) => `First death in a fight: ${n || 'a creature'} was killed.`],
-    [F_DISEASE, 'disease', (n) => `First death from disease: ${n || 'a creature'} died of an infection.`],
-  ];
-  for (const [flag, cause, text] of firstDeaths) {
-    if (c.firsts & flag || budget <= 0 || !((cur.deathsByCause[cause] ?? 0) > 0)) continue;
-    c.firsts |= flag;
-    const name = firstDeadOf(sim, cause);
-    if (alreadyTold(sim, name)) continue;
-    budget--;
-    sim.log('population', 'info', text(name));
   }
 
   // a size reached for the first time, doubling since the start: each once, and one entry when both come together

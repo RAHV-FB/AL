@@ -116,6 +116,10 @@ describe('tribes in the log', () => {
     kill(a.list[0], b.list[0]);
     kill(a.list[1], b.list[1]);
     kill(c.list[0], a.list[2]);
+    // a tribe that has split off is still the same people
+    const nt = foundTribe(sim, a.list[10], a.list.slice(11), 'Dunes');
+    nt.parentTribeId = a.t.id;
+    kill(c.list[1], a.list[12]);
     const first = found(sim, /First/);
     expect(first.map((e) => e.message)).toEqual([
       `First blood: ${a.list[0].name} of the Reeds killed ${b.list[0].name}, founder of the Fens.`,
@@ -317,15 +321,18 @@ describe('founders', () => {
     const c = tribe(sim, 25, 100, 600, 'Moor');
     const d = tribe(sim, 25, 600, 100, 'Dunes');
     b.t.parentTribeId = c.t.parentTribeId = a.t.id;
+    for (const { list } of [a, b, c, d]) list[0].age = 8 * DAY + 5;
     recount(sim);
     die(sim, [a.list[0], b.list[0]], 'old_age');
     die(sim, [c.list[0]], 'combat');
     toldOf(sim).famine = { from: sim.tick, starved: 50, tribes: 0 };
     die(sim, [d.list[0]], 'starvation');
-    expect(log(sim, /founder/).map((t) => t.replace(/ at \d.*?days?/, ''))).toEqual([
-      `${a.list[0].name}, founder of the Reeds, died of old age. The tribe has 24 members.`,
-      `${c.list[0].name}, founder of the Moor, was killed in a fight. The tribe has 24 members.`,
+    expect(log(sim, /founder/)).toEqual([
+      `${a.list[0].name}, founder of the Reeds, died of old age at 8 days. The tribe has 24 members.`,
+      `First blood: ${c.list[0].name}, founder of the Moor, was killed in a fight at the age of 8 days. The tribe has 24 members.`,
     ]);
+    // the first to starve was no news of the famine, but it is the first
+    expect(log(sim, /^First death/)).toEqual([expect.stringMatching(`^First death from hunger: ${d.list[0].name} of the Dunes starved in the `)]);
   });
 });
 
@@ -482,10 +489,10 @@ describe('what was told is remembered', () => {
     const a = tribe(sim, 10, 100, 100, 'Reeds');
     recount(sim);
     const raw = JSON.parse(serializeSim(sim)) as { state: { told: Record<string, unknown> } };
-    Object.assign(raw.state.told, { kids: -4, kills: 'many', met: [a.t.id, 99, null], high: { [a.t.id]: [10, 10, 0], 77: [1, 1, 1], x: 3 }, famine: 'yes', starved: Number.NaN });
+    Object.assign(raw.state.told, { kids: -4, kills: 'many', hunger: 'no', met: [a.t.id, 99, null], high: { [a.t.id]: [10, 10, 0], 77: [1, 1, 1], x: 3 }, famine: 'yes', starved: Number.NaN });
     expect(validateSave(JSON.stringify(raw)).warnings.join(' ')).toContain('told');
     const loaded = loadSim(JSON.stringify(raw));
-    expect(loaded.state.told).toEqual({ kids: 0, kills: 0, blood: false, age: BEATS.minAge - 1, line: 0, met: [a.t.id], high: { [a.t.id]: [10, 10, 0] }, starved: 0 });
+    expect(loaded.state.told).toEqual({ kids: 0, kills: 0, blood: false, hunger: true, ill: false, age: BEATS.minAge - 1, line: 0, met: [a.t.id], high: { [a.t.id]: [10, 10, 0] }, starved: 0 });
     loaded.run(3);
   });
 
