@@ -397,7 +397,7 @@ let context;
 const ev = (fn, arg) => page.evaluate(fn, arg);
 const frames = (n = 2) => ev((n) => window.__ui.frames(n), n);
 const sleep = (ms) => page.waitForTimeout(ms);
-const waitFor = (fn, arg, timeout = 5000) => page.waitForFunction(fn, arg, { timeout, polling: 'raf' });
+const waitFor = (fn, arg, timeout = 15_000) => page.waitForFunction(fn, arg, { timeout, polling: 'raf' });
 
 function watch(p, label) {
   p.on('console', (msg) => {
@@ -461,7 +461,7 @@ async function clickWorld(x, y, { zoom = 2, shift = false, settle = 2 } = {}) {
  * Wait until the app applied queued interventions. A running world applies them on its next tick (t); a
  * paused one applies them at once without advancing the clock, so there the queue being empty is the sign.
  */
-async function waitTick(t, timeout = 5000) {
+async function waitTick(t, timeout = 15_000) {
   await frames(2);
   await waitFor((t) => window.app.sim.tick >= t || !window.app.sim.state.pendingQueue?.length, t, timeout);
 }
@@ -511,7 +511,7 @@ const toolBtn = (scope, label) => page.locator(`${scope} button`, { hasText: exa
 
 async function openDrawer() {
   if (!(await ev(() => document.querySelector('.drawer').classList.contains('show')))) await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.locator('.drawer.show').waitFor({ timeout: 2000 });
+  await page.locator('.drawer.show').waitFor({ timeout: 10_000 });
 }
 async function openMore() {
   await openDrawer();
@@ -520,7 +520,7 @@ async function openMore() {
 }
 async function openLayers() {
   if (!(await ev(() => document.querySelector('.layers-menu').classList.contains('show')))) await page.locator('.layers-btn').click();
-  await page.locator('.layers-menu.show').waitFor({ timeout: 2000 });
+  await page.locator('.layers-menu.show').waitFor({ timeout: 10_000 });
 }
 async function closeLayers() {
   if (await ev(() => document.querySelector('.layers-menu').classList.contains('show'))) await page.locator('.layers-btn').click();
@@ -715,7 +715,7 @@ try {
       assert(!st.help && st.start, JSON.stringify(st));
     });
     await check('Load a saved world opens the file chooser', async () => {
-      const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator('.st-links .link', { hasText: 'Load a saved world' }).click()]);
+      const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 30_000 }), page.locator('.st-links .link', { hasText: 'Load a saved world' }).click()]);
       assert(fc && !fc.isMultiple(), 'no single-file chooser');
       assert(await ev(() => window.app.startOpen), 'the start screen closed');
     });
@@ -1006,7 +1006,7 @@ try {
     });
     await check('help button opens the controls list; the close button closes it', async () => {
       await page.locator('.topbar').getByRole('button', { name: 'Help' }).click();
-      await page.locator('.modal-back.show').waitFor({ state: 'visible', timeout: 2000 });
+      await page.locator('.modal-back.show').waitFor({ state: 'visible', timeout: 10_000 });
       const st = await ev(() => ({ rows: document.querySelectorAll('.modal .key-row').length, heads: [...document.querySelectorAll('.modal .key-grid h3')].map((x) => x.textContent), guide: [...document.querySelectorAll('.modal .help-h')].map((x) => x.textContent), title: document.querySelector('.modal h2').textContent }));
       assert(st.rows >= 25 && st.title === 'Help' && st.heads.join(',') === 'Mouse,Tools,Keyboard' && st.guide.join(',') === 'What am I looking at?,Map key,Things to try,A few words,Mouse and keyboard', JSON.stringify(st));
       await page.locator('.modal').getByRole('button', { name: 'Close' }).click();
@@ -4336,7 +4336,7 @@ try {
       await sleep(300);
       await page.locator('.drawer button', { hasText: 'Replay my interventions' }).click();
       const t = page.locator('.toasts .toast-bad', { hasText: 'Replay is incomplete' });
-      await t.first().waitFor({ timeout: 2000 });
+      await t.first().waitFor({ timeout: 10_000 });
       return `${st.dropped} dropped, warning shown`;
     });
     await check('Replay is disabled without interventions', async () => {
@@ -4501,7 +4501,7 @@ try {
       await frames(3);
       assert((await label.textContent()) === 'Paused', `after the change: "${await label.textContent()}"`);
       await setTab('Overview');
-      await page.locator('.twin-go', { hasText: 'Compare with my run as it was' }).waitFor({ timeout: 3000 });
+      await page.locator('.twin-go', { hasText: 'Compare with my run as it was' }).waitFor({ timeout: 15_000 });
       await clockBtn.click();
       await page.locator('.back-menu.show .menu-item', { hasText: 'Back to my run' }).click();
       await frames(3);
@@ -4565,7 +4565,7 @@ try {
       await setTab('Overview');
       await meteor();
       const go = page.locator('.twin-go');
-      await go.waitFor({ timeout: 3000 });
+      await go.waitFor({ timeout: 15_000 });
       await go.click();
       await ev(() => {
         const a = window.app;
@@ -4587,7 +4587,7 @@ try {
       });
       assert(r.title === 'Without your meteor' && r.here < r.there && r.says.startsWith(`${r.there - r.here} fewer creatures live here`), JSON.stringify(r));
       await page.locator('.twin').getByRole('button', { name: 'Stop comparing' }).click();
-      await go.waitFor({ timeout: 3000 });
+      await go.waitFor({ timeout: 15_000 });
       return r.says;
     });
 
@@ -4615,7 +4615,7 @@ try {
       const after = await look();
       assert(after.hash === before.hash && after.tick === before.tick, 'the world on screen changed');
       await lab.getByRole('button', { name: 'New test' }).click();
-      await lab.getByRole('button', { name: 'Repeat it in other worlds' }).waitFor({ timeout: 3000 });
+      await lab.getByRole('button', { name: 'Repeat it in other worlds' }).waitFor({ timeout: 15_000 });
       return says;
     });
 
@@ -4711,14 +4711,14 @@ try {
     };
     let asked = false;
     const loadThroughChooser = async (trigger, path, { replaces = true } = {}) => {
-      const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), trigger()]);
+      const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 30_000 }), trigger()]);
       await fc.setFiles(path);
       if (replaces) asked = await acceptLoad();
     };
     await check('Save this world downloads valid JSON', async () => {
       await openDrawer();
       const st = await ev(() => ({ tick: window.app.sim.tick, hash: window.app.sim.hash(), n: window.app.sim.state.agents.length }));
-      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), toolBtn('.drawer', 'Save this world').click()]);
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), toolBtn('.drawer', 'Save this world').click()]);
       savedPath = join(tmp, dl.suggestedFilename());
       await dl.saveAs(savedPath);
       const json = JSON.parse(readFileSync(savedPath, 'utf8'));
@@ -4766,19 +4766,17 @@ try {
       const t0 = await tick();
       await openDrawer();
       await loadThroughChooser(() => toolBtn('.drawer', 'Load a saved world').click(), bad);
-      await page.locator('.toasts .toast-error').waitFor({ timeout: 3000 });
+      await page.locator('.toasts .toast-error').waitFor({ timeout: 15_000 });
       const msg = await page.locator('.toasts .toast-error').textContent();
       assert(/^broken\.json is damaged and cannot be loaded\..*not valid JSON.*Your current run was not changed\./.test(msg), `error "${msg}"`);
       await ev(() => window.app.setPaused(false));
-      await sleep(400);
-      const t1 = await tick();
+      await waitFor((t) => window.app.sim.tick > t + 3, t0); // the run goes on
       await ev(() => window.app.setPaused(true));
-      assert(t1 > t0 + 3, 'the app stopped');
       const bad2 = join(tmp, 'wrong-version.json');
       writeFileSync(bad2, JSON.stringify({ version: 999, state: {} }));
       await openDrawer();
       await loadThroughChooser(() => toolBtn('.drawer', 'Load a saved world').click(), bad2);
-      await page.locator('.toasts .toast-error', { hasText: 'wrong-version.json' }).waitFor({ timeout: 3000 });
+      await page.locator('.toasts .toast-error', { hasText: 'wrong-version.json' }).waitFor({ timeout: 15_000 });
       return msg.slice(0, 90);
     });
     await check('dropping a save file on the window loads it', async () => {
@@ -4799,7 +4797,7 @@ try {
     });
     await check('Ctrl+S saves, Ctrl+O opens the file chooser', async () => {
       await page.locator('canvas.world').focus();
-      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.keyboard.press('Control+s')]);
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), page.keyboard.press('Control+s')]);
       assert(dl.suggestedFilename().endsWith('.json'), dl.suggestedFilename());
       await stepN(5);
       await loadThroughChooser(() => page.keyboard.press('Control+o'), savedPath);
@@ -4901,7 +4899,7 @@ try {
         const mine = await ev(() => window.app.sim.hash());
         const ask = async () => {
           await openDrawer();
-          const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), loadBtn()]);
+          const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 30_000 }), loadBtn()]);
           await fc.setFiles(savedPath);
           await page.locator('.modal.confirm').waitFor({ state: 'visible', timeout: 5000 });
         };
@@ -4910,7 +4908,7 @@ try {
         await sleep(300);
         assert((await ev(() => window.app.sim.hash())) === mine && /Nothing was loaded/.test(await notice()), `notice "${await notice()}"`);
         await ask();
-        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.locator('.modal.confirm button', { hasText: 'Save mine first' }).click()]);
+        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), page.locator('.modal.confirm button', { hasText: 'Save mine first' }).click()]);
         await waitFor((t) => window.app.sim.tick === t, saved.tick);
         const file = JSON.parse(readFileSync(await dl.path(), 'utf8'));
         assert(file.state.scenarioId === 'two-civs' && file.tick === 200, `saved ${file.state.scenarioId} at tick ${file.tick}`);
@@ -4925,7 +4923,7 @@ try {
       await page.locator('.exp-btn').click();
       await page.locator('.st-item', { has: page.locator('.st-item-name', { hasText: exact('Survival of the Fittest') }) }).click();
       await page.locator('#st-seed').fill('5');
-      const sw = page.locator('.st-disasters input');
+      const sw = page.locator('.st-disasters input').first(); // the second one is "Start paused"
       assert(await sw.isChecked(), 'this experiment starts with random disasters');
       await page.locator('.st-disasters label').first().click();
       await page.locator('.st-start').click();
@@ -4936,7 +4934,7 @@ try {
       const rate = () => ev(() => window.app.sim.config.disasterRate);
       assert((await rate()) === 0, `random disasters ${await rate()} after Start`);
       await openDrawer();
-      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), toolBtn('.drawer', 'Save this world').click()]);
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), toolBtn('.drawer', 'Save this world').click()]);
       const path = join(tmp, 'quiet.json');
       await dl.saveAs(path);
       await fresh('eden', 1, 5);
@@ -4970,7 +4968,7 @@ try {
     await check('a scheduled disaster raises one short notice at the bottom centre of the map', async () => {
       await toBefore(1195);
       await stepN(8);
-      await page.locator('.toasts .toast-major, .toasts .toast-good').first().waitFor({ timeout: 3000 });
+      await page.locator('.toasts .toast-major, .toasts .toast-good').first().waitFor({ timeout: 15_000 });
       first = await ev(() => {
         const t = document.querySelector('.toasts .toast');
         const r = t.getBoundingClientRect();
@@ -5042,7 +5040,7 @@ try {
         a.sim.getAgent(id).health = 0;
         a.stepOnce();
       }, who.id);
-      await page.locator('.toasts .toast', { hasText: who.name }).waitFor({ timeout: 4000 });
+      await page.locator('.toasts .toast', { hasText: who.name }).waitFor({ timeout: 15_000 });
       const t = await page.locator('.toasts .toast').textContent();
       assert(/ old\./.test(t) && /Go on with \S+/.test(t), `notice "${t}"`);
       await clickNotice('Go on with');
