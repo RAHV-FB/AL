@@ -207,7 +207,7 @@ describe('chronicle: the log is alive from the first minute', () => {
     const pop = sim.state.events.filter((e) => e.category === 'population');
     expect(pop.some((e) => e.message.startsWith('First birth: '))).toBe(true);
     expect(pop.some((e) => /^The first hours: \d+ born/.test(e.message))).toBe(true);
-    expect(pop.some((e) => /^The past day: \d+ born, \d+ died/.test(e.message))).toBe(true);
+    expect(pop.some((e) => /^The first day: \d+ born, \d+ died/.test(e.message))).toBe(true);
     // rate-limited: a handful of entries, not a flood
     expect(pop.length).toBeLessThanOrEqual(8);
   });
@@ -243,7 +243,7 @@ describe('chronicle: the log is alive from the first minute', () => {
     a.run(400);
     loaded.run(400);
     expect(loaded.state.events.map((e) => e.message)).toEqual(a.state.events.map((e) => e.message));
-    expect(a.state.events.some((e) => e.message.startsWith('The past day: '))).toBe(true);
+    expect(a.state.events.some((e) => e.message.startsWith('The first day: '))).toBe(true);
   });
 
   it('an older save without the chronicle does not repeat the firsts', () => {
